@@ -437,8 +437,12 @@ if (BOT) {
   });
   for (const [w, h] of [[1040, 480], [412, 915], [844, 390], [740, 340], [667, 375], [360, 640]]) {
     await page.setViewportSize({ width: w, height: h });
-    await G(page, () => { const g = window.__EMEEM__; g.campaign.start('peaks-6'); g.bus.emit('collect', { kind: 'amaam', points: -2 }); });
-    await page.waitForFunction(() => window.__EMEEM__.state.time > 0.4 && document.querySelector('.emlv-toast.emlv-on'));
+    // The message is timed by the clock on the wall and the run by its frames, so
+    // on a slow machine it has to be asked for once the run is already going.
+    await G(page, () => { window.__EMEEM__.campaign.start('peaks-6'); });
+    await page.waitForFunction(() => window.__EMEEM__.state.time > 0.4);
+    await G(page, () => { window.__EMEEM__.bus.emit('collect', { kind: 'amaam', points: -2 }); });
+    await page.waitForFunction(() => document.querySelector('.emlv-toast.emlv-on'));
     await page.waitForTimeout(300);
     const o = await overlaps();
     ok(`tracker and toast clear of everything at ${w}x${h}`, o.out.length === 0 && o.missing.length === 0, [...o.out, ...o.missing.map((m) => `no ${m}`)].join(', '));
