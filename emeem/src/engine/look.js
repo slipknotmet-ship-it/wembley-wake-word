@@ -15,10 +15,10 @@ import { SKY } from './atmosphere.js';
 
 /** Per biome. `amb` scales the ambient light measured from that sky's HDR. */
 const BIOME = [
-  { sky: 'forest', sun: 0xfff0d6, sunI: 4.6, amb: 1.0, haze: 0.62, near: 16, far: 106 },
-  { sky: 'mountain', sun: 0xfff2de, sunI: 4.4, amb: 1.0, haze: 0.34, near: 26, far: 112 },
-  { sky: 'beach', sun: 0xffecc8, sunI: 4.8, amb: 1.0, haze: 0.30, near: 30, far: 112 },
-  { sky: 'city', sun: 0xe9eef6, sunI: 1.7, amb: 1.12, haze: 0.50, near: 20, far: 108 },
+  { sky: 'forest', sun: 0xfff0d6, sunI: 4.6, amb: 1.0, haze: 0.62, near: 16, far: 106, beams: 1.0 },
+  { sky: 'mountain', sun: 0xfff2de, sunI: 4.4, amb: 1.0, haze: 0.34, near: 26, far: 112, beams: 0.35 },
+  { sky: 'beach', sun: 0xffecc8, sunI: 4.8, amb: 1.0, haze: 0.30, near: 30, far: 112, beams: 0.15 },
+  { sky: 'city', sun: 0xe9eef6, sunI: 1.7, amb: 1.12, haze: 0.50, near: 20, far: 108, beams: 0.4 },
 ];
 /** tint/sat/gamma act on the photograph; the rest on the lights. */
 const TIME = {
@@ -59,7 +59,7 @@ export function createLook(skies) {
     skyA: 'forest', skyB: 'forest', w: 0,
     sun: new THREE.Color(), sunI: 1,
     sh: Array.from({ length: 9 }, () => new THREE.Vector3()),
-    near: 20, far: 110, night: 0, wet: 0, snow: 0, haze: new THREE.Color(), envI: 0.4,
+    near: 20, far: 110, night: 0, beams: 0, wet: 0, snow: 0, haze: new THREE.Color(), envI: 0.4,
   };
   const _c = new THREE.Color();
 
@@ -155,6 +155,8 @@ export function createLook(skies) {
       v.set(_v[0], _v[1], _v[2]);
     }
     out.night = T.night;
+    // How much of the air you can see lit. Rain and cloud take the beams away.
+    out.beams = gorge ? 0 : mix(A.beams || 0, B.beams || 0, w) * W.sun * (1 - 0.6 * T.night) * mix(1, 0.7, dread);
     out.wet = W.wet;
     out.snow = W.snow;
     out.envI = 0.42 * W.amb * T.amb[1] * mix(1, 0.55, dread);

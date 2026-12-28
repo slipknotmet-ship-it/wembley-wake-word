@@ -3,7 +3,8 @@ import { CONFIG } from '../core/config.js';
 import { state as globalState } from '../core/state.js';
 import { SKY, createSkyDome, buildEnvironments } from './atmosphere.js';
 import { createLook } from './look.js';
-import { TIERS } from './quality.js';
+import { createPost } from './post.js';
+import { TIERS, wantsPost } from './quality.js';
 
 /**
  * engine/renderer.js
@@ -702,16 +703,42 @@ export function createRenderer(canvasEl, quality) {
    * reported as the game's cost. The main pass is really ~186 calls and
    * ~47,500 triangles. Snapshot it here, the one point where it is still true.
    */
+  const _buf = new THREE.Vector2();
   const gpu = { calls: 0, triangles: 0, points: 0, lines: 0 };
 
   function render() {
+    const finishing = post && tier.post > 0;
+    if (finishing) {
+      renderer.getDrawingBufferSize(_buf);
+      post.resize(_buf.x, _buf.y);
+      renderer.setRenderTarget(post.target);
+    }
     renderer.render(scene, camera);
     const ri = renderer.info.render;
     gpu.calls = ri.calls;
     gpu.triangles = ri.triangles;
     gpu.points = ri.points;
     gpu.lines = ri.lines;
+    if (finishing) drawFinish();
     renderPortrait();
+  }
+
+  // ------------------------------------------------------- the camera's part
+  /**
+   * The photographic finish, on computers only: a phone spends its whole frame
+   * drawing the world, and this would take a third of it back. `?post=1` forces
+   * it on and `?post=0` off.
+   */
+  const post = wantsPost() ? createPost(renderer, camera, sun) : null;
+  const _focus = new THREE.Vector3();
+
+  function drawFinish() {
+    // Only the staged shots throw the background out of focus. While you are
+    // playing you need to see all of it.
+    let blur = 0;
+    let focus = 6;
+    if (deathCam) { blur = 0.75; focus = camera.position.distanceTo(_focus.copy(globalState.player.pos).setY(1.2)); }
+    post.finish(tier.post, look ? look.out : null, { time: elapsed, focus, blur });
   }
 
   // --------------------------------------------------------------- reset

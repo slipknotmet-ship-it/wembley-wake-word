@@ -592,28 +592,18 @@ export const CONFIG = {
     rockDread: 0x453a42,
     sunCalm: 0xfff4d6,
     sunDread: 0xff5a3c,
-    /**
-     * Emeem tones, spanning the natural range from very pale pink through rose
-     * and tan to deep brown. A tone is picked at random each time an emeem
-     * spawns, so a field always shows the whole spread rather than a run of
-     * near-identical ones.
-     *
-     * Each tone tints the whole collectible; the raised tip is the same tone
-     * darkened by emeemTipShade, baked into the mesh as a vertex colour so the
-     * two-tone read costs no extra draw call. The shade is deliberately mild -
-     * at the dark end of this list a heavier one crushes the tip to black.
-     */
+    // Picked at random each time one appears, so a field always shows the spread.
+    // Boiled sweets. All warm: cold is reserved for the thing that costs you.
     emeems: [
-      0xf2c4b3, // pale pink
-      0xe8a894, // pale rose
-      0xd98c76, // rose
-      0xc4705a, // warm tan
-      0xa85e48, // light brown
-      0x8a4835, // medium brown
-      0x6b3527, // deep brown
-      0x4a241a, // darkest brown
+      0xd4142a, // cherry
+      0xe8541a, // blood orange
+      0xf08a12, // tangerine
+      0xe23a63, // raspberry
+      0xb8123f, // black cherry
+      0xf2b021, // honey
+      0xc9481f, // cinnamon
+      0xf06a7e, // strawberry
     ],
-    emeemTipShade: 0.78,
 
     /**
      * Runner tones: paler and hotter than a normal emeem so a moving speck
@@ -626,7 +616,7 @@ export const CONFIG = {
      * sprinting, so the difference is HUE, not size - size only tells you once
      * it is already too close to avoid.
      */
-    amaams: [0x6f7a52, 0x5c6b48, 0x7d8352],
+    amaams: [0x2f7d6c, 0x2a6a78, 0x4a8a5e],
     /**
      * Gold, and only gold. Every other kind draws from a spread of natural
      * tones because variety is the point; this one is a signal, so all three
@@ -634,7 +624,6 @@ export const CONFIG = {
      * never be mistaken for a lucky-coloured ordinary one.
      */
     goldens: [0xffd24a, 0xffc21f, 0xffe07a],
-    amaamTipShade: 0.62,
     hand: 0xf6c9a8,
     handShadow: 0xd9a483,
     monster: 0x2b1220,
