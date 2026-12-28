@@ -12,6 +12,9 @@ import { createEmeems } from './entities/emeem.js';
 import { createMonster } from './entities/monster.js';
 import { createBoats } from './entities/boat.js';
 import { createFalls } from './entities/falls.js';
+import { createPickups, loadPickupAssets } from './entities/pickups.js';   // [pickups/hazards]
+import { createHazards } from './entities/hazards.js';   // [pickups/hazards]
+import { createPowerbar } from './ui/powerbar.js';       // [pickups/hazards]
 import { createTouchControls } from './ui/touch.js';
 import { createHUD } from './ui/hud.js';
 import { createSave } from './core/save.js';
@@ -62,7 +65,7 @@ try {
     renderer: engine.renderer,
     maxTexture: TIERS[quality.level].maxTexture,
     maxProp: TIERS[quality.level].maxProp,
-    extra: [loadHandModel()],
+    extra: [loadHandModel(), loadPickupAssets()],
     onProgress: (f) => { if (loaderBar) loaderBar.style.transform = `scaleX(${f.toFixed(3)})`; },
   });
 } catch (e) {
@@ -110,7 +113,15 @@ ctx.falls = falls;
 // --- campaign: before the HUD, which asks it what to write on the start card.
 ctx.save = createSave();
 ctx.campaign = createCampaign(ctx);
+
+// [pickups/hazards] Both add their own group to the scene, and each looks the
+// other up on ctx so neither ever lands on top of the other.
+const pickups = createPickups(ctx);
+ctx.pickups = pickups;
+const hazards = createHazards(ctx);
+ctx.hazards = hazards;
 const hud = createHUD(uiRoot, ctx);
+const powerbar = createPowerbar(uiRoot, ctx);              // [pickups/hazards]
 const touch = createTouchControls(uiRoot, ctx);
 const levels = createLevelsUI(uiRoot, ctx);
 
@@ -162,6 +173,21 @@ function keepBest() {
   ctx.save.setBest(state.best);
 }
 
+// [pickups/hazards] Existing sounds for the new events, and a jolt where the
+// Protector is thrown back.
+bus.on('powerup', () => ctx.audio.collect({ kind: 'runner', points: 0 }));
+bus.on('quest', () => ctx.audio.collect({ kind: 'runner', points: 0 }));
+bus.on('shieldbreak', () => {
+  ctx.audio.land({ impact: 30 });
+  bus.emit('shake', { amount: 0.9 });
+});
+bus.on('hazard', (e) => {
+  if (!e || e.target !== 'player') return;
+  if (e.kind === 'vents') ctx.audio.jump();
+  else if (e.kind === 'rocks') ctx.audio.land({ impact: 26 });
+  else if (e.points < 0) ctx.audio.collect({ kind: 'amaam', points: e.points });
+});
+
 bus.on('caught', () => {
   if (state.phase !== 'playing') return;
   state.phase = 'dead';
@@ -190,6 +216,10 @@ function startRun() {
   // dead zone ahead of the player and occasionally seeding an emeem directly
   // underneath the Protector.
   monster.reset();
+  // [pickups/hazards] After the world and the player: both place things on the
+  // ground around where the run starts. Pickups first, so hazards keep clear.
+  pickups.reset();
+  hazards.reset();
   emeems.reset();
   engine.reset();
   hud.hideOverlays();
@@ -280,6 +310,10 @@ function frame(now) {
     // BEFORE the emeems and the hand: while aboard the boat owns the player's
     // XZ, and everything downstream reads that position.
     boats.update(dt, ctx);
+    // [pickups/hazards] After the boats, which own the position while aboard,
+    // and before the emeems, which read the magnet clock this one runs.
+    pickups.update(dt, ctx);
+    hazards.update(dt, ctx);
     emeems.update(dt, ctx);
     keepBest();
     // --- campaign: after everything that can move, score or collect.
@@ -302,9 +336,14 @@ function frame(now) {
   // Pickup flashes and the crush animation have to keep playing after a death,
   // or the last emeem you dived for hangs frozen mid-burst behind the game-over
   // card until you restart.
-  if (state.phase !== 'playing') emeems.update(dt, ctx);
+  if (state.phase !== 'playing') {
+    pickups.update(dt, ctx);                               // [pickups/hazards]
+    hazards.update(dt, ctx);                               // [pickups/hazards]
+    emeems.update(dt, ctx);
+  }
   hud.update(dt, ctx);
   levels.update();
+  powerbar.update(dt, ctx);                                // [pickups/hazards]
   ctx.audio.update(dt, ctx);
 
   engine.render();
@@ -326,5 +365,7 @@ if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 70
 requestAnimationFrame(frame);
 
 // Expose a tiny handle for the automated smoke test / manual debugging.
-window.__EMEEM__ = { ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, touch, CONFIG,
-  campaign: ctx.campaign, levels };
+window.__EMEEM__ = {
+  ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, touch, CONFIG,
+  campaign: ctx.campaign, levels, pickups, hazards,
+};
