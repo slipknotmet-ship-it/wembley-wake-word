@@ -28,9 +28,9 @@ import { CONFIG } from '../core/config.js';
  * BUDGET. Steering costs one world.queryAABB per plan tick (12Hz) and movement
  * costs one more per fixed step; the whole candidate fan is scored analytically
  * against that single cached collider list, so the 120Hz step never queries
- * more than once. Every scratch vector is module scope. The body is seven
- * skinned meshes on one skeleton, a little under 45k triangles close to and less
- * than half of that past 26 m; it moves by setting bones and three morph weights,
+ * more than once. Every scratch vector is module scope. The body is eight
+ * skinned meshes on one skeleton, a little under 45k triangles close to and
+ * about half of that past 26 m; it moves by setting bones and three morph weights,
  * so what it costs the CPU per frame is a few dozen assignments.
  */
 
@@ -316,7 +316,7 @@ export function createMonster(ctx) {
   face.group.traverse((o) => o.layers.enable(PORTRAIT_LAYER));
   if (ctx.engine && ctx.engine.setPortraitSubject) {
     // Aim between the glasses, which sit at chest height, and the mouth.
-    ctx.engine.setPortraitSubject(face.group, { height: 2.46, dist: 4.35, lift: 0.15 });
+    ctx.engine.setPortraitSubject(face.group, { height: 2.46, dist: 4.75, lift: 0.15 });
   }
   // main.js never adds entity groups itself. ctx.scene is live at construction
   // time; ctx.world and ctx.audio are NOT, so nothing below may touch them
@@ -866,10 +866,8 @@ export function createMonster(ctx) {
     mawOpen = 0;
     // Snap the creature back to its placid face; easing it down from a scowl
     // across the start of a fresh run would look like it was still angry about
-    // the last one.
-    face.setAnger(0);
-    face.setMouthOpen(0);
-    face.update(0, { anger: 0, proximity: 0, speed: 0, time: clock });
+    // the last one. That goes for the water running off it as well.
+    face.reset();
     group.position.copy(m.pos);
     group.rotation.y = m.yaw;
     group.scale.setScalar(m.scale);
