@@ -38,9 +38,9 @@ import { buildMaterials } from './monsterSkin.js';
  *   5. colour, last. It flushes, it sweats and its veins stand up.
  *
  * BUDGET: seven draw calls (skin, face, shorts, mouth, eyes, frames, lenses),
- * a little under 45k triangles close to, about a third of that past 26 m. Every
- * scratch object is at module scope and update() only SETS transforms, so a
- * long run cannot drift the pose.
+ * a little under 45k triangles close to, less than half of that past 26 m.
+ * update() allocates nothing and only SETS transforms, so a long run cannot
+ * drift the pose; it costs about ten microseconds.
  */
 
 // The module-scope alias lets buildFace default its own THREE argument while

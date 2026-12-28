@@ -134,10 +134,11 @@ function paintPores(S) {
 function paintMacro(S) {
   const out = new Uint8Array(S * S * 4);
   const blot = noiseTile(S, [[4, 1], [9, 0.8], [19, 0.55], [41, 0.35]], 21);
-  const wx = noiseTile(S, [[5, 1], [13, 0.5]], 22);
-  const wy = noiseTile(S, [[5, 1], [13, 0.5]], 23);
+  const h = S >> 1;              // the slow layers need no more than half the pixels
+  const wx = noiseTile(h, [[5, 1], [13, 0.5]], 22);
+  const wy = noiseTile(h, [[5, 1], [13, 0.5]], 23);
   const ridge = noiseTile(S, [[6, 1], [12, 0.35]], 24);
-  const gate = noiseTile(S, [[5, 1], [9, 0.5]], 25);
+  const gate = noiseTile(h, [[5, 1], [9, 0.5]], 25);
   const spots = new Float32Array(S * S), hair = new Float32Array(S * S);
   const R = rng(404);
   for (let i = 0; i < 150; i++) dab(spots, S, S, R() * S, R() * S, 0.5 + R() * R() * 2.2, 0.35 + 0.5 * R(), true);
@@ -146,11 +147,11 @@ function paintMacro(S) {
     stroke(hair, S, S, R() * S, R() * S, -Math.PI / 2 + (R() - 0.5) * 1.3, 14 + 26 * R(), 0.50, 0.15, 0.45 + 0.5 * R(), (R() - 0.5) * 0.09, true);
   }
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const o = y * S + x;
+    const o = y * S + x, q = (y >> 1) * h + (x >> 1);
     // Veins: the zero line of a warped noise. It wanders, forks and fades.
-    const ux = (x + Math.round((wx[o] - 0.5) * S * 0.16) + S) % S, uy = (y + Math.round((wy[o] - 0.5) * S * 0.16) + S) % S;
+    const ux = (x + Math.round((wx[q] - 0.5) * S * 0.16) + S) % S, uy = (y + Math.round((wy[q] - 0.5) * S * 0.16) + S) % S;
     const v = Math.abs(ridge[uy * S + ux] - 0.5);
-    const vein = (1 - ss(0.0, 0.055, v)) * ss(0.42, 0.60, gate[o]);
+    const vein = (1 - ss(0.0, 0.055, v)) * ss(0.42, 0.60, gate[q]);
     out[o * 4] = clamp01((blot[o] - 0.5) * 2.1 + 0.5) * 255;
     out[o * 4 + 1] = vein * 255;
     out[o * 4 + 2] = spots[o] * 255;

@@ -32,16 +32,17 @@ export const FOREARM = 0.60;
 /** Bind-pose abduction. Arms are MODELLED held off the ribs so that the armpit
  *  is real geometry; the animation then lowers them. */
 export const ARM_BIND = 0.50;
-export const ARM_DX = Math.sin(ARM_BIND);
-export const ARM_DY = -Math.cos(ARM_BIND);
-export const TORSO_TOP = 3.38;
+const ARM_DX = Math.sin(ARM_BIND);
+const ARM_DY = -Math.cos(ARM_BIND);
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 function smoothstep(e0, e1, x) {
   const t = clamp01((x - e0) / (e1 - e0));
   return t * t * (3 - 2 * t);
 }
-const gauss = (d, s) => Math.exp(-(d * d) / (s * s));
+/** A soft bump. Past three widths it is a hundredth of a millimetre of anything
+ *  in here, and most calls are past three widths, so most cost a comparison. */
+const gauss = (d, s) => { const q = (d * d) / (s * s); return q > 10 ? 0 : Math.exp(-q); };
 
 /** Polynomial smooth minimum: exact outside the blend band, rounds inside it. */
 function smin(a, b, k) {
@@ -181,7 +182,7 @@ const LEG = makeProfile([
 // ------------------------------------------------------------------- parts ---
 /** The trunk alone, x >= 0. Radial distance in the slice, softened over the
  *  dome of the shoulders where the slices shrink fast. */
-export function trunkDist(x, y, z) {
+function trunkDist(x, y, z) {
   const yc = y < TRUNK.lo ? TRUNK.lo : y > TRUNK.hi ? TRUNK.hi : y;
   look(TRUNK, yc);
   const dep = z < 0 ? _p[1] : _p[2];
@@ -200,7 +201,7 @@ export function trunkDist(x, y, z) {
 }
 
 /** Trunk plus everything that hangs on it. */
-export function torsoDist(x, y, z) {
+function torsoDist(x, y, z) {
   let d = trunkDist(x, y, z);
   // Trapezius: a round cable from the hump of the neck to the point of the
   // shoulder. This slope is most of what says "body" in silhouette.
@@ -236,12 +237,14 @@ export function torsoDist(x, y, z) {
 
 const NX = -ARM_DY;            // outward normal of the arm, in the x-y plane
 const NY = ARM_DX;
-/** The arm in its own frame; also leaves t (metres down the bone) in armT. */
-let armT = 0;
+/** The arm in its own frame; also leaves t (metres down the bone) in armT[0] -
+ *  an array, because a module variable holding a fraction is boxed afresh on
+ *  every write and this one is written a million times. */
+const armT = new Float64Array(1);
 export function armDist(x, y, z) {
   const rx = x - SHOULDER_X, ry = y - SHOULDER_Y;
   const t = rx * ARM_DX + ry * ARM_DY;
-  armT = t;
+  armT[0] = t;
   const u = rx * NX + ry * NY;
   const tc = t < ARM.lo ? ARM.lo : t > ARM.hi ? ARM.hi : t;
   look(ARM, tc);
@@ -254,9 +257,9 @@ export function armDist(x, y, z) {
   d = smin(d, ellipsoid(t, u, z, 0.725, 0.004, 0.090, 0.055, 0.045, 0.045), 0.05);
   return d;
 }
-export const armParam = () => armT;
+export const armParam = () => armT[0];
 
-export function legDist(x, y, z) {
+function legDist(x, y, z) {
   const yc = y < LEG.lo ? LEG.lo : y > LEG.hi ? LEG.hi : y;
   look(LEG, yc);
   const qx = x - HIP_X - _p[2], qz = z - _p[3], qy = y - yc;
@@ -277,7 +280,7 @@ export function legDist(x, y, z) {
  * medial direction (toward the other foot is -x here because the frame is the
  * +x leg's).
  */
-export function footDist(lx, y, z) {
+function footDist(lx, y, z) {
   let d = ellipsoid(lx, y, z, 0.000, 0.080, 0.085, 0.088, 0.088, 0.100);                 // heel
   d = smin(d, cone(lx, y, z, 0.000, 0.135, 0.020, -0.018, 0.068, -0.250, 0.092, 0.066), 0.06);
   d = smin(d, ellipsoid(lx, y, z, 0.050, 0.045, -0.110, 0.070, 0.045, 0.190), 0.05);      // outer edge
@@ -322,10 +325,9 @@ const FINGERS = [
   0.084, 0.190, 0.096, 0.286, -0.008, 0.102, 0.366, -0.050, 0.0270, 0.0200,
 ];
 let handPart = 0; // 0 palm, 1..4 finger, 5 thumb: whichever is nearest
-export const handPartOf = () => handPart;
 /** Everything past the wrist is this much bigger than it should be. */
 export const HAND_S = 1.18;
-export function handDist(w0, t0, n0) {
+function handDist(w0, t0, n0) {
   const w = w0 / HAND_S, t = t0 / HAND_S, n = n0 / HAND_S;
   // Carpals and palm: wedge that widens to the knuckles, hollow on the inside.
   let d = ellipsoid(w, t, n, 0.000, 0.020, 0.000, 0.088, 0.085, 0.056);
@@ -357,8 +359,8 @@ export function handDist(w0, t0, n0) {
 // -------------------------------------------------------------- the animal ---
 /** Metres inside the skin that the shorts sit proud of it. */
 const WAIST_TILT = 0.16;     // the band dips in front, under the belly
-export const waistY = (z) => 1.475 + WAIST_TILT * z;
-export const HEM_Y = 0.870;
+const waistY = (z) => 1.475 + WAIST_TILT * z;
+const HEM_Y = 0.870;
 
 /** Everything but hands and feet detail; x may be either sign. */
 export function bodyDist(xs, y, z) {
@@ -370,7 +372,9 @@ export function bodyDist(xs, y, z) {
     const l = legDist(x, y, z);
     d = smin(d, l, 0.10);
   }
-  if (x > 0.30 && y > 1.35) {
+  // The arm hangs away from the body, so below the shoulder most of the trunk is
+  // too far from it to feel it.
+  if (y > 1.35 && x > (y > 2.72 ? 0.30 : 0.46 + (2.72 - y) * 0.45)) {
     const a = armDist(x, y, z);
     // A tight blend under the arm so there is a real armpit, a loose one over
     // the top so the deltoid flows into the collar.
@@ -383,7 +387,7 @@ export function bodyDist(xs, y, z) {
 }
 
 /** The full skin: body, with the hand and foot grown on. */
-export function skinDist(xs, y, z) {
+function skinDist(xs, y, z) {
   const x = xs < 0 ? -xs : xs;
   let d = bodyDist(x, y, z);
   if (y < 0.36) d = smin(d, footDist(x - HIP_X, y, z), 0.045);
@@ -396,7 +400,7 @@ export function skinDist(xs, y, z) {
 }
 
 /** Cloth: the hips and thighs, let out a little and cut at the waist and hem. */
-export function shortsDist(xs, y, z) {
+function shortsDist(xs, y, z) {
   const x = xs < 0 ? -xs : xs;
   let d = torsoDist(x, y, z);
   // Loose round the thigh and looser toward the hem.
@@ -426,7 +430,7 @@ export function shortsDist(xs, y, z) {
  * Returns quads as cell-vertex indices; positions are then pulled onto the true
  * surface by the caller, which is what makes neighbouring meshes agree.
  */
-export function surfaceNets(field, min, dims, h, mirror) {
+function surfaceNets(field, min, dims, h, mirror) {
   const [nx, ny, nz] = dims;
   const sx = min[0], sy = min[1], sz = min[2];
   const NYZ = ny * nz;
@@ -516,20 +520,21 @@ export function surfaceNets(field, min, dims, h, mirror) {
   return { pos: new Float32Array(pos), quads, count };
 }
 
-/** Central-difference gradient of a field, unit length, into `out`. */
+/** Gradient of a field, unit length, into `out`: four samples at the corners of
+ *  a tetrahedron, which is all a gradient needs. */
 export function gradient(field, x, y, z, e, out) {
-  const gx = field(x + e, y, z) - field(x - e, y, z);
-  const gy = field(x, y + e, z) - field(x, y - e, z);
-  const gz = field(x, y, z + e) - field(x, y, z - e);
+  const a = field(x + e, y - e, z - e), b = field(x - e, y - e, z + e);
+  const c = field(x - e, y + e, z - e), d = field(x + e, y + e, z + e);
+  const gx = a - b - c + d, gy = -a - b + c + d, gz = -a + b - c + d;
   const l = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1;
   out[0] = gx / l; out[1] = gy / l; out[2] = gz / l;
   // Metres of field per metre of travel: the field is not a perfect distance.
-  return l / (2 * e);
+  return l / (4 * e);
 }
 
 /** Slides points onto the zero surface and writes their normals. */
 const _g = [0, 0, 0];
-export function snapToSurface(field, pos, nrm, count, steps, e) {
+function snapToSurface(field, pos, nrm, count, steps, e) {
   for (let i = 0; i < count; i++) {
     const o = i * 3;
     let x = pos[o], y = pos[o + 1], z = pos[o + 2];
@@ -591,7 +596,7 @@ export function weightsAt(xs, y, z, idx, wgt, at) {
     const dA = armDist(x, y, z);
     arm = smoothstep(-0.105, 0.125, dT - dA);
   }
-  const t = armT;
+  const t = armT[0];
   let leg = 0;
   if (y < 1.55) {
     leg = smoothstep(1.50, 1.12, y - 0.10 * z);
@@ -675,7 +680,7 @@ export function weightsAt(xs, y, z, idx, wgt, at) {
  *   snap    body-frame field to settle on (defaults to `field`)
  *   keep    (x, y, z) => false to discard; a quad goes when all four corners do
  */
-export function buildPiece(o) {
+function buildPiece(o) {
   const net = surfaceNets(o.field, o.min, o.dims, o.h, !!o.mirror);
   const snap = o.snap || o.field;
   const n = net.count;
@@ -708,7 +713,7 @@ export function buildPiece(o) {
     if (v < 0) continue;
     P[v * 3] = pos[i * 3]; P[v * 3 + 1] = pos[i * 3 + 1]; P[v * 3 + 2] = pos[i * 3 + 2];
   }
-  snapToSurface(snap, P, N, m, o.steps || 2, 0.006);
+  snapToSurface(snap, P, N, m, o.steps || 2, 0.0045);
   const A = new Float32Array(both), I = new Uint8Array(both * 4), W = new Float32Array(both * 4);
   for (let v = 0; v < m; v++) {
     const a = v * 3, b = (v + m) * 3;
@@ -858,7 +863,7 @@ export function buildShorts(h) {
 }
 
 /** Maps the hand frame (w, t, n) back into the bind pose of the +x arm. */
-export function handToBody(w, t, n, out, at) {
+function handToBody(w, t, n, out, at) {
   const tt = t + UPPER_ARM + FOREARM;
   out[at] = SHOULDER_X + ARM_DX * tt + NX * n;
   out[at + 1] = SHOULDER_Y + ARM_DY * tt + NY * n;

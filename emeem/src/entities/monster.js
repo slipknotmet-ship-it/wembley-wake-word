@@ -29,8 +29,8 @@ import { CONFIG } from '../core/config.js';
  * costs one more per fixed step; the whole candidate fan is scored analytically
  * against that single cached collider list, so the 120Hz step never queries
  * more than once. Every scratch vector is module scope. The body is seven
- * skinned meshes on one skeleton, a little under 45k triangles close to and a
- * third of that past 26 m; it moves by setting bones and three morph weights,
+ * skinned meshes on one skeleton, a little under 45k triangles close to and less
+ * than half of that past 26 m; it moves by setting bones and three morph weights,
  * so what it costs the CPU per frame is a few dozen assignments.
  */
 
