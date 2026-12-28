@@ -28,14 +28,15 @@ import { CONFIG } from '../core/config.js';
  * BUDGET. Steering costs one world.queryAABB per plan tick (12Hz) and movement
  * costs one more per fixed step; the whole candidate fan is scored analytically
  * against that single cached collider list, so the 120Hz step never queries
- * more than once. Every scratch vector is module scope. The rig is 28 meshes
- * over 4 shared geometries and 7 shared materials - about 2k triangles, with
- * the spikes and both rows of teeth instanced. A rounding error next to the
- * streamed world, which is the point: this thing has to stay on screen while
- * everything else is happening.
+ * more than once. Every scratch vector is module scope. The body is seven
+ * skinned meshes on one skeleton, a little under 45k triangles close to and a
+ * third of that past 26 m; it moves by setting bones and three morph weights,
+ * so what it costs the CPU per frame is a few dozen assignments.
  */
 
 const TAU = Math.PI * 2;
+/** Of its eyes, at scale 1. */
+const EYE_HEIGHT = 2.87;
 
 // ---------------------------------------------------------------- steering
 
@@ -295,8 +296,9 @@ export function createMonster(ctx) {
   const M = CONFIG.monster;
 
   // The body is entirely owned by entities/monsterFace.js: a walking torso whose
-  // face is made from itself - sunglasses across the chest for eyes, the navel
-  // for a nose, the belly fold as a frown that deepens as it escalates. It owns
+  // face is made from itself - glasses across the chest with its eyes behind
+  // them, the breastbone for a nose, the belly fold as a frown that deepens as
+  // it escalates and then opens. It owns
   // its own gait, breathing and expression; everything below is the CHASE, which
   // knows nothing about what the creature looks like.
   const face = buildFace(THREE, CONFIG);
@@ -313,7 +315,7 @@ export function createMonster(ctx) {
   const PORTRAIT_LAYER = (ctx.engine && ctx.engine.PORTRAIT_LAYER) || 1;
   face.group.traverse((o) => o.layers.enable(PORTRAIT_LAYER));
   if (ctx.engine && ctx.engine.setPortraitSubject) {
-    // Aim at the sunglasses, which sit at chest height and ARE its eyes.
+    // Aim between the glasses, which sit at chest height, and the mouth.
     ctx.engine.setPortraitSubject(face.group, { height: 2.46, dist: 4.35, lift: 0.15 });
   }
   // main.js never adds entity groups itself. ctx.scene is live at construction
@@ -817,10 +819,19 @@ export function createMonster(ctx) {
     const lunge = prox > 0.55 ? (prox - 0.55) / 0.45 : 0;
     mawOpen = damp(mawOpen, clamp01(Math.max(roarPulse, lunge)), 8, step);
 
+    // Where you are, as its eyes see it: radians off the way it is facing, and
+    // up from level. Steering has to go round things; the eyes do not, so they
+    // stay on you while the body is still turning.
+    const p = state.player.pos;
+    const dx = p.x - m.pos.x, dz = p.z - m.pos.z;
+    let lookYaw = Math.atan2(-dx, -dz) - m.yaw;
+    lookYaw -= TAU * Math.round(lookYaw / TAU);
+    const lookPitch = Math.atan2(p.y + 0.4 - m.pos.y - EYE_HEIGHT * m.scale, Math.hypot(dx, dz) + 0.01);
+
     face.setAnger(anger);
     face.setMouthOpen(mawOpen);
     face.update(step, {
-      anger, proximity: prox, speed: animSpeed, time: clock,
+      anger, proximity: prox, speed: animSpeed, time: clock, lookYaw, lookPitch,
       // Deep water only. The shallows are a wade, and a creature doing an
       // overarm stroke through ankle-deep water is a comedy, not a threat.
       swim: m.wet > 0.55 ? 1 : 0,
