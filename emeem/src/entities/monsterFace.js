@@ -37,8 +37,8 @@ import { buildMaterials } from './monsterSkin.js';
  *      top;
  *   5. colour, last. It flushes, it sweats and its veins stand up.
  *
- * BUDGET: seven draw calls (skin, face, shorts, mouth, eyes, frames, lenses),
- * a little under 45k triangles close to, less than half of that past 26 m.
+ * BUDGET: eight draw calls (skin, face, shorts, mouth, eyes, hair, frames, lenses),
+ * a little under 45k triangles close to, about half of that past 26 m.
  * update() allocates nothing and only SETS transforms, so a long run cannot
  * drift the pose; it costs about ten microseconds.
  */
@@ -50,6 +50,10 @@ const EMPTY_OPTS = {};
 const TAU = Math.PI * 2;
 
 const lerp = (a, b, t) => a + (b - a) * t;
+/** A caller's number, or `d` if it is not one. Springs, phases and eased values
+ *  remember, so a single NaN let in here would leave it broken for the rest of
+ *  the run. */
+const num = (v, d) => (Number.isFinite(v) ? v : d);
 /** Frame-rate independent exponential approach. */
 const damp = (cur, target, rate, dt) => lerp(cur, target, 1 - Math.exp(-rate * dt));
 /** Cheap wandering value in about -1..1, for everything that must not loop. */
@@ -57,13 +61,23 @@ const wander = (t, k) => Math.sin(t * 1.00 + k) * 0.5 + Math.sin(t * 2.31 + k * 
 
 const HEIGHT = 3.40;
 
-/** Metres from the camera past which the light version of the skin is drawn. */
+/** Metres from the camera past which the light version of the skin is drawn, for
+ *  a creature of scale 1. It grows with him: at twice the size he covers the same
+ *  part of the screen from twice as far off. */
 const FAR = 26;
 
 // ------------------------------------------------------------- animation ---
 const LEAN_IDLE = 0.045;    // radians of forward hip lean when calm
 const LEAN_ANGER = 0.240;   // extra lean at full anger: a stalking hunch
-const BOB_HEIGHT = 0.085;   // hip drop per footfall
+/** Where a sole touches the ground, in its own bone's frame: [y, z] of the heel
+ *  and the ball from the ankle, and of the toe tips from the ball. */
+const HEEL = [-0.121, 0.115];
+const BALL = [-0.126, -0.300];
+const TOES = [-0.040, -0.125];
+/** Thigh and shin as straight lines from joint to joint: how long, and how many
+ *  radians each leans off its own bone. */
+const THIGH = [Math.hypot(HIP_Y - KNEE_Y, 0.02), Math.atan2(0.02, HIP_Y - KNEE_Y)];
+const SHIN = [Math.hypot(KNEE_Y - ANKLE_Y, 0.02), Math.atan2(-0.02, KNEE_Y - ANKLE_Y)];
 
 /**
  * SWIMMING.
@@ -86,6 +100,7 @@ const SWIM_SINK = 1.20;
 /** Strokes per second at rest, and how much the pace adds. */
 const SWIM_RATE = 0.62;
 const SWIM_RATE_PER_SPEED = 0.30;
+const KICK_PER_STROKE = 1.7;   // legs kick off-cadence from the arms
 const STRIDE_LENGTH = 1.35; // metres of ground per stride, sets the cadence
 /** Radians each half of the glasses turns into the scowl. Less than it was as a
  *  pair of floating lenses: past about this they stop looking worn. */
@@ -109,7 +124,8 @@ const RIG = [
  * @param {object} T THREE namespace (injected so the module is testable).
  * @param {object} C the game CONFIG.
  * @returns {{group: object, height: number, setAnger: Function,
- *            setMouthOpen: Function, update: Function, dispose: Function}}
+ *            setMouthOpen: Function, update: Function, reset: Function,
+ *            dispose: Function}}
  */
 export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
   const PAL = (C && C.palette) || {};
@@ -223,7 +239,7 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
     paint.oil = clamp01(0.55 * smoothstep(2.6, 3.1, y) + 0.35 * gauss(x, 0.2) * (y > 1.5 ? 1 : 0));
     paint.hair = clamp01(0.85 * smoothstep(0.70, 0.95, arm) * (1 - smoothstep(1.28, 1.45, arm)) * (ax > 0.8 ? 1 : 0)
       + 0.80 * smoothstep(0.16, 0.30, y) * (1 - smoothstep(0.62, 0.95, y))
-      + (z > 0 ? 0.55 * smoothstep(0.1, 0.5, ax) * gauss(y - 2.98, 0.20) + 0.45 * gauss(x, 0.24) * gauss(y - 1.66, 0.16) : 0)
+      + smoothstep(0.02, 0.26, z) * (0.62 * smoothstep(0.1, 0.5, ax) * gauss(y - 2.98, 0.24) + 0.55 * gauss(x, 0.26) * gauss(y - 1.66, 0.20))
       + 0.10);
     paint.moist = 0;
   }
@@ -289,12 +305,12 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
 
   // ----------------------------------------------------------------- face ---
   /**
-   * The sheet, the lids and the hair are one geometry: they share a material,
-   * and the lids and hairs just carry the bones and offsets they need.
+   * The sheet and the lids are one geometry: they share a material, and the lids
+   * just carry the bones they need.
    */
-  function faceGeometry(sheet, hair, lids) {
+  function faceGeometry(sheet, lids) {
     const lidN = lids.reduce((s, l) => s + l.count, 0);
-    const n = sheet.count + lidN + (hair ? hair.count : 0);
+    const n = sheet.count + lidN;
     const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), col = new Float32Array(n * 3);
     const mask = new Float32Array(n * 4), spec = new Float32Array(n * 2), uv = new Float32Array(n * 2);
     const si = new Uint8Array(n * 4), sw = new Float32Array(n * 4);
@@ -322,11 +338,9 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
       oil = lerp(oil, clamp01(oil * 0.5 + 0.95 * gauss(x, 0.10) * smoothstep(2.35, 2.45, y) + 0.5 * smoothstep(2.98, 3.08, y) + 0.4 * cheek), edge);
       // Skin under thick hair: it is shaded by the hair, and grey with stumps.
       const yb = 3.058 + 0.030 * Math.sin((ax - 0.08) * 6.2) - 0.03 * smoothstep(0.40, 0.55, ax);
-      const furred = Math.max(0.62 * gauss(y - yb, 0.036) * smoothstep(0.05, 0.10, ax) * (1 - smoothstep(0.42, 0.54, ax)),
-        0.52 * smoothstep(0.060, 0.095, y - MOUTH_Y) * (1 - smoothstep(0.13, 0.25, y - MOUTH_Y + ax * 0.25)) * (1 - smoothstep(0.30, 0.38, ax)));
-      // Past the light model's distance the hairs are gone and this is all there is.
-      const thick = hair ? 0.62 : 1.05;
-      r *= 1 - thick * furred; g *= 1 - 0.95 * thick * furred; b *= 1 - 0.90 * thick * furred;
+      const furred = Math.max(0.80 * gauss(y - yb, 0.036) * smoothstep(0.05, 0.10, ax) * (1 - smoothstep(0.42, 0.54, ax)),
+        0.80 * smoothstep(0.060, 0.095, y - MOUTH_Y) * (1 - smoothstep(0.13, 0.25, y - MOUTH_Y + ax * 0.25)) * (1 - smoothstep(0.30, 0.38, ax)));
+      r *= 1 - furred; g *= 1 - 0.97 * furred; b *= 1 - 0.94 * furred;
       const d = y - MOUTH_Y;
       if (sheet.kind[v] === 0) {
         // Lips: thin, bitten, more brown than pink.
@@ -361,21 +375,6 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
       for (const i of l.index) idx.push(i + o);
       o += l.count;
     }
-    if (hair) {
-      for (let i = 0; i < hair.count; i++) {
-        const v = o + i;
-        for (let k = 0; k < 3; k++) {
-          pos[v * 3 + k] = hair.pos[i * 3 + k]; nrm[v * 3 + k] = hair.nrm[i * 3 + k];
-          for (let m = 0; m < MORPHS.length; m++) dp[m][v * 3 + k] = hair.delta[m][i * 3 + k];
-        }
-        // Mostly dark; one in a few has gone grey.
-        const s = hair.shade[i] * (((i / 5) | 0) % 7 === 0 ? 3.2 : 1);
-        col[v * 3] = col[v * 3 + 1] = col[v * 3 + 2] = s;
-        mask[v * 4] = 0.9; spec[v * 2] = 1;
-        weightsAt(hair.root[i * 3] || 1e-6, hair.root[i * 3 + 1], hair.root[i * 3 + 2], si, sw, v * 4);
-      }
-      for (const i of hair.index) idx.push(i + o);
-    }
     const g = keepGeo(new T.BufferGeometry());
     setIndex(g, idx, n);
     g.setAttribute('position', f32(pos, 3)); g.setAttribute('normal', f32(nrm, 3)); g.setAttribute('color', f32(col, 3));
@@ -395,8 +394,21 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
     }
     return out;
   };
-  const geoFace = faceGeometry(buildSheet({ cols: 66, low: 28, high: 54 }), buildHair(), makeLids(14, 7));
-  const geoFaceFar = faceGeometry(buildSheet({ cols: 32, low: 13, high: 26, lap: 0.108 }), null, makeLids(8, 4));
+  const geoFace = faceGeometry(buildSheet({ cols: 66, low: 28, high: 54 }), makeLids(14, 7));
+  const geoFaceFar = faceGeometry(buildSheet({ cols: 32, low: 13, high: 26, lap: 0.108 }), makeLids(8, 4));
+
+  // ----------------------------------------------------------------- hair ---
+  const geoHair = keepGeo(new T.BufferGeometry());
+  {
+    const h = buildHair(), n = h.count;
+    const si = new Uint8Array(n * 4), sw = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) weightsAt(h.root[i * 3] || 1e-6, h.root[i * 3 + 1], h.root[i * 3 + 2], si, sw, i * 4);
+    setIndex(geoHair, h.index, n);
+    geoHair.setAttribute('position', f32(h.pos, 3)); geoHair.setAttribute('normal', f32(h.nrm, 3)); geoHair.setAttribute('aHair', f32(h.card, 4));
+    geoHair.setAttribute('skinIndex', new T.BufferAttribute(si, 4)); geoHair.setAttribute('skinWeight', f32(sw, 4));
+    geoHair.morphTargetsRelative = true;
+    geoHair.morphAttributes.position = h.delta.map((a, i) => { const t = f32(a, 3); t.name = MORPHS[i]; return t; });
+  }
 
   // ------------------------------------------------- everything on one bone ---
   function rigid(p, extra) {
@@ -436,6 +448,9 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
   group.add(makeMesh(rigid(mouth, { color: f32(mouth.col, 3) }), mats.mouth, 'protectorMouth', false));
   group.add(makeMesh(rigid(eyes, { aEye: f32(eyes.eye, 4) }), mats.eye, 'protectorEyes', false));
   group.add(makeMesh(rigid(frames, { color: f32(frameCol, 3) }), mats.frame, 'protectorGlasses', false));
+  // At every distance: the brows and the moustache are half of who he is.
+  const hairMesh = makeMesh(geoHair, mats.hair, 'protectorHair', false);
+  group.add(hairMesh);
   const lensMesh = makeMesh(rigid(lenses, { uv: f32(lenses.uv, 2) }), mats.lens, 'protectorLenses', false);
   lensMesh.renderOrder = 2;   // draw after the eyes so the tint composites over them
   lensMesh.receiveShadow = false;
@@ -447,12 +462,18 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
     for (const n of ['clav', 'arm', 'fore', 'hand', 'fing', 'tip', 'thumb', 'thigh', 'shin', 'foot', 'toe', 'eye', 'lidU', 'lidD']) J[n] = B(n + s);
     return J;
   });
-  const morphs = [faceMesh.morphTargetInfluences, faceFar.morphTargetInfluences];
+  const morphs = [faceMesh.morphTargetInfluences, faceFar.morphTargetInfluences, hairMesh.morphTargetInfluences];
 
   // ============================================================== state ====
   let anger = 0;
   let mouthOpen = 0;
   let clock = 0;
+  // Breath and jaw run on phases of their own rather than on rate x clock. Both
+  // rates move with the distance to the player, and a rate multiplied by a clock
+  // ten minutes old turns the smallest change in it into whole cycles: he used
+  // to start shaking a couple of minutes into a run and get worse from there.
+  let breathPhase = 0;
+  let chewPhase = 0;
   let gait = 0;
   let gaitSpeed = 0;
   let lastProx = 0;
@@ -460,6 +481,7 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
   let wet = 0;
   let swimAmt = 0;    // eased 0..1, so entering the water is not a snap
   let swimPhase = 0;
+  let kickPhase = 0;
   let stoop = 0;      // how far forward the trunk is tipped, for the eyes to undo
 
   // Gaze: where the eyes are, where they are going, and when they next jump.
@@ -483,15 +505,14 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
 
     // Involuntary mouth motion: a shallow pant that scales with anger, and a
     // chewing chomp that only shows up once it is close enough to matter.
-    const breathRate = 1.15 + 2.4 * anger + 1.4 * lastProx;
-    const pant = 0.10 * anger * (0.5 + 0.5 * Math.sin(clock * breathRate * 2));
-    const chew = 0.20 * anger * lastProx * (0.5 + 0.5 * Math.sin(clock * (4 + 6 * anger)));
+    const pant = 0.10 * anger * (0.5 + 0.5 * Math.sin(breathPhase * 2));
+    const chew = 0.20 * anger * lastProx * (0.5 + 0.5 * Math.sin(chewPhase));
     const maw = clamp01(mouthOpen + pant + chew);
     // The lip comes off the teeth from half way up the ladder, twitching.
     const twitch = 0.10 * anger * Math.max(0, wander(clock * 3.1, 4));
     const snarl = clamp01(smoothstep(0.34, 0.95, anger) * 0.92 + twitch) * (1 - 0.55 * maw);
 
-    for (let i = 0; i < 2; i++) { const m = morphs[i]; m[0] = scowl; m[1] = maw; m[2] = snarl; }
+    for (let i = 0; i < 3; i++) { const m = morphs[i]; m[0] = scowl; m[1] = maw; m[2] = snarl; }
 
     // ------------------------------------------------------------ jaws
     // The upper teeth are set in the skull he has not got and barely move; the
@@ -549,22 +570,22 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
 
   /** 0..1 threat level. Drives the frown, the brow, the flush and the bulk. */
   function setAnger(t) {
-    anger = clamp01(typeof t === 'number' ? t : 0);
+    anger = clamp01(num(t, 0));
     applyExpression();
   }
 
   /** 0..1 maw. Roars and the final lunge drive this on top of anger. */
   function setMouthOpen(t) {
-    mouthOpen = clamp01(typeof t === 'number' ? t : 0);
+    mouthOpen = clamp01(num(t, 0));
     applyExpression();
   }
 
   /** Eyes: fixate, jump, fixate. They never glide, because eyes do not. */
   function updateGaze(step, o) {
-    const targetYaw = clampAbs(typeof o.lookYaw === 'number' ? o.lookYaw : 0, 0.42);
+    const targetYaw = clampAbs(num(o.lookYaw, 0), 0.42);
     // The chest is tipped forward and the eyes are set in it, so they roll up by
     // as much again to stay on you: looking out from under the brow.
-    const targetPitch = clampAbs((typeof o.lookPitch === 'number' ? o.lookPitch : -0.10) - stoop * 0.8, 0.34);
+    const targetPitch = clampAbs(num(o.lookPitch, -0.10) - stoop * 0.8, 0.34);
     gaze.next -= step;
     if (gaze.next <= 0) {
       // Calm, it lets its attention wander off you now and then. Angry, it
@@ -592,6 +613,33 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
   }
 
   /**
+   * Keeps a sole out of the ground by bending the knee, and leaves the foot at
+   * the angle it had. Without it one leg is always too long for the hips it
+   * hangs from: he either wades in the turf or walks on a cushion of air, and
+   * at twice the size the gap is as wide as your hand.
+   */
+  function plant(J) {
+    const a1 = J.thigh.rotation.x + THIGH[1], a2 = J.thigh.rotation.x + J.shin.rotation.x + SHIN[1];
+    const a3 = a2 - SHIN[1] + J.foot.rotation.x;
+    const c = Math.cos(a3), s = Math.sin(a3), t = a3 + J.toe.rotation.x;
+    let y = -THIGH[0] * Math.cos(a1) - SHIN[0] * Math.cos(a2);         // hip to ankle
+    const z = -THIGH[0] * Math.sin(a1) - SHIN[0] * Math.sin(a2);
+    const low = Math.min(HEEL[0] * c - HEEL[1] * s, BALL[0] * c - BALL[1] * s,
+      J.toe.position.y * c - J.toe.position.z * s + TOES[0] * Math.cos(t) - TOES[1] * Math.sin(t));
+    // The hips roll, which lifts one side and drops the other.
+    const sole = rig.position.y + HIP_Y + y + low + J.sg * HIP_X * Math.sin(rig.rotation.z);
+    if (sole >= 0) return;
+    y -= sole;
+    const d = Math.hypot(y, z), at = Math.atan2(-z, -y);
+    const p2 = THIGH[0] * THIGH[0], q2 = SHIN[0] * SHIN[0];
+    const thigh = at + Math.acos(Math.min(1, (p2 + d * d - q2) / (2 * THIGH[0] * d))) - THIGH[1];
+    const shin = at - Math.acos(Math.min(1, (q2 + d * d - p2) / (2 * SHIN[0] * d))) - SHIN[1];
+    J.thigh.rotation.x = thigh;
+    J.shin.rotation.x = shin - thigh;
+    J.foot.rotation.x = a3 - shin;
+  }
+
+  /**
    * @param {number} dt seconds
    * @param {object} opts { anger, proximity, speed, time, swim, lookYaw,
    *        lookPitch } - the last two are where the player is, in radians off
@@ -600,11 +648,16 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
   function update(dt, opts) {
     const o = opts || EMPTY_OPTS;
     const step = dt > 0 ? (dt < 0.1 ? dt : 0.1) : 0;
-    if (typeof o.time === 'number') clock = o.time; else clock += step;
-    if (typeof o.anger === 'number') anger = clamp01(o.anger);
-    if (typeof o.proximity === 'number') lastProx = clamp01(o.proximity);
+    clock = num(o.time, clock + step);
+    anger = clamp01(num(o.anger, anger));
+    lastProx = clamp01(num(o.proximity, lastProx));
     const prox = lastProx;
-    const speed = typeof o.speed === 'number' && o.speed > 0 ? o.speed : 0;
+    const speed = Math.max(0, num(o.speed, 0));
+    breathPhase = (breathPhase + (1.15 + 2.4 * anger + 1.4 * prox) * step) % TAU;
+    chewPhase = (chewPhase + (4 + 6 * anger) * step) % TAU;
+
+    const e = group.matrixWorld.elements;
+    lod.levels[1].distance = FAR * Math.hypot(e[0], e[1], e[2]);
 
     // ------------------------------------------------------------- gait
     // Cadence falls out of the physics: metres per second over metres per
@@ -642,13 +695,15 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
       thigh.rotation.y = -sg * 0.10;                  // feet turned out
     }
 
-    // The hips fall twice per stride and are highest at mid-stance, when the
-    // legs are together under the mass. Bobbing the other way would float the
-    // whole animal off the deck, which at 2x scale is a third of a metre.
-    // Bent knees shorten a leg, but not by as much as a bent hip tips the foot:
-    // the constant puts the soles back on the ground.
-    rig.position.y = -(0.5 - 0.5 * Math.cos(gait * 2)) * BOB_HEIGHT * heavy + 0.045 - 0.030 * walk;
+    // The hips fall twice per stride, as the legs open, and are highest at
+    // mid-stance. This is the wave that best follows what the legs can reach,
+    // measured off the soles themselves at seven speeds; it runs a little low,
+    // and plant() bends the knees by whatever is left over.
+    const w3 = walk * walk * walk;
+    rig.position.y = -0.004 - walk * (0.010 + 0.030 * walk) - 0.048 * w3
+      + (0.0425 * w3 - 0.003) * Math.cos(gait * 2) - 0.0175 * walk * Math.sin(gait * 2);
     rig.rotation.z = swing * 0.055 * heavy + Math.sin(clock * 0.7) * 0.018 * (1 - walk);
+    plant(limbs[0]); plant(limbs[1]);
 
     // ------------------------------------------------------------ trunk
     // Forward hunch, shared between three joints so the back BENDS over; deeper
@@ -659,8 +714,7 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
     // The chest goes first and the hips follow: the head leads, and this is it.
     const look = Math.sin(clock * 0.43) * 0.10 * (1 - 0.85 * prox);
     const twist = swing * 0.10 * heavy;              // shoulders against the hips
-    const breathRate = 1.15 + 2.4 * anger + 1.4 * prox;
-    const breath = Math.sin(clock * breathRate);
+    const breath = Math.sin(breathPhase);
     const hips = B('hips'), spine = B('spine'), chest = B('chest'), ribs = B('ribs'), belly = B('belly');
     hips.rotation.set(lean * 0.42, look * 0.25 - twist * 0.5, -swing * 0.012 * heavy);
     spine.rotation.set(lean * 0.30, look * 0.35 + twist * 0.7, -swing * 0.014 * heavy);
@@ -688,7 +742,7 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
       gut.y = clampAbs(gut.y, 0.055); gut.x = clampAbs(gut.x, 0.045); gut.z = clampAbs(gut.z, 0.04);
     }
     belly.position.set(gut.x, bindAt.belly[1] - bindAt.spine[1] + gut.y, bindAt.belly[2] - bindAt.spine[2] + gut.z);
-    const heave = Math.sin(clock * breathRate - 0.7) * amp;
+    const heave = Math.sin(breathPhase - 0.7) * amp;
     belly.scale.set(1 + swell * 0.5 + heave * 0.6, 1, 1 + swell * 0.6 + heave * 1.5);
     belly.rotation.x = gut.y * 1.4;
 
@@ -727,14 +781,16 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
     // Layered OVER the finished land pose rather than branching around it, so
     // at swim 0 every line below is an identity and the walk is untouched, and
     // a creature half in the shallows is genuinely half way between the two.
-    swimAmt = damp(swimAmt, clamp01(typeof o.swim === 'number' ? o.swim : 0), 5, step);
+    swimAmt = damp(swimAmt, clamp01(num(o.swim, 0)), 5, step);
     group.userData.portraitDrop = 0;
     if (swimAmt > 0.001) {
       const k = swimAmt;
-      swimPhase += TAU * (SWIM_RATE + gaitSpeed * SWIM_RATE_PER_SPEED) * step;
-      if (swimPhase > TAU) swimPhase -= TAU * Math.floor(swimPhase / TAU);
+      const stroke = TAU * (SWIM_RATE + gaitSpeed * SWIM_RATE_PER_SPEED) * step;
+      swimPhase = (swimPhase + stroke) % TAU;
+      // A phase of its own: 1.7 times a phase that wraps is a kick that jumps.
+      kickPhase = (kickPhase + stroke * KICK_PER_STROKE) % TAU;
       const sw = Math.sin(swimPhase);
-      const sw2 = Math.sin(swimPhase * 1.7);   // legs kick off-cadence from the arms
+      const sw2 = Math.sin(kickPhase);
 
       // Sink, and lose the footfall bob: there are no footfalls out here.
       rig.position.y = lerp(rig.position.y, -SWIM_SINK, k);
@@ -746,7 +802,7 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
       rig.rotation.z = lerp(rig.rotation.z, sw * 0.12, k);
 
       for (let i = 0; i < 2; i++) {
-      const J = limbs[i], sg = J.sg;
+        const J = limbs[i], sg = J.sg;
         // A big overarm haul, the two arms half a cycle apart: up out of the
         // water behind, over, reaching ahead, and dragged down past the hip.
         const ph = swimPhase + (sg > 0 ? Math.PI : 0);
@@ -788,6 +844,20 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
     applyExpression();
   }
 
+  /** A fresh run: dry, calm, upright and looking ahead. Everything that eases
+   *  or remembers goes back to where it started, or he turns up at the far end
+   *  of the next run still dripping from the lake he caught you in. */
+  function reset() {
+    anger = mouthOpen = lastProx = 0;
+    gaitSpeed = swimAmt = wet = 0;
+    sweat = 0.1;
+    gaze.yaw = gaze.pitch = gaze.toYaw = gaze.toPitch = gaze.next = gaze.away = 0;
+    blink.t = 1; blink.next = 2.0;
+    gut.x = gut.y = gut.z = gut.vx = gut.vy = gut.vz = 0;
+    update(0, EMPTY_OPTS);
+    gut.lastX = rig.rotation.z * 1.7; gut.lastY = rig.position.y; gut.lastZ = stoop * 0.5;
+  }
+
   /** Release everything this rig owns. The caller still removes `group`. */
   function dispose() {
     for (let i = 0; i < geometries.length; i++) geometries[i].dispose();
@@ -797,9 +867,9 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
   }
 
   // Land on the calm pose before the first frame.
-  update(0, EMPTY_OPTS);
+  reset();
 
-  return { group, height: HEIGHT, setAnger, setMouthOpen, update, dispose };
+  return { group, height: HEIGHT, setAnger, setMouthOpen, update, reset, dispose };
 }
 
 const clampAbs = (v, m) => (v < -m ? -m : v > m ? m : v);

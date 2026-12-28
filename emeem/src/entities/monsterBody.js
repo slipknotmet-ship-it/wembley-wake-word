@@ -144,6 +144,10 @@ const TRUNK = makeProfile([
   [3.07, 0.555, 0.400, 0.415, 2.3],
   [3.17, 0.410, 0.310, 0.350, 2.2],
   [3.24, 0.270, 0.200, 0.260, 2.1],
+  // Carried on to a point inside the hump. Stopped short, the edge of its flat
+  // top shows through as a ring, and he looks like he is wearing a cap.
+  [3.31, 0.130, 0.095, 0.125, 2.1],
+  [3.35, 0.030, 0.025, 0.030, 2.0],
 ], 4);
 
 /** Arm, along the bone from the shoulder: lateral and front-back radii, and
@@ -301,7 +305,7 @@ function footDist(lx, y, z) {
     }
     d = smin(d, toe, 0.022);
   }
-  return smax(d, 0.004 - y, 0.016);                                                     // sole
+  return d;
 }
 //             root x, root z, tip x, tip z, radius
 const TOES = [
@@ -390,7 +394,12 @@ export function bodyDist(xs, y, z) {
 function skinDist(xs, y, z) {
   const x = xs < 0 ? -xs : xs;
   let d = bodyDist(x, y, z);
-  if (y < 0.36) d = smin(d, footDist(x - HIP_X, y, z), 0.045);
+  if (y < 0.36) {
+    d = smin(d, footDist(x - HIP_X, y, z), 0.045);
+    // The sole is cut across the leg and the foot together: cut from the foot
+    // alone, the round end of the shin hangs three centimetres out of the heel.
+    d = smax(d, 0.004 - y, 0.016);
+  }
   if (x > 1.1 && y < 2.05) {
     const rx = x - SHOULDER_X, ry = y - SHOULDER_Y;
     const t = rx * ARM_DX + ry * ARM_DY - (UPPER_ARM + FOREARM);
@@ -744,12 +753,15 @@ function buildPiece(o) {
   return { pos: P, nrm: N, ao: A, idx: I, wgt: W, index: idx, count: both };
 }
 
+/** How many grid points it takes to span a box, both ends counted. One short, and
+ *  the far shell - the one with the big cells - loses the back of the hand. */
+const points = (h, x, y, z) => [Math.ceil(x / h) + 1, Math.ceil(y / h) + 1, Math.ceil(z / h) + 1];
+
 /** Coarse skin of trunk, arms and legs. `faceHole` says where the face goes. */
 export function buildTrunk(h, faceHole) {
-  const nx = Math.ceil(1.46 / h), ny = Math.ceil(3.26 / h), nz = Math.ceil(1.40 / h);
   const wrist = UPPER_ARM + FOREARM + Math.max(0, h - 0.05);      // overlap by a cell, whatever a cell is
   const piece = buildPiece({
-    field: bodyDist, snap: skinDist, min: [0, 0.22, -0.84], dims: [nx + 1, ny + 1, nz + 1], h, mirror: true,
+    field: bodyDist, snap: skinDist, min: [0, 0.22, -0.84], dims: points(h, 1.46, 3.26, 1.40), h, mirror: true,
     keep: (x, y, z) => {
       if (y < 0.27) return false;
       if (x > 1.0 && (x - SHOULDER_X) * ARM_DX + (y - SHOULDER_Y) * ARM_DY > wrist - 0.02) return false;
@@ -775,22 +787,21 @@ export function buildHands(h) {
       return smin(bodyDist(SHOULDER_X + ARM_DX * tt + NX * n, SHOULDER_Y + ARM_DY * tt + NY * n, w), handDist(w, t, n), 0.03);
     },
     snap: skinDist, place: handToBody,
-    min: [-0.25, -0.075, -0.125], dims: [Math.ceil(0.42 / h), Math.ceil(0.65 / h), Math.ceil(0.215 / h)], h,
+    min: [-0.25, -0.075, -0.125], dims: points(h, 0.42, 0.65, 0.215), h,
     keep: (x, y) => (x - SHOULDER_X) * ARM_DX + (y - SHOULDER_Y) * ARM_DY > UPPER_ARM + FOREARM - 0.055,
   });
 }
 /** The foot at one size of cell and the toes at another: five toes in the
  *  width of a hand need it, and a heel does not. */
 export function buildFeet(h) {
-  const hx = Math.ceil(0.34 / h), hy = Math.ceil(0.36 / h);
   return buildPiece({
-    field: skinDist, min: [HIP_X - 0.17, -0.03, -0.30], dims: [hx, hy, Math.ceil(0.53 / h)], h,
+    field: skinDist, min: [HIP_X - 0.17, -0.03, -0.30], dims: points(h, 0.34, 0.36, 0.53), h,
     keep: (x, y, z) => y < 0.29 && z > -0.262,
   });
 }
 export function buildToes(h) {
   return buildPiece({
-    field: skinDist, min: [HIP_X - 0.17, -0.03, -0.49], dims: [Math.ceil(0.34 / h), Math.ceil(0.18 / h), Math.ceil(0.27 / h)], h,
+    field: skinDist, min: [HIP_X - 0.17, -0.03, -0.49], dims: points(h, 0.34, 0.18, 0.27), h,
     keep: (x, y, z) => z < -0.25,
   });
 }
