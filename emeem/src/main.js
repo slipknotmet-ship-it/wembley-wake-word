@@ -12,6 +12,7 @@ import { createEmeems } from './entities/emeem.js';
 import { createMonster } from './entities/monster.js';
 import { createBoats } from './entities/boat.js';
 import { createFalls } from './entities/falls.js';
+import { createFriends } from './entities/friends.js';
 import { createTouchControls } from './ui/touch.js';
 import { createHUD } from './ui/hud.js';
 import { createAudio } from './audio/sfx.js';
@@ -95,6 +96,9 @@ ctx.world = createWorld(ctx);
 const player = createPlayer(ctx);
 const emeems = createEmeems(ctx);
 const monster = createMonster(ctx);
+// Two people out for a walk. In the world group, so a cutscene hides them too.
+const friends = createFriends(ctx);
+ctx.world.group.add(friends.group);
 // Boats share barkMaterial so they cost no new material; three meshes, three
 // draw calls, and they are only visible near a lake.
 const boats = createBoats(ctx);
@@ -173,6 +177,7 @@ function startRun() {
   // underneath the Protector.
   monster.reset();
   emeems.reset();
+  friends.reset();
   engine.reset();
   hud.hideOverlays();
 }
@@ -248,6 +253,7 @@ function frame(now) {
   ctx.world.animate(dt, state);
   player.update(dt, ctx);
   monster.update(dt, ctx);
+  friends.update(dt, ctx);
   // Pickup flashes and the crush animation have to keep playing after a death,
   // or the last emeem you dived for hangs frozen mid-burst behind the game-over
   // card until you restart.
@@ -274,4 +280,4 @@ if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 70
 requestAnimationFrame(frame);
 
 // Expose a tiny handle for the automated smoke test / manual debugging.
-window.__EMEEM__ = { ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, touch, CONFIG };
+window.__EMEEM__ = { ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, friends, touch, CONFIG };
