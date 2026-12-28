@@ -651,9 +651,8 @@ export function createPlayer(ctx) {
   }
 
   /**
-   * The hand you have chosen, from the ones your stars have unlocked. The colour
-   * multiplies the photograph of the skin, and so does the roughness, whose
-   * picture averages a half - hence the doubling.
+   * The hand you have chosen, from the ones your stars have unlocked. The
+   * roughness multiplies a picture that averages a half - hence the doubling.
    */
   function wearLook() {
     const c = state.cosmetic;
@@ -663,6 +662,8 @@ export function createPlayer(ctx) {
     m.color.setHex(c.tint);
     m.emissive.setHex(0xffe0cc).multiply(m.color);
     m.roughness = c.roughness == null ? 1 : c.roughness * 2;
+    m.metalness = c.metal || 0;
+    if (m.userData.stone) m.userData.stone.value = c.stone || 0;
   }
 
   // ---------------------------------------------------------------- reset

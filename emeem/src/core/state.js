@@ -122,7 +122,7 @@ export const state = {
    * a colour to multiply the skin by; `roughness` replaces the skin's own, and
    * null means leave it as it is.
    */
-  cosmetic: { id: 'default', tint: 0xffffff, roughness: null },
+  cosmetic: { id: 'default', tint: 0xffffff, roughness: null, stone: 0, metal: 0 },
   // --- end campaign --------------------------------------------------------
 
   /**

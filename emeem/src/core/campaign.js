@@ -327,15 +327,17 @@ export const ENDLESS_MISSIONS = [
 const ENDLESS_BY_ID = new Map(ENDLESS_MISSIONS.map((m) => [m.id, m]));
 
 /**
- * FIVE HANDS. `tint` multiplies the skin's own colour, so white is "leave it
- * alone"; `roughness` replaces the skin's, and null is the same for that.
+ * FIVE HANDS. `stone` is how much of the skin's own pink is taken out first: at
+ * 0 `tint` only multiplies the photograph, at 1 it is the colour you get, with
+ * the light and dark of every crease left in. `roughness` replaces the skin's,
+ * and null leaves it alone; `metal` is how much of a metal it is.
  */
 export const LOOKS = [
-  { id: 'default', name: 'As found', need: 0, tint: 0xffffff, roughness: null },
-  { id: 'tanned', name: 'Tanned', need: 10, tint: 0xd8ae86, roughness: 0.62 },
-  { id: 'deep', name: 'Deep brown', need: 24, tint: 0x7a5340, roughness: 0.58 },
-  { id: 'marble', name: 'Marble', need: 42, tint: 0xe9e6df, roughness: 0.22 },
-  { id: 'bronze', name: 'Bronze', need: 64, tint: 0xa8743c, roughness: 0.34 },
+  { id: 'default', name: 'As found', need: 0, tint: 0xffffff, roughness: null, stone: 0, metal: 0 },
+  { id: 'tanned', name: 'Tanned', need: 10, tint: 0xc08a60, roughness: 0.62, stone: 0.75, metal: 0 },
+  { id: 'deep', name: 'Deep brown', need: 24, tint: 0x6a432e, roughness: 0.58, stone: 0.75, metal: 0 },
+  { id: 'marble', name: 'Marble', need: 42, tint: 0xd2d0cb, roughness: 0.28, stone: 1, metal: 0 },
+  { id: 'bronze', name: 'Bronze', need: 64, tint: 0xa06a34, roughness: 0.36, stone: 1, metal: 0.8 },
 ];
 
 /* ============================================================== star keeping */
@@ -1243,6 +1245,8 @@ export function createCampaign(ctx) {
     state.cosmetic.id = k.id;
     state.cosmetic.tint = k.tint;
     state.cosmetic.roughness = k.roughness;
+    state.cosmetic.stone = k.stone;
+    state.cosmetic.metal = k.metal;
     return k;
   }
 
