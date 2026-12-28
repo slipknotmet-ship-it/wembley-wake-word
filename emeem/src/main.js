@@ -3,6 +3,9 @@ import { CONFIG } from './core/config.js';
 import { state, resetState, addScore } from './core/state.js';
 import { createBus } from './core/bus.js';
 import { createRenderer } from './engine/renderer.js';
+import { loadAssets } from './engine/assets.js';
+import { TIERS, pickTier, createGovernor } from './engine/quality.js';
+import { loadHandModel } from './engine/handAsset.js';
 import { createWorld } from './world/world.js';
 import { createPlayer } from './entities/player.js';
 import { createEmeems } from './entities/emeem.js';
@@ -29,6 +32,7 @@ function hasWebGL2() {
   }
 }
 if (!hasWebGL2()) {
+  document.getElementById('loading')?.remove();
   uiRoot.innerHTML =
     '<div style="position:fixed;inset:0;display:grid;place-content:center;gap:10px;' +
     'text-align:center;padding:28px;background:#0b0510;color:#f2c4b3;' +
@@ -42,7 +46,28 @@ if (!hasWebGL2()) {
 
 // ---------------------------------------------------------------- bootstrap
 const bus = createBus();
-const engine = createRenderer(canvas);
+const quality = pickTier();
+const engine = createRenderer(canvas, quality);
+
+// ------------------------------------------------------------------ loading
+// The card is in index.html, so it is on screen before any of this script is.
+const loader = document.getElementById('loading');
+const loaderBar = document.getElementById('loading-bar');
+let assets;
+try {
+  assets = await loadAssets({
+    renderer: engine.renderer,
+    maxTexture: TIERS[quality.level].maxTexture,
+    maxProp: TIERS[quality.level].maxProp,
+    extra: [loadHandModel()],
+    onProgress: (f) => { if (loaderBar) loaderBar.style.transform = `scaleX(${f.toFixed(3)})`; },
+  });
+} catch (e) {
+  if (loader) loader.classList.add('failed');   // index.html wires its button
+  throw e;
+}
+[assets.handGltf] = assets.extras;
+engine.setSky(assets);
 
 /**
  * The context object handed to every module. Modules must not replace any of
@@ -57,6 +82,7 @@ const ctx = {
   camera: engine.camera,
   renderer: engine.renderer,
   engine,
+  assets,
   world: null,
   audio: null,
   addScore: (n) => addScore(bus, n),
@@ -69,12 +95,12 @@ const emeems = createEmeems(ctx);
 const monster = createMonster(ctx);
 // Boats share barkMaterial so they cost no new material; three meshes, three
 // draw calls, and they are only visible near a lake.
-const boats = createBoats(ctx, ctx.world.barkMaterial);
+const boats = createBoats(ctx);
 ctx.world.group.add(boats.group);
 ctx.boats = boats;
 // The waterfall's diorama sits in the SCENE, not in the world group - the world
 // group is what gets hidden while the cutscene is running.
-const falls = createFalls(ctx, ctx.world.stoneMaterial);
+const falls = createFalls(ctx);
 engine.scene.add(falls.group);
 engine.scene.add(falls.bankGroup);
 ctx.falls = falls;
@@ -116,22 +142,31 @@ bus.on('roar', (e) => ctx.audio.roar(e));
 bus.on('levelup', (e) => { ctx.audio.levelup(e); bus.emit('shake', { amount: 0.7 }); });
 bus.on('shake', (e) => { state.camera.shake = Math.min(1.6, state.camera.shake + (e?.amount ?? 0.4)); });
 
+/** The best before this run began: beating it is a record, matching it is not. */
+let bestBefore = 0;
+/** Kept as it happens: closing the page is as common an ending as being caught. */
+function keepBest() {
+  if (state.score <= state.best) return;
+  state.best = state.score;
+  try { localStorage.setItem('emeem.best', String(state.best)); } catch { /* private mode */ }
+}
+
 bus.on('caught', () => {
   if (state.phase !== 'playing') return;
   state.phase = 'dead';
-  state.best = Math.max(state.best, state.score);
-  try { localStorage.setItem('emeem.best', String(state.best)); } catch { /* private mode */ }
+  keepBest();
   ctx.audio.caught();
   bus.emit('shake', { amount: 1.6 });
   // Swing the camera onto the kill, and hold the card back until it lands.
   // The whole point of the shot is the face, and a full-screen scrim over it
   // is the same as not having taken it.
   engine.deathCamera();
-  hud.showGameOver(state.score, state.best, DEATH_CAM_SECONDS);
+  hud.showGameOver(state.score, state.best, DEATH_CAM_SECONDS, state.score > bestBefore);
 });
 
 function startRun() {
   resetState();
+  bestBefore = state.best;
   ctx.audio.resume();
   ctx.world.reset();
   boats.reset();
@@ -154,8 +189,14 @@ bus.on('restart', startRun);
 try { state.best = Number(localStorage.getItem('emeem.best')) || 0; } catch { /* ignore */ }
 
 // --------------------------------------------------------------- main loop
+const governor = createGovernor(quality, (level) => {
+  engine.setTier(level);
+  ctx.world.setGrass(TIERS[level].grass);
+  ctx.world.refreshProps();
+});
 let last = performance.now();
 let acc = 0;
+let wasCinema = false;
 const FIXED = 1 / 120; // fixed-step physics so collisions stay stable
 
 function frame(now) {
@@ -163,6 +204,7 @@ function frame(now) {
 
   let dt = (now - last) / 1000;
   last = now;
+  if (state.phase === 'playing') governor.sample(dt * 1000);
   if (!Number.isFinite(dt) || dt < 0) dt = 0;
   dt = Math.min(dt, CONFIG.render.maxDelta);
   state.dt = dt;
@@ -181,6 +223,8 @@ function frame(now) {
   // only slow thing on screen does not read as slow motion, it reads as lag.
   const timeScale = falls.update(dt, ctx);
   if (timeScale !== 1) dt *= timeScale;
+  const cinema = state.phase === 'falling';
+  if (cinema !== wasCinema) { wasCinema = cinema; document.body.classList.toggle('cinema', cinema); }
   state.dt = dt;
 
   if (state.phase === 'playing') {
@@ -206,8 +250,10 @@ function frame(now) {
     // XZ, and everything downstream reads that position.
     boats.update(dt, ctx);
     emeems.update(dt, ctx);
+    keepBest();
   }
 
+  ctx.world.animate(dt, state);
   player.update(dt, ctx);
   monster.update(dt, ctx);
   // Pickup flashes and the crush animation have to keep playing after a death,
@@ -220,9 +266,19 @@ function frame(now) {
   engine.render();
 }
 
+// Phones take the graphics chip away from pages in the background, and give it
+// back empty. Everything on it came over the network, so start again from there.
+canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', () => location.reload());
 window.addEventListener('resize', () => engine.resize());
 engine.resize();
+// Build every shader now, behind the loading card. Left to itself WebGL builds
+// each one the first time it is needed, which on a phone is a visible hitch the
+// first time you meet a log, a barrier or the lake.
+try { await engine.renderer.compileAsync(engine.scene, engine.camera); } catch { /* it will compile as it goes */ }
+last = performance.now();
 hud.showStart();
+if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 700); }
 requestAnimationFrame(frame);
 
 // Expose a tiny handle for the automated smoke test / manual debugging.

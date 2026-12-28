@@ -157,7 +157,7 @@ export function createPlayer(ctx) {
   // ------------------------------------------------------------------- rig
   // ctx.world / ctx.audio are still null here, so nothing below may touch them
   // until update()/fixedUpdate().
-  const hand = createHand(ctx.THREE || THREE, ctx.CONFIG || CONFIG);
+  const hand = createHand(ctx.THREE || THREE, ctx.CONFIG || CONFIG, ctx.assets);
   const group = (hand && hand.group) || new THREE.Group();
   group.name = 'player';
   const handHasUpdate = !!(hand && typeof hand.update === 'function');
@@ -166,7 +166,7 @@ export function createPlayer(ctx) {
   if (ctx.scene) ctx.scene.add(group);
 
   // Reused every frame - hand.update() must not keep a reference to it.
-  const handOpts = { speed: 0, grounded: false, dread: 0, time: 0 };
+  const handOpts = { speed: 0, grounded: false, dread: 0, time: 0, boat: 0 };
 
   // ---------------------------------------------------------------- timers
   let coyote = 0;        // >0 = a jump is still legal after walking off an edge
@@ -482,6 +482,10 @@ export function createPlayer(ctx) {
     const gy = world ? world.sampleGroundY(wx, wz) : CONFIG.world.groundY;
     if (world) resolveVertical(world, prevY);
 
+    // Walking down a dune: stay on it. Gravity alone would leave the hand a
+    // hair above the slope on most steps, never quite on the ground.
+    if (grounded0 && !jumped && !wGrounded && wvy <= 0 && wy > gy && wy - gy < 0.1) wy = gy;
+
     // The ground plane itself is not a collider, so clamp to it last.
     if (wy <= gy) {
       wy = gy;
@@ -558,7 +562,11 @@ export function createPlayer(ctx) {
     //               that closes as slowly as it opens reads as a yawn.
     const EM = CONFIG.emeem;
     let reachTarget = 0;
-    if (p.hasNearestEmeem && Number.isFinite(p.nearestEmeemDist)) {
+    // Reaching costs speed, so only reach for what is not already behind you:
+    // running away through a field of sweets must not feel like running in mud.
+    const passed = p.hasNearestEmeem && speed > 2
+      && (p.nearestEmeem.x - p.pos.x) * p.vel.x + (p.nearestEmeem.z - p.pos.z) * p.vel.z < -0.3 * speed;
+    if (p.hasNearestEmeem && !passed && Number.isFinite(p.nearestEmeemDist)) {
       const fullAt = EM.pickupRadius * REACH_FULL_AT;
       const span = Math.max(0.001, EM.reachRadius - fullAt);
       reachTarget = clamp01((EM.reachRadius - p.nearestEmeemDist) / span);
@@ -624,6 +632,7 @@ export function createPlayer(ctx) {
       handOpts.grounded = p.grounded;
       handOpts.dread = state.dread;
       handOpts.time = clock;
+      handOpts.boat = state.player.boat;
       hand.update(step, handOpts);
     }
   }
@@ -634,7 +643,7 @@ export function createPlayer(ctx) {
     const p = state.player;
     const gy = world ? world.sampleGroundY(0, 0) : CONFIG.world.groundY;
 
-    p.pos.set(0, gy + P.spawnHeight, 0);
+    p.pos.set(state.spawn.x, gy + P.spawnHeight, state.spawn.z);
     p.vel.set(0, 0, 0);
     p.yaw = 0;
     p.grounded = false;

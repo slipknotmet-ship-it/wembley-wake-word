@@ -60,7 +60,7 @@ console.log(`\nEMEEM smoke test -> ${URL}\n`);
 await page.goto(URL, { waitUntil: 'load', timeout: 45000 });
 
 // ---------------------------------------------------------------- boot
-await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 30000 })
+await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 })
   .catch(() => { throw new Error('window.__EMEEM__ never appeared - the module graph failed to load. Console:\n' + errors.join('\n')); });
 
 // Pin the Protector's entrance side. It is a coin flip in the real game, and
@@ -236,7 +236,22 @@ check('monster speeds up with the tier', escalated.speed > 6, `${escalated.speed
 check('dread rises', escalated.dread > 0.3, escalated.dread.toFixed(2));
 await page.screenshot({ path: `${SHOTS}/03-escalated.png` });
 
-await page.evaluate(() => window.__EMEEM__.bus.emit('caught', { score: window.__EMEEM__.state.score }));
+// Timed INSIDE the page, from the real catch to the card's class changing. At
+// this tier the Protector is fast enough to catch the hand by itself while the
+// screenshot above is being taken, so a stopwatch started out here can begin a
+// second or two late and blame the card for turning up early.
+await page.evaluate(() => {
+  const E = window.__EMEEM__;
+  const T = window.__CARD__ = { died: 0, shown: 0 };
+  const card = [...document.querySelectorAll('.emhud-ov')].find((o) => /run again/i.test(o.textContent));
+  new MutationObserver(() => {
+    if (!T.shown && !card.classList.contains('emhud-off')) T.shown = performance.now();
+  }).observe(card, { attributes: true, attributeFilter: ['class'] });
+  // Already caught? Then start a clean run, so the moment of death is ours.
+  if (E.state.phase !== 'playing') E.bus.emit('restart');
+  E.bus.on('caught', () => { if (!T.died) T.died = performance.now(); });
+  E.bus.emit('caught', { score: E.state.score });
+});
 // The card is deliberately held back so the death camera - which abandons the
 // fixed heading and swings round onto the creature's face - gets the screen to
 // itself. Check the shot is actually running BEFORE the card, then wait it out:
@@ -255,33 +270,20 @@ const cardShown = () => page.evaluate(() => {
   return /run again/i.test(ov.innerText) && getComputedStyle(ov).visibility === 'visible';
 });
 
-// TIMED, because this races a wall clock. The card is held back 3 REAL seconds
-// while this page renders at three or four frames a second, so a `sleep(400)`
-// plus two evaluate round trips can genuinely take longer than the hold - which
-// is a flaky failure that says "the card covered the shot" when what happened
-// is that the harness was slow. Measure how long the sample actually took and
-// let the assertion say which it was.
-const deathAt = Date.now();
 await sleep(300);
 const dying = await page.evaluate(() => ({
   phase: window.__EMEEM__.state.phase,
   deathCam: window.__EMEEM__.engine.isDeathCamera(),
 }));
-dying.overlayYet = await cardShown();
-dying.elapsed = Date.now() - deathAt;
 check('getting caught ends the run', dying.phase === 'dead', dying.phase);
 check('the death camera takes over', dying.deathCam === true, String(dying.deathCam));
-check('and the card does not cover the shot',
-  dying.overlayYet === false || dying.elapsed >= 3000,
-  dying.overlayYet
-    ? `card up after ${dying.elapsed}ms (hold is 3000ms - the sample outran it)`
-    : `held back at ${dying.elapsed}ms`);
-
 await page.waitForFunction(() => {
   const ov = document.querySelector('.emhud-ov:not(.emhud-off)');
   return !!ov && /run again/i.test(ov.innerText);
 }, null, { timeout: 12000 }).catch(() => {});
 check('game over screen shows once the shot has landed', await cardShown());
+const held = await page.evaluate(() => window.__CARD__.shown - window.__CARD__.died);
+check('and the card does not cover the shot', held >= 2950, `held back ${Math.round(held)}ms after the catch`);
 await page.screenshot({ path: `${SHOTS}/04-gameover.png` });
 
 // Restart has to fully reset, otherwise run 2 inherits run 1's monster.

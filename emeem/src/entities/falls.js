@@ -27,6 +27,7 @@
  */
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
+import { createFallsSet, createCloudBank } from './fallsSet.js';
 import {
   lakeIndex, lakeCentreZ, lakeCentreX, shoreWarp, LAKE_HALF_Z, waterAt, fallsLipZ,
 } from '../world/biome.js';
@@ -49,140 +50,19 @@ const SETTLE_TIME = 1.2;
 /** Metres past the lip the hand is standing when it all comes back. */
 const LAND_AHEAD = 30;
 
-const _v = new THREE.Vector3();
 const _camPos = new THREE.Vector3();
 const _camLook = new THREE.Vector3();
 
-/** Vertex colours multiply the material, so these are gains, not RGB. */
-// The gorge walls face INWARD, across the sun rather than into it, so a Lambert
-// surface there receives almost nothing and renders black. These gains are what
-// keeps them readable rock instead of a black rectangle beside the water.
-const C_ROCK_DARK = [1.95, 1.86, 2.05];
-const C_ROCK_LIP = [1.15, 1.12, 1.10];
-const C_MIST = [1.00, 1.00, 1.00];
-
-/** Source blob for the cloud bank, non-indexed so its triangles can be read
- *  straight out and re-emitted at any size. */
-const ICO = (() => {
-  const g = new THREE.IcosahedronGeometry(1, 1).toNonIndexed();
-  g.deleteAttribute('uv');
-  g.deleteAttribute('normal');
-  return g;
-})();
-
-/** Accumulates flat-shaded triangles with a baked vertex colour. */
-function makeSink() {
-  const pos = [], nor = [], col = [];
-  const tri = (ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b) => {
-    const ux = bx - ax, uy = by - ay, uz = bz - az;
-    const vx = cx - ax, vy = cy - ay, vz = cz - az;
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
-    nor.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-    col.push(r, g, b, r, g, b, r, g, b);
-  };
-  /** Same, but each vertex carries its own colour. */
-  const triC = (ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc) => {
-    const ux = bx - ax, uy = by - ay, uz = bz - az;
-    const vx = cx - ax, vy = cy - ay, vz = cz - az;
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
-    nor.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-    col.push(ca[0], ca[1], ca[2], cb[0], cb[1], cb[2], cc[0], cc[1], cc[2]);
-  };
-
-  return {
-    tri,
-    quad(a, b, c, d, r, g, bl) {
-      tri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], r, g, bl);
-      tri(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], r, g, bl);
-    },
-    /** One transformed icosahedron. Clouds are not made of boxes. */
-    blob(cx, cy, cz, rx, ry, rz, r, g, bl) {
-      const src = ICO.attributes.position.array;
-      for (let i = 0; i < src.length; i += 9) {
-        tri(
-          cx + src[i] * rx, cy + src[i + 1] * ry, cz + src[i + 2] * rz,
-          cx + src[i + 3] * rx, cy + src[i + 4] * ry, cz + src[i + 5] * rz,
-          cx + src[i + 6] * rx, cy + src[i + 7] * ry, cz + src[i + 8] * rz,
-          r, g, bl,
-        );
-      }
-    },
-    /**
-     * A blob with a vertical gradient baked in PER VERTEX: `top` at its crown,
-     * `bot` at its underside, eased between.
-     *
-     * This is the whole difference between cloud and cotton wool. The material
-     * is unlit - it has to be, because a lit one makes every puff a rock - so
-     * the only place form can come from is the colour, and a flat tone per blob
-     * gives a flat blob. A bright warm crown over a cool blue-grey belly is
-     * what the eye reads as a lit cumulus, and it costs nothing: the same
-     * triangles, with three colours instead of one.
-     * @param {number[]} top  crown colour
-     * @param {number[]} bot  underside colour
-     * @param {number[]} out  scratch, reused per vertex
-     */
-    gradBlob(cx, cy, cz, rx, ry, rz, top, bot) {
-      const src = ICO.attributes.position.array;
-      const c = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-      for (let i = 0; i < src.length; i += 9) {
-        for (let v = 0; v < 3; v++) {
-          const ly = src[i + v * 3 + 1];          // -1 .. 1 within the blob
-          let t = (ly + 1) * 0.5;
-          t = t * t * (3 - 2 * t);                // smoothstep, so no banding
-          // Biased toward the shaded end. Large overlapping blobs show mostly
-          // their UPPER hemispheres, so an even ramp puts almost every visible
-          // pixel in the bright half and the bank comes out flat white.
-          t = t * t * (2 - t);
-          for (let k = 0; k < 3; k++) c[v][k] = bot[k] + (top[k] - bot[k]) * t;
-        }
-        triC(
-          cx + src[i] * rx, cy + src[i + 1] * ry, cz + src[i + 2] * rz,
-          cx + src[i + 3] * rx, cy + src[i + 4] * ry, cz + src[i + 5] * rz,
-          cx + src[i + 6] * rx, cy + src[i + 7] * ry, cz + src[i + 8] * rz,
-          c[0], c[1], c[2],
-        );
-      }
-    },
-    box(cx, cy, cz, hx, hy, hz, r, g, bl) {
-      const x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy, z0 = cz - hz, z1 = cz + hz;
-      const P = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
-                 [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
-      const F = [[4, 5, 6, 7], [1, 0, 3, 2], [0, 4, 7, 3], [5, 1, 2, 6], [3, 7, 6, 2], [0, 1, 5, 4]];
-      for (const f of F) this.quad(P[f[0]], P[f[1]], P[f[2]], P[f[3]], r, g, bl);
-    },
-    build() {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
-      // Every mergeable prop in this game carries a colour attribute, because
-      // the shared materials have vertexColors: true and a geometry without one
-      // reads the constant (0,0,0) and renders pure black.
-      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
-      g.computeBoundingSphere();
-      return g;
-    },
-  };
-}
-
 /**
  * @param {object} ctx
- * @param {THREE.Material} stoneMaterial  shared, so the cliff costs no material
  */
-export function createFalls(ctx, stoneMaterial) {
+export function createFalls(ctx) {
   const { state, bus } = ctx;
   const group = new THREE.Group();
   group.name = 'falls';
   group.visible = false;
 
   const GY = CONFIG.world.groundY;
-  const GORGE_HALF = 19;     // half-width of the gap the water comes through
-  const WALL_OUT = 26;       // how far the flanking walls run to either side
   /**
    * Half-width of the WATER, which is much narrower than the gorge.
    *
@@ -194,234 +74,12 @@ export function createFalls(ctx, stoneMaterial) {
    */
   const FALL_HALF = 7;
 
-  // ------------------------------------------------------------- the rock
-  const S = makeSink();
-  // The lip you came off: a shelf running back toward the lake, with the gorge
-  // cut out of the middle of it.
-  // +Z is upstream, where the lake is. -Z is downstream, where you land. The
-  // walls run BOTH ways: upstream they are the channel that feeds the lip,
-  // downstream they are the gorge the camera ends up inside, and the first cut
-  // built only the upstream half - which left the closing shot looking at a
-  // waterfall standing in an empty sky.
-  const Z_UP = 44;
-  const Z_DOWN = -46;
-  for (const side of [-1, 1]) {
-    const x0 = side * GORGE_HALF;
-    const x1 = side * (GORGE_HALF + WALL_OUT);
-    // the shelf you walked off, upstream of the lip only
-    S.quad([x0, 0, 0], [x1, 0, 0], [x1, 0, Z_UP], [x0, 0, Z_UP], ...C_ROCK_LIP);
-    // the wall face, its whole length
-    S.quad([x0, 0, Z_DOWN], [x0, 0, Z_UP], [x0, -DROP - 8, Z_UP], [x0, -DROP - 8, Z_DOWN], ...C_ROCK_DARK);
-    // the downstream end cap, so the gorge does not open into nothing
-    S.quad([x1, 0, Z_DOWN], [x0, 0, Z_DOWN], [x0, -DROP - 8, Z_DOWN], [x1, -DROP - 8, Z_DOWN], ...C_ROCK_DARK);
-    // and the top of the wall downstream of the lip, seen from the air
-    S.quad([x1, 0, Z_DOWN], [x1, 0, 0], [x0, 0, 0], [x0, 0, Z_DOWN], ...C_ROCK_LIP);
-  }
-  // The back wall of the plunge, behind the curtain: this is what the water is
-  // drawn against, and without it the curtain hangs in an empty sky.
-  S.quad([-GORGE_HALF, 0, 1.6], [GORGE_HALF, 0, 1.6],
-         [GORGE_HALF, -DROP - 8, 1.6], [-GORGE_HALF, -DROP - 8, 1.6], ...C_ROCK_DARK);
-  // Boulders in the plunge pool, for scale. Without something of known size
-  // down there a forty-metre drop reads as a four-metre one.
-  const seedRock = (x, z, r) => S.box(x, -DROP + r * 0.4, z, r, r * 0.7, r * 0.9, ...C_ROCK_LIP);
-  // Clustered under the fall, where the water would actually have put them.
-  seedRock(-5.5, -6, 2.1); seedRock(3.2, -11, 2.8); seedRock(7.6, -3.5, 1.7);
-  seedRock(-2.0, -17, 2.3); seedRock(-9.5, -13, 1.5); seedRock(11.0, -19, 2.0);
-  const rock = new THREE.Mesh(S.build(), stoneMaterial);
-  rock.name = 'falls-rock';
-  rock.castShadow = false;
-  rock.receiveShadow = false;
-  group.add(rock);
-
-  // ------------------------------------------------------------ the water
-  const waterMat = new THREE.MeshBasicMaterial({
-    color: 0xcfe8f2, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false,
-  });
-  // The curtain. Two sheets a little apart and a little different in width,
-  // which at this scale reads as depth for the price of one extra quad each.
-  const curtain = new THREE.Group();
-  // Three sheets rather than one. A single quad at high opacity is a white
-  // rectangle; stacking narrower, fainter sheets a little in front gives the
-  // falling water an edge and a middle, which is all it needs at this distance.
-  for (const [w, dz, op] of [
-    [FALL_HALF * 2, 1.30, 0.62],
-    [FALL_HALF * 2 - 2.6, 0.85, 0.42],
-    [FALL_HALF * 2 - 5.0, 0.45, 0.34],
-  ]) {
-    const g = new THREE.PlaneGeometry(w, DROP + 4);
-    const m = waterMat.clone();
-    m.opacity = op;
-    const mesh = new THREE.Mesh(g, m);
-    mesh.position.set(0, -(DROP + 4) * 0.5 + 1.0, dz);
-    curtain.add(mesh);
-  }
-  group.add(curtain);
-
-  // The river above it, flowing to the lip.
-  // Narrowing to the lip: the river is the gorge's width upstream and the
-  // fall's width at the edge, which is what makes the water look funnelled
-  // rather than sliced off.
-  const river = new THREE.Mesh(new THREE.PlaneGeometry(GORGE_HALF * 2, 44), waterMat.clone());
-  river.material.opacity = 0.72;
-  river.rotation.x = -Math.PI / 2;
-  river.position.set(0, 0.05, 23);
-  group.add(river);
-
-  // The basin at the bottom.
-  const basin = new THREE.Mesh(new THREE.PlaneGeometry(GORGE_HALF * 2 + WALL_OUT, 90), waterMat.clone());
-  basin.material.opacity = 0.9;
-  basin.material.color.setHex(0x2f6f8f);
-  basin.rotation.x = -Math.PI / 2;
-  basin.position.set(0, -DROP, -22);
-  group.add(basin);
-
-  // -------------------------------------------------------------- the mist
-  // Foliage blobs are the wrong shape for a leaf and exactly the right shape
-  // for a cloud of spray, and reusing the material keeps this to one draw call.
-  const M = makeSink();
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2;
-    const r = 3.2 + (i % 3) * 2.0;
-    M.box(Math.cos(a) * r, -DROP + 2.2 + (i % 4) * 1.4, -3 + Math.sin(a) * r * 0.55,
-      3.0 + (i % 3), 1.5 + (i % 2) * 0.9, 2.4 + (i % 3) * 0.6, ...C_MIST);
-  }
-  // Its OWN material, not a clone of the foliage one. Cloning that reused a
-  // forest-green base and painted the spray at the foot of the waterfall bright
-  // green; the vertex gains could not pull it back, because they multiply. One
-  // extra material for one mesh in a cutscene is a fair price for white water.
-  const mistMat = new THREE.MeshBasicMaterial({
-    color: 0xe8f4f8, transparent: true, opacity: 0.26, depthWrite: false,
-    vertexColors: true,
-  });
-  const mist = new THREE.Mesh(M.build(), mistMat);
-  mist.name = 'falls-mist';
-  group.add(mist);
-
-  // --------------------------------------------------------- the cloud bank
-  /**
-   * WHAT YOU SEE INSTEAD OF THE CITY.
-   *
-   * Standing on the far shore of the first lake you could see the city waiting
-   * across the drop, which announced the landing before the fall had started
-   * and made forty-six metres look like a step onto the next block. Reported
-   * from play, and right: the edge of a waterfall should show you sky.
-   *
-   * So a bank of cloud sits ON the lip. It is not a backdrop - it
-   * is opaque geometry twenty-four metres tall and a hundred and eighty wide,
-   * and it OCCLUDES. A nine-metre pylon a hundred metres beyond it is behind
-   * four metres of cloud from the player's eye line; nothing gets through. The
-   * strip in front of it is kept empty by inFallsVoid, so nothing pokes out.
-   *
-   * It lives in its own group rather than in the cutscene's, because it has to
-   * be visible for the whole approach - the cutscene's group is hidden until
-   * you are already falling.
-   */
-  /**
-   * Built from a handful of very large, heavily overlapping blobs rather than a
-   * row of similar ones, and drawn UNLIT.
-   *
-   * The first cut was Lambert with a mid grey and fifty medium blobs, and it
-   * came out as a scree slope: distinct lumps, each with a lit face and a dark
-   * one. Shading is exactly what a cloud does not have. A basic material with
-   * the form baked into the vertex colours - bright at the top, greyer
-   * underneath - reads as cloud at any distance, and the scene fog then blends
-   * its far edge into the sky for free.
-   *
-   * The bottom row sinks BELOW the ground plane so there is no seam where the
-   * bank meets the land, and the whole thing is opaque, because its job is to
-   * occlude: a transparent cloud shows you the city through it.
-   */
-  const bankGroup = new THREE.Group();
-  bankGroup.name = 'falls-cloud';
-  bankGroup.visible = false;
-  {
-    const B = makeSink();
-    // A cheap deterministic wobble, so the silhouette is ragged without a rng.
-    const w = (i, k) => {
-      const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
-      return v - Math.floor(v);
-    };
-    /**
-     * The two ends of every puff's gradient.
-     *
-     * TOP is barely off white and slightly warm - sun on the crown. BOT is a
-     * cool blue-grey, which is the part that actually sells it: a cloud's
-     * underside is lit by the sky, not the sun, so it goes blue rather than
-     * simply dark. Cotton wool is what you get when both ends are white.
-     */
-    const CLOUD_TOP = [1.00, 0.995, 0.965];
-    const CLOUD_BOT = [0.52, 0.575, 0.715];
-    const scale = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
-
-    // Rows from the lip backwards: nearer rows lower and denser, far ones
-    // taller and paler, so the bank builds into the sky as it recedes.
-    // Heights are set by COMPOSITION, not by how big a cloud ought to be. From
-    // the middle of the lake the top of frame is about 33m up; a bank topping
-    // 36m therefore fills the screen and leaves a sliver of blue in the
-    // corners, which is a ceiling, not weather. The near row tops out around
-    // 10m - just enough to hide a pylon standing past the keep-out - and the
-    // far rows are taller but further, so their apparent height matches and the
-    // whole bank sits at a bit over a third of the frame with sky above it.
-    const rows = [
-      { z: -1, n: 17, rx: 9.5, ry: 3.6, y: 3.2, tone: 0.92 },
-      { z: -13, n: 15, rx: 11.0, ry: 4.4, y: 4.2, tone: 0.96 },
-      { z: -31, n: 13, rx: 13.0, ry: 5.2, y: 5.4, tone: 1.00 },
-      { z: -50, n: 11, rx: 15.0, ry: 6.0, y: 6.8, tone: 1.03 },
-      { z: -76, n: 9, rx: 18.0, ry: 7.0, y: 8.2, tone: 1.05 },
-    ];
-    for (let r = 0; r < rows.length; r++) {
-      const row = rows[r];
-      const top = scale(CLOUD_TOP, row.tone);
-      const bot = scale(CLOUD_BOT, row.tone);
-      for (let i = 0; i < row.n; i++) {
-        const f = (i / (row.n - 1)) * 2 - 1;
-        const a = w(i, r), b2 = w(i + 31, r), c2 = w(i + 57, r);
-        const rx = row.rx * (0.72 + a * 0.62);
-        const ry = row.ry * (0.66 + b2 * 0.70);
-        const bx = f * 108 + (a - 0.5) * 20;
-        const by = row.y + ry * 0.42;
-        const bz = row.z + (b2 - 0.5) * 12;
-        B.gradBlob(bx, by, bz, rx, ry, rx * 0.80, top, bot);
-        // A smaller puff riding the crown of the big one. Cumulus is lumpy;
-        // one ellipsoid per position is a hillock, two is weather.
-        B.gradBlob(
-          bx + (c2 - 0.5) * rx * 0.9, by + ry * 0.62, bz + (a - 0.5) * 8,
-          rx * (0.38 + c2 * 0.26), ry * (0.40 + a * 0.26), rx * 0.34,
-          top, scale(CLOUD_BOT, row.tone * 1.10),
-        );
-      }
-    }
-    /**
-     * THE SILL: the part that is actually load-bearing.
-     *
-     * The decorative rows above are jittered in position and size, which is
-     * what stops them reading as a row of identical hills - and also what lets
-     * two small neighbours drift far enough apart to leave a gap. Five-metre
-     * props twenty metres past the lip were showing through exactly such gaps.
-     *
-     * So occlusion is not left to them. This row has NO x jitter, a spacing of
-     * nine metres against a radius of twelve, and a top around ten - so it is
-     * continuous by arithmetic rather than by luck, and ten metres is what it
-     * takes to hide a pylon standing past the keep-out. It also sinks below the
-     * ground plane, so there is never a seam where the bank meets the water.
-     */
-    const SILL_N = 25;
-    for (let i = 0; i < SILL_N; i++) {
-      const f = (i / (SILL_N - 1)) * 2 - 1;
-      const j = w(i, 9);
-      B.gradBlob(f * 108, -1.0 + j * 3.4, 1.5 - j * 5, 12, 5.6 + j * 1.6, 8,
-        scale(CLOUD_BOT, 1.30), scale(CLOUD_BOT, 0.84));
-    }
-    // UNLIT, and white: every bit of form above is in the vertex colours, so a
-    // light here would only flatten it back out again.
-    const bankMat = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true });
-    const bank = new THREE.Mesh(B.build(), bankMat);
-    bank.name = 'falls-cloud-mesh';
-    bank.castShadow = false;
-    bank.receiveShadow = false;
-    bank.frustumCulled = false;
-    bankGroup.add(bank);
-  }
+  const set = createFallsSet(ctx, { DROP, FALL_HALF });
+  group.add(set.group);
+  // The bank lives beside the set, not inside it: it has to be visible for the
+  // whole approach, and the set is hidden until you are already falling.
+  const bank = createCloudBank(ctx.engine.sunDir);
+  const bankGroup = bank.group;
 
   // ------------------------------------------------------------------ state
   /** 'off' | 'falling' | 'settling' */
@@ -467,7 +125,7 @@ export function createFalls(ctx, stoneMaterial) {
     // later cannot be forgotten, because nothing has to remember it.
     hidden.length = 0;
     for (const child of engineScene().children) {
-      if (child === group || child === bankGroup) continue;
+      if (child === group || child === bankGroup || child.name === 'sky') continue;
       if (child.name === 'player') continue;
       if (child.isLight || child.type === 'Object3D') continue;   // lights and their targets
       if (!child.visible) continue;
@@ -475,6 +133,7 @@ export function createFalls(ctx, stoneMaterial) {
       hidden.push(child);
     }
     state.phase = 'falling';
+    state.env.scene = 'falls';
     state.player.vel.set(0, 0, 0);
     bankGroup.visible = false;
     // Pose the camera on THIS frame, not the next one. begin() used to return
@@ -487,6 +146,7 @@ export function createFalls(ctx, stoneMaterial) {
 
   function end() {
     mode = 'off';
+    state.env.scene = '';
     group.visible = false;
     for (const child of hidden) child.visible = true;
     hidden.length = 0;
@@ -494,6 +154,12 @@ export function createFalls(ctx, stoneMaterial) {
 
     const p = state.player.pos;
     p.set(lipX, GY, lipZ - LAND_AHEAD);
+    // The city is standing before anyone lands in it, so that the landing can be
+    // looked for: a clear patch, with clear air behind it for the camera.
+    if (ctx.world && ctx.world.primeAround) {
+      ctx.world.primeAround(p.x, p.z, state.levelIndex | 0);
+      p.x = clearLanding(p.x, p.z);
+    }
     state.player.vel.set(0, 0, 0);
     state.player.grounded = true;
     state.player.boat = 0;
@@ -503,7 +169,7 @@ export function createFalls(ctx, stoneMaterial) {
     // it at its spawn distance rather than calling monster.reset(), which would
     // also hand back its base speed and size and undo the whole run's ladder.
     const m = state.monster;
-    m.pos.set(lipX + 3, m.pos.y, lipZ - LAND_AHEAD + CONFIG.monster.spawnDistance);
+    m.pos.set(p.x + 3, m.pos.y, lipZ - LAND_AHEAD + CONFIG.monster.spawnDistance);
     m.vel.set(0, 0, 0);
     m.distanceToPlayer = CONFIG.monster.spawnDistance;
     m.proximity = 0;
@@ -514,11 +180,21 @@ export function createFalls(ctx, stoneMaterial) {
     if (ctx.engine && ctx.engine.snapCamera) ctx.engine.snapCamera(p);
 
     state.phase = 'playing';
-    if (ctx.world && ctx.world.primeAround) {
-      ctx.world.primeAround(p.x, p.z, state.levelIndex | 0);
-    }
     bus.emit('shake', { amount: 0.9 });
     bus.emit('land', { hard: true });
+  }
+
+  const _lMin = new THREE.Vector3();
+  const _lMax = new THREE.Vector3();
+  const _lHits = [];
+  function clearLanding(x, z) {
+    for (let i = 0; i <= 40; i++) {
+      const at = x + (i % 2 ? 1 : -1) * Math.ceil(i / 2);
+      _lMin.set(at - 1.1, GY + 0.05, z - 3);
+      _lMax.set(at + 1.1, GY + 3.4, z + 6.2);
+      if (ctx.world.queryAABB(_lMin, _lMax, _lHits).length === 0) return at;
+    }
+    return x;
   }
 
   /**
@@ -594,6 +270,13 @@ export function createFalls(ctx, stoneMaterial) {
   function update(dt, c) {
     const s = (c && c.state) || state;
     placeBank(s);
+    bank.uT.value += dt;
+    if (mode !== 'off') {
+      // Real water does not know it is in slow motion, but this water is.
+      set.uT.value += dt * (mode === 'falling' ? 0.42 : 0.8);
+      const L = ctx.engine.look;
+      if (L) set.uLight.value = Math.min(1.05, 0.26 + (0.2126 * L.sun.r + 0.7152 * L.sun.g + 0.0722 * L.sun.b) * 0.70);
+    }
 
     if (mode === 'off') {
       if (s.phase !== 'playing' || usedThisRun) return 1;
@@ -633,8 +316,6 @@ export function createFalls(ctx, stoneMaterial) {
       // A slow turn, not a spin: 1.5 radians over five seconds.
       s.player.yaw = entryYaw + u * 1.5;
       poseCamera(u, py);
-      // Mist rolls while you fall.
-      mist.rotation.y += dt * 0.20;
       if (u >= 1) { mode = 'settling'; t = 0; }
       return scale;
     }
@@ -646,6 +327,7 @@ export function createFalls(ctx, stoneMaterial) {
   }
 
   function reset() {
+    state.env.scene = '';
     if (mode !== 'off') {
       group.visible = false;
       for (const child of hidden) child.visible = true;

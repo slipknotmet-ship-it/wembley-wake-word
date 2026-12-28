@@ -28,14 +28,15 @@ import { CONFIG } from '../core/config.js';
  * BUDGET. Steering costs one world.queryAABB per plan tick (12Hz) and movement
  * costs one more per fixed step; the whole candidate fan is scored analytically
  * against that single cached collider list, so the 120Hz step never queries
- * more than once. Every scratch vector is module scope. The rig is 28 meshes
- * over 4 shared geometries and 7 shared materials - about 2k triangles, with
- * the spikes and both rows of teeth instanced. A rounding error next to the
- * streamed world, which is the point: this thing has to stay on screen while
- * everything else is happening.
+ * more than once. Every scratch vector is module scope. The body is seven
+ * skinned meshes on one skeleton, a little under 45k triangles close to and less
+ * than half of that past 26 m; it moves by setting bones and three morph weights,
+ * so what it costs the CPU per frame is a few dozen assignments.
  */
 
 const TAU = Math.PI * 2;
+/** Of its eyes, at scale 1. */
+const EYE_HEIGHT = 2.87;
 
 // ---------------------------------------------------------------- steering
 
@@ -157,6 +158,9 @@ const STEP_OVER = 0.7;
 /** How high it can reach at scale 1. Player feet above this are out of reach,
  *  which is the whole point of climbing. */
 const REACH_HEIGHT = 2.4;
+/** Seconds of standing on something with him against it: he roars, then he reaches. */
+const PERCH_WARN = 2.6;
+const PERCH_LIMIT = 4.4;
 
 /** Separation left after a push-out so we are never exactly touching. */
 const EPS = 0.002;
@@ -295,8 +299,9 @@ export function createMonster(ctx) {
   const M = CONFIG.monster;
 
   // The body is entirely owned by entities/monsterFace.js: a walking torso whose
-  // face is made from itself - sunglasses across the chest for eyes, the navel
-  // for a nose, the belly fold as a frown that deepens as it escalates. It owns
+  // face is made from itself - glasses across the chest with its eyes behind
+  // them, the breastbone for a nose, the belly fold as a frown that deepens as
+  // it escalates and then opens. It owns
   // its own gait, breathing and expression; everything below is the CHASE, which
   // knows nothing about what the creature looks like.
   const face = buildFace(THREE, CONFIG);
@@ -313,8 +318,8 @@ export function createMonster(ctx) {
   const PORTRAIT_LAYER = (ctx.engine && ctx.engine.PORTRAIT_LAYER) || 1;
   face.group.traverse((o) => o.layers.enable(PORTRAIT_LAYER));
   if (ctx.engine && ctx.engine.setPortraitSubject) {
-    // Aim at the sunglasses, which sit at chest height and ARE its eyes.
-    ctx.engine.setPortraitSubject(face.group, { height: 2.46, dist: 4.35, lift: 0.15 });
+    // Aim between the glasses, which sit at chest height, and the mouth.
+    ctx.engine.setPortraitSubject(face.group, { height: 2.42, dist: 4.75, lift: 0.15, front: 0.55 });
   }
   // main.js never adds entity groups itself. ctx.scene is live at construction
   // time; ctx.world and ctx.audio are NOT, so nothing below may touch them
@@ -336,6 +341,7 @@ export function createMonster(ctx) {
   let unstickTimer = 0;
   let unstickSign = 1;
   let caught = false;
+  let perchTime = 0;   // seconds the hand has stood on something with him against it
   let roarTimer = M.roarInterval;
   let roarPulse = 0;   // 1 on a roar, decays back to 0
   let mawOpen = 0;     // eased maw aperture actually sent to the rig
@@ -631,8 +637,10 @@ export function createMonster(ctx) {
       planHeading(world, toPlayer, dist);
     }
 
-    // Inside grabbing range the fan is irrelevant - go straight at the player.
-    let wanted = dist < 4 ? toPlayer : desiredHeading;
+    // Inside grabbing range go straight at the player - but only if there is
+    // nothing in the way. Without that test a tree between the two of you was a
+    // place to stand for ever, with him shuffling against the other side of it.
+    let wanted = dist < 4 && directClear >= probeLen - 0.01 ? toPlayer : desiredHeading;
     if (unstickTimer > 0) {
       // Committed sidestep: aim across the obstruction rather than into it.
       wanted = wrapPi(wanted + unstickSign * UNSTICK_TURN * (unstickTimer / UNSTICK_TIME));
@@ -773,7 +781,24 @@ export function createMonster(ctx) {
     // than it can reach is a real escape - and stops being one as it grows.
     const verticalGap = state.player.pos.y - m.pos.y;
     const canReach = verticalGap <= REACH_HEIGHT * scale;
-    if (!caught && state.phase === 'playing' && dist < M.catchRadius && canReach) {
+    // His arms grow with the rest of him; a fixed reach ended up inside his own
+    // chest at the top levels, where touching you did not count as catching you.
+    let catchDist = Math.max(M.catchRadius, BODY_RADIUS * scale + 0.5);
+    // A rock is a breather, not a home. Stood against it long enough he shakes
+    // it, and then he reaches up.
+    if (verticalGap > 0.45 && state.player.grounded && dist < r + 2.6) {
+      const before = perchTime;
+      perchTime += dt;
+      if (before < PERCH_WARN && perchTime >= PERCH_WARN) {
+        bus.emit('roar', { intensity: 1 });
+        bus.emit('shake', { amount: 0.8 });
+        roarPulse = 1;
+      }
+      if (perchTime >= PERCH_LIMIT) catchDist = r + 2.6;
+    } else if (perchTime > 0) {
+      perchTime = Math.max(0, perchTime - dt * 2);
+    }
+    if (!caught && state.phase === 'playing' && dist < catchDist && canReach) {
       caught = true; // exactly once per run; main.js also guards, but do not spam
       bus.emit('caught', { score: state.score });
     }
@@ -817,10 +842,19 @@ export function createMonster(ctx) {
     const lunge = prox > 0.55 ? (prox - 0.55) / 0.45 : 0;
     mawOpen = damp(mawOpen, clamp01(Math.max(roarPulse, lunge)), 8, step);
 
+    // Where you are, as its eyes see it: radians off the way it is facing, and
+    // up from level. Steering has to go round things; the eyes do not, so they
+    // stay on you while the body is still turning.
+    const p = state.player.pos;
+    const dx = p.x - m.pos.x, dz = p.z - m.pos.z;
+    let lookYaw = Math.atan2(-dx, -dz) - m.yaw;
+    lookYaw -= TAU * Math.round(lookYaw / TAU);
+    const lookPitch = Math.atan2(p.y + 0.4 - m.pos.y - EYE_HEIGHT * m.scale, Math.hypot(dx, dz) + 0.01);
+
     face.setAnger(anger);
     face.setMouthOpen(mawOpen);
     face.update(step, {
-      anger, proximity: prox, speed: animSpeed, time: clock,
+      anger, proximity: prox, speed: animSpeed, time: clock, lookYaw, lookPitch,
       // Deep water only. The shallows are a wade, and a creature doing an
       // overarm stroke through ankle-deep water is a comedy, not a threat.
       swim: m.wet > 0.55 ? 1 : 0,
@@ -838,6 +872,7 @@ export function createMonster(ctx) {
     placeForEntrance(ctx.world);
 
     caught = false;
+    perchTime = 0;
     scraping = false;
     stuckTimer = 0;
     unstickTimer = 0;

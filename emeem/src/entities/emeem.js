@@ -168,9 +168,8 @@ function defineKind(id, raw, look) {
 
     // --- surface ----------------------------------------------------------
     colors: look.colors,
-    tipShade: look.tipShade,
-    roughness: look.roughness,
-    flat: !!look.flat,
+    gloss: num(look.gloss, 0.14),
+    metal: num(look.metal, 0),
     emissiveHex: look.emissiveHex || 0, // 0 => emit in the body tone
     emissiveBase: look.emissiveBase,
     emissiveGain: look.emissiveGain,
@@ -178,7 +177,7 @@ function defineKind(id, raw, look) {
 
     // --- gameplay ---------------------------------------------------------
     /** Prizes come to the pincer; hazards never move toward you. */
-    magnetic: num(raw.points, 1) > 0,
+    magnetic: look.prize !== undefined ? !!look.prize : num(raw.points, 1) > 0,
     /**
      * Vertical grab window, relative to the player's FEET. A collectible hovers
      * hoverY above whatever ground it sits on, so on flat ground the gap is
@@ -186,10 +185,12 @@ function defineKind(id, raw, look) {
      * beside a low kerb grabbable; reaching UP as far as player.height + hoverY
      * lets you snatch one at the apex of a jump (apex = jumpVelocity^2 /
      * 2|gravity| = 1.47m) while still refusing to vacuum the ground from the
-     * roof of a 4m block. It is also why you can JUMP AN AMAAM: an amaam hangs
-     * low, so it leaves the window well before the apex of a hop.
+     * roof of a 4m block.
+     *
+     * A hazard reaches down for nothing: its window is its own height, so that a
+     * well-timed hop really does clear it.
      */
-    pickYMin: -(hoverY + CONFIG.player.radius),
+    pickYMin: num(raw.points, 1) < 0 ? -(hoverY + 0.15) : -(hoverY + CONFIG.player.radius),
     pickYMax: CONFIG.player.height + hoverY,
 
     /** Clearance box tested against world colliders before a spawn is accepted. */
@@ -211,15 +212,11 @@ function defineKind(id, raw, look) {
 }
 
 /**
- * An emeem is a flattened circular base with a small raised tip at its centre.
- * Its numbers are reproduced here EXACTLY as they shipped - this kind is not
- * being redesigned, only joined by two others.
+ * An emeem is a boiled sweet: a smooth lozenge with a pale swirl set into it.
  */
 const EMEEM = defineKind('emeem', KC.emeem || {}, {
   colors: PAL.emeems,
-  tipShade: num(PAL.emeemTipShade, 0.78),
-  roughness: 0.62,
-  emissiveBase: 0.38,
+  emissiveBase: 0.160,
   emissiveGain: 0.72,
   haloBase: 0.42,
   haloGain: 0.36,
@@ -232,12 +229,12 @@ const EMEEM = defineKind('emeem', KC.emeem || {}, {
   tilt: 0.42,
   popTime: 0.24,
   burstTime: 0.38,
-  geo: { segW: 20, segH: 12, squash: 0.30, tipR: 0.30, tipSegW: 14, tipSegH: 10, tipSquash: 1.25, tipLift: 0.72 },
+  geo: { form: 'sweet', segW: 28, segH: 14, squash: 0.62 },
 });
 
 /**
  * A runner is an emeem's little brother: the same family shape at two thirds
- * the size, rounder, hotter, with a taller pip. It is deliberately NOT a new
+ * the size, rounder and hotter. It is deliberately NOT a new
  * silhouette, because it has to read as treasure instantly; what marks it out
  * is that it is pale, that it sparkles, and above all that it MOVES.
  *
@@ -250,10 +247,8 @@ const EMEEM = defineKind('emeem', KC.emeem || {}, {
  */
 const RUNNER = defineKind('runner', KC.runner || {}, {
   colors: PAL.runners,
-  tipShade: 0.86,       // barely darker: a runner reads as one hot bead, not two-tone
-  roughness: 0.44,      // glossier than an emeem so it catches the sun harder
-  emissiveBase: 0.55,
-  emissiveGain: 0.85,
+  emissiveBase: 0.130,
+  emissiveGain: 0.70,
   haloBase: 0.58,
   haloGain: 0.34,
   haloPulse: 0.24,      // the twinkle
@@ -266,43 +261,22 @@ const RUNNER = defineKind('runner', KC.runner || {}, {
   popTime: 0.24,
   burstTime: 0.42,
   moves: true,
-  geo: { segW: 16, segH: 10, squash: 0.38, tipR: 0.34, tipSegW: 12, tipSegH: 8, tipSquash: 1.35, tipLift: 0.78 },
+  geo: { form: 'sweet', segW: 22, segH: 12, squash: 0.80 },
 });
 
 /**
- * An amaam is the full form an emeem is a small bright piece of: a wide
- * shallow DOME, a proud AREOLA, and a small NIPPLE standing off it. Three
- * parts, one merged geometry, one draw call.
+ * An amaam is a GLASS NET FLOAT: a big hand-blown orb of cold bottle glass,
+ * bound in two iron hoops, with something lit moving about inside it.
  *
- * Seating, in millimetres, all measured on the built geometry rather than
- * intended: the dome is 400 across and 232 high; the areola is a 232 disc
- * lifted to 176.32 so its apex stands 13.92 proud, with its rim buried 12.671
- * inside the dome surface, so it grows out of the body instead of resting on
- * it. The two surfaces cross at 226.669, giving a 453.34 dark disc - 32.1% of
- * the plan area against the old flat lid's 29.6%. The nipple is 62 across,
- * stretched 1.55, its base buried 112.13 inside the areola, its apex 323.46.
- *
- * IT MUST STILL READ AS A HAZARD AT FORTY METRES, which is the whole reason it
- * used to be a flat angular ring. The silhouette does not move toward the
- * emeem: projected aspect at 40m is 0.448-0.536 for an emeem, 0.559-0.656 for
- * the old amaam, 0.721-0.776 for this one - further away, not closer. What the
- * old shape bought and this one has to buy back is shape-FAMILY separation,
- * worst during the ~45% of the 9.97s precession when the crown faces away and
- * you see a bare dome. bellyShade is the mitigation for exactly that phase: it
- * darkens the underside so a dome seen edge-on still reads as heavy and wrong.
- * The cold fixed halo, the colder body tones and nearly twice the radius carry
- * the rest.
- *
- * 744 triangles against an emeem's 692 - the biggest thing in the field, and
- * now the most expensive, at about +5% of the main pass with ~9 alive.
+ * IT MUST READ AS A HAZARD AT FORTY METRES. Three things do that and none of
+ * them is colour alone: it is 2.4 times the width of a sweet, it is a full round
+ * ball where every prize is a flat lozenge, and the hoops put a dark cross on it
+ * that turns as it rolls.
  */
 const AMAAM = defineKind('amaam', KC.amaam || {}, {
   colors: PAL.amaams,
-  tipShade: num(PAL.amaamTipShade, 0.62),
-  roughness: 0.88,      // chalky and dead; no highlight to catch the eye warmly
-  flat: true,
   emissiveHex: AMAAM_EMISSIVE,
-  emissiveBase: 0.30,
+  emissiveBase: 0.126,
   emissiveGain: 0.52,
   ring: true,
   /**
@@ -320,6 +294,7 @@ const AMAAM = defineKind('amaam', KC.amaam || {}, {
    * is one flag rather than an archaeology exercise.
    */
   hasHalo: false,
+  gloss: 0.07,
   haloFixed: AMAAM_HALO,
   haloBase: 0.50,
   haloGain: 0.40,
@@ -334,22 +309,7 @@ const AMAAM = defineKind('amaam', KC.amaam || {}, {
   tilt: 0.62,           // lolls much further off vertical than a prize
   popTime: 0.34,        // a slower death than a prize: it deflates, not pops
   burstTime: 0.46,
-  geo: {
-    // DOME: 18 x 12, squashed to 0.58 - a 400mm-radius, 232mm-high cap.
-    segW: 18, segH: 12, squash: 0.58,
-    // AREOLA: a 232mm disc lifted so its apex stands 13.92mm proud of the dome
-    // while its rim stays 12.671mm buried inside it.
-    tipR: 0.58, tipSegW: 18, tipSegH: 6, tipSquash: 0.30, tipLift: 0.76,
-    // NIPPLE: 62mm, stretched, its base buried 112.13mm inside the areola.
-    capR: 0.155, capSegW: 12, capSegH: 8, capSquash: 1.55, capLift: 0.98,
-    capShade: 0.46,
-    // BELLY: a shade ramp in METRES in the squashed geometry's own space. The
-    // band keeps everything from the equator UP at a full 1.0, so the pale rim
-    // the bullseye reads against survives; a wider band painted the equator
-    // 0.76 and put a ring within 0.6% of the areola's own 0.62, which would
-    // have merged the two tones at distance.
-    bellyShade: 0.52, bellySplit: -0.06, bellyFeather: 0.05,
-  },
+  geo: { form: 'float', segW: 32, segH: 20, squash: 0.94, lift: 0.22 },
 });
 
 /**
@@ -372,12 +332,11 @@ const AMAAM = defineKind('amaam', KC.amaam || {}, {
  */
 const GOLDEN = defineKind('golden', KC.golden || {}, {
   colors: PAL.goldens,
-  tipShade: 0.72,
-  roughness: 0.28,      // the only polished thing in the field: it catches light
-  metalness: 0.0,
+  metal: 0.92,
+  gloss: 0.16,
   prize: true,          // worth 0 points and still the thing you want most
-  emissiveBase: 0.62,
-  emissiveGain: 0.85,
+  emissiveBase: 0.120,
+  emissiveGain: 0.70,
   haloBase: 0.60,
   haloGain: 0.40,
   haloPulse: 0.16,
@@ -393,7 +352,7 @@ const GOLDEN = defineKind('golden', KC.golden || {}, {
   tilt: 0.30,
   popTime: 0.26,
   burstTime: 0.42,
-  geo: { segW: 20, segH: 12, squash: 0.34, tipR: 0.32, tipSegW: 14, tipSegH: 10, tipSquash: 1.30, tipLift: 0.74 },
+  geo: { form: 'sweet', segW: 28, segH: 14, squash: 0.62 },
 });
 
 const KIND_LIST = [EMEEM, RUNNER, AMAAM, GOLDEN];
@@ -590,82 +549,80 @@ function getRingTexture() {
 }
 
 /**
- * Bakes a flat greyscale multiplier into a geometry's vertex colours, so parts
- * merged into one buffer can still be shaded differently under one material.
- */
-function paintVertexColor(geo, shade) {
-  const n = geo.attributes.position.count;
-  const arr = new Float32Array(n * 3);
-  arr.fill(shade);
-  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-}
-
-/**
- * Same, but ramped in Y: `shade` below `split - feather`, 1 above
- * `split + feather`, linear between. Both bounds are METRES in the geometry's
- * own already-squashed space, not ratios - which is why they are the only two
- * fields in a `geo` block that are not fractions.
- */
-function paintVertexRamp(geo, shade, split, feather) {
-  const p = geo.attributes.position;
-  const n = p.count;
-  const arr = new Float32Array(n * 3);
-  const lo = split - feather;
-  const inv = 1 / (2 * feather);
-  for (let i = 0; i < n; i++) {
-    let t = (p.getY(i) - lo) * inv;
-    if (t < 0) t = 0; else if (t > 1) t = 1;
-    const sh = shade + (1 - shade) * t;
-    arr[i * 3] = sh; arr[i * 3 + 1] = sh; arr[i * 3 + 2] = sh;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-}
-
-/**
- * A collectible is a flattened base with a raised centrepiece and - if the
- * recipe asks for one - a third, smaller part on top of that.
- *
- * Every part merges into ONE geometry and they are told apart by a baked vertex
- * colour. The material's own colour multiplies through it, so a single material
- * and a single draw call still give a multi-tone object, and every tone of a
- * kind shares one geometry. With ~54 of these live, a second draw call each
- * would not be free.
- *
- * The extra parts are STRICTLY ADDITIVE. `g.capR` and `g.bellyShade` are
- * undefined for the emeem and the runner, so both guards below are dead for
- * them and their merged buffers come out byte-identical to before this existed
- * - same positions, normals, uvs, colours, index and attribute order.
+ * One geometry, one draw call per kind. `aHoop` is 1 on ironwork and 0 on glass
+ * or sugar, so a single material can be both.
  */
 function buildKindGeometry(kind) {
   const g = kind.geo;
-  const baseGeo = new THREE.SphereGeometry(kind.radius, g.segW, g.segH);
-  // Bake the squash into the vertices instead of using mesh.scale, so mesh.scale
-  // stays free for the pickup animation.
-  baseGeo.scale(1, g.squash, 1);
-
-  const tipGeo = new THREE.SphereGeometry(kind.radius * g.tipR, g.tipSegW, g.tipSegH);
-  tipGeo.scale(1, g.tipSquash, 1);
-  // Sunk slightly so the centrepiece grows out of the base rather than
-  // balancing on it.
-  tipGeo.translate(0, kind.radius * g.squash * g.tipLift, 0);
-
-  if (g.bellyShade > 0) paintVertexRamp(baseGeo, g.bellyShade, g.bellySplit, g.bellyFeather);
-  else paintVertexColor(baseGeo, 1);
-  paintVertexColor(tipGeo, kind.tipShade);
-
-  const parts = [baseGeo, tipGeo];
-  if (g.capR > 0) {
-    const capGeo = new THREE.SphereGeometry(kind.radius * g.capR, g.capSegW, g.capSegH);
-    capGeo.scale(1, g.capSquash, 1);
-    capGeo.translate(0, kind.radius * g.squash * g.capLift, 0);
-    paintVertexColor(capGeo, g.capShade);
-    parts.push(capGeo);
+  const mark = (geo, v) => geo.setAttribute('aHoop', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(v), 1));
+  // Squash the vertices, not the mesh: mesh.scale belongs to the pickup animation.
+  const body = new THREE.SphereGeometry(kind.radius, g.segW, g.segH);
+  body.scale(1, g.squash, 1);
+  mark(body, 0);
+  const parts = [];
+  if (g.form === 'float') {
+    for (let i = 0; i < 2; i++) {
+      const hoop = new THREE.TorusGeometry(kind.radius * 1.004, kind.radius * 0.045, 6, 36);
+      hoop.rotateY(i * Math.PI / 2);
+      hoop.scale(1, g.squash, 1);
+      mark(hoop, 1);
+      parts.push(hoop);
+    }
   }
-
+  parts.push(body);        // after the ironwork: the far hoops show through the glass
   const merged = mergeGeometries(parts, false);
-  for (let i = 0; i < parts.length; i++) parts[i].dispose();
+  for (const p of parts) p.dispose();
+  if (g.lift) merged.translate(0, g.lift, 0);      // hangs as low as before, without sitting in the ground
   merged.computeBoundingSphere();
   return merged;
+}
+
+/**
+ * What is INSIDE it. The pattern is looked up a little way along the refracted
+ * line of sight instead of at the surface, so it shifts as the thing turns, the
+ * way the swirl in a real sweet or marble does.
+ */
+function glaze(m, kind) {
+  const float = kind.geo.form === 'float';
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aHoop; varying float vHoop; varying vec3 vObj; varying vec3 vEye;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vHoop = aHoop;
+        vObj = ( position - vec3( 0.0, ${(kind.geo.lift || 0).toFixed(3)}, 0.0 ) ) / ${kind.radius.toFixed(3)};
+        vEye = ( inverse( modelMatrix ) * vec4( cameraPosition, 1.0 ) ).xyz / ${kind.radius.toFixed(3)} - vObj;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vHoop; varying vec3 vObj; varying vec3 vEye;')
+      .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+        vec3 inN = normalize( vObj );
+        vec3 inD = refract( - normalize( vEye ), inN, 0.68 );
+        vec3 inP = vObj + inD * ${float ? '0.75' : '0.30'};
+        float inR = length( inP.xz );
+        float inA = atan( inP.z, inP.x );
+        ${float ? /* glsl */`
+        // Bubbles and drawn-out streaks, the way old glass sets.
+        float streak = sin( inP.x * 5.0 + sin( inP.y * 4.0 + inP.z * 3.0 ) * 1.6 ) * 0.5 + 0.5;
+        float core = exp( - dot( inP, inP ) * 2.4 );
+        float edge = 1.0 - abs( dot( inN, normalize( vEye ) ) );
+        diffuseColor.rgb *= mix( 0.16 + 0.42 * streak * streak, 0.75, edge * edge );
+        // Clear through the middle, thick and green round the rim.
+        diffuseColor.a = mix( 0.42 + 0.40 * edge + 0.10 * streak, 1.0, vHoop );
+        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.055, 0.045, 0.040 ), vHoop );
+        float inside = ( 0.30 + 0.70 * streak ) * core * ( 1.0 - vHoop );` : /* glsl */`
+        float arm = sin( inA * 5.0 + inR * 5.5 );
+        float band = smoothstep( -0.10, 0.35, arm ) * smoothstep( 0.06, 0.22, inR );
+        ${kind.metal > 0 ? '// Gold leaf: the swirl is chased into the metal, not dyed into sugar.\n        diffuseColor.rgb *= 1.0 - 0.38 * band;' : 'diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb, vec3( 1.0, 0.94, 0.86 ), 0.72 ), band );'}
+        float inside = 0.0;`}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor' + (float || !kind.metal ? '' : ' + 0.22 * band') + ', 0.62, vHoop );')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix( metalnessFactor, 0.85, vHoop );')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= ( 1.0 - vHoop ) * ( 1.0 + inside * 5.0 );')
+      .replace('#include <opaque_fragment>', /* glsl */`
+        float rimG = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.6 ) * ( 1.0 - vHoop );
+        outgoingLight += diffuseColor.rgb * rimG * 0.55;
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => `glaze-${kind.id}`;
+  return m;
 }
 
 /**
@@ -694,19 +651,24 @@ export function createEmeems(ctx) {
   for (let i = 0; i < KIND_LIST.length; i++) {
     const k = KIND_LIST[i];
     /**
-     * Soft and matte rather than candy-glossy. A little emissive is kept purely
-     * for findability: at high dread the fog far plane closes to ~51m and a
-     * fully matte object at that range is indistinguishable from the ground.
+     * Glazed, like a boiled sweet or a piece of sea glass: a tight highlight,
+     * the sky in its surface, and colour that seems to come from inside at the
+     * edges. A little plain glow stays underneath, purely for findability - at
+     * high dread, or at night, a thing you cannot see is a thing you cannot
+     * choose to take.
      */
-    const disc = k.colors.map((hex) => new THREE.MeshStandardMaterial({
-      color: hex,
-      vertexColors: true,
-      roughness: k.roughness,
-      metalness: 0.0,
-      emissive: k.emissiveHex || hex,
-      emissiveIntensity: k.emissiveBase,
-      flatShading: k.flat,
-    }));
+    const disc = k.colors.map((hex) => {
+      const m = new THREE.MeshStandardMaterial({
+        color: hex,
+        roughness: k.gloss,
+        metalness: k.metal,
+        emissive: k.emissiveHex || hex,
+        emissiveIntensity: k.emissiveBase,
+        envMapIntensity: k.geo.form === 'float' ? 2.2 : 1.5,
+        transparent: k.geo.form === 'float',
+      });
+      return glaze(m, k);
+    });
 
     /**
      * The halo deliberately has `fog: false`. The disc itself is fogged - it is
@@ -1136,7 +1098,10 @@ export function createEmeems(ctx) {
    * needsUpdate, no shader recompile - but they still only run when dread has
    * actually moved.
    */
-  function applyDread(d) {
+  function applyDread(dread) {
+    // The dark makes things harder to find for the same reason anger does.
+    const look = ctx.engine && ctx.engine.look;
+    const d = Math.min(1, dread + (look ? look.night * 0.45 : 0));
     if (Math.abs(d - lastDread) < 0.01) return;
     lastDread = d;
     for (let i = 0; i < KIND_LIST.length; i++) {
@@ -1632,5 +1597,9 @@ export function createEmeems(ctx) {
   // ctx.scene is live at construction (the renderer is built first).
   if (ctx.scene) ctx.scene.add(group);
 
-  return { group, update, reset };
+  return {
+    group, update, reset,
+    /** Diagnostics for the suites: the rules each kind is played by. */
+    kinds: () => ({ emeem: EMEEM, golden: GOLDEN, amaam: AMAAM, runner: RUNNER }),
+  };
 }

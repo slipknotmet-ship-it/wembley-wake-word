@@ -33,7 +33,7 @@ async function boot(device) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon|404/i.test(m.text())) errors.push(m.text()); });
   await page.goto(URL, { waitUntil: 'load', timeout: 45000 });
-  await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 30000 });
+  await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 });
   // Pin the Protector's entrance side. It is a coin flip in the real game, and
   // the scripted bot below walks a FIXED path - so whether that path runs
   // toward the creature or away from it decides the result. Unpinned, the same
@@ -45,7 +45,7 @@ async function boot(device) {
 async function play(page) {
   const btn = page.locator('button', { hasText: /play/i }).first();
   if (await btn.count()) await btn.click({ timeout: 5000 }).catch(() => {});
-  await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 10000 });
+  await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
 }
 
 /**

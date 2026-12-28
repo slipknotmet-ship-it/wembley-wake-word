@@ -51,10 +51,10 @@ for (const device of DEVICES) {
     if (m.type() === 'error' && !/favicon|404|WebGL|SwiftShader|fallback|deprecated/i.test(m.text())) errors.push(m.text());
   });
   await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
-  await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 40000 });
+  await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 });
   const play = page.locator('button', { hasText: /play/i }).first();
   if (await play.count()) await play.click({ timeout: 5000 }).catch(() => {});
-  await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 20000 });
+  await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
 
   for (const score of TIER_SCORES) {
     // Force the tier, then let the SIMULATION advance - not the wall clock, which
@@ -172,7 +172,10 @@ for (const device of DEVICES) {
     ok(`${tag}: perches valid`, r.perchBad === 0, `${r.perchBad} bad`);
     ok(`${tag}: monster moving`, r.monsterSpeed > 0, `${r.monsterSpeed}`);
     ok(`${tag}: draw calls in budget`, r.calls > 0 && r.calls < 320, `${r.calls}`);
-    ok(`${tag}: triangles in budget`, r.tris > 0 && r.tris < 200000, `${r.tris}`);
+    // Same ceiling as smoke.mjs. It was 200,000 when the world was drawn from
+    // primitives; scanned rocks and real trees cost more, and draw calls - which
+    // are what a phone actually runs out of - went down to pay for it.
+    ok(`${tag}: triangles in budget`, r.tris > 0 && r.tris < 400000, `${r.tris}`);
     ok(`${tag}: all controls on screen`, r.offscreen === 0, `${r.offscreen} off screen`);
     ok(`${tag}: obstacle density rises with the tier`, r.colliders > 0, `${r.colliders}`);
   }

@@ -8,7 +8,7 @@
  * Pass --artifact to emit the artifact-hosting variant, which omits the
  * <!doctype>/<html>/<head>/<body> wrapper because the host supplies it.
  */
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const DIST = 'dist';
@@ -21,7 +21,13 @@ const outFlag = process.argv.indexOf('--out');
 const out = (outFlag >= 0 && process.argv[outFlag + 1]) || (artifactMode ? 'dist/emeem-artifact.html' : 'dist/emeem-standalone.html');
 
 let html = readFileSync(join(DIST, 'index.html'), 'utf8');
-const assets = readdirSync(join(DIST, 'assets'));
+const assets = readdirSync(join(DIST, 'assets')).filter((f) => /\.(js|css)$/.test(f));
+if (existsSync(join(DIST, 'assets', 'sky'))) {
+  // Twelve megabytes of photographs do not belong in one HTML file, and without
+  // them the page would load to an error card. Say so instead of making one.
+  console.error('The game now loads its pictures from dist/assets, so it cannot be a single file. Serve the dist folder instead.');
+  process.exit(1);
+}
 
 // Inline every emitted <script type="module" src> and <link rel=stylesheet>.
 for (const file of assets) {

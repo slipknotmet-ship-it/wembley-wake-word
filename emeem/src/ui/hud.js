@@ -333,8 +333,12 @@ const CSS = `
   filter:drop-shadow(0 1px 3px rgba(0,0,0,.6));
 }
 .emhud-portdist{
+  /* On the portrait's lower edge rather than under it: straight down is where
+     the needle points when he is behind you, which is most of the time. */
+  position:relative; margin-top:-28px; padding:3px 7px; border-radius:9px;
+  background:rgba(14,6,16,.62);
   font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
-  letter-spacing:.06em; color:#fff; opacity:.78;
+  letter-spacing:.06em; color:#fff;
   text-shadow:0 1px 3px rgba(0,0,0,.7); font-variant-numeric:tabular-nums;
 }
 @media (max-height:400px){
@@ -349,7 +353,6 @@ const CSS = `
   text-shadow:0 2px 6px rgba(0,0,0,.65); pointer-events:none;
   font-variant-numeric:tabular-nums;
 }
-.emhud-score{ position:relative; }
 
 .emhud-scores{
   display:flex; align-items:flex-end; justify-content:center;
@@ -545,7 +548,13 @@ export function createHUD(uiRootEl, ctx) {
     s.style.color = hexCss(candy[i % candy.length]);
   }
   el('p', 'emhud-hook', startCard, 'Catch the emeems. Do not let him catch you.');
-  el('p', 'emhud-hint', startCard, 'Pad to run · tap JUMP to hop · run into an emeem to pinch it');
+  let desktop = false;
+  try { desktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches; } catch { /* old browser */ }
+  el('p', 'emhud-hint', startCard, desktop
+    ? 'Arrow keys or WASD to run · Space to hop · run into an emeem to pinch it'
+    : 'Pad to run · tap JUMP to hop · run into an emeem to pinch it');
+  /** With a keyboard, Enter and Space should press the button you are looking at. */
+  const offer = (btn) => { if (desktop) btn.focus({ preventScroll: true }); };
   const startBest = el('p', 'emhud-startbest', startCard, '');
   const playBtn = el('button', 'emhud-btn', startCard, 'Play');
   playBtn.type = 'button';
@@ -693,24 +702,26 @@ export function createHUD(uiRootEl, ctx) {
     const best = stateRef ? (stateRef.best | 0) : 0;
     startBest.textContent = best > 0 ? 'Best ' + best : '';
     startOv.classList.remove('emhud-off');
+    offer(playBtn);
   }
 
   /**
    * @param {number} score
    * @param {number} best
+   * @param {boolean} [record] whether this run beat the old best
    * @param {number} [delaySec] seconds to hold the card back. The death camera
    *   needs the screen to itself, and a scrim over that shot is the same as not
    *   having taken it. Checked from update() rather than on a setTimeout, so it
    *   cannot fire into the middle of the next run.
    */
-  function showGameOver(score, best, delaySec) {
+  function showGameOver(score, best, delaySec, record) {
     const s = Number.isFinite(score) ? score | 0 : 0;
     const b = Number.isFinite(best) ? best | 0 : 0;
     runVal.textContent = String(s);
     bestVal.textContent = String(b);
-    // main.js folds the run into `best` before calling us, so a record run
-    // arrives as score === best. Only celebrate a run that actually scored.
-    newBest.hidden = !(s > 0 && s >= b);
+    // `best` already has this run in it, so main.js says whether it was beaten
+    // or only equalled.
+    newBest.hidden = !(s > 0 && record);
     // Dying inside 2.2s of a tier-up is common (the tier-up is what speeds him
     // up); without this the banner ghosts through the card's scrim.
     bannerT = 0;
@@ -721,6 +732,7 @@ export function createHUD(uiRootEl, ctx) {
     } else {
       overAt = 0;
       overOv.classList.remove('emhud-off');
+      offer(againBtn);
     }
   }
 
@@ -766,7 +778,7 @@ export function createHUD(uiRootEl, ctx) {
     // live run.
     if (overAt > 0 && now() >= overAt) {
       overAt = 0;
-      if (!s || s.phase !== 'playing') overOv.classList.remove('emhud-off');
+      if (!s || s.phase !== 'playing') { overOv.classList.remove('emhud-off'); offer(againBtn); }
     }
     if (!s) return;
     const step = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0;

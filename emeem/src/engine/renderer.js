@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { state as globalState } from '../core/state.js';
-import { biomeMix, BIOME_COUNT } from '../world/biome.js';
+import { SKY, createSkyDome, buildEnvironments } from './atmosphere.js';
+import { createLook } from './look.js';
+import { createPost } from './post.js';
+import { TIERS, wantsPost } from './quality.js';
 
 /**
  * engine/renderer.js
@@ -29,25 +32,26 @@ const _shakeOffset = new THREE.Vector3();
 const _sunOffset = new THREE.Vector3();
 const _sunAnchor = new THREE.Vector3();
 
-/** Direction from the shadow-casting anchor back to the sun, in world space. */
 /**
  * Sun direction. It sits BEHIND and above the camera, not in front of it.
  *
- * At (14, 30, -18) the sun was past the scene on -Z while the fixed camera
- * looks down -Z from +Z, so every surface turned toward the player was
- * backlit and read as a black silhouette. Moving it to +Z lights the faces
- * you actually see; the off-axis x keeps enough raking shadow for the boxes
- * to have form rather than looking flat.
+ * With the sun past the scene on -Z every surface turned toward the player was
+ * backlit and read as a black silhouette. Behind the lens it lights the faces
+ * you actually see, and the off-axis x keeps enough raking shadow for things
+ * to have form.
+ *
+ * It is the SAME direction in every biome and at every hour. Only its colour
+ * and strength change. A sun that swung between biomes would drag every shadow
+ * on screen across the ground while you walked.
  */
-const SUN_DIR = new THREE.Vector3(-16, 30, 22).normalize();
-/** How far up the sun sits. Must stay well inside the shadow camera's far plane. */
-const SUN_DISTANCE = 42;
-/** Half-width of the sun's orthographic shadow box: a ~40 unit cube of coverage. */
-const SHADOW_EXTENT = 20;
-
-/** Base light intensities at dread 0; both are dimmed as dread rises. */
-const SUN_INTENSITY = 2.7;
-const HEMI_INTENSITY = 1.15;
+const SUN_DIR = new THREE.Vector3(-0.56, 0.68, 0.47).normalize();
+/** Two axes across the sun's beam, for snapping the shadow map to its texels. */
+const SUN_RIGHT = new THREE.Vector3(0, 1, 0).cross(SUN_DIR).normalize();
+const SUN_UP = new THREE.Vector3().copy(SUN_DIR).cross(SUN_RIGHT).normalize();
+/** How far up the sun sits. Trees are 20m tall, so the box has to be deep. */
+const SUN_DISTANCE = 60;
+/** Half-width of the sun's orthographic shadow box. */
+const SHADOW_EXTENT = 24;
 
 /** Height above the player's origin that the camera aims at (chest of the hand). */
 const LOOK_HEIGHT = 0.8;
@@ -92,13 +96,17 @@ function noise(t, seed) {
          Math.sin(t * (0.37 + seed * 0.17) + seed * 5.113);
 }
 
-export function createRenderer(canvasEl) {
-  const P = CONFIG.palette;
+/**
+ * @param {HTMLCanvasElement} canvasEl
+ * @param {{level:number}} [quality]  starting quality tier, see quality.js
+ */
+export function createRenderer(canvasEl, quality) {
+  let tier = TIERS[(quality && quality.level) ?? 2];
 
   // ------------------------------------------------------------- renderer
   const renderer = new THREE.WebGLRenderer({
     canvas: canvasEl || undefined,
-    antialias: true,
+    antialias: tier.msaa,
     powerPreference: 'high-performance',
     alpha: false,
     stencil: false,
@@ -112,24 +120,27 @@ export function createRenderer(canvasEl) {
 
   if (CONFIG.render.shadows) {
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
   } else {
     renderer.shadowMap.enabled = false;
   }
 
   // ---------------------------------------------------------------- scene
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(P.skyCalm);
-  scene.fog = new THREE.Fog(P.fogCalm, CONFIG.world.fogNear, CONFIG.world.fogFar);
+  // Only ever seen for the instant before the photographs arrive. After that
+  // the sky dome covers it; it is kept as the plain-colour version of the haze
+  // for anything that needs one.
+  scene.background = new THREE.Color(0x9fb0bb);
+  scene.fog = new THREE.Fog(0x9fb0bb, CONFIG.world.fogNear, CONFIG.world.fogFar);
 
   // --------------------------------------------------------------- lights
-  // Hemisphere light does all the ambient bounce work (sky above, grass below)
-  // for the cost of a single uniform - far cheaper than an extra directional.
-  const hemi = new THREE.HemisphereLight(P.skyCalm, P.groundCalm, HEMI_INTENSITY);
-  hemi.position.set(0, 50, 0);
-  scene.add(hemi);
+  // The ambient light is MEASURED: nine numbers per sky, taken from the same
+  // photograph you are looking at, so a rock's shaded side is the colour that
+  // sky would really make it.
+  const ambient = new THREE.LightProbe();
+  scene.add(ambient);
 
-  const sun = new THREE.DirectionalLight(P.sunCalm, SUN_INTENSITY);
+  const sun = new THREE.DirectionalLight(0xffffff, 3);
   sun.position.copy(SUN_DIR).multiplyScalar(SUN_DISTANCE);
   sun.castShadow = !!CONFIG.render.shadows;
 
@@ -142,21 +153,11 @@ export function createRenderer(canvasEl) {
   sc.far = SUN_DISTANCE * 2.2;
   sc.updateProjectionMatrix();
 
-  // Shadow map resolution, sanitised once. A zero/garbage value here would
-  // divide by zero in the anchor quantisation below and put NaN into the sun's
-  // position, which silently blacks out every shadow in the game.
-  const shadowMapSize = (Number.isFinite(CONFIG.render.shadowMapSize) && CONFIG.render.shadowMapSize > 0)
-    ? CONFIG.render.shadowMapSize
-    : 1024;
-  /** World-space grid the shadow anchor is snapped to (8 shadow texels). */
-  const SHADOW_GRID = ((SHADOW_EXTENT * 2) / shadowMapSize) * 8;
-
+  let shadowMapSize = tier.shadow;
   sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
-  // Peter-panning vs acne: a small negative bias plus a normalBias handles the
-  // steep sun angle on big obstacle boxes without detaching contact shadows.
-  sun.shadow.bias = -0.0006;
-  sun.shadow.normalBias = 0.035;
-  sun.shadow.radius = 1.5;
+  sun.shadow.bias = -0.0008;
+  sun.shadow.normalBias = 0.05;
+  sun.shadow.radius = 2.2;
 
   scene.add(sun);
   // The target must live in the graph for its matrixWorld to be refreshed.
@@ -195,6 +196,11 @@ export function createRenderer(canvasEl) {
   const DEATH_LERP = 3.2;      // deliberate, not a snap
   /** Rig-local height of the face, so the aim tracks the creature's growth. */
   const FACE_Y = 2.75;
+  /** ...and the top of its head. */
+  const CROWN_Y = 3.55;
+  /** Ways round to try, in order, when a wall is where the kill camera wants to be. */
+  const DEATH_SWINGS = [0, 0.6, -0.6, 1.05, -1.05, 1.5, -1.5];
+  let deathSwing = null;
   let deathCam = false;
   const _kill = new THREE.Vector3();
 
@@ -221,141 +227,58 @@ export function createRenderer(canvasEl) {
   // Own clock: state.time freezes while dead/menu but shake and dread must
   // keep animating (the death shake happens *after* phase flips to 'dead').
   let elapsed = 0;
-  let lastDread = -1; // forces the first setDread() to actually write
-  let lastAtmoX = 1e9;  // ditto for the position the atmosphere was sampled at
-  let lastAtmoZ = 1e9;
 
-  // -------------------------------------------------- cached dread colours
-  // Endpoints are built once; every frame lerps *into* the live Color objects
-  // that the scene already owns, so no Color is ever allocated at runtime.
-  const skyCalmC = new THREE.Color(P.skyCalm);
-  const skyDreadC = new THREE.Color(P.skyDread);
-  const fogCalmC = new THREE.Color(P.fogCalm);
-  const fogDreadC = new THREE.Color(P.fogDread);
-  const sunCalmC = new THREE.Color(P.sunCalm);
-  const sunDreadC = new THREE.Color(P.sunDread);
-  const groundCalmC = new THREE.Color(P.groundCalm);
-  const groundDreadC = new THREE.Color(P.groundDread);
+  // ----------------------------------------------------------- atmosphere
+  /** Set once the photographs are in. Until then there is only a flat colour. */
+  let look = null;
+  let dome = null;
+  let envs = null;
+  let skies = null;
+  let envName = '';
 
-  /**
-   * THE ATMOSPHERE FOLLOWS THE BIOME.
-   *
-   * The eight endpoints above are the forest's. Every biome carries its own
-   * set, and the eight live objects are rebuilt each frame from the blend at
-   * the player's position rather than being constants - so a boundary is a
-   * cross-fade of the whole sky, not a switch.
-   *
-   * WHY THE SKY IS SAMPLED SLIGHTLY AHEAD OF THE GROUND. The sky is what you
-   * are walking into, and letting it turn a beat before the ground does makes
-   * a boundary feel anticipated rather than announced.
-   *
-   * ONLY SLIGHTLY, THOUGH. The first cut was 48m, chosen against the 112m fog
-   * on the reasoning that most of the visible sky is far away. At a 64m band
-   * that is three quarters of a biome: measured at the city's centre, the sky
-   * was sampling the FOREST band beyond it and came back bluer than the
-   * forest's own. 12m is a quarter of the blend - about 1.7 seconds at walking
-   * speed - and every band centre still samples its own biome with margin.
-   */
-  const SKY_LOOKAHEAD = 12;
-  const BP = (P.biomes && P.biomes.length === BIOME_COUNT) ? P.biomes : null;
-  const _bmix = { a: 0, b: 0, w: 0 };
-  const _mixTmp = new THREE.Color();
-
-  /**
-   * Fills `out` with key `k` of the biome blend at (x, z), which is two hex
-   * lookups and a lerp. Falls back to the forest constant if no per-biome
-   * palette is configured, so a stripped config still renders a forest rather
-   * than a black world.
-   * @param {THREE.Color} out
-   * @param {string} k  palette key, e.g. 'skyCalm'
-   * @param {THREE.Color} dflt
-   */
-  function biomeColor(out, k, dflt, x, z) {
-    if (!BP) return out.copy(dflt);
-    biomeMix(x, z, _bmix);
-    out.setHex(BP[_bmix.a][k]);
-    // lerp() with an undefined alpha yields NaN channels and a black scene, so
-    // _bmix.w is guarded rather than trusted - biomeMix always writes it, but
-    // this is the one place a NaN would be invisible until the whole sky went.
-    const w = Number.isFinite(_bmix.w) ? _bmix.w : 0;
-    return w > 0 ? out.lerp(_mixTmp.setHex(BP[_bmix.b][k]), w) : out;
-  }
-
-  /** Rebuilds all eight endpoints for a position. */
-  function biomeEndpoints(x, z) {
-    const sz = z - SKY_LOOKAHEAD;   // travel is toward -Z, so ahead is smaller z
-    biomeColor(skyCalmC, 'skyCalm', skyCalmC, x, sz);
-    biomeColor(skyDreadC, 'skyDread', skyDreadC, x, sz);
-    biomeColor(fogCalmC, 'fogCalm', fogCalmC, x, sz);
-    biomeColor(fogDreadC, 'fogDread', fogDreadC, x, sz);
-    biomeColor(sunCalmC, 'sunCalm', sunCalmC, x, sz);
-    biomeColor(sunDreadC, 'sunDread', sunDreadC, x, sz);
-    // The hemisphere's ground half is bounce off the floor you are standing on,
-    // so it takes the position you are standing at, not the one ahead.
-    biomeColor(groundCalmC, 'groundCalm', groundCalmC, x, z);
-    biomeColor(groundDreadC, 'groundDread', groundDreadC, x, z);
+  function setSky(assets) {
+    skies = assets.skies;
+    look = createLook(skies);
+    dome = createSkyDome(assets.skyInfo);
+    scene.add(dome.mesh);
+    envs = buildEnvironments(renderer, skies);
+    // Never leave a sampler empty: three binds a 1x1 black texture for null.
+    SKY.skyPA.value = SKY.skyPB.value = skies.forest.pano;
+    setDread(0, globalState.player.pos.x, globalState.player.pos.z);
   }
 
   /**
-   * Paints the whole atmosphere for a given dread value.
-   * Sky, fog colour, sun colour/intensity and fog distances all move together:
-   * at dread 1 the sky is near-black, the sun is a blood-orange ember and the
-   * fog has closed to roughly a third of its calm range, so the monster comes
-   * out of nowhere.
-   */
-  /**
-   * @param {number} t     dread, 0..1
-   * @param {number} [x]   world position the atmosphere is sampled at
-   * @param {number} [z]
+   * Paints the whole atmosphere for a dread value at a place. Everything comes
+   * out of look.js in one piece, so sky, fog and light always agree.
    */
   function setDread(t, x, z) {
-    const d = clamp01(t);
-    const px = Number.isFinite(x) ? x : lastAtmoX;
-    const pz = Number.isFinite(z) ? z : lastAtmoZ;
-    // The early-out has to watch the POSITION as well as the dread now: a
-    // player walking a boundary at a constant tier moves the sky without
-    // moving `d` at all, and the old test would have frozen it.
-    if (Math.abs(d - lastDread) < 0.0005
-      && Math.abs(px - lastAtmoX) < 0.5 && Math.abs(pz - lastAtmoZ) < 0.5) return;
-    lastDread = d;
-    lastAtmoX = px;
-    lastAtmoZ = pz;
-    biomeEndpoints(px, pz);
+    if (!look) return;
+    const L = look.resolve(clamp01(t), Number.isFinite(x) ? x : 0, Number.isFinite(z) ? z : 0, globalState.env);
+    const A = skies[L.skyA];
+    const B = skies[L.skyB];
+    SKY.skyPA.value = A.pano;
+    SKY.skyPB.value = B.pano;
+    dome.uniforms.skyFA.value = A.front;
+    dome.uniforms.skyFB.value = B.front;
+    dome.uniforms.uNight.value = L.night;
+    dome.uniforms.uTime.value = elapsed;
 
-    if (scene.background && scene.background.isColor) {
-      // The sky is lerped on a curve, not linearly. Ground and obstacles carry
-      // their own dread tint AND lose light to the dimming sun, so they darken
-      // roughly quadratically while a linear sky stays stubbornly blue - at
-      // mid-dread the world had gone blood-red under a cheerful afternoon.
-      scene.background.copy(skyCalmC).lerp(skyDreadC, Math.pow(d, 0.68));
-    }
-    if (scene.fog) {
-      scene.fog.color.copy(fogCalmC).lerp(fogDreadC, d);
-      // Squeeze the fog band as dread rises: the far plane closes faster than
-      // the near one, so visibility collapses rather than just greying out.
-      // Visibility floor. At 0.34 the far plane closed to ~51m, and at the top
-      // tiers the monster moves at 9.2 m/s through a world that is 22 obstacles
-      // per chunk thick - about five seconds of warning, most of it spent
-      // unable to see what you are about to run into. Atmospheric, unplayable.
-      // 0.68, not the 0.50 this carried while fogFar was 150. The multiplier is
-      // calibrated against an ABSOLUTE visibility floor, not a ratio: 150*0.50
-      // gave 75m at dread 1, and 112*0.50 would give 56m - a whisker above the
-      // ~51m measured unplayable above. 112*0.68 = 76.2m restores it.
-      // Re-derive this if fogFar moves again.
-      scene.fog.near = lerp(CONFIG.world.fogNear, CONFIG.world.fogNear * 0.42, d);
-      scene.fog.far = lerp(CONFIG.world.fogFar, CONFIG.world.fogFar * 0.68, d);
-    }
+    scene.fog.near = L.near;
+    scene.fog.far = L.far;
+    scene.fog.color.copy(L.haze);
+    scene.background.copy(L.haze);
 
-    sun.color.copy(sunCalmC).lerp(sunDreadC, d);
-    sun.intensity = SUN_INTENSITY * lerp(1, 0.42, d);
+    sun.color.copy(L.sun);
+    sun.intensity = L.sunI;
+    for (let i = 0; i < 9; i++) ambient.sh.coefficients[i].copy(L.sh[i]);
 
-    hemi.color.copy(skyCalmC).lerp(skyDreadC, d);
-    hemi.groundColor.copy(groundCalmC).lerp(groundDreadC, d);
-    hemi.intensity = HEMI_INTENSITY * lerp(1, 0.5, d);
-
-    // Slightly hotter exposure at full dread keeps the red rim readable once
-    // the ambient has been pulled out from under everything.
-    renderer.toneMappingExposure = lerp(1.05, 1.18, d);
+    // Reflections cannot be blended between two maps, so they switch at the
+    // middle of a boundary and dip on the way through to hide it.
+    const name = L.w > 0.5 ? L.skyB : L.skyA;
+    if (name !== envName) { envName = name; scene.environment = envs[name]; }
+    scene.environmentIntensity = L.envI * (1 - 0.55 * (1 - Math.abs(L.w * 2 - 1)) * (L.w > 0 ? 1 : 0));
+    // Slightly hotter at full dread, so there is still something to see by.
+    renderer.toneMappingExposure = lerp(1.05, 1.22, clamp01(t));
   }
 
   // ------------------------------------------------------------- helpers
@@ -382,25 +305,36 @@ export function createRenderer(canvasEl) {
    */
   function followShadowCamera(playerPos) {
     if (!sun.castShadow) return;
-
-    // Quantise the anchor to a coarse world grid (SHADOW_GRID, computed once
-    // from the sanitised map size). The shadow texel footprint at this ortho
-    // size is ~40/mapSize metres; snapping the anchor stops the depth map
-    // sliding under static geometry, which otherwise crawls along every edge as
-    // the camera glides. The grid is world-aligned rather than light-aligned, so
-    // it is an approximation - but it removes most of the visible shimmer for
-    // one multiply per axis.
-    const ax = Math.round(playerPos.x / SHADOW_GRID) * SHADOW_GRID;
-    const az = Math.round(playerPos.z / SHADOW_GRID) * SHADOW_GRID;
-
-    // Bias the box a little ahead of the player (toward -Z, the running
-    // direction) so obstacles you are about to reach are already shadowed.
-    _sunAnchor.set(ax, 0, az - 4);
+    // Slide the box only in whole texels ACROSS the beam. Anything finer makes
+    // every shadow edge crawl as the camera glides.
+    const texel = (SHADOW_EXTENT * 2) / shadowMapSize;
+    // Biased ahead (toward -Z): what you are about to reach needs its shadow,
+    // what is behind the camera does not.
+    _sunAnchor.set(playerPos.x, 0, playerPos.z - 11);
+    const r = _sunAnchor.dot(SUN_RIGHT);
+    const u = _sunAnchor.dot(SUN_UP);
+    _sunAnchor.addScaledVector(SUN_RIGHT, Math.round(r / texel) * texel - r);
+    _sunAnchor.addScaledVector(SUN_UP, Math.round(u / texel) * texel - u);
     _sunOffset.copy(SUN_DIR).multiplyScalar(SUN_DISTANCE);
+    // In the gorge the camera looks back the way you came, so the sun comes round
+    // behind it: a waterfall lit from in front is a grey sheet.
+    if (look && look.out.gorge) _sunOffset.z = -_sunOffset.z;
 
     sun.target.position.copy(_sunAnchor);
     sun.position.copy(_sunAnchor).add(_sunOffset);
     sun.target.updateMatrixWorld();
+  }
+
+  /** Changes quality while running. Antialiasing is fixed when the context is made. */
+  function setTier(level) {
+    tier = TIERS[level] || tier;
+    if (tier.shadow !== shadowMapSize) {
+      shadowMapSize = tier.shadow;
+      sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    }
+    lastDpr = -1;
+    resize();
   }
 
   // -------------------------------------------------------------- resize
@@ -426,6 +360,7 @@ export function createRenderer(canvasEl) {
         ? window.devicePixelRatio
         : 1,
       CONFIG.render.maxPixelRatio,
+      tier.dpr,
     );
 
     if (w === lastW && h === lastH && dpr === lastDpr) return;
@@ -465,6 +400,21 @@ export function createRenderer(canvasEl) {
   }
 
   // -------------------------------------------------------------- update
+  const _cMin = new THREE.Vector3();
+  const _cMax = new THREE.Vector3();
+  const _cHits = [];
+  /** Nothing taller than a boulder along the ground from `p`, out to `dist`. */
+  function clearLine(world, p, dx, dz, dist) {
+    for (let d = 1.2; d <= dist + 0.4; d += 0.7) {
+      const x = p.x + dx * d;
+      const z = p.z + dz * d;
+      _cMin.set(x - 0.45, p.y + 1.6, z - 0.45);
+      _cMax.set(x + 0.45, p.y + 2.8, z + 0.45);
+      if (world.queryAABB(_cMin, _cMax, _cHits).length) return false;
+    }
+    return true;
+  }
+
   function update(dt, ctx) {
     const S = (ctx && ctx.state) || globalState;
     const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, CONFIG.render.maxDelta) : 0;
@@ -527,15 +477,35 @@ export function createRenderer(canvasEl) {
       // small instead of throwing the camera at a random azimuth.
       else { ux = 0; uz = 1; }
 
-      // Behind the hand, looking back down the line the creature came in on.
-      _desiredPos.set(pp.x - ux * DEATH_DIST, pp.y + DEATH_HEIGHT, pp.z - uz * DEATH_DIST);
-
-      // Aim halfway between the top of the hand and the creature's face, so
-      // both are in frame however big it has grown - at 2.1x the face is 5.8m
-      // up and a shot centred on it would leave the hand off the bottom.
+      // Far enough back that the hand and the crown of its head are both in the
+      // picture however big it has grown, and aimed at the middle of the two.
       const scl = (S.monster.scale) || 1;
-      const faceY = mp.y + FACE_Y * scl;
-      _kill.set((pp.x + mp.x) * 0.5, (pp.y + 0.5 + faceY) * 0.5, (pp.z + mp.z) * 0.5);
+      const crown = mp.y + CROWN_Y * scl - pp.y - DEATH_HEIGHT;
+      const room = CONFIG.camera.fov * (Math.PI / 180) * 0.84;
+      let dist = DEATH_DIST;
+      let up = 0;
+      let down = 0;
+      for (; dist < 13; dist += 0.5) {
+        up = Math.atan2(crown, dist + len * 0.8);
+        down = Math.atan2(DEATH_HEIGHT, dist - 0.7);
+        if (up + down < room) break;
+      }
+
+      // Behind the hand, looking back down the line the creature came in on -
+      // or swung round to one side, if there is a building there. Chosen once:
+      // a camera that changed its mind would be worse than the wall.
+      if (deathSwing === null) {
+        const world = ctx && ctx.world;
+        deathSwing = 0;
+        for (const a of DEATH_SWINGS) {
+          if (!world || clearLine(world, pp, -(ux * Math.cos(a) - uz * Math.sin(a)), -(ux * Math.sin(a) + uz * Math.cos(a)), dist)) { deathSwing = a; break; }
+        }
+      }
+      const vx = ux * Math.cos(deathSwing) - uz * Math.sin(deathSwing);
+      const vz = ux * Math.sin(deathSwing) + uz * Math.cos(deathSwing);
+      _desiredPos.set(pp.x - vx * dist, pp.y + DEATH_HEIGHT, pp.z - vz * dist);
+      _kill.set((pp.x + mp.x) * 0.5, pp.y + DEATH_HEIGHT, (pp.z + mp.z) * 0.5);
+      _kill.y += Math.tan((up - down) * 0.5) * Math.hypot(_kill.x - _desiredPos.x, _kill.z - _desiredPos.z);
       _desiredLook.copy(_kill);
       lerpRate = DEATH_LERP;
     }
@@ -651,6 +621,7 @@ export function createRenderer(canvasEl) {
    *   height - metres above the subject's own origin to aim at
    *   dist   - metres to stand back. Bigger fits more in.
    *   lift   - metres the camera rides above the aim point.
+   *   front  - metres in front of the subject's origin to aim at.
    * All three are in the subject's UNSCALED space and are multiplied by the
    * rig's scale at render time, so the framing holds as the creature grows.
    */
@@ -660,6 +631,7 @@ export function createRenderer(canvasEl) {
       height: (opts && opts.height) || 2.9,
       dist: (opts && opts.dist) || 3.1,
       lift: (opts && opts.lift !== undefined) ? opts.lift : 0.30,
+      front: (opts && opts.front) || 0,
     } : null;
   }
 
@@ -670,6 +642,9 @@ export function createRenderer(canvasEl) {
 
   function renderPortrait() {
     if (!portraitRect || !portraitSubject || !portraitSubject.obj) return;
+    // The waterfall has the screen to itself, and has put him away: without this
+    // his frame is an empty black square until the rest of the display has faded.
+    if (cinePos) return;
     const s = portraitSubject.obj;
     if (!s.parent) return;                       // not in the scene right now
 
@@ -685,6 +660,10 @@ export function createRenderer(canvasEl) {
     // from a world matrix one node too high. It publishes the drop instead.
     const drop = (s.userData && s.userData.portraitDrop) || 0;
     _pSubject.y += (portraitSubject.height - drop) * scl;
+    // The face is on the front of a deep chest. Aimed at the spine, a camera
+    // standing to one side sees it slide out of the frame.
+    _pSubject.x -= Math.sin(yaw) * portraitSubject.front * scl;
+    _pSubject.z -= Math.cos(yaw) * portraitSubject.front * scl;
     const dist = portraitSubject.dist * scl;
     // Stand three-quarters rather than dead-on, biased toward the side the sun
     // comes from. Straight in front of its face is straight into its shadow -
@@ -773,28 +752,49 @@ export function createRenderer(canvasEl) {
    * reported as the game's cost. The main pass is really ~186 calls and
    * ~47,500 triangles. Snapshot it here, the one point where it is still true.
    */
+  const _buf = new THREE.Vector2();
   const gpu = { calls: 0, triangles: 0, points: 0, lines: 0 };
 
   function render() {
+    const finishing = post && tier.post > 0;
+    if (finishing) {
+      renderer.getDrawingBufferSize(_buf);
+      post.resize(_buf.x, _buf.y);
+      renderer.setRenderTarget(post.target);
+    }
     renderer.render(scene, camera);
     const ri = renderer.info.render;
     gpu.calls = ri.calls;
     gpu.triangles = ri.triangles;
     gpu.points = ri.points;
     gpu.lines = ri.lines;
+    if (finishing) drawFinish();
     renderPortrait();
+  }
+
+  // ------------------------------------------------------- the camera's part
+  /**
+   * The photographic finish, on computers only: a phone spends its whole frame
+   * drawing the world, and this would take a third of it back. `?post=1` forces
+   * it on and `?post=0` off.
+   */
+  const post = wantsPost() ? createPost(renderer, camera, sun) : null;
+  const _focus = new THREE.Vector3();
+
+  function drawFinish() {
+    // Only the staged shots throw the background out of focus. While you are
+    // playing you need to see all of it.
+    let blur = 0;
+    let focus = 6;
+    if (deathCam) { blur = 0.75; focus = camera.position.distanceTo(_focus.copy(globalState.player.pos).setY(1.2)); }
+    post.finish(tier.post, look ? look.out : null, { time: elapsed, focus, blur });
   }
 
   // --------------------------------------------------------------- reset
   /** Returns the atmosphere and the camera rig to their level-0 values. */
   function reset() {
-    lastDread = -1;
-    lastAtmoX = 1e9;
-    lastAtmoZ = 1e9;
     cinePos = null;
     cineLook = null;
-    // A real position, not a default: setDread's fallbacks are the sentinels
-    // above, and lerping toward a sentinel is how a sky ends up NaN and black.
     setDread(0, globalState.player.pos.x, globalState.player.pos.z);
     deathCam = false;
 
@@ -810,23 +810,25 @@ export function createRenderer(canvasEl) {
   }
 
   // Initial pose so the very first frame is already framed on the spawn point.
-  // A real position for the same reason reset() passes one: the atmosphere is
-  // sampled from it, and the no-argument fallbacks are sentinels.
-  setDread(0, globalState.player.pos.x, globalState.player.pos.z);
   snapTo(globalState.player.pos);
   followShadowCamera(globalState.player.pos);
   resize();
   watchViewport();
 
   return {
-    renderer, scene, camera, sun, hemi, resize, render, reset, update, setDread,
+    renderer, scene, camera, sun, ambient, resize, render, reset, update, setDread, setSky, setTier,
+    /** Direction toward the sun, for anything that wants a glint. */
+    sunDir: SUN_DIR,
+    /** The resolved light: wetness, snow, night, fog range. Read only. */
+    get look() { return look ? look.out : null; },
+    get tier() { return tier; },
     setPortraitSubject, setPortraitRect, PORTRAIT_LAYER,
     /**
      * Abandon the fixed heading and swing round onto the kill. Armed by
      * main.js on 'caught' and cleared by reset(), so it is structurally
      * impossible for it to be running while the game is playable.
      */
-    deathCamera: () => { deathCam = true; },
+    deathCamera: () => { deathCam = true; deathSwing = null; },
     /**
      * Put the camera exactly here, looking exactly there, until called again
      * with nulls. Vectors are COPIED, so the caller may reuse its scratch.
@@ -836,6 +838,11 @@ export function createRenderer(canvasEl) {
         cinePos = (cinePos || new THREE.Vector3()).copy(pos);
         cineLook = (cineLook || new THREE.Vector3()).copy(look);
         cineFov = Number.isFinite(fov) && fov > 1 ? fov : 0;
+        // Now, not next frame: the camera has already been placed for this one,
+        // and the first frame of a cut would be seen from the wrong place.
+        camera.position.copy(cinePos);
+        camera.lookAt(cineLook);
+        if (cineFov) { appliedFov = currentFov = camera.fov = cineFov; camera.updateProjectionMatrix(); }
       } else {
         cinePos = null;
         cineLook = null;
