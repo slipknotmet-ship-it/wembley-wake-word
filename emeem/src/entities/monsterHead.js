@@ -93,7 +93,7 @@ const SNARL = {
   naso: 0.050, cheek: 0.044, cheekUp: 0.026, flare: 0.010, wrinkle: 0.010, sneer: 0.034,
 };
 const full = (o) => Object.assign({}, NEUTRAL, o);
-export const FACES = [NEUTRAL, full(SCOWL), full(MAW), full(SNARL)];
+const FACES = [NEUTRAL, full(SCOWL), full(MAW), full(SNARL)];
 export const MORPHS = ['scowl', 'maw', 'snarl'];
 
 // ------------------------------------------------------------- the sculpt ---
@@ -121,16 +121,16 @@ function noseAt(y) {
 
 /** Nasolabial fold: signed distance in the plane, + on the cheek side. */
 const NL = [0.150, 2.500, 0.262, 2.330, 0.400, 2.160, 0.505, 1.980];
-let nlSide = 0, nlT = 0;
+const NLS = new Float64Array(2);          // [which side, how far along 0..1]
 function nasolabial(x, y) {
-  let best = 9; nlSide = 1; nlT = 0;
+  let best = 9; NLS[0] = 1; NLS[1] = 0;
   for (let i = 0; i < 3; i++) {
     const ax = NL[i * 2], ay = NL[i * 2 + 1], bx = NL[i * 2 + 2] - ax, by = NL[i * 2 + 3] - ay;
     const px = x - ax, py = y - ay;
     const t = clamp01((px * bx + py * by) / (bx * bx + by * by));
     const dx = px - bx * t, dy = py - by * t;
     const d = Math.sqrt(dx * dx + dy * dy);
-    if (d < best) { best = d; nlSide = bx * py - by * px > 0 ? 1 : -1; nlT = (i + t) / 3; }
+    if (d < best) { best = d; NLS[0] = bx * py - by * px > 0 ? 1 : -1; NLS[1] = (i + t) / 3; }
   }
   return best;
 }
@@ -143,7 +143,7 @@ function nasolabial(x, y) {
  * stays on the same piece of skin whatever the face is doing. `lip` is +1 for
  * the upper-lip copy of the mouth row, -1 for the lower, 0 elsewhere.
  */
-const off = { n: 0, x: 0, y: 0, z: 0 };
+const off = { n: 0.5, x: 0.5, y: 0.5, z: 0.5 };
 function sculpt(P, x, y, lip) {
   const ax = x < 0 ? -x : x;
   const sg = x < 0 ? -1 : 1;
@@ -217,7 +217,7 @@ function sculpt(P, x, y, lip) {
   }
 
   // ---- cheeks
-  const nl = nasolabial(ax, y);
+  const nl = nasolabial(ax, y), nlSide = NLS[0], nlT = NLS[1];
   const nt = smoothstep(0.0, 0.16, nlT) * (1 - smoothstep(0.80, 1.0, nlT));
   n -= P.naso * Math.exp(-(nl * nl) / (0.026 * 0.026)) * nt;
   // The cheek swells over the fold and dies away long before the nose.
@@ -349,16 +349,7 @@ function onChest(x, y, from) {
     if (d < 0.0006 && d > -0.0006) break;
   }
   P3[2] = z;
-  gradient(bodyDist, x, y, z, 0.008, N3);
-}
-
-/** Position of a canonical face point under one expression. */
-export function facePoint(P, x, y, lip, out, at) {
-  onChest(x, y + rowBend(x, y));
-  sculpt(P, x, y, lip);
-  out[at] = P3[0] + N3[0] * off.n + off.x;
-  out[at + 1] = P3[1] + N3[1] * off.n + off.y;
-  out[at + 2] = P3[2] + N3[2] * off.n + off.z;
+  gradient(bodyDist, x, y, z, 0.006, N3);
 }
 
 /** Eye centre in the body: sunk so the ball sits just inside the brow. */
@@ -400,7 +391,7 @@ function faceNormals(T, N, index) {
 
 const POCKET = 6;
 /** `kind` of the wet red flesh just inside the lids. */
-export const INNER = POCKET + 1;
+const INNER = POCKET + 1;
 /**
  * @param {{cols:number, low:number, high:number}} res columns (even), and rows
  *        below and above the mouth line
@@ -533,10 +524,10 @@ export function buildSheet(res) {
     let cav = 0;
     for (let s = 1; s <= 4; s *= 2) {
       const lo = r <= IL ? 0 : IU, hi = r <= IL ? IL : rows - 1;
-      const rr = [Math.max(lo, r - s), Math.min(hi, r + s)], cc = [Math.max(0, c - s), Math.min(cols, c + s)];
       let sum = 0, len = 0;
-      for (const q of [rr[0] * NC + c, rr[1] * NC + c, r * NC + cc[0], r * NC + cc[1]]) {
-        const w = q * 3;
+      for (let q = 0; q < 4; q++) {
+        const w = 3 * (q === 0 ? Math.max(lo, r - s) * NC + c : q === 1 ? Math.min(hi, r + s) * NC + c
+          : r * NC + (q === 2 ? Math.max(0, c - s) : Math.min(cols, c + s)));
         const ex = T[w] - T[o], ey = T[w + 1] - T[o + 1], ez = T[w + 2] - T[o + 2];
         sum += ex * N[o] + ey * N[o + 1] + ez * N[o + 2];
         len += Math.hypot(ex, ey, ez);
