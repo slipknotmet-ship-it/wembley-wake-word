@@ -499,7 +499,8 @@ if (!ONLY || ONLY === 'rules') {
     out.harmless = s.score === 7 && s.phase === 'dead' && s.player.pos.x === at[0] && s.player.pos.z === at[1] && !T.log.some((l) => l.k === 'hazard');
 
     // A level puts its items down after the ground is laid. The items win.
-    s.mode = 'campaign'; s.hazards.enabled = null; s.pickups.enabled = new Set();
+    // By list and not by mode: 'campaign' with no level chosen goes back to endless.
+    s.hazards.enabled = new Set(['thorns', 'mud', 'rocks', 'quicksand', 'vents']); s.pickups.enabled = new Set();
     out.items = 0; out.under = 0;
     const keep = s.spawn.z;
     for (let k = 0; k < 10; k++) {
