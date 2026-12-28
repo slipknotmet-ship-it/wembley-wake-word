@@ -68,6 +68,9 @@ is('exit is met at the gate', play({ type: 'exit', limit: 50 }, [['questtaken', 
 is('boat: getting off on the near side is not a crossing', play({ type: 'boat' }, [['unboard', { swamped: false }]]), { done: false });
 is('boat: sinking is not a crossing', play({ type: 'boat' }, [['unboard', { swamped: true }, { across: true }]]), { done: false });
 is('boat: beaching on the far side is', play({ type: 'boat' }, [['unboard', { swamped: false }, { across: true }]]), { done: true });
+is('boat: hopping out in the shallows and wading ashore is', play({ type: 'boat' }, [['unboard', { swamped: false }, { past: true, swim: 0.7 }], [{ across: true, swim: 0.2 }]]), { done: true });
+is('boat: hopping out in the middle and swimming is not', play({ type: 'boat' }, [['unboard', { swamped: false }, { past: true, swim: 1 }], [{ across: true, swim: 0 }]]), { done: false });
+is('boat: nor is sinking in the shallows', play({ type: 'boat' }, [['unboard', { swamped: true }, { past: true, swim: 0.5 }], [{ across: true, swim: 0 }]]), { done: false });
 is('falls', play({ type: 'falls' }, [['falls', {}]]), { done: true });
 is('lantern counts lanterns', play({ type: 'lantern', n: 2 }, [['questtaken', { kind: 'lantern' }], ['questtaken', { kind: 'gate' }]]), { value: 1, done: false });
 is('key: the gate does not open without it', play({ type: 'key' }, [['questtaken', { kind: 'gate' }]]), { value: 0 });
@@ -441,6 +444,68 @@ function rig(opts = {}) {
   const g = rig();
   g.c.start('peaks-6'); g.run(56);
   ok('time out', g.c.status === 'failed' && g.c.reason === 'time' && g.state.phase === 'dead' && g.log.some(([e, p]) => e === 'missionfailed' && p.reason === 'time'));
+}
+// The lake levels end when the lake is behind you, one way or the other: a level
+// that can no longer be won and does not say so is a level that is broken.
+for (const id of ['shore-2', 'night-3', 'shore-6']) {
+  const g = rig();
+  const l = g.c.start(id) && g.c.level;
+  const far = lakeCentreZ(l.lake) - LAKE_HALF_Z - SHORE_WARP_MAX;
+  g.bus.emit('board', {}); g.state.player.boat = 1;
+  g.state.player.pos.z = lakeCentreZ(l.lake) - 20; g.run(0.1);
+  g.state.player.boat = 0; g.bus.emit('unboard', { swamped: true });
+  g.state.player.pos.z = far; g.run(0.1);
+  ok(`${id}: still playing at the shore`, g.state.phase === 'playing');
+  g.state.player.pos.z = far - 7; g.run(0.1);
+  ok(`${id}: sunk, ashore and past it is a loss that says so`, g.state.phase === 'dead' && g.c.reason === 'missed' && g.log.filter(([e]) => e === 'missionfailed').length === 1);
+}
+{
+  // The arrow goes to where a canoe is now, not to where it was moored.
+  const boats = [{ x: -28, z: -1395, taken: false }, { x: 24, z: -1396, taken: false }, { x: 80, z: -1398, taken: false }];
+  const g = rig();
+  g.ctx.boats = { debug: () => ({ boats: boats.map((b) => ({ ...b })) }) };
+  g.c.start('shore-2');
+  g.run(0.1);
+  const first = { x: g.c.target.x, z: g.c.target.z, kind: g.c.target.kind };
+  const i = boats.reduce((m, b, k) => (Math.abs(b.x - first.x) < Math.abs(boats[m].x - first.x) ? k : m), 0);
+  g.state.player.pos.x = first.x; g.state.player.pos.z = first.z - 14;
+  boats[i].x = first.x + 3; boats[i].z = first.z - 15;
+  g.bus.emit('unboard', { swamped: false }); g.run(0.05);
+  ok('the arrow finds a canoe where you left it', first.kind === 'canoe' && g.c.target.kind === 'canoe' && Math.abs(g.c.target.x - boats[i].x) < 0.01, `${g.c.target.kind} at ${g.c.target.x.toFixed(1)}`);
+  boats[i].taken = true; g.bus.emit('unboard', { swamped: true }); g.run(0.05);
+  ok('and not a sunk one', g.c.target.kind === 'shore', g.c.target.kind);
+}
+{
+  // An arch is reached by going through it.
+  const g = rig();
+  g.c.start('peaks-6'); g.state.player.pos.z = g.state.spawn.z - 110; g.run(0.1);
+  const t = { x: g.c.target.x, z: g.c.target.z }, p = g.state.player.pos;
+  p.x = t.x; p.z = t.z + 1.1; g.run(0.05);
+  ok('a metre short of the arch is not through it', g.state.phase === 'playing');
+  p.x = t.x + 4; p.z = t.z - 0.5; g.run(0.05);
+  ok('nor is going round it', g.state.phase === 'playing');
+  p.z = t.z + 0.6; p.x = t.x + 1; g.run(0.05);
+  p.z = t.z - 0.6; g.run(0.02);
+  ok('through it is, even between two frames', g.state.phase === 'won');
+}
+{
+  // Rock tops, told apart without the event's help, over ground that is not flat.
+  const top = { min: { x: -1, y: 0, z: -7 }, max: { x: 1, y: 0.9, z: -5 } };
+  const world = {
+    sampleGroundY: (x) => (x > 20 ? 1.0 : 0),
+    queryAABB: (lo, hi, o) => { o.length = 0; if (lo.x < 1 && hi.x > -1 && lo.z < -5 && hi.z > -7) o.push(top); return o; },
+  };
+  const g = rig({ world });
+  g.c.start('pines-4');
+  const pl = g.state.player;
+  const see = (x, y, z) => { pl.hasNearestEmeem = true; pl.nearestEmeemDist = 4; Object.assign(pl.nearestEmeem, { x, y, z }); g.run(0.05); };
+  Object.assign(pl.pos, { x: 0, y: 0, z: -2 });
+  see(0, 1.2, -6); g.emeem({ position: { x: 0, y: 0.6, z: -4.6 } });
+  ok('one off a rock counts', g.c.objectives[0].value === 1);
+  see(0, 0.72, -14); Object.assign(pl.pos, { x: 0, y: 0, z: -13 }); g.emeem({ position: { x: 0, y: 0.6, z: -13 } });
+  ok('one at the top of its bob on the ground does not', g.c.objectives[0].value === 1);
+  Object.assign(pl.pos, { x: 24, y: 1, z: -13 }); see(24, 1.5, -17); g.emeem({ position: { x: 24, y: 1.6, z: -14 } });
+  ok('nor does one on top of a dune', g.c.objectives[0].value === 1);
 }
 // Every quest level walked by following the arrow and nothing else, in a world
 // with no power-ups part at all.
