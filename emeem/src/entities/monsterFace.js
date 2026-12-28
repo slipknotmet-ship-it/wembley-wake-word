@@ -40,7 +40,7 @@ import { buildMaterials } from './monsterSkin.js';
  * BUDGET: eight draw calls (skin, face, shorts, mouth, eyes, hair, frames, lenses),
  * a little under 45k triangles close to, about half of that past 26 m.
  * update() allocates nothing and only SETS transforms, so a long run cannot
- * drift the pose; it costs about ten microseconds.
+ * drift the pose; it costs about twenty microseconds.
  */
 
 // The module-scope alias lets buildFace default its own THREE argument while

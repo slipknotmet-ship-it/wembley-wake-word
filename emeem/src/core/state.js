@@ -8,6 +8,7 @@ import { CONFIG, levelIndexForScore } from './config.js';
  */
 export const state = {
   phase: 'menu',        // 'menu' | 'playing' | 'falling' | 'dead' | 'won'
+  held: false,          // paused: still 'playing', but nothing is stepped (ui/pause.js)
   time: 0,              // seconds since the current run started
   dt: 0,                // last frame delta, already clamped
   score: 0,
@@ -121,7 +122,7 @@ export const state = {
    * a colour to multiply the skin by; `roughness` replaces the skin's own, and
    * null means leave it as it is.
    */
-  cosmetic: { id: 'default', tint: 0xffffff, roughness: null },
+  cosmetic: { id: 'default', tint: 0xffffff, roughness: null, stone: 0, metal: 0 },
   // --- end campaign --------------------------------------------------------
 
   /**

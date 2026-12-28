@@ -348,7 +348,9 @@ export function createFalls(ctx) {
     }
     mode = 'off';
     t = 0;
-    usedThisRun = false;
+    // A run that begins on the city side has nothing left to fall off, and coming
+    // back to the lip on dry land is not going over it.
+    usedThisRun = state.spawn.z < lipZAt(state.spawn.x);
     bankGroup.visible = false;
   }
 

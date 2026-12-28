@@ -646,7 +646,24 @@ export function createPlayer(ctx) {
       handOpts.time = clock;
       handOpts.boat = state.player.boat;
       hand.update(step, handOpts);
+      wearLook();
     }
+  }
+
+  /**
+   * The hand you have chosen, from the ones your stars have unlocked. The
+   * roughness multiplies a picture that averages a half - hence the doubling.
+   */
+  function wearLook() {
+    const c = state.cosmetic;
+    const m = hand.skin && hand.skin.mesh && hand.skin.mesh.material;
+    if (!m || !c || m.userData.look === c.id) return;
+    m.userData.look = c.id;
+    m.color.setHex(c.tint);
+    m.emissive.setHex(0xffe0cc).multiply(m.color);
+    m.roughness = c.roughness == null ? 1 : c.roughness * 2;
+    m.metalness = c.metal || 0;
+    if (m.userData.stone) m.userData.stone.value = c.stone || 0;
   }
 
   // ---------------------------------------------------------------- reset

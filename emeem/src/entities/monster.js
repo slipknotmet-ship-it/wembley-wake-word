@@ -171,6 +171,8 @@ const REACH_HEIGHT = 2.4;
 /** Seconds of standing on something with him against it: he roars, then he reaches. */
 const PERCH_WARN = 2.6;
 const PERCH_LIMIT = 4.4;
+/** How near his side has to be to the hand on its rock for the wait to count. */
+const PERCH_NEAR = 4.4;
 
 /** Separation left after a push-out so we are never exactly touching. */
 const EPS = 0.002;
@@ -834,7 +836,7 @@ export function createMonster(ctx) {
     let catchDist = Math.max(M.catchRadius, BODY_RADIUS * scale + 0.5);
     // A rock is a breather, not a home. Stood against it long enough he shakes
     // it, and then he reaches up.
-    if (!stunned && verticalGap > 0.45 && state.player.grounded && dist < r + 2.6) {
+    if (!stunned && verticalGap > 0.45 && state.player.grounded && dist < r + PERCH_NEAR) {
       const before = perchTime;
       perchTime += dt;
       if (before < PERCH_WARN && perchTime >= PERCH_WARN) {
@@ -842,9 +844,11 @@ export function createMonster(ctx) {
         bus.emit('shake', { amount: 0.8 });
         roarPulse = 1;
       }
-      if (perchTime >= PERCH_LIMIT) catchDist = r + 2.6;
+      // Grown, he cannot get in close to a wide rock and circles it a stride out
+      // of reach. So the reach goes on growing for as long as you stay.
+      if (perchTime >= PERCH_LIMIT) catchDist = r + Math.min(PERCH_NEAR, 2.6 + (perchTime - PERCH_LIMIT) * 0.6);
     } else if (perchTime > 0) {
-      perchTime = Math.max(0, perchTime - dt * 2);
+      perchTime = Math.max(0, perchTime - dt * (state.player.grounded && verticalGap > 0.45 ? 0.5 : 2));
     }
     if (!caught && !stunned && state.phase === 'playing' && dist < catchDist && canReach) {
       if (pw.shield > 0) {

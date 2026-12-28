@@ -138,7 +138,7 @@ const TABLE = [
   {
     id: 'shore-1', name: 'Soft Ground', at: [0, -636], sky: ['day', 'clear'], threat: [1, 2, 0.93],
     hook: 'Warm sand, wide sky, and one set of tracks too many.',
-    tip: 'A dune is a wall to him. Go round it if you want both stars.',
+    tip: 'You can finish this one without leaving the ground. Try to.',
     main: ['collect', 15], bonus: [['nojump'], ['under', 90]],
   },
   {
@@ -180,7 +180,7 @@ const TABLE = [
   {
     id: 'city-1', name: 'Empty Streets', at: [0, -734], sky: ['day', 'fog'], threat: [2, 4],
     hook: 'You can hear him three streets over.',
-    tip: 'Slabs stop him dead. Keep to the corners.',
+    tip: 'He has to go round the slabs. Put one between you and keep moving.',
     main: ['collect', 18], bonus: [['nojump'], ['under', 100]],
   },
   {
@@ -327,15 +327,17 @@ export const ENDLESS_MISSIONS = [
 const ENDLESS_BY_ID = new Map(ENDLESS_MISSIONS.map((m) => [m.id, m]));
 
 /**
- * FIVE HANDS. `tint` multiplies the skin's own colour, so white is "leave it
- * alone"; `roughness` replaces the skin's, and null is the same for that.
+ * FIVE HANDS. `stone` is how much of the skin's own pink is taken out first: at
+ * 0 `tint` only multiplies the photograph, at 1 it is the colour you get, with
+ * the light and dark of every crease left in. `roughness` replaces the skin's,
+ * and null leaves it alone; `metal` is how much of a metal it is.
  */
 export const LOOKS = [
-  { id: 'default', name: 'As found', need: 0, tint: 0xffffff, roughness: null },
-  { id: 'tanned', name: 'Tanned', need: 10, tint: 0xd8ae86, roughness: 0.62 },
-  { id: 'deep', name: 'Deep brown', need: 24, tint: 0x7a5340, roughness: 0.58 },
-  { id: 'marble', name: 'Marble', need: 42, tint: 0xe9e6df, roughness: 0.22 },
-  { id: 'bronze', name: 'Bronze', need: 64, tint: 0xa8743c, roughness: 0.34 },
+  { id: 'default', name: 'As found', need: 0, tint: 0xffffff, roughness: null, stone: 0, metal: 0 },
+  { id: 'tanned', name: 'Tanned', need: 10, tint: 0xc08a60, roughness: 0.62, stone: 0.75, metal: 0 },
+  { id: 'deep', name: 'Deep brown', need: 24, tint: 0x6a432e, roughness: 0.58, stone: 0.75, metal: 0 },
+  { id: 'marble', name: 'Marble', need: 42, tint: 0xd2d0cb, roughness: 0.28, stone: 1, metal: 0 },
+  { id: 'bronze', name: 'Bronze', need: 64, tint: 0xa06a34, roughness: 0.36, stone: 1, metal: 0.8 },
 ];
 
 /* ============================================================== star keeping */
@@ -444,7 +446,16 @@ export const RULES = {
     target: () => 1,
     // Over the middle line, off the boat, and not because it sank. The far
     // shore takes the canoe back by itself, so paddling straight on does it.
-    on: { unboard(o, e, v) { if (!(e && e.swamped) && v.across) o.value = 1; } },
+    // Hopping out in the shallows and wading the last of it is a crossing too,
+    // once you are ashore; hopping out in deep water is a swim.
+    on: {
+      unboard(o, e, v) {
+        const sank = !!(e && e.swamped);
+        o.armed = !sank && v.past && v.swim < 1;
+        if (!sank && v.across) o.value = 1;
+      },
+    },
+    tick(o, v) { if (o.armed && v.across) o.value = 1; },
   },
   falls: {
     text: () => 'Ride the waterfall', short: 'Over the edge',
@@ -573,12 +584,17 @@ const MISSED_BY = 16;
 const CLEAR = { lantern: 1.3, key: 1.3, gate: 3.2 };
 /** Half the opening of the arch, for a build where nothing else tests it. */
 const GATE_HALF = 2.4;
+/** Metres either side of the arch's own line that count as standing in it. */
+const GATE_IN = 0.35;
 
 const _lo = { x: 0, y: 0, z: 0 };
 const _hi = { x: 0, y: 0, z: 0 };
 const _hits = [];
 const _spot = { x: 0, z: 0 };
 const _boat = { x: 0, z: 0 };
+
+/** Past this, lake `n` is behind you at every x. */
+const farShoreZ = (n) => lakeCentreZ(n) - LAKE_HALF_Z - SHORE_WARP_MAX;
 
 /** Is a disc of radius r here on dry, open, visible ground? */
 export function spotClear(world, x, z, r) {
@@ -617,8 +633,9 @@ export function findSpot(world, x, z, r, out) {
  * The live half. Built once by main.js as ctx.campaign.
  *
  * It owns no clock and no phase but two: it sets 'won' when a level's main
- * objective is met, and 'dead' when a level's time runs out. Being caught is
- * still the Protector's business and still goes through the 'caught' event.
+ * objective is met, and 'dead' when it no longer can be: time ran out, or the
+ * lake it was about is behind you. Being caught is still the Protector's
+ * business and still goes through the 'caught' event.
  */
 export function createCampaign(ctx) {
   const { state, bus } = ctx;
@@ -627,7 +644,7 @@ export function createCampaign(ctx) {
   /** Everything the rules are allowed to know, rebuilt in place every frame. */
   const view = {
     time: 0, score: 0, ahead: 0, dist: 99, swim: 0,
-    perched: false, across: false, noPickups: true,
+    perched: false, past: false, across: false, noPickups: true,
   };
 
   const target = { on: false, kind: '', x: 0, z: 0, dist: 0, bearing: 0 };
@@ -638,7 +655,7 @@ export function createCampaign(ctx) {
     level: null,
     /** 'idle' | 'running' | 'won' | 'failed' */
     status: 'idle',
-    /** Why it failed: 'caught' | 'time'. */
+    /** Why it failed: 'caught' | 'time' | 'missed' (past the lake, uncrossed). */
     reason: '',
     /** Main first, then the bonuses. In endless, the three running missions. */
     objectives: [],
@@ -697,6 +714,7 @@ export function createCampaign(ctx) {
    * spawn and weather and then emits 'start' must still get what it asked for.
    */
   function leave() {
+    keep();
     if (state.mode !== 'campaign') return;
     state.mode = 'endless';
     state.spawn.x = 0; state.spawn.z = 0;
@@ -731,6 +749,8 @@ export function createCampaign(ctx) {
       items.push({
         kind: q[0], step, x: ax + q[i][1], z: az - q[i][0],
         placed: false, taken: false, handle: null,
+        /** Which side of an arch you were on last frame, or 0. */
+        side: 0,
       });
     }
   }
@@ -782,15 +802,23 @@ export function createCampaign(ctx) {
       // The power-ups part says so, or - in a build without it - you are
       // standing on it. The arch is tested here either way: running through a
       // doorway four metres wide and having it not count is not a near miss,
-      // it is a bug.
-      const through = it.kind === 'gate' && Math.abs(dx) < GATE_HALF && Math.abs(dz) < 1.2;
-      const touch = !it.handle && dx * dx + dz * dz < 2.2;
+      // it is a bug. THROUGH, though: from one side to the other, or stood in
+      // it. Winning a metre short of the thing you were told to reach looks
+      // like the game gave up waiting.
+      let through = false;
+      if (it.kind === 'gate') {
+        const side = dz >= 0 ? 1 : -1;
+        through = Math.abs(dx) < GATE_HALF && (Math.abs(dz) < GATE_IN || (it.side !== 0 && it.side !== side && Math.abs(dz) < 3));
+        it.side = side;
+      }
+      const touch = !it.handle && it.kind !== 'gate' && dx * dx + dz * dz < 2.2;
       if ((it.handle && it.handle.taken) || through || touch) { take(it); continue; }
 
       if (it.z - p.z > MISSED_BY) {
         // Alternates sides by distance so a string of misses is not a line.
         it.x = p.x + (Math.floor(-p.z) % 2 ? 9 : -9);
         it.z = p.z - 40;
+        it.side = 0;
         moved = true;
       } else if (look && !it.handle && !spotClear(ctx.world, it.x, it.z, CLEAR[it.kind] * 0.6)) {
         moved = true;
@@ -844,14 +872,30 @@ export function createCampaign(ctx) {
   }
 
   // ------------------------------------------------------------- the arrow
-  /** Canoes used up this run. A canoe is one trip, so never point back at one. */
-  const spent = [false, false, false];
-  bus.on('board', () => {
-    const p = state.player.pos;
-    const n = lakeIndex(p.z);
-    for (let i = 0; n >= 0 && i < BOATS_PER_LAKE; i++) {
-      boatSpot(n, i, _boat);
-      if (Math.hypot(_boat.x - p.x, _boat.z - p.z) < 6) spent[i] = true;
+  /**
+   * This level's canoes: where each one is, and whether it is any use. They
+   * start at their moorings; after that the boats themselves are asked, because
+   * one you have been in is wherever you left it, and only they know if it can
+   * be boarded again. Asked on getting out and not every frame - it allocates.
+   */
+  const canoes = [];
+  for (let i = 0; i < BOATS_PER_LAKE; i++) canoes.push({ x: 0, z: 0, gone: false });
+  function moorCanoes() {
+    const l = api.level;
+    if (!l || l.lake < 0) return;
+    for (let i = 0; i < BOATS_PER_LAKE; i++) {
+      boatSpot(l.lake, i, _boat);
+      canoes[i].x = _boat.x; canoes[i].z = _boat.z; canoes[i].gone = false;
+    }
+  }
+  bus.on('unboard', () => {
+    const now = ctx.boats && ctx.boats.debug ? ctx.boats.debug() : null;
+    if (!api.level || !now || !now.boats) return;
+    for (let i = 0; i < canoes.length && i < now.boats.length; i++) {
+      canoes[i].x = now.boats[i].x; canoes[i].z = now.boats[i].z; canoes[i].gone = !!now.boats[i].taken;
+      // A full hull goes about 114 metres. One that would sink on the way over is
+      // no use to you, even though it still floats.
+      if (now.boats[i].hull * 100 < canoes[i].z - farShoreZ(api.level.lake)) canoes[i].gone = true;
     }
   });
 
@@ -873,20 +917,24 @@ export function createCampaign(ctx) {
     if (!l) return;
     const p = state.player.pos;
     if (l.lake >= 0) {
-      const far = lakeCentreZ(l.lake) - LAKE_HALF_Z - SHORE_WARP_MAX;
-      if (p.z > far + 4) {
+      const mid = lakeCentreZ(l.lake);
+      const far = farShoreZ(l.lake);
+      // Over is over the middle and standing on dry ground, wherever the shore
+      // happens to bend to at this x.
+      const over = p.z < far || (p.z < mid && !state.player.boat && waterAt(p.x, p.z) <= 0);
+      if (!over) {
         if (state.player.boat) { aim('shore', p.x, far); return; }
-        // Before the water: the nearest canoe. Halfway over with no canoe there
-        // is nothing useful to say, except which way is out.
-        if (p.z < lakeCentreZ(l.lake) + LAKE_HALF_Z - SHORE_WARP_MAX - 8) { aim('shore', p.x, far); return; }
-        let bx = p.x, bz = far, bd = Infinity;
-        for (let i = 0; i < BOATS_PER_LAKE; i++) {
-          if (spent[i]) continue;
-          boatSpot(l.lake, i, _boat);
-          const d = Math.hypot(_boat.x - p.x, _boat.z - p.z);
-          if (d < bd) { bd = d; bx = _boat.x; bz = _boat.z; }
+        // From the land, the nearest canoe however far it is. Out in the water,
+        // one you could reach; failing that, which way is out.
+        const reach = p.z < mid + LAKE_HALF_Z - SHORE_WARP_MAX - 8 ? 14 : Infinity;
+        let bx = p.x, bz = far, bd = reach, kind = 'shore';
+        for (let i = 0; i < canoes.length; i++) {
+          const b = canoes[i];
+          if (b.gone) continue;
+          const d = Math.hypot(b.x - p.x, b.z - p.z);
+          if (d < bd) { bd = d; bx = b.x; bz = b.z; kind = 'canoe'; }
         }
-        aim(bd < Infinity ? 'canoe' : 'shore', bx, bz);
+        aim(kind, bx, bz);
         return;
       }
     }
@@ -910,11 +958,19 @@ export function createCampaign(ctx) {
    *
    * An event that does carry `perch` is believed outright.
    */
-  const PERCH_Y = CONFIG.emeem.hoverY + CONFIG.emeem.bobHeight + 0.05;
+  // A golden one rides a little prouder than the rest, so this clears ITS bob:
+  // half a metre of rock lifts anything past it within one swing.
+  const PERCH_Y = CONFIG.emeem.hoverY + CONFIG.emeem.bobHeight + 0.16;
   const PERCHES = 4;
   const seen = [];
   for (let i = 0; i < PERCHES; i++) seen.push({ x: 0, z: 0, t: -1 });
   let seenAt = 0;
+
+  /** The ground HERE. Flat in one build of the world and duned in another, and
+   *  the top of a dune is not the top of a rock. */
+  function groundAt(x, z) {
+    return ctx.world && ctx.world.sampleGroundY ? ctx.world.sampleGroundY(x, z) : CONFIG.world.groundY;
+  }
 
   function watchPerches() {
     const p = state.player;
@@ -922,6 +978,7 @@ export function createCampaign(ctx) {
     if (p.nearestEmeem.y - CONFIG.world.groundY < PERCH_Y) return;
     const nx = p.nearestEmeem.x;
     const nz = p.nearestEmeem.z;
+    if (p.nearestEmeem.y - groundAt(nx, nz) < PERCH_Y) return;
     for (const s of seen) {
       if (s.t >= 0 && Math.hypot(s.x - nx, s.z - nz) < 0.8) { s.t = state.time; return; }
     }
@@ -940,8 +997,9 @@ export function createCampaign(ctx) {
     }
     // Up off the ground with a hoppable top beside you: on a rock, or in the
     // jump that reaches one.
-    const gy = CONFIG.world.groundY;
-    if (pp.y - gy < 0.45 || !ctx.world || !ctx.world.queryAABB) return false;
+    if (!ctx.world || !ctx.world.queryAABB) return false;
+    const gy = groundAt(pp.x, pp.z);
+    if (pp.y - gy < 0.45) return false;
     _lo.x = x - 1.3; _lo.y = gy + 0.45; _lo.z = z - 1.3;
     _hi.x = x + 1.3; _hi.y = gy + 2.6; _hi.z = z + 1.3;
     ctx.world.queryAABB(_lo, _hi, _hits);
@@ -953,7 +1011,7 @@ export function createCampaign(ctx) {
   function refreshView() {
     const p = state.player;
     view.time = state.time;
-    view.score = state.score;
+    view.score = state.score | 0;   // as the HUD does: a broken number must not win a level
     view.ahead = state.spawn.z - p.pos.z;
     view.dist = state.monster.distanceToPlayer;
     view.swim = p.boat ? 0 : waterAt(p.pos.x, p.pos.z);
@@ -961,7 +1019,8 @@ export function createCampaign(ctx) {
     const n = lakeIndex(p.pos.z);
     // Past the middle AND out of the water. Hopping overboard one metre past
     // halfway is not a crossing.
-    view.across = n >= 0 && p.pos.z < lakeCentreZ(n) && waterAt(p.pos.x, p.pos.z) < 0.35;
+    view.past = n >= 0 && p.pos.z < lakeCentreZ(n);
+    view.across = view.past && waterAt(p.pos.x, p.pos.z) < 0.35;
   }
 
   function feed(evt, payload) {
@@ -1060,6 +1119,17 @@ export function createCampaign(ctx) {
     bus.emit('bank', { index: i, pay: o.pay, bank: save.data.bank, text: o.text });
   }
 
+  /**
+   * Banks what an endless run has done towards its missions so far. Being caught
+   * is not the only way one ends: it can be stopped from the pause card, or the
+   * page can be closed on it.
+   */
+  function keep() {
+    if (api.status === 'running' && !api.level && state.mode !== 'campaign' && api.objectives.length
+      && (state.phase === 'playing' || state.phase === 'falling')) keepEndless();
+  }
+  api.keep = keep;
+
   function keepEndless() {
     const slots = save.data.endless.slots;
     for (let i = 0; i < api.objectives.length; i++) {
@@ -1086,7 +1156,7 @@ export function createCampaign(ctx) {
     told.length = 0;
     for (const o of api.objectives) told.push({ v: Math.floor(o.value), done: o.done, failed: false });
     for (const s of seen) s.t = -1;
-    spent.fill(false);
+    moorCanoes();
     supply = null; supplied = 0; supplyAt = SUPPLY_FIRST;
     resetQuest();
     api.timeLeft = api.level && api.level.main.limit ? api.level.main.limit : -1;
@@ -1148,6 +1218,14 @@ export function createCampaign(ctx) {
     const main = list[0];
     // Won before lost: a gate reached on the last frame of the clock is reached.
     if (main.done) { win(); return; }
+    // The lake is behind you and the one thing you had to do was on it. There is
+    // no other way for this level to end but being caught, so say so now. The
+    // margin leaves the waterfall room to take over at the lip.
+    if ((main.type === 'boat' || main.type === 'falls') && state.player.pos.z < farShoreZ(api.level.lake) - 6) {
+      state.phase = 'dead';
+      finishRun('missed');
+      return;
+    }
     if (main.limit) {
       api.timeLeft = Math.max(0, main.limit - state.time);
       if (state.time >= main.limit) {
@@ -1167,6 +1245,8 @@ export function createCampaign(ctx) {
     state.cosmetic.id = k.id;
     state.cosmetic.tint = k.tint;
     state.cosmetic.roughness = k.roughness;
+    state.cosmetic.stone = k.stone;
+    state.cosmetic.metal = k.metal;
     return k;
   }
 

@@ -189,7 +189,7 @@ const CSS = `
 }
 .emlv-lvl:active{ background:rgba(40,43,48,.8); }
 .emlv-lvl .emlv-num{ font-size:30px; font-weight:300; line-height:1; font-variant-numeric:tabular-nums; }
-.emlv-lvl .emlv-name{ margin-top:auto; font-size:15px; font-weight:600; line-height:1.25; }
+.emlv-lvl .emlv-name{ margin-top:auto; padding-top:6px; font-size:15px; font-weight:600; line-height:1.25; }
 .emlv-lvl .emlv-stars{ margin-top:7px; }
 .emlv-stars{ display:flex; gap:4px; }
 .emlv-lvl .emlv-kind{ position:absolute; right:12px; top:12px; color:var(--dim); }
@@ -203,7 +203,7 @@ const CSS = `
   display:flex; flex-direction:column; align-items:center; gap:9px; min-height:150px; padding:18px 8px 12px;
   border-radius:10px; background:var(--glass); border:1px solid var(--line); font-size:14px; font-weight:600; touch-action:pan-y;
 }
-.emlv-look i{ width:52px; height:52px; border-radius:50%; border:1px solid rgba(255,255,255,.22); }
+.emlv-look i{ width:min(52px,100%); aspect-ratio:1; border-radius:50%; border:1px solid rgba(255,255,255,.22); }
 .emlv-look small{ display:flex; align-items:center; gap:5px; font-size:12px; font-weight:600; color:var(--dim); }
 .emlv-look.emlv-now{ border-color:var(--amber); }
 .emlv-look.emlv-shut{ color:var(--faint); }
@@ -271,6 +271,15 @@ const CSS = `
   .emlv-panel{ padding:14px 20px; }
   .emlv-row{ padding:8px 0; }
 }
+/* The smallest phones on their side: give the chapter list's slack to the tiles. */
+@media (max-width:719px) and (orientation:landscape){
+  .emlv-map{ grid-template-columns:clamp(176px,31vw,216px) minmax(0,1fr); gap:12px 12px; }
+  .emlv-tab{ padding:0 9px; gap:6px; font-size:13px; }
+  .emlv-lvl{ padding:10px 11px; }
+  .emlv-lvl .emlv-name{ font-size:14px; }
+  .emlv-grid, .emlv-looks{ gap:8px; }
+  .emlv-look{ padding:14px 5px 10px; font-size:13px; }
+}
 /* The tracker reaches further in than a centred toast leaves room for. */
 @media (max-height:440px){
   .emlv-toast{ left:calc(var(--safe-l,0px) + 250px); max-width:calc(100vw - 366px); transform:translate(0,-6px); }
@@ -278,6 +287,12 @@ const CSS = `
 }
 @media (max-height:400px){
   .emlv-track, .emlv-intro{ top:calc(var(--safe-t,0px) + 52px); }
+}
+/* The very shortest: the box has to end where the arrow pad begins. */
+@media (max-height:360px){
+  .emlv-track{ top:calc(var(--safe-t,0px) + 40px); padding:4px 12px 5px; }
+  .emlv-track .emlv-bar{ margin-top:5px; }
+  .emlv-foot{ margin-top:4px; }
 }
 @media (prefers-reduced-motion:reduce){
   .emlv-big .emlv-got{ animation:none; opacity:1; }
@@ -518,6 +533,7 @@ export function createLevelsUI(uiRoot, ctx) {
     const have = campaign.stars();
     total.innerHTML = `${star(true)}<span>${have}<small> / ${MAX_STARS}</small></span>`;
 
+    const kept = tabs.scrollTop;
     tabs.textContent = '';
     for (let i = 0; i <= CHAPTERS.length; i++) {
       const c = CHAPTERS[i];
@@ -535,9 +551,17 @@ export function createLevelsUI(uiRoot, ctx) {
       if (i === page) b.setAttribute('aria-current', 'page');
     }
     const cur = tabs.children[page];
-    // Only ever sideways, and only in portrait, where the row is wider than the
-    // phone. scrollIntoView would also scroll the page underneath.
+    // Sideways in portrait, where the row is wider than the phone, and up and
+    // down on a short phone on its side. scrollIntoView would also scroll the
+    // page underneath.
     if (cur && tabs.scrollWidth > tabs.clientWidth) tabs.scrollLeft = cur.offsetLeft - 60;
+    else if (cur && tabs.scrollHeight > tabs.clientHeight) {
+      tabs.scrollTop = kept;
+      const box = tabs.getBoundingClientRect();
+      const at = cur.getBoundingClientRect();
+      if (at.bottom > box.bottom) tabs.scrollTop += at.bottom - box.bottom;
+      else if (at.top < box.top) tabs.scrollTop += at.top - box.top;
+    }
 
     pageBox.textContent = '';
     if (page < CHAPTERS.length) fillChapter(stars, have);

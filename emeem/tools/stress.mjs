@@ -11,6 +11,9 @@ import { existsSync } from 'node:fs';
 
 const _u = process.argv.indexOf('--url');
 const URL = (_u >= 0 && process.argv[_u + 1]) || 'http://127.0.0.1:4173/';
+/** `--only sizes|touch|pad|long` runs one part, so that they can go side by side. */
+const _o = process.argv.indexOf('--only');
+const part = (name) => _o < 0 || process.argv[_o + 1] === name;
 const PINNED = '/opt/pw-browsers/chromium';
 
 const fails = [];
@@ -27,6 +30,15 @@ const browser = await chromium.launch({
 });
 
 /** Boot a page at a given device profile and start a run. */
+/**
+ * Leaving the page pauses the game now, and a paused pad rightly ignores you.
+ * Carry on, and skip the three-two-one.
+ */
+const carryOn = (page) => page.evaluate(() => {
+  const z = window.__EMEEM__.pause;
+  if (z && z.held) { z.resume(); z.update(performance.now() + 1e4); }
+});
+
 async function boot(device) {
   const page = await browser.newPage({ ...device, hasTouch: true, isMobile: true });
   const errors = [];
@@ -66,7 +78,7 @@ const DEVICES = [
   { name: 'iPhone 15 Pro Max', viewport: { width: 932, height: 430 }, deviceScaleFactor: 3 },
   { name: 'iPhone SE (smallest)', viewport: { width: 667, height: 375 }, deviceScaleFactor: 2 },
 ];
-for (const d of DEVICES) {
+for (const d of part('sizes') ? DEVICES : []) {
   const { page, errors } = await boot(d);
   await play(page);
   await page.waitForTimeout(1200);
@@ -105,7 +117,7 @@ for (const d of DEVICES) {
 
 // ============================================================== 2. real touch
 console.log('\n== touch input (real touch events, not the keyboard) ==');
-{
+if (part('touch')) {
   const { page, errors } = await boot(DEVICES[1]);
   await play(page);
   // Find the controls by their accessible names rather than by position.
@@ -202,7 +214,7 @@ console.log('\n== touch input (real touch events, not the keyboard) ==');
 // around the ring that never drops to neutral. Every assertion here drives real
 // PointerEvents at real coordinates - none of it goes through the keyboard.
 console.log('\n== eight-way pad (one finger, eight directions) ==');
-{
+if (part('pad')) {
   const { page, errors } = await boot(DEVICES[1]);
   await play(page);
   await grounded(page);
@@ -411,6 +423,7 @@ console.log('\n== eight-way pad (one finger, eight directions) ==');
     ok('an interrupted diagonal leaves nothing stuck',
       inter.inp.x === 0 && inter.inp.z === 0 && inter.leftOver.length === 0,
       `x=${inter.inp.x} z=${inter.inp.z} held=[${inter.leftOver}]`);
+    await carryOn(page);
 
     // 10. the layout breakpoint crossed while a diagonal is held
     await page.evaluate((C) => window.__P__.fire(C.upleft.x, C.upleft.y, 'pointerdown', 91), C);
@@ -426,6 +439,7 @@ console.log('\n== eight-way pad (one finger, eight directions) ==');
       bp.inp.x === -1 && bp.inp.z === 1, `x=${bp.inp.x} z=${bp.inp.z}`);
     ok('and still releases afterwards', bp.after.x === 0 && bp.after.z === 0, `${bp.after.x},${bp.after.z}`);
     await page.setViewportSize({ width: 932, height: 430 });
+    await carryOn(page);
 
     // 11. pressed feedback must survive the cascade. `.emtc-diag`'s quiet fill
     //     sits LATER in the stylesheet than `.emtc-down` at equal specificity,
@@ -461,6 +475,7 @@ console.log('\n== eight-way pad (one finger, eight directions) ==');
       await page.evaluate(({ p }) => window.__P__.fire(p.x, p.y, 'pointerdown', 101), { p: C[d] });
       const st = await readStyle(d);
       await page.evaluate(({ p }) => { window.__P__.fire(p.x, p.y, 'pointerup', 101); window.dispatchEvent(new Event('blur')); }, { p: C[d] });
+      await carryOn(page);
       return st;
     };
     const upRest = await readStyle('up');
@@ -508,6 +523,7 @@ console.log('\n== eight-way pad (one finger, eight directions) ==');
       window.dispatchEvent(new Event('blur'));
       return { before, after };
     }, { x: geo.cx, y: edgeY });
+    await carryOn(page);
     ok('the shrink test is not vacuous -- the press transform really applied',
       held.down && held.rect < held.layout,
       `pressed rect ${held.rect}px vs layout ${held.layout}px`);
@@ -532,7 +548,7 @@ console.log('\n== eight-way pad (one finger, eight directions) ==');
 
 // ========================================================== 3. hostile timing
 console.log('\n== hostile timing and long runs ==');
-{
+if (part('long')) {
   const { page, errors } = await boot(DEVICES[0]);
   await play(page);
 

@@ -18,7 +18,7 @@ const CSS = `
 .empz p{ margin:0; font-size:15px; color:rgba(236,231,222,.72); }
 .empz-row{ display:flex; gap:10px; margin-top:8px; }
 .empz-row button{ -webkit-appearance:none; appearance:none; min-height:52px; padding:0 24px; border-radius:8px; cursor:pointer; touch-action:manipulation;
-  font:600 17px/1 inherit; font-family:inherit; color:#ece7de; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); }
+  font-weight:600; font-size:17px; line-height:1; font-family:inherit; color:#ece7de; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); }
 .empz-row button.empz-go{ background:#ece7de; color:#15120d; border-color:#ece7de; }
 .empz-row button:focus-visible{ outline:2px solid #e0ab62; outline-offset:2px; }
 .empz.empz-count{ background:rgba(6,7,9,.22); }
@@ -30,6 +30,13 @@ const CSS = `
 .empz-btn:active{ opacity:1; }
 .empz-btn:focus-visible{ outline:2px solid #e0ab62; outline-offset:-6px; border-radius:10px; }
 body.cinema .empz-btn{ visibility:hidden; }
+/* A cutscene hides everything in front of it, but not this: a frozen waterfall
+   with an invisible card over it is a game that has stopped working. */
+body.empz-held #ui-root{ opacity:1; }
+body.empz-held #skip{ opacity:0; transition:none; }
+/* While it counts, your thumbs go straight through it on to the pad. The id is
+   there to outrank the page's own "#ui-root > *". */
+#ui-root > .empz.empz-count{ pointer-events:none; }
 `;
 
 const COUNT = 3;
@@ -89,7 +96,7 @@ export function createPause(root, ctx) {
       if (!api.held) return;
       if (!live()) { clear(); return; }
       if (!countFrom) return;
-      const n = COUNT - Math.floor((now - countFrom) / BEAT);
+      const n = COUNT - Math.floor(Math.max(0, now - countFrom) / BEAT);
       if (n <= 0) clear();
       else if (title.textContent !== String(n)) title.textContent = String(n);
     },
@@ -97,7 +104,8 @@ export function createPause(root, ctx) {
 
   function pause() {
     if (!live()) return;
-    api.held = true;
+    api.held = state.held = true;
+    document.body.classList.add('empz-held');
     countFrom = 0;
     title.textContent = 'Paused';
     card.classList.remove('empz-count');
@@ -111,7 +119,10 @@ export function createPause(root, ctx) {
     card.classList.add('empz-count');
   }
   function clear() {
-    api.held = false;
+    api.held = state.held = false;
+    document.body.classList.remove('empz-held');
+    // A tap during the count is not a hop when it ends.
+    state.input.jumpPressed = false;
     countFrom = 0;
     card.hidden = true;
     card.classList.remove('empz-count');

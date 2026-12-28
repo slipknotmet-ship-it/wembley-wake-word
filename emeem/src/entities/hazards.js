@@ -4,7 +4,7 @@ import { biomeAt, BIOME_NAMES } from '../world/biome.js';
 import {
   mulberry32, hash2, vnoise, paint, fuse, loft, put,
   createSurface, createBatch, createBillboards, syncEnv, track,
-  warmUp, loadModel, loadTexture, GLOW, PUFF, PUFF2,
+  warmUp, loadModel, loadTexture, GLOW, PUFF, PUFF2, SPARK,
 } from './propkit.js';
 
 /**
@@ -242,6 +242,9 @@ float vn( vec2 p ) {
 {
   float r = length( vQ );
   vec2 seed = fract( vC * 0.137 ) * 40.0;
+  // Noise is asked about the patch, never about the world: ten kilometres out,
+  // world coordinates have no decimals left for a hash to work with.
+  vec2 vL = vW - vC + seed;
 #if PATCH_KIND == 0
   // MUD. A ragged outline, a rim of churned earth, water standing in the middle.
   float n = vn( vQ * 2.6 + seed ) * 0.6 + vn( vQ * 6.5 + seed ) * 0.28 + vn( vQ * 15.0 + seed ) * 0.12;
@@ -257,7 +260,7 @@ float vn( vec2 p ) {
   diffuseColor.rgb = mix( mudc, vec3( 0.030, 0.021, 0.014 ), wet );
   // Water lies dead flat but for a slow shiver.
   vec2 rw = mat2( 0.8, 0.6, -0.6, 0.8 ) * vW;
-  vec2 rip = vec2( sin( rw.x * 7.0 + uT * 1.3 + 2.0 * vn( vW * 1.3 ) ), sin( rw.y * 6.0 - uT * 1.1 + 2.0 * vn( vW * 1.1 + 7.0 ) ) );
+  vec2 rip = vec2( sin( rw.x * 7.0 + uT * 1.3 + 2.0 * vn( vL * 1.3 ) ), sin( rw.y * 6.0 - uT * 1.1 + 2.0 * vn( vL * 1.1 + 7.0 ) ) );
   pNor = normalize( vec3( mix( nt.xy * 1.6, rip * 0.016, wet ), 1.0 ) );
   pRough = mix( mix( 0.42, 0.72, smoothstep( 0.5, 0.8, edge ) ), 0.045, wet );
   diffuseColor.a = cover * vFade;
@@ -437,6 +440,19 @@ export function createHazards(ctx) {
     return false;
   }
 
+  /**
+   * Takes up whatever lies within r metres of a point. A level places its quest
+   * items after the ground was laid, and the item wins: a gate standing in a
+   * steam vent is a mess, and a key in quicksand is a trap nobody set. The cell
+   * rolls again later and near() on the other side keeps it clear.
+   */
+  function clear(x, z, r) {
+    for (let i = 0; i < spots.length; i++) {
+      const s = spots[i];
+      if (s.active && s.key >= 0 && (s.x - x) ** 2 + (s.z - z) ** 2 < (s.r + r) ** 2) s.active = false;
+    }
+  }
+
   function hasKey(key) {
     for (let i = 0; i < spots.length; i++) if (spots[i].active && spots[i].key === key) return true;
     return false;
@@ -495,6 +511,10 @@ export function createHazards(ctx) {
       const s = spots[i];
       if (!s.active) continue;
       if (s.z > p.z + 34 || s.z < p.z - REACH - 30 || Math.abs(s.x - p.x) > 62) { s.active = false; continue; }
+      // A level that sets its list after the run has begun still gets its list.
+      // Only a list does this: a tier lost to an amaam must not make the ground
+      // you are looking at vanish. Negative keys were put there by hand.
+      if (s.key >= 0 && S.enabled && !S.enabled.has(s.kind)) { s.active = false; continue; }
       if (!s.checked && Math.hypot(s.x - p.x, s.z - p.z) < 46) {
         // It was laid while the ground under it was still arriving. By this
         // range the ground is there; if something grew in the way, give up.
@@ -698,11 +718,29 @@ export function createHazards(ctx) {
     }
   }
 
+  /**
+   * The run is over but the picture is not: the death camera holds on this
+   * ground for three seconds, and a boulder stopped in mid-air is the first
+   * thing you would look at. What was falling lands, harmlessly, and settles.
+   */
+  function settleRocks(dt) {
+    for (let i = 0; i < rocks.length; i++) {
+      const k = rocks[i];
+      if (k.state === 0) continue;
+      k.t += dt;
+      if (k.state === 1 && k.t >= H.rocks.warn) { k.state = 2; k.t = 0; }
+      else if (k.state === 2 && k.t >= LINGER) k.state = 0;
+    }
+  }
+
   // ------------------------------------------------------------------- draw
 
   let clock = 0;
+  /** Seconds since the run's own clock stopped. Steam runs on the run's clock,
+   *  so that its beat is the beat you are launched on, and on this after it. */
+  let after = 0;
   function draw(dt) {
-    const t = state.time;
+    const t = state.time + after;
     for (let i = 0; i < batchList.length; i++) batchList[i].begin();
     soft.begin();
 
@@ -806,7 +844,7 @@ export function createHazards(ctx) {
       for (let i = 0; i < 7; i++) {
         const a = (k.t * 1.9 + i / 7) % 1;
         soft.push(k.x + (vnoise1(k.seed + i) - 0.5) * 1.7, GY + 3.4 * (1 - a * a), k.z + (vnoise1(k.seed + i * 5) - 0.5) * 1.7,
-          0.045 + 0.05 * vnoise1(i + k.seed), 0.11, 0.09, 0.07, 0.95 * u, GLOW, 0, 0, false);
+          0.11 + 0.11 * vnoise1(i + k.seed), 0.11, 0.09, 0.07, 0.95 * u, SPARK, 0, 0, false);
       }
       return;
     }
@@ -849,7 +887,11 @@ export function createHazards(ctx) {
     if (state.phase === 'playing') {
       // A new tier can bring in a new hazard: look at the ground again at once.
       if (state.levelIndex !== lastTier) { lastTier = state.levelIndex; scanT = 0; }
+      after = 0;
       step(dt);
+    } else {
+      after += dt;
+      settleRocks(dt);
     }
     draw(dt);
   }
@@ -859,6 +901,7 @@ export function createHazards(ctx) {
     for (let i = 0; i < rocks.length; i++) rocks[i].state = 0;
     rockT = 2.5;
     drainT = 0;
+    after = 0;
     hopped = false;
     lastTier = state.levelIndex;
     scanT = 0.35;
@@ -878,6 +921,8 @@ export function createHazards(ctx) {
     warm: () => warmUp(ctx, group),
     /** True if a placed hazard comes within r metres of a point. */
     near,
+    /** Takes up every hazard within r metres of a point. */
+    clear,
     /** Is this kind in play right now, by level list or by tier? */
     on,
     /** For the suites: put one exactly here, or drop a rock exactly there. */
