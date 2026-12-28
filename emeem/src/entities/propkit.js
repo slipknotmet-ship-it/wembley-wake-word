@@ -484,6 +484,9 @@ export function createBatch(parent, capacity, name) {
 
 /* -------------------------------------------------------------- billboards */
 
+/** For push()'s last argument: an upright sprite that haze does not touch. */
+export const BEACON = -1;
+
 /**
  * Soft quads, one draw call for the lot.
  *
@@ -526,6 +529,7 @@ attribute vec4 aMisc;
 varying vec2 vUvS;
 varying vec4 vCol;
 varying float vAdd;
+varying float vHaze;
 #include <fog_pars_vertex>
 void main() {
   float c = cos( aMisc.x ), s = sin( aMisc.x );
@@ -554,6 +558,7 @@ void main() {
   vUvS = ( cell + position.xy * 0.485 + 0.5 ) * 0.5;
   vCol = aCol;
   vAdd = aMisc.z;
+  vHaze = aMisc.w < -0.5 ? 0.0 : 1.0;
   #include <fog_vertex>
 }`,
     fragmentShader: `
@@ -561,6 +566,7 @@ uniform sampler2D map;
 varying vec2 vUvS;
 varying vec4 vCol;
 varying float vAdd;
+varying float vHaze;
 #include <common>
 #include <fog_pars_fragment>
 void main() {
@@ -577,6 +583,8 @@ void main() {
     #else
       float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
     #endif
+    // A beacon is there to be seen through it.
+    fogFactor *= vHaze;
     gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor * ( 1.0 - vAdd ) );
     a *= mix( 1.0, 0.55, fogFactor * vAdd );
   #endif
@@ -592,25 +600,32 @@ void main() {
   parent.add(mesh);
 
   let n = 0;
+  // One upload range, reused: addUpdateRange() makes a new object every call.
+  const range = { start: 0, count: 0 };
+  const upload = (a) => {
+    a.updateRanges.length = 0;
+    a.updateRanges.push(range);
+    a.needsUpdate = true;
+  };
   return {
     mesh,
     begin() { n = 0; },
-    /** Colours are linear and may exceed 1 for something that is a light. */
+    /** Colours are linear and may exceed 1 for something that is a light.
+     *  `flat`: true lies on the ground, false stands up, BEACON ignores haze. */
     push(x, y, z, size, r, g, b, a, sprite, add, rot, flat) {
       if (n >= capacity || a <= 0.004 || size <= 0) return;
       const i = n * 4;
       A[i] = x; A[i + 1] = y; A[i + 2] = z; A[i + 3] = size;
       B[i] = r; B[i + 1] = g; B[i + 2] = b; B[i + 3] = a;
-      C[i] = rot || 0; C[i + 1] = sprite; C[i + 2] = add; C[i + 3] = flat ? 1 : 0;
+      C[i] = rot || 0; C[i + 1] = sprite; C[i + 2] = add; C[i + 3] = flat === true ? 1 : flat || 0;
       n++;
     },
     end() {
       mesh.visible = n > 0;
       geo.instanceCount = n;
       if (n === 0) return;
-      aA.clearUpdateRanges(); aA.addUpdateRange(0, n * 4); aA.needsUpdate = true;
-      aB.clearUpdateRanges(); aB.addUpdateRange(0, n * 4); aB.needsUpdate = true;
-      aC.clearUpdateRanges(); aC.addUpdateRange(0, n * 4); aC.needsUpdate = true;
+      range.count = n * 4;
+      upload(aA); upload(aB); upload(aC);
     },
     get count() { return n; },
   };

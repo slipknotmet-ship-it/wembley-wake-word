@@ -4,7 +4,7 @@ import { CONFIG } from '../core/config.js';
 import {
   mulberry32, hash2, vnoise, paint, fuse, loft, turned, put,
   createSurface, createGlass, createBatch, createBillboards, syncEnv, track,
-  warmUp, loadModel, loadTexture, GLOW, PUFF, PUFF2, SPARK,
+  warmUp, loadModel, loadTexture, GLOW, PUFF, PUFF2, SPARK, BEACON,
 } from './propkit.js';
 
 /**
@@ -350,6 +350,27 @@ function buildGateStone() {
       block(GATE.pillar - 0.02 + (i % 2) * 0.03, 0.80, GATE.depth - 0.02, s * (px + (i % 2 ? 0.012 : -0.01)), 0.90 + i * 0.78, 0, 0, 0, 0.07);
     }
     block(GATE.pillar + 0.18, 0.17, GATE.depth + 0.18, s * px, GATE.spring - 0.09, 0, 0, 1, 0.03);
+  }
+  // The mortar. Set back from every face of the ring, so the joints between the
+  // blocks are dark lines and not slots with sky in them.
+  {
+    const r0 = GATE.half + 0.055, r1 = GATE.half + GATE.ring - 0.045, d = (GATE.depth - 0.10) / 2 - 0.05;
+    const bed = [];
+    for (let i = 0; i <= 28; i++) {
+      const a = (i / 28) * Math.PI, c = Math.cos(a), s = Math.sin(a), y = GATE.spring - 0.01;
+      bed.push([[c * r0, y + s * r0, -d], [c * r1, y + s * r1, -d], [c * r1, y + s * r1, d], [c * r0, y + s * r0, d]]);
+    }
+    // Four sides that must not share a normal, so four strips, not one tube.
+    for (let k = 0; k < 4; k++) {
+      const strip = new THREE.BufferGeometry();
+      const pos = [], idx = [];
+      for (const q of bed) pos.push(...q[k], ...q[(k + 1) % 4]);
+      for (let i = 0; i < bed.length - 1; i++) { const j = i * 2; idx.push(j, j + 2, j + 1, j + 1, j + 2, j + 3); }
+      strip.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      strip.setIndex(idx);
+      strip.computeVertexNormals();
+      parts.push(paint(strip, 0x6f675a, 1, 1));
+    }
   }
   // Voussoirs.
   const N = 11, r = GATE.half + GATE.ring / 2 + 0.01;
@@ -750,7 +771,9 @@ void main(){
     }
     for (let i = 0; i < quests.length; i++) {
       const q = quests[i];
-      if (!q.taken && (q.x - x) ** 2 + (q.z - z) ** 2 < r2) return true;
+      // A gate stays standing after you have been through it, and is wide.
+      if (q.kind === 'gate' ? (q.x - x) ** 2 + (q.z - z) ** 2 < (r + 1.4) ** 2
+        : !q.taken && (q.x - x) ** 2 + (q.z - z) ** 2 < r2) return true;
     }
     return false;
   }
@@ -780,7 +803,7 @@ void main(){
    * chosen the spot; the automatic spawner below is the one that checks it.
    */
   function spawnPower(kind, x, z) {
-    if (!POWER_KINDS.includes(kind)) return null;
+    if (!POWER_KINDS.includes(kind) || !Number.isFinite(x) || !Number.isFinite(z)) return null;
     let p = null;
     for (let i = 0; i < powers.length; i++) if (!powers[i].active) { p = powers[i]; break; }
     if (!p) return null;
@@ -840,7 +863,7 @@ void main(){
    */
   function settle(q) {
     const gate = q.kind === 'gate';
-    for (let ring = 0; ring <= 9; ring++) {
+    search: for (let ring = 0; ring <= 9; ring++) {
       const steps = ring === 0 ? 1 : 8;
       for (let i = 0; i < steps; i++) {
         const a = (i / steps) * TAU + ring * 0.6;
@@ -848,10 +871,11 @@ void main(){
         // distance a level asked for stays the distance you get.
         const x = q.askX + Math.sin(a) * ring * (gate ? 1.5 : 1);
         const z = q.askZ + Math.cos(a) * ring * (gate ? 0.8 : 1);
-        if (gate ? gateFits(x, z) : reachable(x, z)) { q.x = x; q.z = z; return true; }
+        if (gate ? gateFits(x, z) : reachable(x, z)) { q.x = x; q.z = z; break search; }
       }
     }
-    return false;
+    // No hazard under it, whether or not it had to move.
+    if (ctx.hazards && ctx.hazards.clear) ctx.hazards.clear(q.x, q.z, gate ? C.quest.gateOuter + 0.8 : 1.6);
   }
   /** The whole arch, and a clear run at it from both sides. */
   function gateFits(x, z) {
@@ -864,11 +888,13 @@ void main(){
 
   /**
    * @param {{kind:'lantern'|'key'|'gate', x:number, z:number, locked?:boolean}} o
-   * @returns {object} { kind, index, x, z, taken, locked, open, unlock() }
+   * @returns {object|null} { kind, index, x, z, taken, locked, open, unlock() },
+   *   or null for a kind that does not exist or a position that is not a number
    */
   function placeQuest(o) {
     const kind = o && o.kind;
     if (kind !== 'lantern' && kind !== 'key' && kind !== 'gate') return null;
+    if (!Number.isFinite(o.x) || !Number.isFinite(o.z)) return null;
     if (kind === 'gate') buildGate();
     const q = {
       kind,
@@ -891,7 +917,7 @@ void main(){
     // Near enough that the ground there exists already: settle it now, so the
     // handle is right before the caller has read it.
     const pp = state.player.pos;
-    if (Math.hypot(q.x - pp.x, q.z - pp.z) < 60) q.settled = settle(q);
+    if (Math.hypot(q.x - pp.x, q.z - pp.z) < 60) { settle(q); q.settled = true; }
     return q;
   }
   function clearQuest() {
@@ -910,6 +936,33 @@ void main(){
     else if (m === b) { p.x += b; if (v.x < 0) v.x = 0; }
     else if (m === c) { p.z -= c; if (v.z > 0) v.z = 0; }
     else { p.z += d; if (v.z < 0) v.z = 0; }
+  }
+
+  /**
+   * The Protector goes round the stonework too. A gate has no collider in the
+   * world, so nothing in its steering knows about one, and a creature that size
+   * walking straight through a pillar is the end of the pillar. This eases it
+   * sideways, clear of the stone, over the last few strides.
+   *
+   * ONLY while the gate stands between it and what it is after. Applied to both
+   * sides, a pillar at your back would be a place it could never reach you.
+   */
+  function parry(q, dt) {
+    const m = state.monster, pw = state.power;
+    if (m.stunT > 0) return;
+    const dz = m.pos.z - q.z;
+    if (Math.abs(dz) > 3.4) return;
+    const tz = pw.decoyT > 0 ? pw.decoyZ : state.player.pos.z;
+    if ((tz - q.z) * dz > 0) return;
+    const G = C.quest, dx = m.pos.x - q.x, side = dx < 0 ? -1 : 1, ax = Math.abs(dx);
+    const R = 0.55 * m.scale;
+    const hi = G.gateOuter + R;
+    // Shut, the whole width is in the way. Open, it may take the middle.
+    const lo = q.open < 0.55 ? -1 : Math.max(0.25, G.gateHalf - R);
+    if (ax >= hi || ax <= lo) return;
+    const out = lo < 0 || hi - ax < ax - lo;
+    const gap = out ? hi - ax : ax - lo;
+    m.pos.x += side * (out ? 1 : -1) * Math.min(gap, 10 * dt);
   }
 
   function stepQuest(dt) {
@@ -936,6 +989,7 @@ void main(){
       // --- a gate
       if (q.locked && keys > 0 && d2 < C.quest.unlockRadius * C.quest.unlockRadius) { keys--; q.unlock(); }
       if (!q.locked && q.open < 1) q.open = Math.min(1, q.open + dt * 0.9);
+      parry(q, dt);
       const G = C.quest;
       if (onFoot && Math.abs(dz) < 3 && Math.abs(dx) < G.gateOuter + 1) {
         pushOut(q.x - G.gateOuter, q.x - G.gateHalf - 0.05, q.z - 0.5, q.z + 0.5);
@@ -957,13 +1011,15 @@ void main(){
   // ------------------------------------------------------------------ step
 
   let dustT = 0;
+  /** Written this way round so that a NaN runs out instead of running for ever. */
+  const ticked = (t, dt) => (t > dt ? t - dt : 0);
   function step(dt) {
     const pw = state.power;
     const p = state.player.pos;
-    pw.boostT = Math.max(0, pw.boostT - dt);
-    pw.magnetT = Math.max(0, pw.magnetT - dt);
-    pw.decoyT = Math.max(0, pw.decoyT - dt);
-    pw.hourT = Math.max(0, pw.hourT - dt);
+    pw.boostT = ticked(pw.boostT, dt);
+    pw.magnetT = ticked(pw.magnetT, dt);
+    pw.decoyT = ticked(pw.decoyT, dt);
+    pw.hourT = ticked(pw.hourT, dt);
 
     autoSpawn();
 
@@ -1010,6 +1066,7 @@ void main(){
   let clock = 0;
   let shieldShow = 0;     // 0..1, the carried shield easing in
   let shieldBreak = 0;    // seconds left of it flying apart
+  let held = 0;           // 1 in play; eases out when the run ends
   const _brk = new THREE.Vector3();
   const seen = (z) => z < ctx.camera.position.z + 4 && z > ctx.camera.position.z - 135;
 
@@ -1118,9 +1175,11 @@ void main(){
         // The beacon. Grows with distance just enough to stay a point of light
         // you can steer by at sixty metres instead of a dead pixel.
         const far = Math.max(0, Math.min(1, (camZ - z - 14) / 50));
-        // Only part light: pure light added to a noon sky comes out white, and
-        // this one has to stay the colour of a flame.
-        lights.push(x, y + 0.1, z, 1.1 + far * 2.2, 1.0, 0.47, 0.12, (0.12 + 0.62 * far) * s, GLOW, 1 - 0.75 * far, 0, false);
+        // Mostly paint, not light: pure light added to a noon sky comes out
+        // white, and so does paint once the haze has had it. This one has to stay
+        // the colour of a flame at sixty metres, or it is one more emeem.
+        lights.push(x, y + 0.1, z, 1.1 + far * 2.1, 1.0, 0.36, 0.05, (0.12 + 0.66 * far) * s, GLOW, 1 - 0.92 * far, 0, BEACON);
+        if (far > 0.02) lights.push(x, y, z, 0.3 + far * 0.75, 1.8, 0.95, 0.30, 0.85 * far * s, GLOW, 0.6, 0, BEACON);
       } else pushLight('key', x, y, z, s);
     }
     veil.uniforms.uOpen.value = veilOpen;
@@ -1138,12 +1197,15 @@ void main(){
     }
 
     // --- what you are carrying
-    const alive = state.phase === 'playing' || state.phase === 'dead';
+    // Gone within a third of a second of being caught: the death camera is for
+    // the Protector's face, not for a magnet turning in front of it.
+    held = state.phase === 'playing' ? 1 : Math.max(0, held - dt * 3);
+    const alive = held > 0;
     shieldShow += ((pw.shield > 0 ? 1 : 0) - shieldShow) * (1 - Math.exp(-9 * dt));
     if (alive && pw.shield > 0) {
       // On the hand's left shoulder, angled so the camera sees its face.
       pushItem('shield', p.pos.x - 0.74, p.pos.y + 0.82 + Math.sin(clock * 2.3) * 0.04, p.pos.z + 0.10,
-        0.22 + Math.sin(clock * 1.1) * 0.12, -0.10, 0.62 * shieldShow);
+        0.22 + Math.sin(clock * 1.1) * 0.12, -0.10, 0.62 * shieldShow * held);
     }
     if (shieldBreak > 0) {
       // Thrown up and over the shoulder, spinning, as it takes the blow.
@@ -1153,7 +1215,7 @@ void main(){
         t * 9, t * 7, 0.62 * (1 - t * t * t));
     }
     if (alive && pw.magnetT > 0) {
-      const k = Math.min(1, pw.magnetT / 0.4) * Math.min(1, (C.magnet.time - pw.magnetT) / 0.25);
+      const k = held * Math.min(1, pw.magnetT / 0.4) * Math.min(1, (C.magnet.time - pw.magnetT) / 0.25);
       pushItem('magnet', p.pos.x + 0.62, p.pos.y + 1.36 + Math.sin(clock * 3) * 0.05, p.pos.z,
         Math.sin(clock * 2.2) * 0.4, -0.3, 0.55 * k);
       // A slow ring closing on the claw: this is where they are going.
@@ -1163,7 +1225,7 @@ void main(){
     if (alive && pw.hourT > 0) {
       // Over the Protector's head, because it is the Protector it is happening to.
       const m = state.monster;
-      const k = Math.min(1, pw.hourT / 0.4) * Math.min(1, (C.hourglass.time - pw.hourT) / 0.25);
+      const k = held * Math.min(1, pw.hourT / 0.4) * Math.min(1, (C.hourglass.time - pw.hourT) / 0.25);
       if (seen(m.pos.z)) {
         const y = m.pos.y + 4.05 * m.scale + Math.sin(clock * 2) * 0.06;
         pushItem('hourglass', m.pos.x, y, m.pos.z, clock * 1.2, 0, 1.15 * k);
