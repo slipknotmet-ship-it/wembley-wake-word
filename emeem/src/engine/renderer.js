@@ -581,6 +581,7 @@ export function createRenderer(canvasEl, quality) {
    *   height - metres above the subject's own origin to aim at
    *   dist   - metres to stand back. Bigger fits more in.
    *   lift   - metres the camera rides above the aim point.
+   *   front  - metres in front of the subject's origin to aim at.
    * All three are in the subject's UNSCALED space and are multiplied by the
    * rig's scale at render time, so the framing holds as the creature grows.
    */
@@ -590,6 +591,7 @@ export function createRenderer(canvasEl, quality) {
       height: (opts && opts.height) || 2.9,
       dist: (opts && opts.dist) || 3.1,
       lift: (opts && opts.lift !== undefined) ? opts.lift : 0.30,
+      front: (opts && opts.front) || 0,
     } : null;
   }
 
@@ -615,6 +617,10 @@ export function createRenderer(canvasEl, quality) {
     // from a world matrix one node too high. It publishes the drop instead.
     const drop = (s.userData && s.userData.portraitDrop) || 0;
     _pSubject.y += (portraitSubject.height - drop) * scl;
+    // The face is on the front of a deep chest. Aimed at the spine, a camera
+    // standing to one side sees it slide out of the frame.
+    _pSubject.x -= Math.sin(yaw) * portraitSubject.front * scl;
+    _pSubject.z -= Math.cos(yaw) * portraitSubject.front * scl;
     const dist = portraitSubject.dist * scl;
     // Stand three-quarters rather than dead-on, biased toward the side the sun
     // comes from. Straight in front of its face is straight into its shadow -

@@ -85,7 +85,11 @@ function patch(mat, o = {}) {
 const mipCoverage = (w, h, k) => /* glsl */`{
   vec2 tx = vMapUv * vec2( ${w}.0, ${h}.0 );
   vec2 dx = dFdx( tx ), dy = dFdy( tx );
-  diffuseColor.a *= 1.0 + ${k} * max( 0.0, 0.5 * log2( max( dot( dx, dx ), dot( dy, dy ) ) ) );
+  float da = max( dot( dx, dx ), dot( dy, dy ) ), db = min( dot( dx, dx ), dot( dy, dy ) );
+  diffuseColor.a *= 1.0 + ${k} * max( 0.0, 0.5 * log2( min( da, db * 16.0 ) + 1e-6 ) );
+  // A card seen edge-on is a line, and a line of leaves breaks up into dots
+  // hanging in the air. The other cards of the same plant are facing you.
+  diffuseColor.a *= 1.0 - smoothstep( 49.0, 225.0, da / max( db, 1e-6 ) );
 }`;
 
 /** Projects a tiling texture from three sides, for shapes that carry no uvs. */
@@ -261,7 +265,10 @@ function crownGeometry() {
         // Lit as a soft cone, not as eight flat boards.
         const n = new THREE.Vector3(sx * (0.35 + c * 0.75), 0.35 + v * 0.75, sz * (0.35 + c * 0.75)).normalize();
         N.push(n.x, n.y, n.z);
-        U.push((k + 0.004 + c * 0.992) / 8, 0.002 + v * 0.996);
+        // Stops well short of the slice's far edge. The next slice in the picture
+        // begins with its trunk, and once the photograph shrinks with distance
+        // that dark bleeds across as a column of dots hanging beside the tree.
+        U.push((k + 0.004 + c * 0.926) / 8, 0.002 + v * 0.996);
       }
     }
     for (let r = 0; r < ROWS; r++) {

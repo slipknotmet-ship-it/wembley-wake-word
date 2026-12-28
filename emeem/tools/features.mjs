@@ -130,19 +130,20 @@ ok('the reach target is never an amaam', !target.sawAmaam, `${target.samples} sa
 console.log('\n== forest colliders ==');
 const forest = await page.evaluate(() => {
   const cs = window.__EMEEM__.world.colliders;
-  let tallest = 0, widest = 0, hoppable = 0, sane = true;
+  let tallest = 0, widest = 0, low = 0, hoppable = 0, sane = true;
   for (const c of cs) {
     const w = Math.max(c.max.x - c.min.x, c.max.z - c.min.z);
     const h = c.max.y - c.min.y;
     if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) sane = false;
     if (h > tallest) tallest = h;
-    if (w > widest) widest = w;
-    if (h <= 1.6) hoppable++;
+    // A wall is something you cannot hop. By now the hand has often run as far
+    // as the beach, where a dune is ten metres long and knee high.
+    if (h <= 1.6) { hoppable++; if (w > low) low = w; } else if (w > widest) widest = w;
   }
-  return { count: cs.length, tallest: +tallest.toFixed(2), widest: +widest.toFixed(2), hoppable, sane };
+  return { count: cs.length, tallest: +tallest.toFixed(2), widest: +widest.toFixed(2), low: +low.toFixed(2), z: +window.__EMEEM__.state.player.pos.z.toFixed(0), hoppable, sane };
 });
 ok('colliders exist and are well formed', forest.count > 20 && forest.sane, `${forest.count} colliders`);
-ok('no canopy-sized walls between trees', forest.widest < 6.5, `widest ${forest.widest}m`);
+ok('no canopy-sized walls between trees', forest.widest < 6.5, `widest ${forest.widest}m; widest thing you can hop ${forest.low}m, seen from z ${forest.z}`);
 ok('some props are low enough to jump onto', forest.hoppable > 0, `${forest.hoppable} under 1.6m`);
 note('tallest collider', `${forest.tallest}m`);
 

@@ -333,8 +333,12 @@ const CSS = `
   filter:drop-shadow(0 1px 3px rgba(0,0,0,.6));
 }
 .emhud-portdist{
+  /* On the portrait's lower edge rather than under it: straight down is where
+     the needle points when he is behind you, which is most of the time. */
+  position:relative; margin-top:-28px; padding:3px 7px; border-radius:9px;
+  background:rgba(14,6,16,.62);
   font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
-  letter-spacing:.06em; color:#fff; opacity:.78;
+  letter-spacing:.06em; color:#fff;
   text-shadow:0 1px 3px rgba(0,0,0,.7); font-variant-numeric:tabular-nums;
 }
 @media (max-height:400px){
