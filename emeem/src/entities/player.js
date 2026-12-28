@@ -413,7 +413,14 @@ export function createPlayer(ctx) {
       const wet = (world && world.waterAt) ? world.waterAt(wx, wz) : 0;
       const wetMul = wet > 0 ? 1 - wet * (1 - WATER_SPEED_MUL) : 1;
       state.player.wet = wet;
-      const reachSpeed = P.walkSpeed * wetMul * (1 - P.reachSlowdown * state.player.reach);
+      // [pickups/hazards] The ground slows are a MINIMUM, never a product: mud
+      // at the edge of a lake is as slow as the worse of the two, not 60% of
+      // it. Sprint boots then lift whatever is left, so they still help you out
+      // of a thorn patch.
+      const groundMul = Math.min(wetMul, state.hazards.playerMul);
+      const boostMul = state.power.boostT > 0 ? CONFIG.pickups.boots.speedMul : 1;
+      const reachSpeed = P.walkSpeed * groundMul * boostMul
+        * (1 - P.reachSlowdown * state.player.reach);
       const ddx = dx * reachSpeed - wvx;
       const ddz = dz * reachSpeed - wvz;
       const need = Math.hypot(ddx, ddz);
@@ -455,7 +462,9 @@ export function createPlayer(ctx) {
 
     let jumped = false;
     if (jumpBuf > 0 && coyote > 0) {
-      wvy = P.jumpVelocity;
+      // max, not an assignment: a steam vent throws you up faster than a jump
+      // does, and a tap on the way out of the vent must not cut that short.
+      wvy = Math.max(wvy, P.jumpVelocity);
       jumpBuf = 0;
       coyote = 0;
       jumped = true;
@@ -605,6 +614,9 @@ export function createPlayer(ctx) {
     writeGrabPoint(faceYaw);
 
     group.position.copy(p.pos);
+    // [hazards] Quicksand sinks the PICTURE of the hand, never its position:
+    // the ground is flat for every system in the game and stays that way.
+    group.position.y -= state.hazards.sink * CONFIG.hazards.quicksand.depth;
     group.rotation.y = faceYaw;
 
     // Neutral relaxes toward wide open as the reach builds; the grab overrides
@@ -665,7 +677,11 @@ export function createPlayer(ctx) {
 
   // emeem.js owns the pickup test and fires 'collect'. All we do here is start
   // the clamp; the claw drive in update() plays it out over the next frames.
-  if (bus) bus.on('collect', () => { grabHold = CONFIG.player.pinchHoldTime; });
+  if (bus) {
+    bus.on('collect', () => { grabHold = CONFIG.player.pinchHoldTime; });
+    // [pickups] A power-up is taken by the same claw, so it closes on one too.
+    bus.on('powerup', () => { grabHold = CONFIG.player.pinchHoldTime; });
+  }
 
   reset();
 

@@ -69,6 +69,12 @@ export const state = {
      * extended: taking one with 5.9s left gives 6.0s, never 11.9s.
      */
     slowT: 0,
+    /** Seconds left stopped dead, by a shield or a falling rock. While it runs
+     *  the Protector cannot steer, chase or catch. */
+    stunT: 0,
+    /** The shove that came with it, m/s. Decays inside monster.js. */
+    knockX: 0,
+    knockZ: 0,
     proximity: 0,       // 0 = far away, 1 = right on top of you
   },
 
@@ -101,6 +107,40 @@ export const state = {
 
   /** 'endless' | 'campaign'. Same lifetime as `spawn`. */
   mode: 'endless',
+
+  /**
+   * POWER-UPS IN EFFECT (entities/pickups.js). Plain numbers, reset every run.
+   * `shield` is a count (0 or 1); the rest are seconds remaining, RESTARTED by
+   * a second pickup rather than extended, the same rule the golden emeem has.
+   */
+  power: {
+    shield: 0, boostT: 0, magnetT: 0, decoyT: 0, hourT: 0,
+    /** Where the decoy lantern was dropped. Means nothing while decoyT is 0. */
+    decoyX: 0, decoyZ: 0,
+  },
+
+  /**
+   * Which power-ups may appear BY THEMSELVES: null for all, or a Set of kinds
+   * (an empty Set for none). Same lifetime as `spawn` - a level sets it.
+   */
+  pickups: { enabled: null },
+
+  /**
+   * HAZARDS (entities/hazards.js).
+   *
+   * `enabled`: null for all of them (an endless run then introduces each at its
+   * own threat tier), or a Set drawn from 'thorns' 'mud' 'quicksand' 'rocks'
+   * 'vents'. Same lifetime as `spawn` - a level sets it, a restart keeps it.
+   *
+   * Everything else is written by hazards.js every frame and reset every run.
+   */
+  hazards: {
+    enabled: null,
+    playerMul: 1,       // pace of the hand in whatever it is standing in
+    monsterMul: 1,      // ditto the Protector
+    sink: 0,            // 0..1, how far the quicksand has you
+    inside: '',         // the kind the hand is standing in, or ''
+  },
 
   stats: { emeems: 0, jumps: 0, runTime: 0 },
 };
@@ -138,8 +178,24 @@ export function resetState() {
   state.monster.distanceToPlayer = CONFIG.monster.spawnDistance;
   state.monster.entranceSide = 1;
   state.monster.slowT = 0;
+  state.monster.stunT = 0;
+  state.monster.knockX = 0;
+  state.monster.knockZ = 0;
   state.monster.wet = 0;
   state.monster.proximity = 0;
+
+  state.power.shield = 0;
+  state.power.boostT = 0;
+  state.power.magnetT = 0;
+  state.power.decoyT = 0;
+  state.power.hourT = 0;
+  state.power.decoyX = 0;
+  state.power.decoyZ = 0;
+  // NOT hazards.enabled: which hazards a level has is the level's business.
+  state.hazards.playerMul = 1;
+  state.hazards.monsterMul = 1;
+  state.hazards.sink = 0;
+  state.hazards.inside = '';
 
   state.input.x = 0;
   state.input.z = 0;

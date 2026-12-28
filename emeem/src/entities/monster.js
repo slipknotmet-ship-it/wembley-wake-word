@@ -119,6 +119,15 @@ const SLOW_FACTOR = (() => {
   return Number.isFinite(v) ? v : 0.55;
 })();
 
+/** [pickups] Speed multiplier while an hourglass is running. */
+const HOUR_FACTOR = (() => {
+  const h = CONFIG.pickups && CONFIG.pickups.hourglass;
+  return h && Number.isFinite(h.slowFactor) ? h.slowFactor : 0.4;
+})();
+/** [pickups] How fast a shove dies away, per second. Distance thrown is the
+ *  launch speed divided by this, so nearly all of it is over in half a second. */
+const KNOCK_DAMP = 5;
+
 // ---------------------------------------------------------------- physique
 
 /** Half-extent in X/Z at scale 1. The rig is ~2.2m across the shoulders; the
@@ -353,6 +362,8 @@ export function createMonster(ctx) {
   let clock = 0;
   /** True while the golden slow is running, so its onset can be detected. */
   let slowActive = false;
+  /** [pickups] Last step's golden/hourglass multiplier, for the same reason. */
+  let powerF = 1;
 
   /**
    * Duty cycle of obstacleSlowdown: how often the creature is actually braked
@@ -549,13 +560,21 @@ export function createMonster(ctx) {
     if (!world) return;
 
     const m = state.monster;
+    // [pickups] What it is chasing. A decoy lantern takes the whole chase - the
+    // steering, the probe and the final lunge - and hands it back when it goes
+    // out. The catch at the bottom of this function still measures to YOU:
+    // running into a distracted Protector is still running into the Protector.
+    const pw = state.power;
+    const lured = pw.decoyT > 0;
     const p = state.player.pos;
+    const tx = lured ? pw.decoyX : p.x;
+    const tz = lured ? pw.decoyZ : p.z;
 
     // ------------------------------------------------------- size and pace
     m.scale = damp(m.scale, state.level.scale || M.baseScale, SCALE_LERP, dt);
 
-    let dx = p.x - m.pos.x;
-    let dz = p.z - m.pos.z;
+    let dx = tx - m.pos.x;
+    let dz = tz - m.pos.z;
     let dist = Math.hypot(dx, dz);
 
     // Mild, one-way rubber banding. It may catch up when it has been left for
@@ -600,7 +619,6 @@ export function createMonster(ctx) {
     // Protector cannot buy its speed back by falling behind. 0.55 puts every
     // tier under the player's 7.2 m/s, and keeps it there at full stretch:
     // 9.2 * 0.55 * 1.35 = 6.83.
-    const wasSlow = slowActive;
     slowActive = state.monster.slowT > 0;
     if (slowActive) state.monster.slowT = Math.max(0, state.monster.slowT - dt);
     // The two slows COMBINE AS A MINIMUM, never as a product. Multiplying them
@@ -608,15 +626,28 @@ export function createMonster(ctx) {
     // 0.396 - a creature crawling at 3.6 m/s at the top tier, five metres a
     // second slower than the player, for free. The worst slow wins; they do not
     // stack.
-    const f = Math.min(swimF, slowActive ? SLOW_FACTOR : 1);
+    //
+    // [pickups/hazards] The hourglass and the ground underfoot join the same
+    // MINIMUM. Golden 0.55 and hourglass 0.40 together are 0.40, not 0.22.
+    const wasPowerF = powerF;
+    powerF = Math.min(slowActive ? SLOW_FACTOR : 1, pw.hourT > 0 ? HOUR_FACTOR : 1);
+    const f = Math.min(swimF, powerF, state.hazards.monsterMul);
     if (f < 1) target *= f;
-    if (slowActive && !wasSlow) {
+    // Reached the lantern: stand over it instead of orbiting it.
+    if (lured && dist < CONFIG.pickups.decoy.holdRadius + 0.3 * m.scale) target = 0;
+    const stunned = m.stunT > 0;
+    if (stunned) {
+      m.stunT = Math.max(0, m.stunT - dt);
+      target *= 0.3;   // it comes round slowly; it does not spring out of it
+    }
+    if (powerF < wasPowerF) {
       // INSTANT on the way in. m.speed damps toward its target at SPEED_LERP
       // 1.6, so easing into the slow would take 1.44s to reach 90% - a quarter
       // of the six seconds spent ramping, and a quarter of the effect lost
       // (measured: +10.3m of gap instead of +12.8m at the top tier). The player
-      // has to SEE it falter the moment they take the thing.
-      m.speed = target;
+      // has to SEE it falter the moment they take the thing. Never upward: it
+      // may already be going slower than this, coming out of a stun.
+      m.speed = Math.min(m.speed, target);
     } else {
       // Easing OUT is deliberate, though: a snap back to full speed at t=6.0
       // would be unreadable, and the ramp is the warning that your time is up.
@@ -641,7 +672,7 @@ export function createMonster(ctx) {
     // Rate-limited turn. This is what makes it bank around a corner instead of
     // snapping onto the new heading like a turret.
     const turn = wrapPi(wanted - heading);
-    const maxTurn = M.turnRate * dt;
+    const maxTurn = stunned ? 0 : M.turnRate * dt;
     heading = wrapPi(heading + (turn > maxTurn ? maxTurn : turn < -maxTurn ? -maxTurn : turn));
 
     // -------------------------------------------------------------- motion
@@ -673,7 +704,17 @@ export function createMonster(ctx) {
     let vx = fx * speed;
     let vz = fz * speed;
 
-    if (unstickTimer > 0) {
+    if (stunned) {
+      // [pickups/hazards] Stopped dead, except for the shove that stopped it.
+      // It goes through the ordinary collision pass below, so it is thrown
+      // against a tree rather than into one.
+      vx = m.knockX;
+      vz = m.knockZ;
+      const k = Math.exp(-KNOCK_DAMP * dt);
+      m.knockX *= k;
+      m.knockZ *= k;
+      stuckTimer = 0;
+    } else if (unstickTimer > 0) {
       // Shove it sideways out of the corner it wedged itself into. The
       // perpendicular of (fx,fz) is (fz,-fx); sign picks the open flank.
       const w = (unstickTimer / UNSTICK_TIME) * M.stuckUnstickForce * unstickSign;
@@ -731,13 +772,15 @@ export function createMonster(ctx) {
     // Report what it ACTUALLY achieved, not what it intended: the gait, the
     // audio and any HUD threat meter should all reflect a monster that just
     // walked into a wall.
-    m.vel.set((nx - ox) / dt, 0, (nz - oz) / dt);
+    // A shove is not a stride: report standstill, or its legs sprint backwards.
+    if (stunned) m.vel.set(0, 0, 0);
+    else m.vel.set((nx - ox) / dt, 0, (nz - oz) / dt);
     m.yaw = heading;
 
     // ------------------------------------------------------------- unstick
     const moved = Math.hypot(nx - ox, nz - oz);
     const expected = speed * dt;
-    if (unstickTimer <= 0 && moved < expected * STUCK_RATIO) {
+    if (!stunned && unstickTimer <= 0 && moved < expected * STUCK_RATIO) {
       stuckTimer += dt;
       if (stuckTimer > STUCK_TRIGGER) {
         stuckTimer = 0;
@@ -773,7 +816,24 @@ export function createMonster(ctx) {
     // than it can reach is a real escape - and stops being one as it grows.
     const verticalGap = state.player.pos.y - m.pos.y;
     const canReach = verticalGap <= REACH_HEIGHT * scale;
-    if (!caught && state.phase === 'playing' && dist < M.catchRadius && canReach) {
+    if (!caught && !stunned && state.phase === 'playing' && dist < M.catchRadius && canReach) {
+      if (pw.shield > 0) {
+        // [pickups] THE SHIELD. Spent on this one catch: the Protector is thrown
+        // back along the line it came in on and stands there stunned while you
+        // go. Launch speed = distance * damping, see KNOCK_DAMP.
+        const S = CONFIG.pickups.shield;
+        pw.shield = 0;
+        const inv = dist > 0.05 ? 1 / dist : 0;
+        // Dead centre has no line to throw it along, so use its own back.
+        const ax = inv ? -dx * inv : Math.sin(heading);
+        const az = inv ? -dz * inv : Math.cos(heading);
+        m.knockX = ax * S.knock * KNOCK_DAMP;
+        m.knockZ = az * S.knock * KNOCK_DAMP;
+        m.stunT = S.stun;
+        m.speed = 0;
+        bus.emit('shieldbreak', { x: p.x, z: p.z });
+        return;
+      }
       caught = true; // exactly once per run; main.js also guards, but do not spam
       bus.emit('caught', { score: state.score });
     }
@@ -833,7 +893,11 @@ export function createMonster(ctx) {
     m.speed = M.baseSpeed;
     m.scale = M.baseScale;
     m.slowT = 0;
+    m.stunT = 0;
+    m.knockX = 0;
+    m.knockZ = 0;
     slowActive = false;
+    powerF = 1;
     rollEntranceSide();
     placeForEntrance(ctx.world);
 
