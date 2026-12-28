@@ -634,7 +634,7 @@ export function createPlayer(ctx) {
     const p = state.player;
     const gy = world ? world.sampleGroundY(0, 0) : CONFIG.world.groundY;
 
-    p.pos.set(0, gy + P.spawnHeight, 0);
+    p.pos.set(state.spawn.x, gy + P.spawnHeight, state.spawn.z);
     p.vel.set(0, 0, 0);
     p.yaw = 0;
     p.grounded = false;

@@ -1007,6 +1007,13 @@ export function createWorld(ctx) {
     footCount++;
   }
 
+  /** Inside `r` of where this run starts? Nothing may be placed there. */
+  function nearSpawn(px, pz, r) {
+    const dx = px - ctx.state.spawn.x;
+    const dz = pz - ctx.state.spawn.z;
+    return dx * dx + dz * dz < r * r;
+  }
+
   /** True if a footprint circle overlaps anything already placed in this chunk. */
   function overlapsPlaced(px, pz, r) {
     for (let i = 0, n = footCount * 3; i < n; i += 3) {
@@ -1032,8 +1039,7 @@ export function createWorld(ctx) {
     const originZ = Math.floor(pz / CS) * CS;
     if (px < originX + inset || px > originX + CS - inset) return false;
     if (pz < originZ + inset || pz > originZ + CS - inset) return false;
-    const clearR = W.spawnClearRadius + inset;
-    if (px * px + pz * pz < clearR * clearR) return false;
+    if (nearSpawn(px, pz, W.spawnClearRadius + inset)) return false;
     return !overlapsPlaced(px, pz, spacing);
   }
 
@@ -1057,7 +1063,7 @@ export function createWorld(ctx) {
       const px = originX + inset + rng() * span;
       const pz = originZ + inset + rng() * span;
       // Nothing at all - not even a leaf - inside the spawn keep-out circle.
-      if (px * px + pz * pz < clearR * clearR) continue;
+      if (nearSpawn(px, pz, clearR)) continue;
       // Nothing standing in the lake. The INFLATED test, not a centre-point
       // one: a slab can be 1.75m in radius, so a centre just outside the
       // shoreline still puts most of its collider in the water - a boulder in
@@ -1689,7 +1695,7 @@ export function createWorld(ctx) {
       const px = originX + rng() * CS;
       const pz = originZ + rng() * CS;
       // The spawn keep-out still applies: no clutter under the player's feet.
-      if (px * px + pz * pz < W.spawnClearRadius * W.spawnClearRadius) continue;
+      if (nearSpawn(px, pz, W.spawnClearRadius)) continue;
       // OPEN WATER GETS NOTHING, AND THE SHALLOWS GET GRAVEL.
       //
       // This started life as "pebbles on the BED are fine and wanted - they

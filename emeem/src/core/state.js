@@ -85,6 +85,23 @@ export const state = {
     shake: 0,
   },
 
+  /**
+   * WHERE THIS RUN STARTS. Endless starts at the origin, a campaign level starts
+   * inside the biome it is set in. Written before resetState() and NOT cleared
+   * by it: it is a property of the level, not of the run.
+   */
+  spawn: { x: 0, z: 0 },
+
+  /**
+   * SKY AND WEATHER for this run, read by engine/ and world/ every frame.
+   * Same lifetime as `spawn`. `weather`: 'clear' | 'rain' | 'snow' | 'fog',
+   * `time`: 'day' | 'dusk' | 'night'.
+   */
+  env: { weather: 'clear', time: 'day' },
+
+  /** 'endless' | 'campaign'. Same lifetime as `spawn`. */
+  mode: 'endless',
+
   stats: { emeems: 0, jumps: 0, runTime: 0 },
 };
 
@@ -97,7 +114,7 @@ export function resetState() {
   state.level = CONFIG.levels[0];
   state.dread = 0;
 
-  state.player.pos.set(0, CONFIG.player.spawnHeight, 0);
+  state.player.pos.set(state.spawn.x, CONFIG.player.spawnHeight, state.spawn.z);
   state.player.vel.set(0, 0, 0);
   state.player.yaw = 0;
   state.player.grounded = false;
@@ -113,7 +130,7 @@ export function resetState() {
   state.player.hasNearestEmeem = false;
   state.player.distanceRun = 0;
 
-  state.monster.pos.set(0, 0, -CONFIG.monster.spawnDistance);
+  state.monster.pos.set(state.spawn.x, 0, state.spawn.z - CONFIG.monster.spawnDistance);
   state.monster.vel.set(0, 0, 0);
   state.monster.yaw = 0;
   state.monster.speed = CONFIG.monster.baseSpeed;
