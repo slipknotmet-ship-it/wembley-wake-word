@@ -166,7 +166,7 @@ export function createPlayer(ctx) {
   if (ctx.scene) ctx.scene.add(group);
 
   // Reused every frame - hand.update() must not keep a reference to it.
-  const handOpts = { speed: 0, grounded: false, dread: 0, time: 0 };
+  const handOpts = { speed: 0, grounded: false, dread: 0, time: 0, boat: 0 };
 
   // ---------------------------------------------------------------- timers
   let coyote = 0;        // >0 = a jump is still legal after walking off an edge
@@ -624,6 +624,7 @@ export function createPlayer(ctx) {
       handOpts.grounded = p.grounded;
       handOpts.dread = state.dread;
       handOpts.time = clock;
+      handOpts.boat = state.player.boat;
       hand.update(step, handOpts);
     }
   }

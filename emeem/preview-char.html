@@ -31,6 +31,7 @@ import { createRenderer } from './src/engine/renderer.js';
 import { createWorld } from './src/world/world.js';
 import { createPlayer } from './src/entities/player.js';
 import { createEmeems } from './src/entities/emeem.js';
+import { loadHandModel } from './src/engine/handAsset.js';
 
 const engine = createRenderer(document.getElementById('game-canvas'));
 const bus = createBus();
@@ -39,6 +40,8 @@ const ctx = {
   THREE, CONFIG, state, bus,
   scene: engine.scene, camera: engine.camera, renderer: engine.renderer,
   engine, world: null,
+  // Waited for, so the tools never photograph the stand-in body by accident.
+  assets: { handGltf: await loadHandModel() },
   // Stubbed so anything that reaches for audio cannot take the preview down.
   audio: { resume: noop, update: noop, collect: noop, jump: noop, land: noop,
            roar: noop, levelup: noop, caught: noop },
