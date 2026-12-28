@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG as DEFAULT_CONFIG } from '../core/config.js';
+import { createHandSkin } from './handSkin.js';
 
 /**
  * entities/hand.js
@@ -28,6 +29,13 @@ import { CONFIG as DEFAULT_CONFIG } from '../core/config.js';
  *   2. The leg targets are authored in GROUP space (planted on the ground) and
  *      pulled back into rig space through the inverse of the rig matrix, so the
  *      body can bob and roll on top of feet that stay stuck to the floor.
+ *
+ * WHAT IS DRAWN is a skinned human hand in a shirt cuff and sleeve, from
+ * handSkin.js, when `assets.handGltf` has arrived. Until then, or if it never
+ * does, it is the original body of capsules. Both are driven by the same gait,
+ * reach, pinch and squash worked out here; the skinned one reads its own set of
+ * fingertip targets (`flesh` below), because real fingers are longer than the
+ * capsule ones and hang from closer together.
  *
  * Every rotation is written with `set`/`copy`, never accumulated, so a ten
  * minute run cannot drift the pose.
@@ -162,6 +170,44 @@ const PINCH_OPEN = 11.0;
 const TREMBLE_HZ = 27.0;
 const TREMBLE_POS = 0.011;  // metres at dread 1
 const TREMBLE_ROT = 0.024;  // radians at dread 1
+
+// ---------------------------------------------------------- the skinned hand --
+// How the real hand is carried, on top of the shared bob, lean and squash.
+/** Metres the palm rides above the capsule palm. */
+const SKIN_RISE = -0.17;
+/** Metres the palm sits behind the capsule one, to centre the longer fingers. */
+const SKIN_BACK = 0.07;
+/** Knuckles carried higher than the wrist, radians. */
+const SKIN_PITCH = 0.32;
+/**
+ * Reaching, the hand turns its thumb side up. It is how anyone picks up a small
+ * thing, and it is also the only way the player ever SEES the pinch: the chase
+ * camera is behind and above, and a palm held flat hides both fingertips.
+ */
+const SKIN_REACH_ROLL = -1.1;
+const SKIN_REACH_PITCH = -0.3;
+const SKIN_REACH_X = 0.30;
+const SKIN_REACH_Y = -0.31;
+const SKIN_REACH_Z = 0.107;
+/** Where the pads meet, metres ahead. Must match GRAB_FORWARD in player.js. */
+const PINCH_FORWARD = 0.46;
+/** And a touch to the thumb side, so the hand need not slide as far over. */
+const PINCH_SIDE = -0.07;
+/** Stride against the capsule gait, for the same reach on shorter-hipped legs. */
+const SKIN_STRIDE = 0.8;
+/** Finger lift against the capsule gait: a real finger picks itself up higher. */
+const SKIN_LIFT = 1.4;
+/**
+ * Wrist flexed, radians, so the forearm hangs away below the back of the hand.
+ * The chase camera looks down on it from behind: any straighter and what the
+ * player sees all game is the end of a sleeve instead of a hand.
+ */
+const SKIN_WRIST = -0.36;
+/** Sideways wrist, radians: bent while reaching, trailing the wag on the run. */
+const SKIN_REACH_SWAY = 0.36;
+const SKIN_WAG = 0.07;
+/** How much narrower the hand stands inside a boat, fraction. */
+const SKIN_SEAT = 0.22;
 
 /** Two-bone solver frames (see solveTwoBone). */
 const MODE_DOWN = 0;        // limb hangs along -Y   (legs)
@@ -319,9 +365,14 @@ function solveTwoBone(rootObj, kneeObj, hip, target, l1, l2, bendSign, mode, pla
  *
  * @param {object} threeArg  the THREE namespace (main.js injects it)
  * @param {object} configArg the CONFIG object (main.js injects it)
- * @returns {{ group: object, setPinch: Function, update: Function }}
+ * @param {object} [assets]  { handGltf } - the parsed hand.glb, or null. Kept by
+ *   reference and looked at again every frame until it is filled in, so the
+ *   caller may load the model before OR after building the puppet. Without it the
+ *   hand is drawn as capsules, which is what the game shipped with: ugly, but a
+ *   missing file must never cost anyone the character.
+ * @returns {{ group: object, setPinch: Function, setReach: Function, update: Function }}
  */
-export function createHand(threeArg, configArg) {
+export function createHand(threeArg, configArg, assets) {
   // Injected by contract, but the module imports are a working fallback so the
   // file can be built or unit-poked on its own.
   const T = threeArg || THREE;
@@ -332,25 +383,6 @@ export function createHand(threeArg, configArg) {
   // there, so retuning the capsule in config.js retunes the character with it.
   const U = C.player.radius / 0.45;
   const STAND_Y = C.player.height * STAND_FRACTION;
-
-  // ------------------------------------------------------------- materials
-  // Medium roughness plus a whisper of emissive tinted to the skin colour is a
-  // one-uniform fake for subsurface scatter: it keeps the shadowed side of the
-  // fingers warm instead of letting them go grey and plasticky, and it costs
-  // nothing on a mobile GPU compared with a real transmission material.
-  const skinMat = new T.MeshStandardMaterial({
-    color: P.hand,
-    roughness: 0.58,
-    metalness: 0.0,
-  });
-  skinMat.emissive = new T.Color(P.hand);
-  skinMat.emissiveIntensity = 0.09;
-
-  const shadowMat = new T.MeshStandardMaterial({
-    color: P.handShadow,
-    roughness: 0.82,
-    metalness: 0.0,
-  });
 
   // ------------------------------------------------------------ dimensions
   const PALM_W = 0.38 * U;   // half width  (x)
@@ -372,27 +404,6 @@ export function createHand(threeArg, configArg) {
   const R_PROX = 0.078 * U;
   const R_DIST = 0.062 * U;
 
-  // ------------------------------------------------------- shared geometry
-  // All five fingers share exactly two geometries; per-finger proportions come
-  // from a uniform group scale (skeleton) plus a mesh scale (thickness). Each
-  // bone is one merged mesh - capsule plus its joint balls - so a whole finger
-  // costs two draw calls instead of five.
-  const proxParts = [
-    new T.CapsuleGeometry(R_PROX, Math.max(0.01, BONE_L1 - 2 * R_PROX), 4, 10)
-      .translate(0, -BONE_L1 * 0.5, 0),
-    new T.SphereGeometry(R_PROX * 1.15, 8, 6),           // the palm knuckle
-  ];
-  const distParts = [
-    new T.CapsuleGeometry(R_DIST, Math.max(0.01, BONE_L2 - 2 * R_DIST), 4, 10)
-      .translate(0, -BONE_L2 * 0.5, 0),
-    new T.SphereGeometry(R_DIST * 1.2, 8, 6),            // the mid knuckle
-    new T.SphereGeometry(R_DIST * 1.25, 8, 6).translate(0, -BONE_L2, 0), // fingertip
-  ];
-  const proxGeo = mergeParts(T, proxParts);
-  const distGeo = mergeParts(T, distParts);
-  for (let i = 0; i < proxParts.length; i++) proxParts[i].dispose();
-  for (let i = 0; i < distParts.length; i++) distParts[i].dispose();
-
   // ------------------------------------------------------------- the group
   const group = new T.Group();
   group.name = 'hand';
@@ -403,53 +414,6 @@ export function createHand(threeArg, configArg) {
   const rig = new T.Group();
   rig.name = 'hand-rig';
   group.add(rig);
-
-  // --------------------------------------------------------- palm and body
-  // A squashed ellipsoid reads as a palm where a box reads as a crate, and the
-  // chase camera sits close enough that the silhouette wants real segments. It gets tapered toward the wrist so the silhouette has a
-  // wide knuckle edge and a narrow heel - that taper is most of the "hand".
-  const palmGeo = new T.SphereGeometry(1, 20, 13);
-  palmGeo.scale(PALM_W, PALM_H, PALM_D);
-  {
-    const pos = palmGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const t = clamp01((pos.getZ(i) / PALM_D + 1) * 0.5); // 0 knuckles -> 1 wrist
-      pos.setX(i, pos.getX(i) * (1 - 0.30 * t));
-      pos.setY(i, pos.getY(i) * (1 + 0.18 * t));           // the heel is fleshier
-    }
-    palmGeo.computeVertexNormals();
-  }
-
-  // Wrist stub, angled up and back like a stump planted in the ground behind
-  // the palm. It balances the silhouette against the forward-reaching claw.
-  const WRIST_TILT = 0.87;                 // radians from vertical, toward +Z
-  const WRIST_LEN = 0.43 * U;
-  const WRIST_R = 0.15 * U;
-  const wristMidY = STAND_Y + 0.16 * U;
-  const wristMidZ = PALM_D * 0.98;
-  const wristEndY = wristMidY + WRIST_LEN * 0.5 * Math.cos(WRIST_TILT);
-  const wristEndZ = wristMidZ + WRIST_LEN * 0.5 * Math.sin(WRIST_TILT);
-
-  const skinParts = [
-    palmGeo.clone().translate(0, STAND_Y, 0),
-    // Thenar eminence: the fleshy mound at the base of the thumb. Anatomically
-    // it is most of what distinguishes a hand's silhouette from a paw, and
-    // without it the thumb looks stuck onto the side of the palm.
-    new T.SphereGeometry(0.20 * U, 12, 9)
-      .scale(0.85, 0.62, 1.15)
-      .translate(-0.26 * U, STAND_Y - 0.03 * U, -0.02 * U),
-    new T.CapsuleGeometry(WRIST_R, Math.max(0.01, WRIST_LEN - 2 * WRIST_R), 5, 12)
-      .rotateX(WRIST_TILT)
-      .translate(0, wristMidY, wristMidZ),
-  ];
-  const shadowParts = [
-    // The palm pad: the darker underside you actually see when it runs at you.
-    palmGeo.clone().scale(0.88, 0.6, 0.88).translate(0, STAND_Y - PALM_H * 0.62, 0),
-    // A cuff at the end of the wrist stump. Pure Addams Family.
-    new T.CylinderGeometry(WRIST_R * 1.32, WRIST_R * 1.22, 0.11 * U, 12, 1)
-      .rotateX(WRIST_TILT)
-      .translate(0, wristEndY, wristEndZ),
-  ];
 
   // ----------------------------------------------------------- the fingers
   // hip:   attachment point on the palm, rig space
@@ -487,6 +451,16 @@ export function createHand(threeArg, configArg) {
       // Bottom half of the pincer: swings up and forward to meet the index.
       reachOpenTip: new T.Vector3(-0.62 * U, 0.44 * U, -0.42 * U),
       reachShutTip: new T.Vector3(-0.42 * U, 0.55 * U, -0.58 * U),
+      flesh: {
+        roll: 0.28, stride: 0.6,
+        home: new T.Vector3(-0.738 * U, 0, -0.216 * U),
+        // Out like that it goes through the side of a canoe. Aboard, it lies
+        // along the hand instead.
+        seat: new T.Vector3(-0.40 * U, 0, -0.50 * U),
+        tuck: new T.Vector3(0.054 * U, -0.27 * U, -0.306 * U),
+        open: new T.Vector3(-0.198 * U, -0.162 * U, 0.018 * U),
+        shut: new T.Vector3(-0.027 * U, -0.05 * U, 0.045 * U),
+      },
     },
     {
       id: 'index',
@@ -499,6 +473,12 @@ export function createHand(threeArg, configArg) {
       // Top half of the pincer.
       reachOpenTip: new T.Vector3(-0.34 * U, 0.62 * U, -0.72 * U),
       reachShutTip: new T.Vector3(-0.42 * U, 0.55 * U, -0.58 * U),
+      flesh: {
+        home: new T.Vector3(-0.414 * U, 0, -0.756 * U),
+        tuck: new T.Vector3(-0.036 * U, -0.27 * U, -0.054 * U),
+        open: new T.Vector3(0.018 * U, 0.234 * U, -0.306 * U),
+        shut: new T.Vector3(0.027 * U, 0.05 * U, -0.045 * U),
+      },
     },
     {
       id: 'middle',
@@ -508,6 +488,11 @@ export function createHand(threeArg, configArg) {
       home: new T.Vector3(-0.13 * U, 0, -0.58 * U),
       tuck: new T.Vector3(-0.04 * U, -0.30 * U, 0.16 * U),
       fist: new T.Vector3(-0.04 * U, -0.20 * U, 0.20 * U),
+      flesh: {
+        home: new T.Vector3(-0.09 * U, 0, -0.846 * U),
+        tuck: new T.Vector3(-0.018 * U, -0.27 * U, -0.054 * U),
+        hang: new T.Vector3(0, -0.468 * U, -0.45 * U),
+      },
     },
     {
       id: 'ring',
@@ -517,6 +502,11 @@ export function createHand(threeArg, configArg) {
       home: new T.Vector3(0.22 * U, 0, -0.50 * U),
       tuck: new T.Vector3(0.06 * U, -0.28 * U, 0.16 * U),
       fist: new T.Vector3(0.08 * U, -0.19 * U, 0.20 * U),
+      flesh: {
+        home: new T.Vector3(0.234 * U, 0, -0.774 * U),
+        tuck: new T.Vector3(0, -0.27 * U, -0.054 * U),
+        hang: new T.Vector3(0.072 * U, -0.486 * U, -0.378 * U),
+      },
     },
     {
       id: 'pinky',
@@ -526,6 +516,11 @@ export function createHand(threeArg, configArg) {
       home: new T.Vector3(0.50 * U, 0, -0.30 * U),
       tuck: new T.Vector3(0.12 * U, -0.26 * U, 0.14 * U),
       fist: new T.Vector3(0.16 * U, -0.18 * U, 0.18 * U),
+      flesh: {
+        home: new T.Vector3(0.54 * U, 0, -0.558 * U),
+        tuck: new T.Vector3(0.018 * U, -0.252 * U, -0.036 * U),
+        hang: new T.Vector3(0.144 * U, -0.414 * U, -0.288 * U),
+      },
     },
   ];
 
@@ -536,34 +531,9 @@ export function createHand(threeArg, configArg) {
   for (let i = 0; i < fingerSpecs.length; i++) {
     const spec = fingerSpecs[i];
 
-    const root = new T.Group();
-    root.name = 'finger-' + spec.id;
-    root.position.copy(spec.hip);
-    root.scale.setScalar(spec.scale);
-
-    const prox = new T.Mesh(proxGeo, skinMat);
-    // Non-uniform mesh scale only: fingers are flattened ovals in cross section,
-    // and squashing the mesh (not the joint) keeps the skeleton uniform so the
-    // IK bone lengths stay honest.
-    prox.scale.set(spec.thick, 1, spec.thick * 0.88);
-    prox.castShadow = true;
-    root.add(prox);
-
-    const knee = new T.Group();
-    knee.position.set(0, -BONE_L1, 0);
-    // The legs get dark distal segments: they read as worn, dirty toe pads and
-    // they are the CONFIG.palette.handShadow accent without an extra material.
-    const dist = new T.Mesh(distGeo, spec.darkTip ? shadowMat : skinMat);
-    dist.scale.set(spec.thick * 0.95, 1, spec.thick * 0.85);
-    dist.castShadow = true;
-    knee.add(dist);
-    root.add(knee);
-
-    rig.add(root);
-
     const entry = {
-      root,
-      knee,
+      root: null,        // the capsule joints; stay null while the skin is worn
+      knee: null,
       hip: spec.hip,
       l1: BONE_L1 * spec.scale,
       l2: BONE_L2 * spec.scale,
@@ -571,11 +541,13 @@ export function createHand(threeArg, configArg) {
       mode: spec.mode,
       planeYaw: spec.planeYaw,
     };
+    spec.entry = entry;
 
     if (spec.mode === MODE_DOWN) {
       entry.home = spec.home;
       entry.tuck = spec.tuck;
       entry.fist = spec.fist;
+      entry.flesh = spec.flesh;
       entry.strideScale = spec.scale;   // a short finger takes a short step
       // Which way this finger leans as the fist closes: index side vs pinky
       // side converge toward the middle rather than staying parallel.
@@ -587,11 +559,6 @@ export function createHand(threeArg, configArg) {
       entry.phase = spec.alwaysCurled ? 0 : (LEG_PHASE_OFFSET[walkers] || 0);
       if (!spec.alwaysCurled) walkers++;
       legs.push(entry);
-      // A darker pad on the palm where each leg attaches.
-      shadowParts.push(
-        new T.SphereGeometry(0.075 * U, 8, 6)
-          .translate(spec.hip.x, spec.hip.y - 0.02 * U, spec.hip.z),
-      );
     } else {
       entry.openTip = spec.openTip;
       entry.closedTip = spec.closedTip;
@@ -602,35 +569,196 @@ export function createHand(threeArg, configArg) {
       entry.swayPhase = spec.swayPhase;
       claw.push(entry);
     }
-
-    // A knuckle bump on the back of the hand above each finger root. The chase
-    // camera spends the whole game looking down at this surface, so the bumps
-    // are both proud AND in the shadow tint: without them the back of the hand
-    // is a bald dome from the only angle the player ever sees it.
-    if (spec.id !== 'thumb') {
-      shadowParts.push(
-        new T.SphereGeometry(0.082 * U, 8, 6)
-          .scale(1, 0.7, 1)
-          .translate(spec.hip.x, STAND_Y + PALM_H * 0.42, spec.hip.z * 0.86),
-      );
-    }
   }
 
-  // Two merged static meshes instead of nine separate ones.
-  const bodySkin = new T.Mesh(mergeParts(T, skinParts), skinMat);
-  bodySkin.castShadow = true;
-  bodySkin.receiveShadow = true;
-  rig.add(bodySkin);
+  // ------------------------------------------------------- the capsule body
+  /**
+   * The stand-in body: capsules and balls. Only built when the skinned model is
+   * missing or has not arrived yet, and thrown away the moment it does.
+   */
+  function buildCapsules() {
+    const body = new T.Group();
+    body.name = 'hand-capsules';
 
-  const bodyShadow = new T.Mesh(mergeParts(T, shadowParts), shadowMat);
-  bodyShadow.castShadow = true;
-  bodyShadow.receiveShadow = true;
-  rig.add(bodyShadow);
+    // ------------------------------------------------------------- materials
+    // Medium roughness plus a whisper of emissive tinted to the skin colour is a
+    // one-uniform fake for subsurface scatter: it keeps the shadowed side of the
+    // fingers warm instead of letting them go grey and plasticky, and it costs
+    // nothing on a mobile GPU compared with a real transmission material.
+    const skinMat = new T.MeshStandardMaterial({
+      color: P.hand,
+      roughness: 0.58,
+      metalness: 0.0,
+    });
+    skinMat.emissive = new T.Color(P.hand);
+    skinMat.emissiveIntensity = 0.09;
 
-  // The merge copied every vertex, so the sources are dead weight now.
-  for (let i = 0; i < skinParts.length; i++) skinParts[i].dispose();
-  for (let i = 0; i < shadowParts.length; i++) shadowParts[i].dispose();
-  palmGeo.dispose();
+    const shadowMat = new T.MeshStandardMaterial({
+      color: P.handShadow,
+      roughness: 0.82,
+      metalness: 0.0,
+    });
+
+    // ------------------------------------------------------- shared geometry
+    // All five fingers share exactly two geometries; per-finger proportions come
+    // from a uniform group scale (skeleton) plus a mesh scale (thickness). Each
+    // bone is one merged mesh - capsule plus its joint balls - so a whole finger
+    // costs two draw calls instead of five.
+    const proxParts = [
+      new T.CapsuleGeometry(R_PROX, Math.max(0.01, BONE_L1 - 2 * R_PROX), 4, 10)
+        .translate(0, -BONE_L1 * 0.5, 0),
+      new T.SphereGeometry(R_PROX * 1.15, 8, 6),           // the palm knuckle
+    ];
+    const distParts = [
+      new T.CapsuleGeometry(R_DIST, Math.max(0.01, BONE_L2 - 2 * R_DIST), 4, 10)
+        .translate(0, -BONE_L2 * 0.5, 0),
+      new T.SphereGeometry(R_DIST * 1.2, 8, 6),            // the mid knuckle
+      new T.SphereGeometry(R_DIST * 1.25, 8, 6).translate(0, -BONE_L2, 0), // fingertip
+    ];
+    const proxGeo = mergeParts(T, proxParts);
+    const distGeo = mergeParts(T, distParts);
+    for (let i = 0; i < proxParts.length; i++) proxParts[i].dispose();
+    for (let i = 0; i < distParts.length; i++) distParts[i].dispose();
+
+    // --------------------------------------------------------- palm and body
+    // A squashed ellipsoid reads as a palm where a box reads as a crate, and the
+    // chase camera sits close enough that the silhouette wants real segments. It gets tapered toward the wrist so the silhouette has a
+    // wide knuckle edge and a narrow heel - that taper is most of the "hand".
+    const palmGeo = new T.SphereGeometry(1, 20, 13);
+    palmGeo.scale(PALM_W, PALM_H, PALM_D);
+    {
+      const pos = palmGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const t = clamp01((pos.getZ(i) / PALM_D + 1) * 0.5); // 0 knuckles -> 1 wrist
+        pos.setX(i, pos.getX(i) * (1 - 0.30 * t));
+        pos.setY(i, pos.getY(i) * (1 + 0.18 * t));           // the heel is fleshier
+      }
+      palmGeo.computeVertexNormals();
+    }
+
+    // Wrist stub, angled up and back like a stump planted in the ground behind
+    // the palm. It balances the silhouette against the forward-reaching claw.
+    const WRIST_TILT = 0.87;                 // radians from vertical, toward +Z
+    const WRIST_LEN = 0.43 * U;
+    const WRIST_R = 0.15 * U;
+    const wristMidY = STAND_Y + 0.16 * U;
+    const wristMidZ = PALM_D * 0.98;
+    const wristEndY = wristMidY + WRIST_LEN * 0.5 * Math.cos(WRIST_TILT);
+    const wristEndZ = wristMidZ + WRIST_LEN * 0.5 * Math.sin(WRIST_TILT);
+
+    const skinParts = [
+      palmGeo.clone().translate(0, STAND_Y, 0),
+      // Thenar eminence: the fleshy mound at the base of the thumb. Anatomically
+      // it is most of what distinguishes a hand's silhouette from a paw, and
+      // without it the thumb looks stuck onto the side of the palm.
+      new T.SphereGeometry(0.20 * U, 12, 9)
+        .scale(0.85, 0.62, 1.15)
+        .translate(-0.26 * U, STAND_Y - 0.03 * U, -0.02 * U),
+      new T.CapsuleGeometry(WRIST_R, Math.max(0.01, WRIST_LEN - 2 * WRIST_R), 5, 12)
+        .rotateX(WRIST_TILT)
+        .translate(0, wristMidY, wristMidZ),
+    ];
+    const shadowParts = [
+      // The palm pad: the darker underside you actually see when it runs at you.
+      palmGeo.clone().scale(0.88, 0.6, 0.88).translate(0, STAND_Y - PALM_H * 0.62, 0),
+      // A cuff at the end of the wrist stump. Pure Addams Family.
+      new T.CylinderGeometry(WRIST_R * 1.32, WRIST_R * 1.22, 0.11 * U, 12, 1)
+        .rotateX(WRIST_TILT)
+        .translate(0, wristEndY, wristEndZ),
+    ];
+
+    for (let i = 0; i < fingerSpecs.length; i++) {
+      const spec = fingerSpecs[i];
+
+      const root = new T.Group();
+      root.name = 'finger-' + spec.id;
+      root.position.copy(spec.hip);
+      root.scale.setScalar(spec.scale);
+
+      const prox = new T.Mesh(proxGeo, skinMat);
+      // Non-uniform mesh scale only: fingers are flattened ovals in cross section,
+      // and squashing the mesh (not the joint) keeps the skeleton uniform so the
+      // IK bone lengths stay honest.
+      prox.scale.set(spec.thick, 1, spec.thick * 0.88);
+      prox.castShadow = true;
+      root.add(prox);
+
+      const knee = new T.Group();
+      knee.position.set(0, -BONE_L1, 0);
+      // The legs get dark distal segments: they read as worn, dirty toe pads and
+      // they are the CONFIG.palette.handShadow accent without an extra material.
+      const dist = new T.Mesh(distGeo, spec.darkTip ? shadowMat : skinMat);
+      dist.scale.set(spec.thick * 0.95, 1, spec.thick * 0.85);
+      dist.castShadow = true;
+      knee.add(dist);
+      root.add(knee);
+
+      body.add(root);
+      spec.entry.root = root;
+      spec.entry.knee = knee;
+
+      if (spec.mode === MODE_DOWN) {
+        // A darker pad on the palm where each leg attaches.
+        shadowParts.push(
+          new T.SphereGeometry(0.075 * U, 8, 6)
+            .translate(spec.hip.x, spec.hip.y - 0.02 * U, spec.hip.z),
+        );
+      }
+
+      // A knuckle bump on the back of the hand above each finger root. The chase
+      // camera spends the whole game looking down at this surface, so the bumps
+      // are both proud AND in the shadow tint: without them the back of the hand
+      // is a bald dome from the only angle the player ever sees it.
+      if (spec.id !== 'thumb') {
+        shadowParts.push(
+          new T.SphereGeometry(0.082 * U, 8, 6)
+            .scale(1, 0.7, 1)
+            .translate(spec.hip.x, STAND_Y + PALM_H * 0.42, spec.hip.z * 0.86),
+        );
+      }
+    }
+
+    // Two merged static meshes instead of nine separate ones.
+    const bodySkin = new T.Mesh(mergeParts(T, skinParts), skinMat);
+    bodySkin.castShadow = true;
+    bodySkin.receiveShadow = true;
+    body.add(bodySkin);
+
+    const bodyShadow = new T.Mesh(mergeParts(T, shadowParts), shadowMat);
+    bodyShadow.castShadow = true;
+    bodyShadow.receiveShadow = true;
+    body.add(bodyShadow);
+
+    // The merge copied every vertex, so the sources are dead weight now.
+    for (let i = 0; i < skinParts.length; i++) skinParts[i].dispose();
+    for (let i = 0; i < shadowParts.length; i++) shadowParts[i].dispose();
+    palmGeo.dispose();
+
+    return body;
+  }
+
+  // ------------------------------------------------------------- the flesh
+  let capsules = null;
+  let skin = null;
+  let tried = null;   // the model last offered: a bad file is refused once, not every frame
+
+  /** Puts on the skinned model if it is here, the capsules if it is not. */
+  function fit() {
+    tried = (assets && assets.handGltf) || null;
+    skin = tried ? createHandSkin(T, tried, { U, palette: P }) : null;
+    if (skin) {
+      if (capsules) {
+        rig.remove(capsules);
+        capsules.traverse((n) => { if (n.isMesh) { n.geometry.dispose(); n.material.dispose(); } });
+        capsules = null;
+      }
+      rig.add(skin.object);
+    } else if (!capsules) {
+      capsules = buildCapsules();
+      rig.add(capsules);
+    }
+  }
+  fit();
 
   // ------------------------------------------------------- animation state
   let clock = 0;        // fallback clock when opts.time is not supplied
@@ -640,6 +768,7 @@ export function createHand(threeArg, configArg) {
   let pinchTarget = 0;  // what setPinch() last asked for
   let reach = 0;        // eased reach actually applied
   let reachTarget = 0;  // what setReach() last asked for
+  let aboard = 0;       // eased: 1 = sitting in a boat, elbows in
 
   /**
    * @param {number} t 0 = claw wide open, 1 = thumb tip touching index tip.
@@ -663,11 +792,60 @@ export function createHand(threeArg, configArg) {
   }
 
   /**
+   * One finger of the skinned hand, from the same gait numbers the capsules use.
+   * `_foot` arrives holding this frame's footfall in GROUP space.
+   */
+  function poseFlesh(i, leg, s, moving, stride, lift, shut, fist) {
+    const f = leg.flesh;
+    // The solver aims the MIDDLE of the fingertip, so the ground is a pad away.
+    _foot.copy(f.home);
+    if (aboard > 0) {
+      if (f.seat) _foot.lerp(f.seat, aboard);
+      else _foot.x *= 1 - SKIN_SEAT * aboard;
+    }
+    _foot.y = Math.max(0, -s) * lift + skin.pad[i];
+    _foot.z -= Math.cos(gaitPhase + leg.phase) * stride * SKIN_STRIDE * (f.stride || 1);
+    _foot.applyMatrix4(_invRig);
+
+    // Weight on the finger: all of it when standing, the stance half when not.
+    let load = 1 + (smoothstep(-0.3, 0.2, s) - 1) * moving;
+    load *= (1 - air) * (1 - reach);
+    let curl = 0;
+    if (f.open) {
+      // Aimed in GROUP space, at the very point player.js draws an emeem to, and
+      // pulled back through the rig like a footfall: the pads close on the thing
+      // being taken however far the body has reared, leaned or squashed.
+      _tip.copy(f.open).lerp(f.shut, shut);
+      _tip.x += PINCH_SIDE;
+      _tip.y += C.player.pinchHeight;
+      _tip.z -= PINCH_FORWARD;
+      _tip.applyMatrix4(_invRig);
+      _foot.lerp(_tip, reach);
+    } else {
+      // The floor drops out of reach as the hand lifts. Let these three hang in
+      // a loose fan instead of straining after it like sticks.
+      _tuck.copy(skin.fingers[i].hip).add(f.hang);
+      _foot.lerp(_tuck, reach);
+      // The claw idles a third shut all game; a walking finger must not feel it.
+      curl = smoothstep(0.12, 1, fist);
+      load *= 1 - curl;
+    }
+    if (air > 0) {
+      _tuck.copy(skin.fingers[i].hip).add(f.tuck);
+      _foot.lerp(_tuck, air);
+    }
+    skin.poseFinger(i, _foot, load, curl, (f.roll || 0) * load);
+  }
+
+  /**
    * @param {number} dt   seconds since the last call
-   * @param {object} opts { speed:number m/s, grounded:boolean, dread:0..1, time:seconds }
+   * @param {object} opts { speed:number m/s, grounded:boolean, dread:0..1,
+   *   time:seconds, boat:0..1 } - `boat` is optional: 1 draws the fingers in to
+   *   fit between the sides of a canoe.
    */
   function update(dt, opts) {
     const o = opts || EMPTY_OPTS;
+    if (!skin && assets && assets.handGltf && assets.handGltf !== tried) fit();
     let step = Number.isFinite(dt) ? dt : 0;
     if (step < 0) step = 0;
     else if (step > 0.05) step = 0.05;   // a hitch must not teleport the gait
@@ -685,6 +863,9 @@ export function createHand(threeArg, configArg) {
     reach = damp(reach, reachTarget, REACH_LERP, step);
     if (reach < 0.0005) reach = 0;
     else if (reach > 0.9995) reach = 1;
+
+    aboard = damp(aboard, o.boat > 0 ? 1 : 0, REACH_LERP, step);
+    if (aboard < 0.0005) aboard = 0;
 
     pinch = damp(pinch, pinchTarget, pinchTarget > pinch ? PINCH_CLOSE : PINCH_OPEN, step);
     // Quadratic ease-out on top of the exponential: most of the travel happens
@@ -710,7 +891,7 @@ export function createHand(threeArg, configArg) {
 
     // No-slip stride, clamped so a leg never has to out-reach its bones.
     const strideHalf = Math.min(speed / (4 * cadence), STRIDE_MAX * U) * moving;
-    const lift = LEG_LIFT * U * moving;
+    const lift = LEG_LIFT * U * moving * (skin ? SKIN_LIFT : 1);
 
     // ------------------------------------------------------------- body ---
     const bobPhase = gaitPhase * 3;   // three legs, three footfalls per cycle
@@ -762,6 +943,14 @@ export function createHand(threeArg, configArg) {
     _invRig.copy(rig.matrix).invert();
 
     // ------------------------------------------------------------- legs ---
+    if (skin) {
+      skin.posePalm(
+        SKIN_REACH_X * U * reach, STAND_Y + (SKIN_RISE + (SKIN_REACH_Y - SKIN_RISE) * reach) * U,
+        (SKIN_BACK + (SKIN_REACH_Z - SKIN_BACK) * reach) * U,
+        SKIN_PITCH + (SKIN_REACH_PITCH - SKIN_PITCH) * reach, SKIN_REACH_ROLL * reach,
+        SKIN_WRIST, SKIN_REACH_SWAY * reach - SKIN_WAG * moving * Math.sin(gaitPhase + 1.5),
+      );
+    }
     for (let i = 0; i < legs.length; i++) {
       const leg = legs[i];
       const ph = gaitPhase + leg.phase;
@@ -776,6 +965,7 @@ export function createHand(threeArg, configArg) {
         Math.max(0, -s) * lift,
         leg.home.z - c * stride,
       );
+      if (skin) { poseFlesh(i, leg, s, moving, stride, lift, pinchShaped, fistAmt); continue; }
       _foot.applyMatrix4(_invRig);
 
       // The index lifts out of the walk to become the top half of the pincer.
@@ -859,5 +1049,9 @@ export function createHand(threeArg, configArg) {
   // Pose it once so the very first rendered frame is a hand and not a T-pose.
   update(0, EMPTY_OPTS);
 
-  return { group, setPinch, setReach, update };
+  return {
+    group, setPinch, setReach, update,
+    /** Diagnostics for the suites: the skinned body, or null on capsules. */
+    get skin() { return skin; },
+  };
 }

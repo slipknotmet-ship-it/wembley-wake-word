@@ -157,7 +157,7 @@ export function createPlayer(ctx) {
   // ------------------------------------------------------------------- rig
   // ctx.world / ctx.audio are still null here, so nothing below may touch them
   // until update()/fixedUpdate().
-  const hand = createHand(ctx.THREE || THREE, ctx.CONFIG || CONFIG);
+  const hand = createHand(ctx.THREE || THREE, ctx.CONFIG || CONFIG, ctx.assets);
   const group = (hand && hand.group) || new THREE.Group();
   group.name = 'player';
   const handHasUpdate = !!(hand && typeof hand.update === 'function');

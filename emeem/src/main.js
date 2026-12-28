@@ -3,6 +3,7 @@ import { CONFIG } from './core/config.js';
 import { state, resetState, addScore } from './core/state.js';
 import { createBus } from './core/bus.js';
 import { createRenderer } from './engine/renderer.js';
+import { loadHandModel } from './engine/handAsset.js';
 import { createWorld } from './world/world.js';
 import { createPlayer } from './entities/player.js';
 import { createEmeems } from './entities/emeem.js';
@@ -59,8 +60,12 @@ const ctx = {
   engine,
   world: null,
   audio: null,
+  // Filled in as files arrive; the hand wears its stand-in body until then.
+  assets: { handGltf: null },
   addScore: (n) => addScore(bus, n),
 };
+
+loadHandModel().then((gltf) => { ctx.assets.handGltf = gltf; });
 
 ctx.audio = createAudio(ctx);
 ctx.world = createWorld(ctx);
