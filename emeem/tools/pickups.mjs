@@ -90,13 +90,14 @@ await page.evaluate(() => {
       await T.wait(n);
       return Math.hypot(s.monster.pos.x - x, s.monster.pos.z - z) / (s.time - t0);
     },
-    /** Ground with nothing on it for `ahead` metres up-screen and `back` down. */
-    lane: (ahead, back) => {
+    /** Ground with nothing on it for `ahead` metres up-screen and `back` down,
+     *  and `half` metres to either side. Searches up-screen from z0. */
+    lane: (ahead, back, half = 1.5, z0 = -20) => {
       for (let k = 0; k < 900; k++) {
-        const x = ((k * 7) % 41) - 20, z = -20 - Math.floor(k / 12) * 1.5;
+        const x = ((k * 7) % 41) - 20, z = z0 - Math.floor(k / 12) * 1.5;
         if (k % 60 === 0) E.world.primeAround(0, z, s.levelIndex);
         let good = true;
-        for (let d = -ahead; d <= back && good; d += 1.5) good = E.pickups.open(x, z + d, 1.5, 3);
+        for (let d = -ahead; d <= back && good; d += 1.5) good = E.pickups.open(x, z + d, half, 3);
         if (good) return [x, z];
       }
       return null;
@@ -107,11 +108,11 @@ await page.evaluate(() => {
     },
     putMonster: (x, z) => { s.monster.pos.set(x, 0, z); s.monster.vel.set(0, 0, 0); },
     /** A clean run with nothing spawning by itself, on a clear lane. */
-    fresh: async (ahead = 18, back = 12) => {
+    fresh: async (ahead = 18, back = 12, half, z0) => {
       T.park = true; T.drive.x = 0; T.drive.z = 0; T.log.length = 0;
       s.pickups.enabled = new Set(); s.hazards.enabled = new Set();
       E.bus.emit('start');
-      const L = T.lane(ahead, back);
+      const L = T.lane(ahead, back, half, z0);
       T.put(L[0], L[1]);
       T.log.length = 0;
       await T.wait(0.1);
@@ -163,9 +164,13 @@ if (!ONLY || ONLY === 'rules') {
     await T.fresh(6, 20);
     E.pickups.spawnPower('shield', s.player.pos.x, s.player.pos.z);
     await T.until(() => s.power.shield > 0, 1);
+    // Measured at the event itself. It leaves at 40 m/s, so a distance read one
+    // slow frame later has already lost a metre and a half.
+    let from = 0, t0 = 0;
+    const off = E.bus.on('shieldbreak', () => { from = s.monster.distanceToPlayer; t0 = s.time; });
     T.park = false; T.putMonster(s.player.pos.x, s.player.pos.z + 6);
     const hit = await T.until(() => T.log.some((l) => l.k === 'shieldbreak'), 8);
-    const from = Math.hypot(s.monster.pos.x - s.player.pos.x, s.monster.pos.z - s.player.pos.z), t0 = s.time;
+    off();
     const phase = s.phase, left = s.power.shield;
     await T.wait(1.2);
     const thrown = Math.hypot(s.monster.pos.x - s.player.pos.x, s.monster.pos.z - s.player.pos.z);
@@ -265,10 +270,16 @@ if (!ONLY || ONLY === 'rules') {
     out.both = await through(['mud', 'thorns']);
     // Standing in thorns costs points; at nought it costs nothing.
     await T.fresh();
-    s.score = 10;
+    s.score = 10; T.log.length = 0;
     E.hazards.place('thorns', s.player.pos.x, s.player.pos.z, 2.2);
     await T.wait(3.3);
-    out.drained = s.score; s.score = 1; await T.wait(2.4); out.floor = s.score;
+    // An emeem that wanders into the hand meanwhile pays its own points, so the
+    // thorns are judged by what THEY took, and the score by the whole account.
+    const sum = (k) => T.log.filter((l) => l.k === k && l.points).reduce((n, l) => n + l.points, 0);
+    out.drained = sum('hazard'); out.adds = s.score === 10 + sum('hazard') + sum('collect');
+    // At nought there is nothing left to take.
+    s.score = 1; out.floor = 1;
+    await T.until(() => { out.floor = Math.min(out.floor, s.score); return false; }, 2.4);
     // Quicksand, from first touch to the bottom.
     await T.fresh();
     E.hazards.place('quicksand', s.player.pos.x, s.player.pos.z, 3.0);
@@ -295,7 +306,7 @@ if (!ONLY || ONLY === 'rules') {
   });
   const g = ground;
   ok('thorns: half speed', within(g.thorns.v / g.base, 0.5, 0.04), `x${r2(g.thorns.v / g.base)}`);
-  ok('thorns: a point a second', g.drained === 7, `10 -> ${g.drained} in 3.3 s`);
+  ok('thorns: a point a second', g.drained === -3 && g.adds, `${g.drained} in 3.3 s`);
   ok('thorns: never below nought', g.floor === 0, `1 -> ${g.floor}`);
   ok('mud: 60% speed', within(g.mud.v / g.base, 0.6, 0.04), `x${r2(g.mud.v / g.base)}`);
   ok('mud and thorns together: the worse of the two, not the product', within(g.both.v / g.base, 0.5, 0.04), `x${r2(g.both.v / g.base)}, the product would be x0.30`);
@@ -438,6 +449,102 @@ if (!ONLY || ONLY === 'rules') {
   ok('going round a gate is not going through it', quest.around);
   ok('placeQuest settles on open ground near where it was asked', quest.asked < 10, `${r2(quest.asked)} m away`);
   ok('clearQuest() removes them', quest.cleared && quest.fields);
+
+  // The Protector and the stonework. Lined up on a pillar, or on shut leaves,
+  // with you on the far side: it has to come round, and it has to still come.
+  const stone = await page.evaluate(async () => {
+    const E = __EMEEM__, s = E.state, out = {};
+    for (const [name, locked, mx, pz] of [['pillar', false, 2.2, -5], ['inner edge', false, -1.9, -5], ['shut', true, 0.2, -5], ['cover', false, 2.2, 1.1]]) {
+      // The beach, where there is room for a wide run-up and nothing else to dodge.
+      const L = await T.fresh(8, 12, 3.6, -600);
+      const g = E.pickups.placeQuest({ kind: 'gate', x: L[0], z: L[1], locked });
+      // 'cover': a pillar at your back is no refuge, so there you are on ITS side.
+      T.put(g.x + mx, g.z + pz);
+      T.park = false;
+      // Held still until it has turned to face you, so that it comes dead straight.
+      const t1 = s.time;
+      await T.until(() => { T.putMonster(g.x + mx, g.z + 9); return s.time - t1 > 1.2; }, 3);
+      let inside = 0, crossed = 0;
+      const t0 = s.time;
+      const got = await T.until(() => {
+        const ax = Math.abs(s.monster.pos.x - g.x), az = Math.abs(s.monster.pos.z - g.z);
+        // Its middle in the stone, or in the shut leaves.
+        if (az < 0.5) { crossed++; if (ax < 2.75 && (locked || ax > 1.65)) inside++; }
+        return s.phase !== 'playing';
+      }, 14);
+      out[name] = { got, inside, crossed, t: r2(s.time - t0) };
+    }
+    return out;
+    function r2(v) { return Math.round(v * 100) / 100; }
+  });
+  ok('the Protector goes round a pillar and round a shut gate', ['pillar', 'inner edge', 'shut'].every((k) => stone[k].crossed && !stone[k].inside), JSON.stringify(stone));
+  ok('and neither is a place to hide from it', Object.values(stone).every((v) => v.got));
+
+  console.log('\n== edges ==');
+  const edge = await page.evaluate(async () => {
+    const E = __EMEEM__, s = E.state, out = {};
+    // Caught with a boulder on its way down: it lands, and changes nothing.
+    await T.fresh(10, 10);
+    s.score = 7;
+    E.hazards.place('rocks', s.player.pos.x + 0.3, s.player.pos.z);
+    await T.wait(0.5);
+    E.bus.emit('caught', { score: s.score });
+    const at = [s.player.pos.x, s.player.pos.z]; T.log.length = 0;
+    let landed = false;
+    for (let i = 0; i < 400 && E.hazards.debug().rocks.length; i++) {
+      landed = landed || E.hazards.debug().rocks[0].state === 2;
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    out.landed = landed && E.hazards.debug().rocks.length === 0;
+    out.harmless = s.score === 7 && s.phase === 'dead' && s.player.pos.x === at[0] && s.player.pos.z === at[1] && !T.log.some((l) => l.k === 'hazard');
+
+    // A level puts its items down after the ground is laid. The items win.
+    s.mode = 'campaign'; s.hazards.enabled = null; s.pickups.enabled = new Set();
+    out.items = 0; out.under = 0;
+    const keep = s.spawn.z;
+    for (let k = 0; k < 10; k++) {
+      s.spawn.z = -k * 41; E.bus.emit('start');
+      for (let i = 0; i < 6; i++) {
+        const q = E.pickups.placeQuest({ kind: ['gate', 'key', 'gate', 'lantern'][i % 4], x: i % 2 ? 6 : -6, z: s.spawn.z - 15 - i * 7 });
+        const R = q.kind === 'gate' ? E.CONFIG.pickups.quest.gateOuter : 0.5;
+        out.items++;
+        if (E.hazards.near(q.x, q.z, R)) out.under++;
+      }
+      // ...and the ground does not creep back under them.
+      await T.wait(0.8);
+      for (const q of E.pickups.quests) if (E.hazards.near(q.x, q.z, q.kind === 'gate' ? 2.0 : 0.5)) out.under++;
+    }
+    // A list that arrives after the start is still the list.
+    out.before = E.hazards.debug().spots.length;
+    s.hazards.enabled = new Set(); await T.wait(0.6);
+    out.afterList = E.hazards.debug().spots.length;
+    s.spawn.z = keep; s.mode = 'endless';
+
+    // Nonsense in, nothing broken.
+    await T.fresh(10, 6);
+    out.refused = [E.pickups.placeQuest(), E.pickups.placeQuest({ kind: 'lantern' }), E.pickups.placeQuest({ kind: 'gate', x: NaN, z: 1 }), E.pickups.spawnPower('boots', Infinity, 0)].every((v) => v === null);
+    s.power.boostT = NaN; s.power.decoyT = undefined; await T.wait(0.1);
+    out.clocks = s.power.boostT === 0 && s.power.decoyT === 0;
+
+    // Twenty restarts, each caught in the middle of everything.
+    const mem = () => { const m = E.ctx.renderer.info.memory; return [m.geometries, m.textures, E.pickups.group.children.length, E.hazards.group.children.length].join(); };
+    const cycle = async () => {
+      E.bus.emit('start');
+      for (const k of ['shield', 'boots', 'magnet', 'decoy', 'hourglass']) E.pickups.spawnPower(k, s.player.pos.x, s.player.pos.z);
+      E.pickups.placeQuest({ kind: 'gate', x: s.player.pos.x, z: s.player.pos.z - 9, locked: true });
+      await T.wait(0.2); E.bus.emit('caught', {});
+      await new Promise((r) => requestAnimationFrame(r));
+    };
+    await cycle(); await cycle(); out.mem0 = mem();
+    for (let i = 0; i < 20; i++) await cycle();
+    out.mem1 = mem();
+    return out;
+  });
+  ok('a boulder in the air when you are caught comes down, and hurts nobody', edge.landed && edge.harmless);
+  ok('no hazard under a quest item', edge.items >= 60 && edge.under === 0, `${edge.under} of ${edge.items}`);
+  ok('a hazard list set after the start still counts', edge.before > 0 && edge.afterList === 0, `${edge.before} -> ${edge.afterList}`);
+  ok('nonsense positions are refused, and a NaN clock runs out', edge.refused && edge.clocks);
+  ok('twenty restarts leave nothing behind', edge.mem0 === edge.mem1, `${edge.mem0} -> ${edge.mem1}`);
 }
 
 /* ==================================================================== walk */

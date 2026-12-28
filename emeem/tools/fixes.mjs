@@ -310,6 +310,17 @@ const shown = await page.evaluate(async () => {
 });
 ok('every power-up, quest item and hazard draws', shown === 'playing' && errors.length === 0, errors.slice(0, 2).join(' | '));
 
+const sunk = await page.evaluate(() => {
+  const E = window.__EMEEM__; const S = E.state; const out = { n: 0, low: 0, top: 0 };
+  E.campaign.start('shore-1'); const P = S.player.pos;
+  for (let i = 0; i < 400 && out.n < 12; i++) {
+    const x = P.x + (i % 20 - 10) * 2.3; const z = P.z - 12 - Math.floor(i / 20) * 2.1; const gy = E.world.sampleGroundY(x, z);
+    if (gy < 0.5) continue; const e = E.pickups.spawnPower('boots', x, z); if (!e) break; out.n++; out.top = Math.max(out.top, +gy.toFixed(2)); if (!(e.gy >= gy - 0.01)) out.low++; e.active = false;
+  }
+  E.campaign.leave(); E.bus.emit('start'); return out;
+});
+ok('a power-up on a dune stands on it', sunk.n > 3 && sunk.low === 0, JSON.stringify(sunk));
+
 const turned = await page.evaluate(() => {
   const E = window.__EMEEM__; const S = E.state; const m = S.monster;
   window.T.at(0, -60); m.pos.set(0, 0, -61.2);            // you have run into the back of him
