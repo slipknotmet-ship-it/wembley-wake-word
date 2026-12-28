@@ -14,6 +14,9 @@ import { createBoats } from './entities/boat.js';
 import { createFalls } from './entities/falls.js';
 import { createTouchControls } from './ui/touch.js';
 import { createHUD } from './ui/hud.js';
+import { createSave } from './core/save.js';
+import { createCampaign } from './core/campaign.js';
+import { createLevelsUI } from './ui/levels.js';
 import { createAudio } from './audio/sfx.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -104,8 +107,12 @@ const falls = createFalls(ctx);
 engine.scene.add(falls.group);
 engine.scene.add(falls.bankGroup);
 ctx.falls = falls;
+// --- campaign: before the HUD, which asks it what to write on the start card.
+ctx.save = createSave();
+ctx.campaign = createCampaign(ctx);
 const hud = createHUD(uiRoot, ctx);
 const touch = createTouchControls(uiRoot, ctx);
+const levels = createLevelsUI(uiRoot, ctx);
 
 /**
  * Seconds the death camera gets to itself before the game-over card lands.
@@ -144,11 +151,15 @@ bus.on('shake', (e) => { state.camera.shake = Math.min(1.6, state.camera.shake +
 
 /** The best before this run began: beating it is a record, matching it is not. */
 let bestBefore = 0;
-/** Kept as it happens: closing the page is as common an ending as being caught. */
+/**
+ * Kept as it happens: closing the page is as common an ending as being caught.
+ * The record is endless's own. A campaign level can start on a high tier and
+ * stop at a target, so its score says nothing about how good a run was.
+ */
 function keepBest() {
-  if (state.score <= state.best) return;
+  if (state.mode === 'campaign' || state.score <= state.best) return;
   state.best = state.score;
-  try { localStorage.setItem('emeem.best', String(state.best)); } catch { /* private mode */ }
+  ctx.save.setBest(state.best);
 }
 
 bus.on('caught', () => {
@@ -161,7 +172,7 @@ bus.on('caught', () => {
   // The whole point of the shot is the face, and a full-screen scrim over it
   // is the same as not having taken it.
   engine.deathCamera();
-  hud.showGameOver(state.score, state.best, DEATH_CAM_SECONDS, state.score > bestBefore);
+  hud.showGameOver(state.score, state.best, DEATH_CAM_SECONDS, state.mode !== 'campaign' && state.score > bestBefore);
 });
 
 function startRun() {
@@ -182,11 +193,31 @@ function startRun() {
   emeems.reset();
   engine.reset();
   hud.hideOverlays();
+  // --- campaign: last, when the world it puts things into is standing.
+  ctx.campaign.onRunStart();
 }
-bus.on('start', startRun);
+// 'start' is always a fresh ENDLESS run; 'restart' is another go at whatever you
+// were just playing, which is also how the campaign starts a level.
+bus.on('start', () => { ctx.campaign.leave(); startRun(); });
 bus.on('restart', startRun);
 
-try { state.best = Number(localStorage.getItem('emeem.best')) || 0; } catch { /* ignore */ }
+// --- campaign ---------------------------------------------------------------
+bus.on('missionfailed', (e) => {
+  // Being caught already has its card, from the handler above. Running out of
+  // time has no kill to look at, so its card only waits for the world to stop.
+  if (e.reason === 'time') hud.showGameOver(state.score, state.best, 0.9);
+});
+bus.on('nav', (e) => {
+  hud.hideOverlays();
+  if (e.to !== 'menu') return;
+  // Coming back from a run, put the title shot back: spawn, daylight, and him a
+  // long way off, instead of a menu over the spot where you just died.
+  if (state.phase !== 'menu') { ctx.campaign.leave(); startRun(); state.phase = 'menu'; }
+  hud.showStart();
+});
+// --- end campaign -----------------------------------------------------------
+
+state.best = ctx.save.data.best;
 
 // --------------------------------------------------------------- main loop
 const governor = createGovernor(quality, (level) => {
@@ -251,6 +282,18 @@ function frame(now) {
     boats.update(dt, ctx);
     emeems.update(dt, ctx);
     keepBest();
+    // --- campaign: after everything that can move, score or collect.
+    ctx.campaign.update(dt);
+  } else if (state.phase === 'won' && !state.player.boat) {
+    // --- campaign: WON. Nothing that hunts, drifts or counts is stepped, but
+    // the hand is: frozen where it stood it can be a metre up in mid-jump, and
+    // half a second of nobody steering puts it down and brings it to a stop.
+    state.input.x = 0;
+    state.input.z = 0;
+    state.input.jump = false;
+    state.input.jumpPressed = false;
+    acc = Math.min(acc + dt, 0.25);
+    while (acc >= FIXED) { player.fixedUpdate(FIXED, ctx); acc -= FIXED; }
   }
 
   ctx.world.animate(dt, state);
@@ -261,6 +304,7 @@ function frame(now) {
   // card until you restart.
   if (state.phase !== 'playing') emeems.update(dt, ctx);
   hud.update(dt, ctx);
+  levels.update();
   ctx.audio.update(dt, ctx);
 
   engine.render();
@@ -282,4 +326,5 @@ if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 70
 requestAnimationFrame(frame);
 
 // Expose a tiny handle for the automated smoke test / manual debugging.
-window.__EMEEM__ = { ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, touch, CONFIG };
+window.__EMEEM__ = { ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, touch, CONFIG,
+  campaign: ctx.campaign, levels };
