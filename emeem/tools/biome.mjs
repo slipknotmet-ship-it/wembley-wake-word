@@ -175,6 +175,7 @@ for (let k = 0; k <= 6; k++) {
 let biggest = 0;
 for (let k = 1; k < walk.length; k++) biggest = Math.max(biggest, dist(walk[k], walk[k - 1]));
 const total = dist(walk[walk.length - 1], walk[0]);
+console.log('  walk: ' + walk.map(show).join('  '));
 ok('the crossing actually changes the ground', total > 18, `total ${total.toFixed(1)}`);
 ok('and no single step is most of the change', biggest < total * 0.62,
   `largest step ${biggest.toFixed(1)} of ${total.toFixed(1)} total`);
