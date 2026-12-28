@@ -360,6 +360,8 @@ export function createFalls(ctx) {
     reset,
     skip,
     canSkip,
+    /** True once this run has been over, which is when the city stops being a secret. */
+    used: () => usedThisRun,
     /** True while the cutscene owns the screen. */
     active: () => mode !== 'off',
     /** Diagnostics for the suites. */

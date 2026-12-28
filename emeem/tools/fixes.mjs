@@ -212,6 +212,22 @@ const round = await page.evaluate(() => {
 });
 ok('there is no way round the first lake to the city', round.every((r) => /falling/.test(r)), round.join(', '));
 
+const stays = await page.evaluate(() => {
+  const E = window.__EMEEM__; const S = E.state;
+  const city = () => {
+    // From just this side of the lip, looking at where the city starts.
+    S.player.pos.set(0, 0, -312); E.world.primeAround(0, -312, 0); E.world.refreshProps(); E.engine.snapCamera(S.player.pos);
+    E.world.update(1 / 60, E.ctx); let n = 0;
+    E.world.group.traverse((o) => { if (o.isInstancedMesh && /^bld\d/.test(o.name)) n += o.count; });
+    return n;
+  };
+  window.T.at(0, -300); E.falls.reset(); const before = city();
+  S.player.pos.set(0, 0, -300); let k = 0; while (S.phase === 'playing' && k++ < 120) { S.player.pos.z -= 0.5; E.falls.update(1 / 60, E.ctx); }
+  k = 0; while (S.phase === 'falling' && k++ < 3000) E.falls.update(1 / 30, E.ctx);
+  return { before, after: city() };
+});
+ok('no city before the waterfall, and it stays once you have been over', stays.before === 0 && stays.after > 0, JSON.stringify(stays));
+
 const skips = await page.evaluate(async () => {
   const E = window.__EMEEM__; const S = E.state; const save = E.ctx.save.data; const out = {};
   const over = () => { window.T.at(0, -300); E.falls.reset(); let k = 0; while (S.phase === 'playing' && k++ < 120) { S.player.pos.z -= 0.5; E.falls.update(1 / 60, E.ctx); } };
