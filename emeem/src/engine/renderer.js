@@ -196,6 +196,11 @@ export function createRenderer(canvasEl, quality) {
   const DEATH_LERP = 3.2;      // deliberate, not a snap
   /** Rig-local height of the face, so the aim tracks the creature's growth. */
   const FACE_Y = 2.75;
+  /** ...and the top of its head. */
+  const CROWN_Y = 3.55;
+  /** Ways round to try, in order, when a wall is where the kill camera wants to be. */
+  const DEATH_SWINGS = [0, 0.6, -0.6, 1.05, -1.05, 1.5, -1.5];
+  let deathSwing = null;
   let deathCam = false;
   const _kill = new THREE.Vector3();
 
@@ -395,6 +400,21 @@ export function createRenderer(canvasEl, quality) {
   }
 
   // -------------------------------------------------------------- update
+  const _cMin = new THREE.Vector3();
+  const _cMax = new THREE.Vector3();
+  const _cHits = [];
+  /** Nothing taller than a boulder along the ground from `p`, out to `dist`. */
+  function clearLine(world, p, dx, dz, dist) {
+    for (let d = 1.2; d <= dist + 0.4; d += 0.7) {
+      const x = p.x + dx * d;
+      const z = p.z + dz * d;
+      _cMin.set(x - 0.45, p.y + 1.6, z - 0.45);
+      _cMax.set(x + 0.45, p.y + 2.8, z + 0.45);
+      if (world.queryAABB(_cMin, _cMax, _cHits).length) return false;
+    }
+    return true;
+  }
+
   function update(dt, ctx) {
     const S = (ctx && ctx.state) || globalState;
     const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, CONFIG.render.maxDelta) : 0;
@@ -457,15 +477,35 @@ export function createRenderer(canvasEl, quality) {
       // small instead of throwing the camera at a random azimuth.
       else { ux = 0; uz = 1; }
 
-      // Behind the hand, looking back down the line the creature came in on.
-      _desiredPos.set(pp.x - ux * DEATH_DIST, pp.y + DEATH_HEIGHT, pp.z - uz * DEATH_DIST);
-
-      // Aim halfway between the top of the hand and the creature's face, so
-      // both are in frame however big it has grown - at 2.1x the face is 5.8m
-      // up and a shot centred on it would leave the hand off the bottom.
+      // Far enough back that the hand and the crown of its head are both in the
+      // picture however big it has grown, and aimed at the middle of the two.
       const scl = (S.monster.scale) || 1;
-      const faceY = mp.y + FACE_Y * scl;
-      _kill.set((pp.x + mp.x) * 0.5, (pp.y + 0.5 + faceY) * 0.5, (pp.z + mp.z) * 0.5);
+      const crown = mp.y + CROWN_Y * scl - pp.y - DEATH_HEIGHT;
+      const room = CONFIG.camera.fov * (Math.PI / 180) * 0.84;
+      let dist = DEATH_DIST;
+      let up = 0;
+      let down = 0;
+      for (; dist < 13; dist += 0.5) {
+        up = Math.atan2(crown, dist + len * 0.8);
+        down = Math.atan2(DEATH_HEIGHT, dist - 0.7);
+        if (up + down < room) break;
+      }
+
+      // Behind the hand, looking back down the line the creature came in on -
+      // or swung round to one side, if there is a building there. Chosen once:
+      // a camera that changed its mind would be worse than the wall.
+      if (deathSwing === null) {
+        const world = ctx && ctx.world;
+        deathSwing = 0;
+        for (const a of DEATH_SWINGS) {
+          if (!world || clearLine(world, pp, -(ux * Math.cos(a) - uz * Math.sin(a)), -(ux * Math.sin(a) + uz * Math.cos(a)), dist)) { deathSwing = a; break; }
+        }
+      }
+      const vx = ux * Math.cos(deathSwing) - uz * Math.sin(deathSwing);
+      const vz = ux * Math.sin(deathSwing) + uz * Math.cos(deathSwing);
+      _desiredPos.set(pp.x - vx * dist, pp.y + DEATH_HEIGHT, pp.z - vz * dist);
+      _kill.set((pp.x + mp.x) * 0.5, pp.y + DEATH_HEIGHT, (pp.z + mp.z) * 0.5);
+      _kill.y += Math.tan((up - down) * 0.5) * Math.hypot(_kill.x - _desiredPos.x, _kill.z - _desiredPos.z);
       _desiredLook.copy(_kill);
       lerpRate = DEATH_LERP;
     }
@@ -602,6 +642,9 @@ export function createRenderer(canvasEl, quality) {
 
   function renderPortrait() {
     if (!portraitRect || !portraitSubject || !portraitSubject.obj) return;
+    // The waterfall has the screen to itself, and has put him away: without this
+    // his frame is an empty black square until the rest of the display has faded.
+    if (cinePos) return;
     const s = portraitSubject.obj;
     if (!s.parent) return;                       // not in the scene right now
 
@@ -785,7 +828,7 @@ export function createRenderer(canvasEl, quality) {
      * main.js on 'caught' and cleared by reset(), so it is structurally
      * impossible for it to be running while the game is playable.
      */
-    deathCamera: () => { deathCam = true; },
+    deathCamera: () => { deathCam = true; deathSwing = null; },
     /**
      * Put the camera exactly here, looking exactly there, until called again
      * with nulls. Vectors are COPIED, so the caller may reuse its scratch.
