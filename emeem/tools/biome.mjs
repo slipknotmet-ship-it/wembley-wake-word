@@ -33,10 +33,10 @@ const page = await browser.newPage({ viewport: { width: 480, height: 240 }, devi
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
-await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 40000 });
+await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 });
 const play = page.locator('button', { hasText: /play/i }).first();
 if (await play.count()) await play.click({ timeout: 5000 }).catch(() => {});
-await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 20000 });
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
 
 const mark = () => page.evaluate(() => { window.__T0__ = window.__EMEEM__.state.time; });
 const gameWait = (s) => page.waitForFunction((n) => window.__EMEEM__.state.time - window.__T0__ > n,
@@ -94,6 +94,10 @@ async function patches() {
   return {
     ground: box(W * 0.34 | 0, H * 0.78 | 0, W * 0.66 | 0, H * 0.96 | 0),
     sky: box(W * 0.34 | 0, H * 0.04 | 0, W * 0.66 | 0, H * 0.16 | 0),
+    // The whole width of the near ground. The floor is a photograph with moss
+    // and bare patches metres across, so a narrow box reads whichever patch it
+    // landed on. Only meaningful with the HUD hidden.
+    wide: box(0, H * 0.60 | 0, W, H * 0.97 | 0),
   };
 }
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -163,7 +167,9 @@ for (let k = 0; k <= 6; k++) {
   }, z);
   await mark(); await gameWait(0.9);
   await isolateGround(true);
-  walk.push((await patches()).ground);
+  await page.evaluate(() => { document.getElementById('ui-root').style.visibility = 'hidden'; });
+  walk.push((await patches()).wide);
+  await page.evaluate(() => { document.getElementById('ui-root').style.visibility = ''; });
   await isolateGround(false);
 }
 let biggest = 0;

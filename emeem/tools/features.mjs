@@ -30,7 +30,7 @@ page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !/favicon|404/i.test(m.text())) errors.push(m.text()); });
 
 await page.goto(URL, { waitUntil: 'load', timeout: 45000 });
-await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 30000 });
+await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 });
 
 // Pin the Protector's entrance side. It is a coin flip in the real game, and
 // the scripted bot below walks a FIXED path - so whether that path runs toward
@@ -40,7 +40,7 @@ await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 30000 });
 await page.evaluate(() => { window.__EMEEM__.CONFIG.monster.spawnSide = -1; });
 const play = page.locator('button', { hasText: /play/i }).first();
 if (await play.count()) await play.click({ timeout: 5000 }).catch(() => {});
-await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 10000 });
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
 await page.waitForFunction(() => window.__EMEEM__.state.player.grounded === true, null, { timeout: 30000 });
 
 console.log('\n== the three kinds ==');

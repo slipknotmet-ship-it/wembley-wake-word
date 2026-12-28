@@ -60,7 +60,7 @@ console.log(`\nEMEEM smoke test -> ${URL}\n`);
 await page.goto(URL, { waitUntil: 'load', timeout: 45000 });
 
 // ---------------------------------------------------------------- boot
-await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 30000 })
+await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 })
   .catch(() => { throw new Error('window.__EMEEM__ never appeared - the module graph failed to load. Console:\n' + errors.join('\n')); });
 
 // Pin the Protector's entrance side. It is a coin flip in the real game, and

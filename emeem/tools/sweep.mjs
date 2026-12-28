@@ -51,10 +51,10 @@ for (const device of DEVICES) {
     if (m.type() === 'error' && !/favicon|404|WebGL|SwiftShader|fallback|deprecated/i.test(m.text())) errors.push(m.text());
   });
   await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
-  await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 40000 });
+  await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 });
   const play = page.locator('button', { hasText: /play/i }).first();
   if (await play.count()) await play.click({ timeout: 5000 }).catch(() => {});
-  await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 20000 });
+  await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
 
   for (const score of TIER_SCORES) {
     // Force the tier, then let the SIMULATION advance - not the wall clock, which

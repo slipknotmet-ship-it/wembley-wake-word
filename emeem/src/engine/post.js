@@ -41,8 +41,8 @@ export function createPost(renderer, camera, sun) {
     renderer.setRenderTarget(target);
     renderer.render(scene, cam);
   }
-  const mat = (name, uniforms, fragmentShader) => new THREE.ShaderMaterial({
-    name, uniforms, vertexShader: VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false,
+  const mat = (name, uniforms, fragmentShader, defines = {}) => new THREE.ShaderMaterial({
+    name, defines, uniforms, vertexShader: VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false,
   });
 
   const half = (o) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
@@ -66,18 +66,23 @@ export function createPost(renderer, camera, sun) {
     vec3 viewAt( vec2 uv ) { float z = linZ( textureLod( tDepth, uv, 0.0 ).r ); return vec3( ( uv * 2.0 - 1.0 ) * uProj.xy * z, - z ); }`;
 
   /* ------------------------------------------------ contact shade and air */
-  const air = mat('post-air', {
+  // Two programs, not one with a switch in it: a shadow sampler with nothing
+  // bound makes the whole draw fail, and a failed draw here is a black world.
+  const makeAir = (beams) => mat(`post-air-${beams}`, {
     ...common,
     uFrame: { value: 0 },
     uInvView: { value: new THREE.Matrix4() },
     uShadowM: { value: new THREE.Matrix4() },
     tShadow: { value: null },
-    uBeams: { value: 0 },
   }, /* glsl */`
     varying vec2 vUv;
     ${DEPTH}
     ${DITHER}
-    uniform mat4 uInvView; uniform mat4 uShadowM; uniform highp sampler2DShadow tShadow; uniform float uBeams;
+    
+    #if BEAMS
+    uniform mat4 uInvView; uniform mat4 uShadowM; uniform highp sampler2DShadow tShadow;
+    #endif
+
     void main() {
       float raw = textureLod( tDepth, vUv, 0.0 ).r;
       vec3 p = viewAt( vUv );
@@ -106,7 +111,8 @@ export function createPost(renderer, camera, sun) {
         ao = mix( ao, 1.0, smoothstep( 45.0, 90.0, - p.z ) );
       }
       float lit = 0.0, seen = 0.0;
-      if ( uBeams > 0.0 ) {
+      #if BEAMS
+      {
         vec3 a = ( uInvView * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
         vec3 w = ( uInvView * vec4( p, 1.0 ) ).xyz - a;
         float len = min( length( w ), 46.0 );
@@ -125,8 +131,11 @@ export function createPost(renderer, camera, sun) {
         }
         lit *= len / float( N ); seen *= len / float( N );
       }
+      #endif
       gl_FragColor = vec4( ao, lit, seen, - p.z );
-    }`);
+    }`, { BEAMS: beams });
+  const airPlain = makeAir(0);
+  const airBeams = makeAir(1);
 
   const blur = mat('post-blur', { tA: { value: null }, uDir: { value: new THREE.Vector2() } }, /* glsl */`
     varying vec2 vUv; uniform sampler2D tA; uniform vec2 uDir;
@@ -270,11 +279,11 @@ export function createPost(renderer, camera, sun) {
     const auto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
     if (rich) {
+      const air = beams > 0 ? airBeams : airPlain;
       const u = air.uniforms;
-      u.uBeams.value = beams;
       u.uInvView.value.copy(camera.matrixWorld);
       u.uShadowM.value.copy(sun.shadow.matrix);
-      u.tShadow.value = beams > 0 ? sun.shadow.map.depthTexture : null;
+      if (beams > 0) u.tShadow.value = sun.shadow.map.depthTexture;
       pass(air, airA);
       blur.uniforms.tA.value = airA.texture;
       blur.uniforms.uDir.value.set(1 / airA.width, 0);

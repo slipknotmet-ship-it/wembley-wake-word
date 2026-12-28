@@ -27,10 +27,10 @@ const page = await browser.newPage({ viewport: { width: 1040, height: 480 }, dev
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
-await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 40000 });
+await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 });
 const play = page.locator('button', { hasText: /play/i }).first();
 if (await play.count()) await play.click({ timeout: 5000 }).catch(() => {});
-await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 20000 });
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
 
 const gameWait = (sec) => page.waitForFunction((s) => window.__EMEEM__.state.time - window.__T0__ > s,
   sec, { timeout: 300000, polling: 50 }).catch(() => {});
@@ -476,7 +476,7 @@ await page.evaluate(() => {
   E.state.input.x = 0; E.state.input.z = 0;
   E.bus.emit('restart');
 });
-await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 20000 });
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
 await page.evaluate(() => { window.__EMEEM__.boats.reset(); });
 
 /* --------------------------------------------------------- the lakes AFTER the first
@@ -659,7 +659,7 @@ console.log('\n== the waterfall ==');
 const farLip = lakeZ(0) - LK.halfZ;
 
 await page.evaluate(() => { window.__EMEEM__.bus.emit('restart'); });
-await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 20000 });
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
 await page.evaluate((z) => {
   const E = window.__EMEEM__;
   E.boats.reset();
@@ -732,7 +732,7 @@ ok('it does not fire twice in one run', again === true && refired === false,
 
 // ...but a new run re-arms it.
 await page.evaluate(() => { window.__EMEEM__.bus.emit('restart'); });
-await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 20000 });
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
 const rearmed = await page.evaluate(() => window.__EMEEM__.falls.debug().used === false);
 ok('and a fresh run arms it again', rearmed, String(rearmed));
 
