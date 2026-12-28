@@ -169,8 +169,8 @@ function defineKind(id, raw, look) {
     // --- surface ----------------------------------------------------------
     colors: look.colors,
     tipShade: look.tipShade,
-    roughness: look.roughness,
-    flat: !!look.flat,
+    gloss: num(look.gloss, 0.22),
+    metal: num(look.metal, 0),
     emissiveHex: look.emissiveHex || 0, // 0 => emit in the body tone
     emissiveBase: look.emissiveBase,
     emissiveGain: look.emissiveGain,
@@ -218,8 +218,7 @@ function defineKind(id, raw, look) {
 const EMEEM = defineKind('emeem', KC.emeem || {}, {
   colors: PAL.emeems,
   tipShade: num(PAL.emeemTipShade, 0.78),
-  roughness: 0.62,
-  emissiveBase: 0.38,
+  emissiveBase: 0.160,
   emissiveGain: 0.72,
   haloBase: 0.42,
   haloGain: 0.36,
@@ -251,8 +250,7 @@ const EMEEM = defineKind('emeem', KC.emeem || {}, {
 const RUNNER = defineKind('runner', KC.runner || {}, {
   colors: PAL.runners,
   tipShade: 0.86,       // barely darker: a runner reads as one hot bead, not two-tone
-  roughness: 0.44,      // glossier than an emeem so it catches the sun harder
-  emissiveBase: 0.55,
+  emissiveBase: 0.231,
   emissiveGain: 0.85,
   haloBase: 0.58,
   haloGain: 0.34,
@@ -299,10 +297,8 @@ const RUNNER = defineKind('runner', KC.runner || {}, {
 const AMAAM = defineKind('amaam', KC.amaam || {}, {
   colors: PAL.amaams,
   tipShade: num(PAL.amaamTipShade, 0.62),
-  roughness: 0.88,      // chalky and dead; no highlight to catch the eye warmly
-  flat: true,
   emissiveHex: AMAAM_EMISSIVE,
-  emissiveBase: 0.30,
+  emissiveBase: 0.126,
   emissiveGain: 0.52,
   ring: true,
   /**
@@ -373,10 +369,9 @@ const AMAAM = defineKind('amaam', KC.amaam || {}, {
 const GOLDEN = defineKind('golden', KC.golden || {}, {
   colors: PAL.goldens,
   tipShade: 0.72,
-  roughness: 0.28,      // the only polished thing in the field: it catches light
   metalness: 0.0,
   prize: true,          // worth 0 points and still the thing you want most
-  emissiveBase: 0.62,
+  emissiveBase: 0.260,
   emissiveGain: 0.85,
   haloBase: 0.60,
   haloGain: 0.40,
@@ -694,19 +689,31 @@ export function createEmeems(ctx) {
   for (let i = 0; i < KIND_LIST.length; i++) {
     const k = KIND_LIST[i];
     /**
-     * Soft and matte rather than candy-glossy. A little emissive is kept purely
-     * for findability: at high dread the fog far plane closes to ~51m and a
-     * fully matte object at that range is indistinguishable from the ground.
+     * Glazed, like a boiled sweet or a piece of sea glass: a tight highlight,
+     * the sky in its surface, and colour that seems to come from inside at the
+     * edges. A little plain glow stays underneath, purely for findability - at
+     * high dread, or at night, a thing you cannot see is a thing you cannot
+     * choose to take.
      */
-    const disc = k.colors.map((hex) => new THREE.MeshStandardMaterial({
-      color: hex,
-      vertexColors: true,
-      roughness: k.roughness,
-      metalness: 0.0,
-      emissive: k.emissiveHex || hex,
-      emissiveIntensity: k.emissiveBase,
-      flatShading: k.flat,
-    }));
+    const disc = k.colors.map((hex) => {
+      const m = new THREE.MeshStandardMaterial({
+        color: hex,
+        vertexColors: true,
+        roughness: k.gloss,
+        metalness: k.metal,
+        emissive: k.emissiveHex || hex,
+        emissiveIntensity: k.emissiveBase,
+        envMapIntensity: 1.5,
+      });
+      m.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', /* glsl */`
+          float rimG = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.6 );
+          outgoingLight += diffuseColor.rgb * rimG * 0.55;
+          #include <opaque_fragment>`);
+      };
+      m.customProgramCacheKey = () => 'emeem-glaze';
+      return m;
+    });
 
     /**
      * The halo deliberately has `fog: false`. The disc itself is fogged - it is
@@ -1136,7 +1143,10 @@ export function createEmeems(ctx) {
    * needsUpdate, no shader recompile - but they still only run when dread has
    * actually moved.
    */
-  function applyDread(d) {
+  function applyDread(dread) {
+    // The dark makes things harder to find for the same reason anger does.
+    const look = ctx.engine && ctx.engine.look;
+    const d = Math.min(1, dread + (look ? look.night * 0.45 : 0));
     if (Math.abs(d - lastDread) < 0.01) return;
     lastDread = d;
     for (let i = 0; i < KIND_LIST.length; i++) {

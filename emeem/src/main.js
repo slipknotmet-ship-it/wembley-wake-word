@@ -3,6 +3,8 @@ import { CONFIG } from './core/config.js';
 import { state, resetState, addScore } from './core/state.js';
 import { createBus } from './core/bus.js';
 import { createRenderer } from './engine/renderer.js';
+import { loadAssets } from './engine/assets.js';
+import { TIERS, pickTier, createGovernor } from './engine/quality.js';
 import { createWorld } from './world/world.js';
 import { createPlayer } from './entities/player.js';
 import { createEmeems } from './entities/emeem.js';
@@ -42,7 +44,28 @@ if (!hasWebGL2()) {
 
 // ---------------------------------------------------------------- bootstrap
 const bus = createBus();
-const engine = createRenderer(canvas);
+const quality = pickTier();
+const engine = createRenderer(canvas, quality);
+
+// ------------------------------------------------------------------ loading
+// The card is in index.html, so it is on screen before any of this script is.
+const loader = document.getElementById('loading');
+const loaderBar = document.getElementById('loading-bar');
+let assets;
+try {
+  assets = await loadAssets({
+    renderer: engine.renderer,
+    maxTexture: TIERS[quality.level].maxTexture,
+    onProgress: (f) => { if (loaderBar) loaderBar.style.transform = `scaleX(${f.toFixed(3)})`; },
+  });
+} catch (e) {
+  if (loader) {
+    loader.classList.add('failed');
+    loader.querySelector('button').onclick = () => location.reload();
+  }
+  throw e;
+}
+engine.setSky(assets);
 
 /**
  * The context object handed to every module. Modules must not replace any of
@@ -57,6 +80,7 @@ const ctx = {
   camera: engine.camera,
   renderer: engine.renderer,
   engine,
+  assets,
   world: null,
   audio: null,
   addScore: (n) => addScore(bus, n),
@@ -69,12 +93,12 @@ const emeems = createEmeems(ctx);
 const monster = createMonster(ctx);
 // Boats share barkMaterial so they cost no new material; three meshes, three
 // draw calls, and they are only visible near a lake.
-const boats = createBoats(ctx, ctx.world.barkMaterial);
+const boats = createBoats(ctx);
 ctx.world.group.add(boats.group);
 ctx.boats = boats;
 // The waterfall's diorama sits in the SCENE, not in the world group - the world
 // group is what gets hidden while the cutscene is running.
-const falls = createFalls(ctx, ctx.world.stoneMaterial);
+const falls = createFalls(ctx);
 engine.scene.add(falls.group);
 engine.scene.add(falls.bankGroup);
 ctx.falls = falls;
@@ -154,8 +178,14 @@ bus.on('restart', startRun);
 try { state.best = Number(localStorage.getItem('emeem.best')) || 0; } catch { /* ignore */ }
 
 // --------------------------------------------------------------- main loop
+const governor = createGovernor(quality, (level) => {
+  engine.setTier(level);
+  ctx.world.setGrass(TIERS[level].grass);
+  ctx.world.refreshProps();
+});
 let last = performance.now();
 let acc = 0;
+let wasCinema = false;
 const FIXED = 1 / 120; // fixed-step physics so collisions stay stable
 
 function frame(now) {
@@ -163,6 +193,7 @@ function frame(now) {
 
   let dt = (now - last) / 1000;
   last = now;
+  if (state.phase === 'playing') governor.sample(dt * 1000);
   if (!Number.isFinite(dt) || dt < 0) dt = 0;
   dt = Math.min(dt, CONFIG.render.maxDelta);
   state.dt = dt;
@@ -181,6 +212,8 @@ function frame(now) {
   // only slow thing on screen does not read as slow motion, it reads as lag.
   const timeScale = falls.update(dt, ctx);
   if (timeScale !== 1) dt *= timeScale;
+  const cinema = state.phase === 'falling';
+  if (cinema !== wasCinema) { wasCinema = cinema; document.body.classList.toggle('cinema', cinema); }
   state.dt = dt;
 
   if (state.phase === 'playing') {
@@ -208,6 +241,7 @@ function frame(now) {
     emeems.update(dt, ctx);
   }
 
+  ctx.world.animate(dt, state);
   player.update(dt, ctx);
   monster.update(dt, ctx);
   // Pickup flashes and the crush animation have to keep playing after a death,
@@ -223,6 +257,7 @@ function frame(now) {
 window.addEventListener('resize', () => engine.resize());
 engine.resize();
 hud.showStart();
+if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 700); }
 requestAnimationFrame(frame);
 
 // Expose a tiny handle for the automated smoke test / manual debugging.

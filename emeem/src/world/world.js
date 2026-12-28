@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   waterAt, waterNear, lakeIndex, lakeCentreX, lakeCentreZ,
   LAKE_HALF_X, LAKE_HALF_Z, LAKE_Z0, LAKE_PERIOD, shoreWarp, SHORE_WARP_MAX,
@@ -7,6 +6,11 @@ import {
   BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_COUNT, BIOME_WARP_A, BIOME_WARP_K,
   biomeAt, biomeMix, BIOME_NAMES,
 } from './biome.js';
+import { FIELD, createGroundMaterial } from './ground.js';
+import { createWaterMaterial } from './water.js';
+import { createGrass } from './grass.js';
+import { createWeather } from './weather.js';
+import { createProps, NIGHT } from './props.js';
 
 /**
  * EMEEM - infinite streaming FOREST.
@@ -33,10 +37,10 @@ import {
  *     COUNT is drawn first and always costs exactly one draw, so raising the
  *     threat level can only ADD props - the ones already there never move.
  *
- *  2. DRAW CALLS. A chunk's props are merged into at most THREE geometries -
- *     one per shared material (bark, foliage, stone) - so 49 live chunks cost
- *     ~147 draw calls instead of the several thousand that one-mesh-per-prop
- *     would cost. That difference is the whole ballgame on a phone.
+ *  2. DRAW CALLS. A chunk owns no meshes at all, only a list of things and
+ *     where they stand. props.js draws every pine in sight as one instanced
+ *     call, so the cost follows the number of different SHAPES on screen, not
+ *     the number of things.
  *
  *  3. NO PER-FRAME ALLOCATION. queryAABB is called several times per fixed
  *     step (120Hz) by the player and the monster. It buckets colliders by
@@ -56,13 +60,6 @@ const MAX_BUILDS_PER_FRAME = 2;
 
 /** Radius (in chunks) built synchronously on reset so the first frame isn't bare. */
 const PRIME_RADIUS = 2;
-
-/** Trunks sink this far below the ground plane so their open base never shows. */
-const TRUNK_SINK = 0.12;
-
-/** Vertical shading baked into vertex colours: dark at the base, full at the top. */
-const SHADE_BOTTOM = 0.74;
-const SHADE_TOP = 1.06;
 
 /** Minimum gap enforced between two props' footprint circles in a chunk. */
 const OBSTACLE_GAP = 0.35;
@@ -108,34 +105,10 @@ const TAU = Math.PI * 2;
 // ------------------------------------------------------------------ scratch
 // Hoisted so nothing in the per-frame or per-chunk path allocates.
 
-const _mat4 = new THREE.Matrix4();
-const _quat = new THREE.Quaternion();
-const _quatB = new THREE.Quaternion();
-const _pos = new THREE.Vector3();
-const _scl = new THREE.Vector3();
-const _axis = new THREE.Vector3();
-const _off = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0);
 const _colA = new THREE.Color();
 const _colB = new THREE.Color();
-const _colC = new THREE.Color();
-
-/**
- * Smallest linear channel the per-biome ground ratio will divide by. The forest
- * ground at full dread is 0.023 linear at its darkest channel, so this is never
- * reached in practice - it is here so that a future palette edit cannot hand
- * the shader an Infinity and paint the whole world white.
- */
-const GROUND_RATIO_FLOOR = 0.0025;
+const _foot4 = [0, 0, 0, 0];
 const _bscratch = { a: 0, b: 0, w: 0 };
-
-/** Per-chunk geometry lists, one per shared material. Reused, never reallocated. */
-const _bark = [];
-const _leaf = [];
-const _stone = [];
-
-/** World-space extents of the last geometry paint() walked: minXYZ then maxXYZ. */
-const _ext = new Float64Array(6);
 
 // --------------------------------------------------------------- primitives
 
@@ -193,97 +166,6 @@ function usableCoord(v) {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
-// ------------------------------------------------------------ base geometry
-
-/**
- * Position-keyed hash. An icosahedron from PolyhedronGeometry is NON-indexed,
- * so each of its twelve corners appears in five triangles as five separate but
- * bitwise-identical vertices. Keying the jitter off the position means those
- * five copies always move together - jittering per-vertex instead would tear
- * the solid open along every shared edge.
- */
-function cornerNoise(x, y, z, salt) {
-  let h = Math.imul((Math.round(x * 4096) | 0) ^ 0x9e3779b9, 0x85ebca6b);
-  h = Math.imul(h ^ (Math.round(y * 4096) | 0), 0xc2b2ae35);
-  h = Math.imul(h ^ (Math.round(z * 4096) | 0), 0x27d4eb2d);
-  h = Math.imul(h ^ (salt | 0) ^ (h >>> 13), 0x165667b1);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-/** Adds the white `color` attribute every mergeable prop geometry must carry. */
-function withColor(g) {
-  g.setAttribute(
-    'color',
-    new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3),
-  );
-  return g;
-}
-
-/** Unit icosahedron, 20 faces, no uv (there are no maps anywhere in this game). */
-const BLOB_SOURCE = new THREE.IcosahedronGeometry(1, 0);
-BLOB_SOURCE.deleteAttribute('uv');
-
-/**
- * A pool of pre-jittered blobs, built ONCE at module load. Per prop we clone
- * one and hit it with a scale/rotate/translate matrix, which is far cheaper
- * than re-jittering and re-normalising 60 vertices for every rock in a chunk,
- * and - crossed with random squash, yaw and size - still means no two boulders
- * in a run look alike.
- *
- * `minY`/`maxY`/`maxR` are the variant's own local extents, cached so a prop
- * can be seated on the ground to an exact visible height without measuring.
- */
-function makeBlobPool(count, jitter, salt0) {
-  const geoms = [];
-  const minY = new Float64Array(count);
-  const maxY = new Float64Array(count);
-  const absY = new Float64Array(count);
-  const maxR = new Float64Array(count);
-
-  for (let v = 0; v < count; v++) {
-    const g = BLOB_SOURCE.clone();
-    const pos = g.attributes.position.array;
-    let lo = Infinity;
-    let hi = -Infinity;
-    let rr = 0;
-    for (let i = 0; i < pos.length; i += 3) {
-      const x = pos[i];
-      const y = pos[i + 1];
-      const z = pos[i + 2];
-      const s = 1 + (cornerNoise(x, y, z, salt0 + v * 9973) - 0.5) * 2 * jitter;
-      const nx = x * s;
-      const ny = y * s;
-      const nz = z * s;
-      pos[i] = nx;
-      pos[i + 1] = ny;
-      pos[i + 2] = nz;
-      if (ny < lo) lo = ny;
-      if (ny > hi) hi = ny;
-      const r2 = nx * nx + nz * nz;
-      if (r2 > rr) rr = r2;
-    }
-    // Non-indexed + recomputed normals = flat facets, which is what makes a
-    // 20-triangle lump read as stone or as a leaf clump rather than as a ball.
-    g.computeVertexNormals();
-    withColor(g);
-    geoms.push(g);
-    minY[v] = lo;
-    maxY[v] = hi;
-    // The jitter is not symmetric, so a blob reaches further below its centre
-    // than above it (or the other way about). Vertical scaling normalises by
-    // the LARGER of the two, which is what lets a canopy promise that no leaf
-    // hangs below its stated underside.
-    absY[v] = Math.max(Math.abs(lo), Math.abs(hi)) || 1;
-    maxR[v] = Math.sqrt(rr) || 1;
-  }
-  return { geoms, minY, maxY, absY, maxR, count };
-}
-
-/** Canopies and bushes: gently irregular. */
-const FOLIAGE_BLOBS = makeBlobPool(5, 0.17, 0x51ed);
-/** Boulders: hard, angular jitter so the facets catch the sun. */
-const ROCK_BLOBS = makeBlobPool(5, 0.31, 0x2b9f);
-
 /**
  * Symmetric U-shaped roll on [0,1]. v is uniform on [-1,1]; raising |v| to a
  * power BELOW one pushes it toward the ends of the band, so a rock comes out
@@ -296,210 +178,6 @@ function sizeRoll(rng, spread) {
 }
 const bandRoll = (rng, band, spread) => band[0] + (band[1] - band[0]) * sizeRoll(rng, spread);
 
-/**
- * A unit trunk: six-sided, tapered, open-ended, origin at the centre of its
- * BOTTOM face so a lean rotates about where it meets the ground. Open-ended
- * halves the vertex count; the base is buried by TRUNK_SINK and the top always
- * sits inside the first canopy blob, so neither cap is ever visible.
- */
-function makeTrunk(taper) {
-  const src = new THREE.CylinderGeometry(taper, 1, 1, 6, 1, true);
-  src.deleteAttribute('uv');
-  src.translate(0, 0.5, 0);
-  const g = src.toNonIndexed(); // keeps every merge group homogeneous
-  src.dispose();
-  g.computeVertexNormals();
-  return withColor(g);
-}
-
-const TRUNKS = [makeTrunk(0.56), makeTrunk(0.74)];
-
-/**
- * Unit box for city pylons, non-indexed so it merges with everything else and
- * carrying the white colour attribute every mergeable prop must have. Centred
- * on its own base so a scale in Y raises the top and leaves the foot on the
- * ground, exactly like the trunks.
- */
-const BOX_SOURCE = (() => {
-  const g = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
-  g.deleteAttribute('uv');
-  g.translate(0, 0.5, 0);
-  return withColor(g);
-})();
-
-/**
- * Bakes a prop's tint and a vertical fake-AO gradient into its vertex colours,
- * and records the geometry's world-space extents in `_ext` on the way past.
- * The colours MULTIPLY the shared material colour, so the dread recolouring in
- * update() still works while the merged mass stops reading as one flat slab.
- */
-function paint(geo, baseY, spanY, cr, cg, cb) {
-  const pos = geo.attributes.position.array;
-  const col = geo.attributes.color.array;
-  const inv = spanY > 1e-4 ? 1 / spanY : 0;
-  let minX = Infinity;
-  let minY = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let maxZ = -Infinity;
-
-  for (let i = 0; i < pos.length; i += 3) {
-    const x = pos[i];
-    const y = pos[i + 1];
-    const z = pos[i + 2];
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-    if (z < minZ) minZ = z;
-    if (z > maxZ) maxZ = z;
-
-    let t = (y - baseY) * inv;
-    if (t < 0) t = 0;
-    else if (t > 1) t = 1;
-    const sh = SHADE_BOTTOM + (SHADE_TOP - SHADE_BOTTOM) * t;
-    col[i] = sh * cr;
-    col[i + 1] = sh * cg;
-    col[i + 2] = sh * cb;
-  }
-
-  _ext[0] = minX;
-  _ext[1] = minY;
-  _ext[2] = minZ;
-  _ext[3] = maxX;
-  _ext[4] = maxY;
-  _ext[5] = maxZ;
-}
-
-/**
- * Composes a free-floating blob. The half-extents are metres and they are a
- * PROMISE: no vertex ends up further than halfX/halfY/halfZ from the centre,
- * which is what the canopy floor guarantee in placeTree rests on.
- */
-function composeBlob(pool, vi, halfX, halfY, halfZ, yaw, x, y, z) {
-  const mr = pool.maxR[vi];
-  const my = pool.absY[vi];
-  _pos.set(x, y, z);
-  _quat.setFromAxisAngle(_up, yaw);
-  _scl.set(halfX / mr, halfY / my, halfZ / mr);
-  _mat4.compose(_pos, _quat, _scl);
-}
-
-/**
- * Composes a blob SEATED on the ground: its top lands exactly at
- * groundY + topH, and `buryFrac` of that height is sunk below the plane so the
- * thing looks settled into the leaf litter instead of dropped on it.
- * Solving for the scale from the variant's own extents is what lets a rock's
- * collider top be its visible top rather than an estimate of it.
- */
-function composeSeated(pool, vi, radius, aspect, topH, buryFrac, yaw, x, z, groundY) {
-  const mr = pool.maxR[vi];
-  const lo = pool.minY[vi];
-  const hi = pool.maxY[vi];
-  const span = hi - lo || 1;
-  const sy = (topH * (1 + buryFrac)) / span;
-  _pos.set(x, groundY + topH - sy * hi, z);
-  _quat.setFromAxisAngle(_up, yaw);
-  _scl.set(radius / mr, sy, (radius * aspect) / mr);
-  _mat4.compose(_pos, _quat, _scl);
-}
-
-// -------------------------------------------------------------- ground grid
-
-/**
- * Injects a world-space grid + chunk checker into a Lambert material.
- * World-space (not UV-space) means the pattern is nailed to the world and does
- * not swim when the ground mesh teleports to follow the player. It fades out
- * with distance, otherwise the lines alias into a grey soup at the horizon.
- */
-/**
- * @param {THREE.Material} material
- * @param {number} cellSize
- * @param {number} chunkSize
- * @param {object} biome  { lead, band, half, warpA, warpK } and a `ratios`
- *   array of four THREE.Color multipliers, one per biome, FOREST exactly white.
- *   Hoisted out of onBeforeCompile so the caller can keep writing to them after
- *   the program is compiled - a uniform object created inside the callback is
- *   unreachable from anywhere else.
- * @returns {object} the live uniform objects, for applyDread to write into.
- */
-function applyGridShader(material, cellSize, chunkSize, biome) {
-  const uniforms = {
-    uCell: { value: cellSize },
-    uChunk: { value: chunkSize },
-    uBiomeG: { value: biome.ratios },
-    uLead: { value: biome.lead },
-    uBand: { value: biome.band },
-    uHalf: { value: biome.half },
-    uWarpA: { value: biome.warpA },
-    uWarpK: { value: biome.warpK },
-  };
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;')
-      .replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\n\tvWorldPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;',
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        '#include <common>\nvarying vec3 vWorldPos;\nuniform float uCell;\nuniform float uChunk;\n'
-        + 'uniform vec3 uBiomeG[ 4 ];\nuniform float uLead;\nuniform float uBand;\n'
-        + 'uniform float uHalf;\nuniform float uWarpA;\nuniform float uWarpK;',
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-	{
-		// Analytic anti-aliased grid: distance to the nearest cell line measured
-		// in pixels via screen-space derivatives.
-		vec2 p = vWorldPos.xz / uCell;
-		vec2 w = max( fwidth( p ), vec2( 1e-5 ) );
-		vec2 g = abs( fract( p - 0.5 ) - 0.5 ) / w;
-		float line = 1.0 - min( min( g.x, g.y ), 1.0 );
-		// Kill the grid before it turns into moire in the distance; fog takes over.
-		float fade = 1.0 - smoothstep( 25.0, 80.0, distance( vWorldPos, cameraPosition ) );
-		// Chunk-sized checker gives the eye a sense of speed and scale.
-		vec2 cc = floor( vWorldPos.xz / uChunk );
-		float checker = mod( cc.x + cc.y, 2.0 );
-
-		// THE BIOME, per fragment.
-		//
-		// The exact twin of biomeMix() in biome.js, and it has to be exact: the
-		// ground is ONE plane that follows the player and spans several bands at
-		// once, so the CPU cannot tell it which biome it is in - only where it
-		// is. The indexed form below resolves all four in one block, and is
-		// algebraically identical to the branchy JS version at half = blend /
-		// ( 2 * band ). tools/biome-node.mjs checks the JS; tools/biome.mjs
-		// checks that this agrees with it.
-		//
-		// Dynamic indexing of a uniform array is GLSL ES 3.00, which is fine
-		// here: main.js refuses to start without WebGL2, so three.js always
-		// compiles #version 300 es.
-		float bu = max( ( -vWorldPos.z - uLead + sin( vWorldPos.x * uWarpK ) * uWarpA ) / uBand, 0.0 );
-		float bi = floor( bu + uHalf );
-		float bw = clamp( ( bu - bi + uHalf ) / ( 2.0 * uHalf ), 0.0, 1.0 );
-		// The lead is pure forest, and without this the band BEFORE the first one
-		// wraps round to the last biome and bleeds it over the start of the world.
-		bw = bi < 1.0 ? 1.0 : bw;
-		vec3 tint = mix( uBiomeG[ int( mod( bi - 1.0, 4.0 ) ) ], uBiomeG[ int( mod( bi, 4.0 ) ) ], bw );
-
-		diffuseColor.rgb *= tint * ( 1.0 + ( checker - 0.5 ) * 0.055 ) * ( 1.0 - line * 0.22 * fade );
-	}`,
-      );
-  };
-  // Without this two Lambert materials could share a compiled program and one
-  // would silently lose the injection. Bumped when the injected source changes,
-  // or a cached program from the old source is reused with the new uniforms.
-  material.customProgramCacheKey = () => 'emeem-ground-grid-biome';
-  return uniforms;
-}
-
 // ================================================================== factory
 
 /**
@@ -511,10 +189,7 @@ export function createWorld(ctx) {
   const CONFIG = ctx.CONFIG;
   const W = CONFIG.world;
   const P = CONFIG.palette;
-  /** Four ground pairs, indexed by biome. Entry 0 must equal the base pair. */
-  const BIOME_PALETTES = (P.biomes && P.biomes.length === BIOME_COUNT)
-    ? P.biomes
-    : new Array(BIOME_COUNT).fill({ groundCalm: P.groundCalm, groundDread: P.groundDread });
+  const assets = ctx.assets;
   const CS = W.chunkSize;
   const VIEW = W.viewChunks;
 
@@ -721,45 +396,21 @@ export function createWorld(ctx) {
   const MIX_ROCK_END = mSum > 0 ? (mTree + mRock) / mSum : 0.7;
 
   // -------------------------------------------------------------- materials
-  // Three materials for the whole world. Their colours are lerped toward the
-  // dread palette in update(), which recolours all 49 chunks for free.
-  const barkMaterial = new THREE.MeshLambertMaterial({
-    color: P.obstacleCalm,
-    vertexColors: true,
-    dithering: true,
-  });
-  const foliageMaterial = new THREE.MeshLambertMaterial({
-    color: P.foliageCalm,
-    vertexColors: true,
-    dithering: true,
-  });
-  const stoneMaterial = new THREE.MeshLambertMaterial({
-    color: P.rockCalm,
-    vertexColors: true,
-    dithering: true,
-  });
+  // Three plain vertex-coloured materials that other modules borrow - the
+  // canoes and the waterfall's set. The landscape itself is photographed and
+  // gets its mood from the light, not from tinting its paint.
+  const barkMaterial = new THREE.MeshLambertMaterial({ color: P.obstacleCalm, vertexColors: true, dithering: true });
+  const foliageMaterial = new THREE.MeshLambertMaterial({ color: P.foliageCalm, vertexColors: true, dithering: true });
+  const stoneMaterial = new THREE.MeshLambertMaterial({ color: P.rockCalm, vertexColors: true, dithering: true });
 
-  const groundMaterial = new THREE.MeshLambertMaterial({
-    color: P.groundCalm,
-    dithering: true,
-  });
-  /**
-   * One ratio per biome, live: applyDread writes into these and the ground
-   * shader reads them the same frame. The FOREST entry is pinned to (1,1,1) and
-   * never written, so the shipped forest is bit-identical to before the biomes
-   * existed.
-   */
-  const biomeRatios = [];
-  for (let i = 0; i < BIOME_COUNT; i++) biomeRatios.push(new THREE.Color(1, 1, 1));
-  const groundUniforms = applyGridShader(groundMaterial, CS / 8, CS, {
-    ratios: biomeRatios,
-    lead: BIOME_LEAD,
-    band: BIOME_BAND,
-    // The blend half-width in band units - the same HALF the JS biomeMix uses.
-    half: BIOME_BLEND / (2 * BIOME_BAND),
-    warpA: BIOME_WARP_A,
-    warpK: BIOME_WARP_K,
-  });
+  const groundMaterial = createGroundMaterial(assets);
+  const props = createProps(ctx, assets, groundMaterial);
+  group.add(props.group);
+  const FALLS_Z = lakeCentreZ(0) - LAKE_HALF_Z;
+  const grass = createGrass(assets, (ctx.engine && ctx.engine.tier.grass) || 2400, new THREE.Vector2(FALLS_Z, 24));
+  group.add(grass.mesh);
+  const weather = createWeather();
+  group.add(weather.mesh);
 
   // ----------------------------------------------------------------- ground
   // A single plane that follows the player, snapped to whole chunks, instead of
@@ -785,22 +436,10 @@ export function createWorld(ctx) {
   group.add(groundMesh);
 
   /**
-   * THE WATER SURFACE. One plane, one material, one draw call, moved to
-   * whichever lake is nearest rather than one mesh per lake - only ever one is
-   * within the 112m fog anyway.
-   *
-   * It sits 2cm above the ground rather than below it, because the ground is
-   * opaque and the world is flat: there is no basin to look into. What sells it
-   * is that it is TRANSPARENT and the lake bed keeps its scattered pebbles, so
-   * you see ground through water rather than a blue lid on a green field.
-   * depthWrite is off so nothing sorts behind it wrongly.
+   * THE WATER SURFACE. One plane, moved to whichever lake is nearest. It sits
+   * 2cm above the ground because the world is flat: there is no basin.
    */
-  const waterMaterial = new THREE.MeshLambertMaterial({
-    color: 0x2f6f8f,
-    transparent: true,
-    opacity: 0.72,
-    depthWrite: false,
-  });
+  const waterMaterial = createWaterMaterial(assets, (ctx.engine && ctx.engine.sunDir) || new THREE.Vector3(-0.5, 0.7, 0.5));
   /**
    * The surface has to agree with waterAt() exactly, warped shoreline and all,
    * or there is water you can see and not swim in, or swim in and not see. So
@@ -864,8 +503,9 @@ export function createWorld(ctx) {
 
   function makeWake(scale) {
     const mat = new THREE.MeshBasicMaterial({
-      color: 0xd8f0f6,
+      color: 0xe6f2f4,
       transparent: true,
+      fog: false,
       opacity: 0,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -900,7 +540,8 @@ export function createWorld(ctx) {
     mesh.scale.set(r, 1, r);
     // Fade in fast, out slowly: a ring that appears at full strength pops.
     const fade = phase < 0.15 ? phase / 0.15 : 1 - (phase - 0.15) / 0.85;
-    mesh.material.opacity = 0.42 * fade * Math.min(1, wet / 0.4);
+    // Faint: the water's own shader draws the real ripples round a wader.
+    mesh.material.opacity = 0.16 * fade * Math.min(1, wet / 0.4);
     mesh.visible = mesh.material.opacity > 0.01;
   }
 
@@ -918,8 +559,10 @@ export function createWorld(ctx) {
   /** Puts the water plane on the nearest lake, or hides it if none is close. */
   function placeWater(px, pz) {
     const n = lakeIndex(pz);
-    if (n < 0) { waterMesh.visible = false; return; }
+    if (n < 0) { waterMesh.visible = false; FIELD.uLake.value.set(0, 1e6, 0, 0); return; }
     const cz = lakeCentreZ(n);
+    // The ground and the grass need the shoreline even before the water shows.
+    FIELD.uLake.value.set(lakeCentreX(n), cz, n === 0 ? 1 : 0, 0);
     // Only bother when it could be on screen at all: fogFar plus the lake's own
     // half-depth, so it is never popped in while visible.
     if (Math.abs(pz - cz) > W.fogFar + LAKE_HALF_Z + SHORE_WARP_MAX) { waterMesh.visible = false; return; }
@@ -928,7 +571,7 @@ export function createWorld(ctx) {
   }
 
   // ----------------------------------------------------------------- chunks
-  /** @type {Map<number, {cx:number,cz:number,id:string,meshes:Array,colliders:Array,builtLevel:number}>} */
+  /** @type {Map<number, {cx:number,cz:number,id:string,items:Array,colliders:Array,builtLevel:number}>} */
   const chunks = new Map();
 
   /** Flat live list of every world-space AABB. Rebuilt when chunks come and go. */
@@ -961,6 +604,11 @@ export function createWorld(ctx) {
   ORDER.sort((a, b) => a.d2 - b.d2);
 
   let lastDread = -1;
+  /** Set whenever the set of things in the world changes; cleared by drawProps. */
+  let propsDirty = true;
+  /** The chunk list being filled. Placers push into it. */
+  let items = [];
+  let biomeNow = 0;
   let lastGroundX = NaN;
   let lastGroundZ = NaN;
 
@@ -1099,8 +747,37 @@ export function createWorld(ctx) {
     });
   }
 
+  /** One of a list, by the chunk's own dice. */
+  const oneOf = (rng, list) => list[pick(rng, list.length)];
+  /** A tint around white: `v` of brightness spread, `h` of warm/cool spread. */
+  function tint(rng, base, v, h) {
+    const k = base * (1 + (rng() * 2 - 1) * v);
+    const t = (rng() * 2 - 1) * h;
+    return [k * (1 + t), k, k * (1 - t)];
+  }
+  /** Which scans each biome is built from: forest, mountain, beach, city. */
+  const TREE_KINDS = [['fir_a', 'fir_a', 'fir_c', 'pine_a'], ['pine_a', 'pine_c', 'fir_a', 'fir_c'], ['pine_c'], ['pine_c', 'pine_a']];
+  const FLAT_ROCKS = [
+    ['rockA5', 'rockA6', 'rockB07', 'rockB13', 'rockA2'],
+    ['rockB13', 'rockB07', 'rockB10', 'rockA5', 'rockB11'],
+    ['rockD1', 'rockC1'],
+    ['rockD1', 'rockC1'],
+  ];
+  const TALL_ROCKS = [['rockA1', 'rockA4', 'rockA3', 'rockB11'], ['rockB11', 'rockB13', 'rockA4', 'rockC1'], ['rockC1', 'rockD1'], ['rockC1']];
+  const SMALL_ROCKS = [
+    ['rockA1', 'rockA3', 'rockA4', 'rockB08', 'rockB12'],
+    ['rockB07', 'rockB08', 'rockB09', 'rockB10', 'rockB12'],
+    ['rockC1', 'rockD1', 'rockB09'],
+    ['rockD1', 'rockC1', 'rockB09'],
+  ];
+  const ROCK_TONE = [1.05, 1.12, 1.18, 0.82];
+  const contact = (x, z, rx, rz, yaw) => props.put(items, 'contact', x, W.groundY + 0.018, z, rx, 1, rz, yaw, Math.max(rx, rz));
+
   /**
-   * TREE. A tapered, leaning trunk under two or three canopy blobs.
+   * TREE. A real trunk under the crown of a scanned conifer.
+   *
+   * The crown is drawn half as tall again as the height the collider was rolled
+   * from: a forest should tower, and nothing up there touches anybody.
    *
    * COLLISION: the collider is the TRUNK and nothing else - roughly 0.7-1.1m
    * across under a canopy that can be 4.2m wide. Boxing the canopy instead
@@ -1147,81 +824,33 @@ export function createWorld(ctx) {
     addFoot(px, pz, spacing);
     pushCollider(bucket, px, pz, colliderHalf, colliderHalf, h);
 
-    // Bark tint: warm, and varied enough that a stand of trees is not a stand
-    // of clones.
-    const bt = range(rng, 0.82, 1.1);
-    const br = bt * range(rng, 0.97, 1.07);
-    const bg = bt;
-    const bb = bt * range(rng, 0.88, 1.0);
-
-    // --- trunk
-    _axis.set(Math.cos(leanDir), 0, Math.sin(leanDir));
-    _quat.setFromAxisAngle(_axis, lean);
-    _pos.set(px, W.groundY - TRUNK_SINK, pz);
-    _scl.set(trunkR, trunkH + TRUNK_SINK, trunkR);
-    _mat4.compose(_pos, _quat, _scl);
-
-    const tg = TRUNKS[pick(rng, TRUNKS.length)].clone();
-    tg.applyMatrix4(_mat4);
-    paint(tg, W.groundY, h, br, bg, bb);
-    _bark.push(tg);
-
-    // A bare tree stops here: the collider, the spacing and the trunk are the
-    // same, so it is still a thing you run around, but nothing green goes on
-    // top of it. That is the whole difference, and it is why it is a share of
-    // placeTree rather than a species of its own.
-    if (bare) return;
-
-    // Where the leaning trunk actually ends up.
-    _off.set(0, trunkH + TRUNK_SINK, 0).applyQuaternion(_quat);
-    const topX = px + _off.x;
-    const topY = W.groundY - TRUNK_SINK + _off.y;
-    const topZ = pz + _off.z;
-    const floorY = topY - CANOPY_DROP * crownH;
-
-    // Foliage tint: the whole olive-to-deep-green spread, so no two crowns in a
-    // stand are the same green.
-    const ft = range(rng, 0.8, 1.12);
-    const fr = ft * range(rng, 0.86, 1.1);
-    const fg = ft * range(rng, 0.96, 1.08);
-    const fb = ft * range(rng, 0.8, 1.02);
-
-    // --- main canopy: sits on the trunk top, its underside just below it.
-    const crownRy = crownH * 0.58;
-    const cy0 = topY + crownH - crownRy;
-    const v0 = pick(rng, FOLIAGE_BLOBS.count);
-    composeBlob(
-      FOLIAGE_BLOBS, v0,
-      crownR, crownRy, crownR * range(rng, 0.78, 1.0), rng() * TAU,
-      topX, cy0, topZ,
-    );
-    const cg0 = FOLIAGE_BLOBS.geoms[v0].clone();
-    cg0.applyMatrix4(_mat4);
-    paint(cg0, W.groundY, h, fr, fg, fb);
-    _leaf.push(cg0);
-
-    // --- one or two secondary lobes, so the crown is a clump and not a ball.
-    const lobes = rng() < 0.62 ? 2 : 1;
-    for (let b = 0; b < lobes; b++) {
-      const lr = crownR * range(rng, 0.5, 0.8);
-      const ly = lr * range(rng, 0.72, 1.02);
-      const ang = rng() * TAU;
-      const dist = crownR * range(rng, 0.18, 0.42);
-      const dy = crownH * range(rng, -0.22, 0.3);
-      const vi = pick(rng, FOLIAGE_BLOBS.count);
-      composeBlob(
-        FOLIAGE_BLOBS, vi,
-        lr, ly, lr * range(rng, 0.8, 1.0), rng() * TAU,
-        topX + Math.cos(ang) * dist,
-        // Never let a lobe hang below the canopy floor the camera relies on.
-        Math.max(cy0 + dy, floorY + ly),
-        topZ + Math.sin(ang) * dist,
-      );
-      const lg = FOLIAGE_BLOBS.geoms[vi].clone();
-      lg.applyMatrix4(_mat4);
-      paint(lg, W.groundY, h, fr, fg, fb);
-      _leaf.push(lg);
+    // A city's dead poles are street lamps, still standing.
+    if (biomeNow === 3 && bare) {
+      const k = h / 5.4;
+      props.put(items, 'lamp', px, W.groundY, pz, 1.45 * k, 1.45, 1.45 * k, rng() < 0.5 ? 0 : Math.PI / 2, 1);
+      contact(px, pz, 0.7, 0.7, 0);
+      props.put(items, 'pool', px, W.groundY + 0.05, pz, 5.5, 1, 5.5, 0, 5.5);
+      return;
     }
+    const kind = oneOf(rng, TREE_KINDS[biomeNow]);
+    const C = props.CROWNS[kind];
+    const yaw = rng() * TAU;
+    const tilt = lean * 0.35;
+    const look = { lean: tilt, leanDir, tint: tint(rng, 1.0, 0.16, 0.05) };
+    const foot = trunkR * 0.86;
+    if (bare) {
+      props.put(items, `snag_${C.bark}`, px, W.groundY - 0.05, pz, foot, h * range(rng, 0.42, 0.78), foot, yaw, 1.5, look);
+      contact(px, pz, foot * 2.4, foot * 2.4, 0);
+      return;
+    }
+    // Never so short that its lowest branches reach the chase camera.
+    const H = Math.max(h * range(rng, 1.45, 1.85), (CANOPY_FLOOR + 0.35) * C.top / C.y0);
+    const k = H / C.top;
+    const wide = k * range(rng, 0.92, 1.18);
+    props.put(items, `trunk_${C.bark}`, px, W.groundY - 0.05, pz, foot, H * 0.94, foot, yaw, 2, look);
+    props.put(items, `tree_${kind}`, px, W.groundY + C.y0 * k, pz, C.R * wide, (C.top - C.y0) * k, C.R * wide, yaw, C.R * wide,
+      { lean: tilt, leanDir, tint: tint(rng, biomeNow === 0 ? 0.92 : 1.0, 0.20, 0.09) });
+    contact(px, pz, foot * 3.2, foot * 3.2, 0);
   }
 
   /**
@@ -1240,49 +869,81 @@ export function createWorld(ctx) {
    * about tier 4 on. Early on you both have to go around them; later it walks
    * straight through the ones you still have to jump.
    */
-  /** Emits one stone: mesh, optional collider, optional perch. Returns its top. */
-  function emitStone(rng, px, pz, radius, h, wantCollider, bucket) {
-    const aspect = range(rng, 0.66, 1.0);
+  /**
+   * Emits one stone, with its collider if it has one. Returns its top.
+   *
+   * `h` is the height you STAND at. A scanned boulder is not a box: it has a
+   * plateau and then a few higher knobs, and the baker measured where the
+   * plateau is. The stone is scaled so that plateau lands exactly on `h`.
+   */
+  function emitStone(rng, px, pz, radius, h, wantCollider, bucket, list) {
+    const key = oneOf(rng, list || SMALL_ROCKS[biomeNow]);
+    const R = props.info[key];
+    const aspect = range(rng, 0.70, 1.0);
     const yaw = rng() * TAU;
-    const vi = pick(rng, ROCK_BLOBS.count);
-    const st = range(rng, 0.82, 1.12);
-
-    composeSeated(ROCK_BLOBS, vi, radius, aspect, h, 0.4, yaw, px, pz, W.groundY);
-    const g = ROCK_BLOBS.geoms[vi].clone();
-    g.applyMatrix4(_mat4);
-    paint(g, W.groundY, h, st * range(rng, 0.97, 1.04), st, st * range(rng, 0.98, 1.08));
-    _stone.push(g);
+    const bury = 0.10;
+    const H = h / Math.max(0.3, R.top - bury);
+    props.put(items, key, px, W.groundY - bury * H, pz, radius, H, radius * aspect, yaw, radius,
+      { tint: tint(rng, ROCK_TONE[biomeNow], 0.13, 0.03) });
+    if (radius > 0.45) contact(px, pz, radius * 1.32, radius * aspect * 1.32, yaw);
 
     if (!wantCollider) return h;
-    // paint() left the real world-space extents in _ext: use them, so the
-    // collider is the stone that is actually there rather than the nominal
-    // radius, which the seat/paint path loses up to a third of.
-    const cx = (_ext[0] + _ext[3]) * 0.5;
-    const cz = (_ext[2] + _ext[5]) * 0.5;
-    const halfX = (_ext[3] - _ext[0]) * 0.5 * ROCK_COLLIDER_SHRINK;
-    const halfZ = (_ext[5] - _ext[2]) * 0.5 * ROCK_COLLIDER_SHRINK;
-    pushCollider(bucket, cx, cz, halfX, halfZ, h);
+    // The collider is the outline of the stone that is really there, drawn in a
+    // little because a box round a round thing sticks out at the corners.
+    const f = props.footprint(key, radius, radius * aspect, yaw, _foot4);
+    pushCollider(bucket, px + f[0], pz + f[1], f[2] * ROCK_COLLIDER_SHRINK, f[3] * ROCK_COLLIDER_SHRINK, h);
     return h;
   }
 
-  /** Two or three foliage lobes growing out of the top of a stone. */
+  /** Ferns that have taken root on top of a stone. */
   function addHummock(rng, px, pz, radius, top) {
-    const lobes = 2 + (rng() < 0.5 ? 1 : 0);
-    for (let b = 0; b < lobes; b++) {
-      const lr = radius * range(rng, 0.55, 0.85);
-      const ly = range(rng, 0.30, 0.55);
-      const ang = rng() * TAU;
-      const dist = radius * range(rng, 0.0, 0.30);
-      const vi = pick(rng, FOLIAGE_BLOBS.count);
-      composeBlob(
-        FOLIAGE_BLOBS, vi, lr, ly, lr * range(rng, 0.8, 1.0), rng() * TAU,
-        px + Math.cos(ang) * dist, W.groundY + top + ly * 0.35, pz + Math.sin(ang) * dist,
-      );
-      const lg = FOLIAGE_BLOBS.geoms[vi].clone();
-      lg.applyMatrix4(_mat4);
-      paint(lg, W.groundY, top + ly, 0.92, 1.0, 0.92);
-      _leaf.push(lg);
+    const n = 2 + (rng() < 0.5 ? 1 : 0);
+    for (let b = 0; b < n; b++) {
+      const a = rng() * TAU;
+      const d = radius * range(rng, 0.0, 0.42);
+      const k = range(rng, 0.7, 1.05);
+      props.put(items, oneOf(rng, FERNS), px + Math.cos(a) * d, W.groundY + top - 0.05, pz + Math.sin(a) * d, k, k, k, rng() * TAU, 0.6,
+        { tint: tint(rng, 1.0, 0.15, 0.08) });
     }
+  }
+  const FERNS = ['fern_a', 'fern_b', 'fern_c', 'fern_d'];
+
+  /**
+   * THE CITY'S SLABS. The same job as a rock you can hop onto, done by the
+   * things a street really has: an abandoned car under its cover, a concrete
+   * barrier, a cast block. Returns the top, or 0 if it did not fit.
+   */
+  function placeStreetSlab(rng, originX, originZ, bucket) {
+    const roll = rng();
+    const across = rng() < 0.5;
+    let key = 'car';
+    let k = range(rng, 0.96, 1.06);
+    let hx;
+    let hz;
+    let top;
+    if (roll < 0.42) { hx = 0.80 * k; hz = 1.95 * k; top = 1.30 * k; } else if (roll < 0.72) {
+      key = rng() < 0.5 ? 'barrier1' : 'barrier2';
+      k = range(rng, 1.15, 1.30);
+      const S = props.info[key].size;
+      hx = S[0] * 0.48 * k; hz = S[2] * 0.42 * k; top = S[1] * 0.98 * k;
+    } else {
+      key = 'block'; k = 1; hx = range(rng, 0.9, 1.5); hz = hx * range(rng, 0.7, 1.0); top = range(rng, 0.6, 1.3);
+    }
+    if (across) { const t = hx; hx = hz; hz = t; }
+    const reach = Math.max(hx, hz);
+    if (!findSpot(rng, originX, originZ, reach + 0.05, Math.max(reach, spacingFor(Math.min(hx, hz)) * 0.8 + reach * 0.4), reach)) return 0;
+    const px = spotX;
+    const pz = spotZ;
+    addFoot(px, pz, Math.max(reach, spacingFor(Math.min(hx, hz)) * 0.8 + reach * 0.4));
+    pushCollider(bucket, px, pz, hx, hz, top);
+    const yaw = (across ? Math.PI / 2 : 0) + (rng() < 0.5 ? Math.PI : 0) + range(rng, -0.05, 0.05);
+    if (key === 'block') {
+      props.put(items, 'block', px, W.groundY - 0.02, pz, across ? hz : hx, top + 0.02, across ? hx : hz, yaw, reach, { tint: tint(rng, 0.95, 0.15, 0.03) });
+    } else {
+      props.put(items, key, px, W.groundY, pz, k, k, k, yaw, reach, { tint: tint(rng, 1.05, 0.12, 0.05) });
+    }
+    contact(px, pz, (across ? hz : hx) * 1.45, (across ? hx : hz) * 1.25, yaw);
+    return top;
   }
 
   /**
@@ -1327,6 +988,18 @@ export function createWorld(ctx) {
     const radius = bandRoll(rng, band.r, ROCK_SPREAD);
     const h = bandRoll(rng, band.h, ROCK_SPREAD);
     const solid = job !== 'cobble';
+    if (biomeNow === 3 && job === 'slab') { placeStreetSlab(rng, originX, originZ, bucket); return; }
+    // Now and then a forest slab is the stump of something enormous.
+    if (biomeNow === 0 && job === 'slab' && rng() < 0.14) {
+      const k = range(rng, 1.35, 1.75);
+      const half = 0.56 * k;
+      if (!findSpot(rng, originX, originZ, half + 0.3, spacingFor(half), 0.8 * k)) return;
+      addFoot(spotX, spotZ, spacingFor(half));
+      pushCollider(bucket, spotX, spotZ, half, half, 0.50 * k);
+      props.put(items, 'stump', spotX, W.groundY - 0.03, spotZ, k, k, k, rng() * TAU, k, { tint: tint(rng, 1.05, 0.12, 0.04) });
+      contact(spotX, spotZ, k, k, 0);
+      return;
+    }
 
     // SPACING BUG, fixed here. This passed `radius` as the spacing argument,
     // so two rocks only had to clear centre-to-centre >= rA + rB + OBSTACLE_GAP
@@ -1341,8 +1014,8 @@ export function createWorld(ctx) {
     const pz = spotZ;
     addFoot(px, pz, spacing);
 
-    const top = emitStone(rng, px, pz, radius, h, solid, bucket);
-    if (job === 'slab' && rng() < HUMMOCK_SHARE) addHummock(rng, px, pz, radius, top);
+    const top = emitStone(rng, px, pz, radius, h, solid, bucket, solid ? (job === 'slab' ? FLAT_ROCKS : TALL_ROCKS)[biomeNow] : null);
+    if (job === 'slab' && biomeNow === 0 && rng() < HUMMOCK_SHARE) addHummock(rng, px, pz, radius, top);
 
     // --- the deliberate climb: a slab, then a block one hop above it.
     if (job !== 'slab' || rng() >= STACK_SHARE) return;
@@ -1372,7 +1045,7 @@ export function createWorld(ctx) {
     // chunk's bucket, so that is stone the player would walk straight through.
     if (!spotIsFree(bx, bz, blockR, blockSpacing)) return;
     addFoot(bx, bz, blockSpacing);
-    emitStone(rng, bx, bz, blockR, blockTop, true, bucket);
+    emitStone(rng, bx, bz, blockR, blockTop, true, bucket, FLAT_ROCKS[biomeNow]);
   }
 
   /**
@@ -1425,21 +1098,14 @@ export function createWorld(ctx) {
       pushCollider(bucket, px + ax * t, pz + az * t, hx, hz, r * 2);
     }
 
-    // The trunk mesh is authored standing up along +Y, so lay it down first and
-    // then swing it round: -X so the taper runs along the log, then the yaw.
-    _quat.setFromAxisAngle(_axis.set(1, 0, 0), Math.PI / 2);
-    _quatB.setFromAxisAngle(_axis.set(0, 1, 0), -yaw);
-    _quat.premultiply(_quatB);
-    _pos.set(px - ax * half, W.groundY + r, pz - az * half);
-    _scl.set(r, len, r);
-    _mat4.compose(_pos, _quat, _scl);
-
-    const g = TRUNKS[pick(rng, TRUNKS.length)].clone();
-    g.applyMatrix4(_mat4);
-    // Dead wood: greyer and more varied than a standing trunk.
-    const bt = range(rng, 0.70, 1.02);
-    paint(g, W.groundY, r * 2, bt * range(rng, 0.96, 1.06), bt, bt * range(rng, 0.94, 1.06));
-    _bark.push(g);
+    // The scans lie along x already. The thin one is a clean pole, the stout one
+    // has its stubs of branches; pick by how fat this log is.
+    const key = r < 0.30 ? 'log2' : 'log1';
+    const S = props.info[key].size;
+    const fat = (r * 2) / ((S[1] + S[2]) / 2) * (key === 'log1' ? 1.06 : 1);
+    props.put(items, key, px, W.groundY + r * 0.92, pz, len / S[0], fat, fat, -yaw + (rng() < 0.5 ? Math.PI : 0), half,
+      { tint: tint(rng, biomeNow === 2 ? 1.45 : 1.05, 0.14, 0.04) });
+    contact(px, pz, half * 1.04, r * 2.1, -yaw);
   }
 
   /**
@@ -1483,25 +1149,19 @@ export function createWorld(ctx) {
       Math.abs(az) * hx + Math.abs(ax) * hz,
       top);
 
-    const lobes = 2 + (rng() < 0.6 ? 1 : 0) + (rng() < 0.3 ? 1 : 0);
-    for (let i = 0; i < lobes; i++) {
-      const t = lobes > 1 ? (i / (lobes - 1) - 0.5) * 2 : 0;
-      // Tallest in the middle, tapering to the horns: a ridge, not a row.
-      const f = 1 - 0.42 * Math.abs(t);
-      const lr = hx * range(rng, 0.42, 0.62) * f;
-      const ly = top * f;
-      const vi = pick(rng, ROCK_BLOBS.count);
-      composeSeated(
-        ROCK_BLOBS, vi, lr, range(rng, 0.34, 0.52), ly, 0.55, rng() * TAU,
-        px + ax * hx * t * 0.78, pz + az * hx * t * 0.78, W.groundY,
-      );
-      const g = ROCK_BLOBS.geoms[vi].clone();
-      g.applyMatrix4(_mat4);
-      const st = range(rng, 0.92, 1.10);
-      paint(g, W.groundY, top, st * range(rng, 0.99, 1.05), st, st * range(rng, 0.93, 1.01));
-      _stone.push(g);
+    // The mesh runs out well past the collider and feathers into the beach, so
+    // you wade up onto it instead of meeting an edge.
+    props.put(items, 'dune', px, W.groundY - 0.03, pz, hx * 1.34, top * 1.05 + 0.03, hz * 1.62, -yaw, hx * 1.4);
+    // Marram on the crest, where it would hold.
+    const tufts = 1 + pick(rng, 3);
+    for (let i = 0; i < tufts; i++) {
+      const t = range(rng, -0.5, 0.5);
+      const k = range(rng, 0.7, 1.15);
+      props.put(items, oneOf(rng, DRY), px + ax * hx * t, W.groundY + top * (1 - Math.abs(t)) * 0.86, pz + az * hx * t, k, k * 0.8, k, rng() * TAU, 0.6,
+        { tint: [1.35, 1.12, 0.72] });
     }
   }
+  const DRY = ['bush_a', 'bush_b', 'bush_c'];
 
   /**
    * A CITY PYLON. A standing slab of concrete, too tall to hop and too square
@@ -1514,30 +1174,35 @@ export function createWorld(ctx) {
    * Every pylon keeps a clear corridor around it, and the street is whatever is
    * left over.
    */
-  function placePylon(rng, originX, originZ, bucket, B) {
-    const hxr = range(rng, PYLON.half[0], PYLON.half[1]);
-    const hzr = hxr * range(rng, 0.55, 1.0);
-    const h = range(rng, PYLON.height[0], PYLON.height[1]);
+  function placePylon(rng, originX, originZ, bucket, B) { // eslint-disable-line no-unused-vars
+    const name = `bld${pick(rng, 6)}`;
+    const [bx, bz] = props.kinds[name].bays;
+    // A window bay is three metres; a little less, and they crowd nicely.
+    const bay = range(rng, 2.15, 2.6);
+    const hxr = bx * bay * 0.5;
+    const hzr = bz * bay * 0.5;
+    const h = range(rng, PYLON.height[0], PYLON.height[1]) * 0.55 + 6.2;
     const reach = Math.max(hxr, hzr);
     if (!findSpot(rng, originX, originZ, reach + 0.05, reach + PYLON.spacing, reach)) return;
     const px = spotX;
     const pz = spotZ;
     addFoot(px, pz, reach + PYLON.spacing * 0.5);
     pushCollider(bucket, px, pz, hxr, hzr, h);
-
-    // Square to the world, not to itself: a city reads as a grid even when the
-    // things in it are not on one, and a randomly-yawed box just looks fallen.
-    _quat.setFromAxisAngle(_axis.set(0, 1, 0), (rng() < 0.5 ? 0 : Math.PI / 2) + range(rng, -0.05, 0.05));
-    _pos.set(px, W.groundY, pz);
-    _scl.set(hxr * 2, h, hzr * 2);
-    _mat4.compose(_pos, _quat, _scl);
-    const g = BOX_SOURCE.clone();
-    g.applyMatrix4(_mat4);
-    // Concrete: pale, and banded up its height by paint()'s vertical ramp so a
-    // nine-metre slab is not one flat rectangle of grey.
-    const ct = range(rng, 0.86, 1.14);
-    paint(g, W.groundY, h, ct, ct * range(rng, 0.98, 1.02), ct * range(rng, 1.0, 1.06));
-    _stone.push(g);
+    // Square to the world: a city reads as a grid even when nothing is on one.
+    // Four storeys keep the proportions of the photograph whatever the bays are.
+    const tallH = Math.max(h, bay * 4 * range(rng, 0.98, 1.30));
+    props.put(items, name, px, W.groundY - 0.02, pz, hxr * 2, tallH, hzr * 2, rng() < 0.5 ? 0 : Math.PI, reach + 1,
+      { tint: tint(rng, 0.98, 0.20, 0.07) });
+    contact(px, pz, hxr * 1.5, hzr * 1.5, 0);
+    // What collects against a wall. None of it can stop you.
+    const junk = pick(rng, 3);
+    for (let i = 0; i < junk; i++) {
+      const side = rng() < 0.5 ? -1 : 1;
+      const x = px + side * (hxr + range(rng, 0.35, 0.8));
+      const z = pz + range(rng, -hzr, hzr);
+      if (rng() < 0.45) props.put(items, 'tyre', x, W.groundY, z, 1.1, 1.1, 1.1, rng() * TAU, 0.6, { tint: tint(rng, 1.1, 0.1, 0) });
+      else props.put(items, oneOf(rng, DRY), x, W.groundY, z, 0.9, 0.9, 0.9, rng() * TAU, 0.6, { tint: [0.9, 1.0, 0.6] });
+    }
   }
 
   function placeBush(rng, originX, originZ, B) {
@@ -1548,8 +1213,6 @@ export function createWorld(ctx) {
     // Wider than it is tall, always. A bush as tall as it is wide is a shrub
     // sculpture; undergrowth spreads.
     const h = clamp(range(rng, radius * 0.5, radius * 0.92), BUSH_H_MIN, BUSH_H_MAX);
-    const lobes = 3 + (rng() < 0.45 ? 1 : 0);
-
     // Soft clutter nestles: half spacing, so bushes gather under canopies and
     // against boulders the way undergrowth actually does.
     if (!findSpot(rng, originX, originZ, 0.2, radius * 0.5, radius)) return;
@@ -1557,88 +1220,26 @@ export function createWorld(ctx) {
     const pz = spotZ;
     addFoot(px, pz, radius * 0.5);
 
-    // Undergrowth sits in the shade of everything above it, so it runs darker
-    // and duller than a canopy - which also stops a knee-high shrub competing
-    // with an emeem for the eye.
-    const ft = range(rng, 0.62, 0.9);
-    const fr = ft * range(rng, 0.86, 1.06);
-    const fg = ft * range(rng, 0.94, 1.06);
-    const fb = ft * range(rng, 0.76, 0.98);
-
-    for (let b = 0; b < lobes; b++) {
-      // Fat, overlapping lobes kept well inside the footprint: separate lobes
-      // read as a handful of pebbles, overlapping ones as one clump of leaves.
-      const lr = radius * range(rng, 0.58, 0.92);
-      const lh = h * range(rng, 0.66, 1.0);
-      const ang = rng() * TAU;
-      const dist = Math.max(0, radius - lr) * range(rng, 0.25, 1.0);
-      const vi = pick(rng, FOLIAGE_BLOBS.count);
-      composeSeated(
-        FOLIAGE_BLOBS, vi,
-        lr, range(rng, 0.66, 1.0), lh, 0.5, rng() * TAU,
-        px + Math.cos(ang) * dist, pz + Math.sin(ang) * dist, W.groundY,
-      );
-      const g = FOLIAGE_BLOBS.geoms[vi].clone();
-      g.applyMatrix4(_mat4);
-      paint(g, W.groundY, h, fr, fg, fb);
-      _leaf.push(g);
+    const key = biomeNow === 2 ? oneOf(rng, DRY) : biomeNow === 1 && rng() < 0.5 ? oneOf(rng, DRY) : oneOf(rng, SHRUBS);
+    const S = props.info[key].size;
+    // Fit the scan to the height and spread this bush was rolled at.
+    const ky = (h * 1.15) / S[1];
+    const kx = (radius * 2.1) / Math.max(S[0], S[2]);
+    const tone = biomeNow === 3 ? [1.05, 0.95, 0.62] : biomeNow === 2 ? [1.45, 1.22, 0.80] : tint(rng, 0.95, 0.18, 0.10);
+    props.put(items, key, px, W.groundY - 0.04, pz, kx, (ky + kx) * 0.5, kx, rng() * TAU, radius, { tint: tone });
+    contact(px, pz, radius * 1.05, radius * 1.05, 0);
+    // Ferns round the skirts of it.
+    const skirt = biomeNow === 0 ? 2 + pick(rng, 3) : 0;
+    for (let b = 0; b < skirt; b++) {
+      const a = rng() * TAU;
+      const d = radius * range(rng, 0.7, 1.25);
+      const k = range(rng, 0.8, 1.35);
+      props.put(items, oneOf(rng, FERNS), px + Math.cos(a) * d, W.groundY - 0.02, pz + Math.sin(a) * d, k, k, k, rng() * TAU, 0.6,
+        { tint: tint(rng, 1.0, 0.16, 0.09) });
     }
   }
+  const SHRUBS = ['shrub_a', 'shrub_b', 'shrub_c', 'shrub_d'];
 
-  /**
-   * Merges one material's worth of a chunk into a single mesh. World
-   * coordinates are baked into the vertices, so the mesh itself stays at
-   * identity: no per-frame matrix work, and the bounding sphere is already in
-   * world space for correct frustum culling.
-   */
-  /**
-   * @param {Array} list       geometries to merge, emptied and disposed here
-   * @param {THREE.Material} material
-   * @param {string} label
-   * @param {Array} meshes     output
-   * @param {number[]} [tint]  per-biome multiplier on the baked vertex colours
-   *
-   * THE BIOME TINT LANDS HERE, and nowhere else. Every prop in a chunk already
-   * bakes its own colour variation into a vertex-colour attribute; a biome just
-   * scales all of it. Doing that at merge time is one pass over one buffer per
-   * material per chunk, instead of an edit at each of the nine paint() call
-   * sites - and it cannot be forgotten by a placer added later.
-   */
-  function mergeInto(list, material, label, meshes, tint) {
-    if (list.length === 0) return;
-    const merged = mergeGeometries(list, false);
-    for (let i = 0; i < list.length; i++) list[i].dispose();
-    list.length = 0;
-    if (!merged) return;
-
-    if (tint && (tint[0] !== 1 || tint[1] !== 1 || tint[2] !== 1)) {
-      const col = merged.getAttribute('color');
-      if (col) {
-        const a = col.array;
-        for (let i = 0; i < a.length; i += 3) {
-          a[i] *= tint[0]; a[i + 1] *= tint[1]; a[i + 2] *= tint[2];
-        }
-        col.needsUpdate = true;
-      }
-    }
-
-    merged.computeBoundingSphere();
-    const mesh = new THREE.Mesh(merged, material);
-    mesh.name = label;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.matrixAutoUpdate = false;
-    mesh.updateMatrix();
-    group.add(mesh);
-    meshes.push(mesh);
-  }
-
-  /**
-   * Builds one chunk: up to three merged meshes + its collider bucket.
-   * The layout depends only on (cx, cz) and `level`, and because the rng draw
-   * order per prop is independent of the total count, raising the level only
-   * ADDS props - the ones already there keep their exact places.
-   */
   /**
    * Which biome's rules this chunk is built by.
    *
@@ -1657,6 +1258,9 @@ export function createWorld(ctx) {
     return rng() < m.w ? m.b : m.a;
   }
 
+  const STICKS = ['branch_a', 'branch_b', 'branch_c'];
+  const WEEDS = ['weed_a', 'weed_c'];
+
   function buildChunk(cx, cz, level) {
     const rng = mulberry32(hashChunk(cx, cz));
     const bi = chunkBiome(cx, cz, rng);
@@ -1667,9 +1271,8 @@ export function createWorld(ctx) {
 
     const bucket = [];
     footCount = 0;
-    _bark.length = 0;
-    _leaf.length = 0;
-    _stone.length = 0;
+    items = [];
+    biomeNow = bi;
 
     for (let i = 0; i < count; i++) {
       const roll = rng() * B.total;
@@ -1719,60 +1322,42 @@ export function createWorld(ctx) {
       // anywhere, because pebbles and ferns are exactly what makes a strip of
       // ground read as ground.
       if (inFallsVoid(px, pz, 0.8)) continue;
-      if (wet > 0 || rng() < B.pebbleShare) {
-        const r = range(rng, 0.20, 0.62);
-        const h = range(rng, 0.09, 0.30);
-        const vi = pick(rng, ROCK_BLOBS.count);
-        const st = range(rng, 0.80, 1.10);
-        composeSeated(ROCK_BLOBS, vi, r, range(rng, 0.7, 1.0), h, 0.45, rng() * TAU, px, pz, W.groundY);
-        const g = ROCK_BLOBS.geoms[vi].clone();
-        g.applyMatrix4(_mat4);
-        paint(g, W.groundY, h, st * range(rng, 0.97, 1.04), st, st * range(rng, 0.98, 1.08));
-        _stone.push(g);
+      const roll = rng();
+      if (wet > 0 || roll < B.pebbleShare) {
+        const r = range(rng, 0.10, 0.40);
+        emitStone(rng, px, pz, r, r * range(rng, 0.35, 0.75), false, null, SMALL_ROCKS[biomeNow]);
+      } else if (roll < B.pebbleShare + 0.10) {
+        const k = range(rng, 0.8, 1.6);
+        props.put(items, oneOf(rng, STICKS), px, W.groundY - 0.02, pz, k, k, k, rng() * TAU, 0.8,
+          { tint: tint(rng, biomeNow === 2 ? 1.5 : 1.0, 0.15, 0.04) });
       } else {
-        const lobes = 1 + (rng() < 0.45 ? 1 : 0);
-        for (let b = 0; b < lobes; b++) {
-          const lr = range(rng, 0.30, 0.78);
-          const ly = lr * range(rng, 0.45, 0.85);
-          const vi = pick(rng, FOLIAGE_BLOBS.count);
-          composeSeated(FOLIAGE_BLOBS, vi, lr, range(rng, 0.8, 1.0), ly, 0.35, rng() * TAU,
-            px + range(rng, -0.3, 0.3), pz + range(rng, -0.3, 0.3), W.groundY);
-          const lg = FOLIAGE_BLOBS.geoms[vi].clone();
-          lg.applyMatrix4(_mat4);
-          paint(lg, W.groundY, ly, 0.9, 1.0, 0.9);
-          _leaf.push(lg);
-        }
+        const k = range(rng, 0.75, 1.5);
+        const key = biomeNow === 0 ? oneOf(rng, FERNS) : biomeNow === 2 ? oneOf(rng, DRY) : oneOf(rng, WEEDS);
+        const kk = biomeNow === 0 ? k : biomeNow === 2 ? k * 0.6 : k * 2.2;
+        props.put(items, key, px, W.groundY - 0.02, pz, kk, kk, kk, rng() * TAU, 0.6,
+          { tint: biomeNow === 2 ? [1.4, 1.2, 0.8] : tint(rng, 1.0, 0.18, 0.10) });
       }
     }
-
-    const meshes = [];
-    mergeInto(_bark, barkMaterial, `bark ${cx},${cz}`, meshes, B.tint.bark);
-    mergeInto(_leaf, foliageMaterial, `foliage ${cx},${cz}`, meshes, B.tint.leaf);
-    mergeInto(_stone, stoneMaterial, `stone ${cx},${cz}`, meshes, B.tint.stone);
 
     const chunk = {
       cx,
       cz,
       id: `${cx},${cz}`,
-      meshes,
+      items,
       colliders: bucket,
       builtLevel: level,
       biome: bi,
     };
     chunks.set(chunkKey(cx, cz), chunk);
     collidersDirty = true;
+    propsDirty = true;
     return chunk;
   }
 
-  /** Frees a chunk's GPU memory and drops its colliders. */
+  /** Drops a chunk's things and its colliders. */
   function disposeChunk(chunk) {
-    const meshes = chunk.meshes;
-    for (let i = 0; i < meshes.length; i++) {
-      const mesh = meshes[i];
-      group.remove(mesh);
-      mesh.geometry.dispose(); // materials are shared - never dispose them here
-    }
-    meshes.length = 0;
+    chunk.items.length = 0;
+    propsDirty = true;
     chunk.colliders.length = 0;
     chunks.delete(chunkKey(chunk.cx, chunk.cz));
     collidersDirty = true;
@@ -1911,7 +1496,7 @@ export function createWorld(ctx) {
     groundMesh.updateMatrix();
   }
 
-  /** Drives the calm -> dread colour ramp on the four shared materials. */
+  /** Drives the calm -> dread colour ramp on the three borrowed materials. */
   function applyDread(dread) {
     const t = Math.min(Math.max(dread || 0, 0), 1);
     if (Math.abs(t - lastDread) < 0.002) return;
@@ -1919,25 +1504,64 @@ export function createWorld(ctx) {
     barkMaterial.color.copy(_colA.setHex(P.obstacleCalm).lerp(_colB.setHex(P.obstacleDread), t));
     foliageMaterial.color.copy(_colA.setHex(P.foliageCalm).lerp(_colB.setHex(P.foliageDread), t));
     stoneMaterial.color.copy(_colA.setHex(P.rockCalm).lerp(_colB.setHex(P.rockDread), t));
-    groundMaterial.color.copy(_colA.setHex(P.groundCalm).lerp(_colB.setHex(P.groundDread), t));
+  }
 
-    // The per-biome grounds, as RATIOS against the forest at this same dread.
-    // Doing the calm->dread lerp here and handing the shader a plain multiplier
-    // keeps the ramp in one place; putting it in GLSL would immediately drift
-    // from hemi.groundColor, which is lerped in renderer.js from the same pair.
-    const base = _colA;   // still holds the forest ground at t, from the line above
-    // A dread ground is dark - the forest's is 0.023 linear at its darkest - so
-    // the divide needs a floor or a palette edit could hand the shader an
-    // Infinity and paint the world white.
-    const br = Math.max(base.r, GROUND_RATIO_FLOOR);
-    const bg = Math.max(base.g, GROUND_RATIO_FLOOR);
-    const bb = Math.max(base.b, GROUND_RATIO_FLOOR);
-    for (let i = 1; i < BIOME_COUNT; i++) {
-      const pal = BIOME_PALETTES[i];
-      _colB.setHex(pal.groundCalm).lerp(_colC.setHex(pal.groundDread), t);
-      biomeRatios[i].setRGB(_colB.r / br, _colB.g / bg, _colB.b / bb);
+  /**
+   * Refills the instanced batches when it matters: something was built or
+   * dropped, the player has moved a few metres, or the camera has left its
+   * fixed heading and may now be looking anywhere.
+   */
+  let fillX = 1e9;
+  let fillZ = 1e9;
+  let fillFree = false;
+  let fillTan = 0;
+  const _view = { near: 20, far: 130, tan: 1.5, free: false };
+  function drawProps() {
+    const e = ctx.engine;
+    const free = !!(e && (e.isDeathCamera() || e.isCinematic()));
+    const cam = ctx.camera;
+    const tan = cam ? Math.tan((cam.fov * Math.PI) / 360) * Math.max(0.4, cam.aspect) : 1.5;
+    const dx = centreX - fillX;
+    const dz = centreZ - fillZ;
+    if (!propsDirty && free === fillFree && Math.abs(tan - fillTan) < 0.12 && dx * dx + dz * dz < 6) return;
+    propsDirty = false;
+    fillX = centreX;
+    fillZ = centreZ;
+    fillFree = free;
+    fillTan = tan;
+    _view.free = free;
+    _view.tan = tan * 1.06;
+    _view.near = (e && e.tier.near) || 18;
+    _view.far = ((e && e.look && e.look.far) || W.fogFar) + 5;
+    props.fill(chunks.values(), centreX, centreZ, _view);
+  }
+
+  let clock = 0;
+  /** Feeds the wind, the water and the weather. Cosmetic, so it runs always. */
+  function animate(dt, s) {
+    clock = (clock + dt) % 3600;
+    const e = ctx.engine;
+    const L = e && e.look;
+    FIELD.uTime.value = clock;
+    if (L) {
+      FIELD.uWet.value = L.wet;
+      FIELD.uSnow.value = L.snow;
+      NIGHT.value = L.night > 0.5 ? 1 : L.night > 0 ? 0.6 : 0;
+      const w = waterMaterial.uniforms;
+      const lit = 0.2126 * L.sun.r + 0.7152 * L.sun.g + 0.0722 * L.sun.b;
+      w.uLight.value = Math.min(1.15, 0.30 + lit * 0.62 + L.sh[0].y * 0.12);
+      w.uSunC.value.copy(L.sun).multiplyScalar(Math.min(1, L.sunI / 3));
     }
-    if (groundUniforms) groundUniforms.uBiomeG.value = biomeRatios;
+    const p = s.player && s.player.pos;
+    if (p) {
+      grass.uniforms.uCentre.value.set(p.x, p.z - 13);
+      const mp = s.monster && s.monster.pos;
+      grass.uniforms.uFeet.value.set(p.x, p.z, mp ? mp.x : 1e6, mp ? mp.z : 1e6);
+      const w = waterMaterial.uniforms;
+      w.uP.value.set(p.x, p.z, waterAt(p.x, p.z), 0);
+      if (mp) w.uM.value.set(mp.x, mp.z, waterAt(mp.x, mp.z), (s.monster.scale) || 1);
+    }
+    weather.update(clock, L);
   }
 
   /** Builds the inner chunks immediately so the first rendered frame is populated. */
@@ -2020,6 +1644,7 @@ export function createWorld(ctx) {
     streamAround(centreX, centreZ, MAX_BUILDS_PER_FRAME, s.levelIndex | 0);
     followGround(centreX, centreZ);
     applyDread(s.dread);
+    drawProps();
   }
 
   function reset() {
@@ -2031,6 +1656,8 @@ export function createWorld(ctx) {
     recentre(s.player && s.player.pos);
     applyDread(s.dread);
     primeAround(centreX, centreZ, s.levelIndex | 0);
+    placeWater(centreX, centreZ);
+    drawProps();
   }
 
   // main.js never adds the world group itself, so we do it here. ctx.scene is
@@ -2041,9 +1668,16 @@ export function createWorld(ctx) {
   applyDread(ctx.state.dread);
   recentre(ctx.state.player && ctx.state.player.pos);
   primeAround(centreX, centreZ, ctx.state.levelIndex | 0);
+  placeWater(centreX, centreZ);
+  drawProps();
 
   return {
     group, colliders, perches, pickPerch, queryAABB, sampleGroundY, update, reset,
+    /** Wind, water and weather. Runs every frame, whatever the phase. */
+    animate,
+    refreshProps: () => { propsDirty = true; drawProps(); },
+    setGrass: grass.setCount,
+    props,
     /** Shared so the boat costs no new material and no new draw call class. */
     barkMaterial,
     stoneMaterial,

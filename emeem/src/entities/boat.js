@@ -21,6 +21,7 @@
  * executed in this game's history. The boat is a mesh and a trigger radius.
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../core/config.js';
 import { waterAt, lakeIndex, lakeCentreZ, boatSpot, BOATS_PER_LAKE, LAKE_HALF_Z, SHORE_WARP_MAX } from '../world/biome.js';
 
@@ -33,8 +34,7 @@ const _spot = { x: 0, z: 0 };
  *
  * Hand-rolled triangles rather than boxes, because a canoe is the one shape a
  * box cannot fake: it is pointed at BOTH ends, its beam swells amidships, and
- * its keel and gunwale both rise toward the stems. Nine stations along the
- * length carry those three curves, and the skin is stitched between them.
+ * its keel and gunwale both rise toward the stems.
  *
  * It is a hollow shell - outer skin, inner skin, and a rim capping the two -
  * because the material is FrontSide and a single-sided hull is invisible from
@@ -53,7 +53,6 @@ const SHEER_MID = 0.44;
 const SHEER_END = 0.32;
 /** Rocker: how far the keel lifts clear of the water at the ends. */
 const KEEL_END = 0.17;
-const STATIONS = 9;
 
 /** Half-beam at station t in [-1, 1]. Zero at both stems, fullest amidships. */
 const halfBeam = (t) => (HULL_BEAM / 2) * Math.pow(Math.max(0, 1 - t * t), 0.62);
@@ -101,55 +100,124 @@ function makeSink() {
   };
 }
 
+/** Stained cedar outside, honey pine inside, ash on the rails. Linear RGB. */
+const C_HULL = [0.52, 0.105, 0.028];
+const C_IN = [0.46, 0.215, 0.075];
+const C_RIM = [0.60, 0.42, 0.22];
+const C_SEAT = [0.50, 0.30, 0.13];
+const C_SHAFT = [0.56, 0.36, 0.17];
+const C_BLADE = [0.72, 0.47, 0.20];
+
+/** Points down one side of the hull at each station, keel to gunwale. */
+const RIBS = 8;
+
 /**
- * Vertex colours MULTIPLY the material colour, which is bark (0x6b5240) lerped
- * toward its dread tone. So these are gains, not RGB: anything over 1 on a
- * channel is pushing that channel past the bark it is painted onto.
+ * Where the skin is, `a` of the way from keel (0) to gunwale (1). Real hulls are
+ * round-bottomed: the curve leaves the keel almost flat and turns up at the bilge.
  */
-const C_HULL = [3.85, 1.32, 0.52];   // vermilion, and loud on teal
-const C_IN = [1.95, 1.55, 1.15];     // bare wood inside, so the shell has two tones
-const C_RIM = [2.60, 2.35, 2.05];    // pale rail, which is what draws the sheer line
-const C_SEAT = [1.70, 1.35, 1.00];
-const C_SHAFT = [2.05, 1.80, 1.42];
-const C_BLADE = [3.20, 2.65, 1.45];  // near-white gold: stowed upright, this is
-                                     // the thing that finds a boat through fog
+function skin(t, a, inset, lift, out) {
+  const th = a * Math.PI * 0.5;
+  const w = halfBeam(t) * inset;
+  const ky = keelY(t) + lift;
+  out[0] = w * Math.pow(Math.sin(th), 0.78);
+  out[1] = ky + (gunwaleY(t) - ky) * Math.pow(1 - Math.cos(th), 1.05);
+  out[2] = (t * HULL_LEN) / 2;
+  return out;
+}
 
 function buildHullGeometry() {
+  const parts = [];
+  const N = 25;
+  const p = [0, 0, 0];
+  /** One continuous sheet, side to side, so its normals are smooth. */
+  const sheet = (inset, lift, flip, c) => {
+    const P = [];
+    const C = [];
+    const G = [];
+    const I = [];
+    const row = RIBS * 2 + 1;
+    for (let i = 0; i < N; i++) {
+      // Crowd the stations toward the stems, where the curve is.
+      const u = -1 + (2 * i) / (N - 1);
+      const t = Math.sin(u * Math.PI * 0.5) * 0.35 + u * 0.65;
+      for (let j = -RIBS; j <= RIBS; j++) {
+        skin(t, Math.abs(j) / RIBS, inset, lift, p);
+        P.push(Math.sign(j) * p[0], p[1], p[2]);
+        // Darker down in the bilge, where the light does not reach.
+        const k = flip ? 0.45 + 0.55 * Math.abs(j) / RIBS : 1;
+        C.push(c[0] * k, c[1] * k, c[2] * k);
+        G.push(j * 0.62, p[2]);                       // strip number, and distance along it
+      }
+    }
+    for (let i = 0; i < N - 1; i++) {
+      for (let j = 0; j < row - 1; j++) {
+        const q = i * row + j;
+        const r = q + row;
+        if (flip) I.push(q, r, q + 1, q + 1, r, r + 1);
+        else I.push(q, q + 1, r, r, q + 1, r + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    g.setAttribute('aGrain', new THREE.Float32BufferAttribute(G, 2));
+    g.setIndex(I);
+    g.computeVertexNormals();
+    parts.push(g.toNonIndexed());
+  };
+  sheet(1, 0, false, C_HULL);
+  sheet(0.95, 0.03, true, C_IN);
+
   const S = makeSink();
-  // Inner skin sits inside the outer one, so the rim between them has width.
-  const INSET = 0.86, LIFT = 0.055;
-  const st = [];
-  for (let i = 0; i < STATIONS; i++) {
-    const t = -1 + (2 * i) / (STATIONS - 1);
-    st.push({ t, z: (t * HULL_LEN) / 2, w: halfBeam(t), gy: gunwaleY(t), ky: keelY(t) });
-  }
-  for (let i = 0; i < STATIONS - 1; i++) {
-    const a = st[i], b = st[i + 1];
+  // The rail: a square ash batten bent round the whole sheer.
+  const M = 24;
+  for (let i = 0; i < M; i++) {
+    const t0 = -1 + (2 * i) / M;
+    const t1 = -1 + (2 * (i + 1)) / M;
     for (const side of [1, -1]) {
-      // Outer skin: gunwale down to the keel line at x = 0. Wound so the face
-      // points away from the hull on each side.
-      const g0 = [side * a.w, a.gy, a.z], g1 = [side * b.w, b.gy, b.z];
-      const k0 = [0, a.ky, a.z], k1 = [0, b.ky, b.z];
-      if (side > 0) S.quad(g0, g1, k1, k0, ...C_HULL);
-      else S.quad(k0, k1, g1, g0, ...C_HULL);
-
-      // Inner skin, reversed, so the inside of the boat is visible from above.
-      const h0 = [side * a.w * INSET, a.gy, a.z], h1 = [side * b.w * INSET, b.gy, b.z];
-      const j0 = [0, a.ky + LIFT, a.z], j1 = [0, b.ky + LIFT, b.z];
-      if (side > 0) S.quad(j0, j1, h1, h0, ...C_IN);
-      else S.quad(h0, h1, j1, j0, ...C_IN);
-
-      // The rim capping the two skins along the gunwale.
-      if (side > 0) S.quad(h0, h1, g1, g0, ...C_RIM);
-      else S.quad(g0, g1, h1, h0, ...C_RIM);
+      const at = (t, o, y) => [side * (halfBeam(t) + o), gunwaleY(t) + y, (t * HULL_LEN) / 2];
+      const o0 = at(t0, 0.022, 0.022); const o1 = at(t1, 0.022, 0.022);
+      const i0 = at(t0, -0.030, 0.022); const i1 = at(t1, -0.030, 0.022);
+      const b0 = at(t0, 0.022, -0.026); const b1 = at(t1, 0.022, -0.026);
+      const d0 = at(t0, -0.030, -0.026); const d1 = at(t1, -0.030, -0.026);
+      if (side > 0) {
+        S.quad(i0, i1, o1, o0, ...C_RIM); S.quad(o0, o1, b1, b0, ...C_RIM); S.quad(d0, d1, i1, i0, ...C_RIM);
+      } else {
+        S.quad(o0, o1, i1, i0, ...C_RIM); S.quad(b0, b1, o1, o0, ...C_RIM); S.quad(i0, i1, d1, d0, ...C_RIM);
+      }
     }
   }
-  // Two thwarts, which is what stops a canoe reading as a bathtub.
-  for (const tz of [-0.85, 0.95]) {
-    const w = halfBeam(tz / (HULL_LEN / 2)) * 0.96;
-    S.box(0, gunwaleY(tz / (HULL_LEN / 2)) - 0.05, tz, w, 0.035, 0.075, ...C_SEAT);
+  // Two seats and a yoke, and the bent ribs you see when you look in.
+  for (const [tz, hz] of [[-0.95, 0.12], [0.10, 0.035], [1.05, 0.12]]) {
+    const t = tz / (HULL_LEN / 2);
+    S.box(0, gunwaleY(t) - 0.055, tz, halfBeam(t) * 0.97, 0.014, hz, ...C_SEAT);
   }
-  return S.build();
+  for (let i = 1; i < 14; i++) {
+    const t = -0.86 + (1.72 * i) / 14;
+    const z = (t * HULL_LEN) / 2;
+    const q = [0, 0, 0];
+    for (let j = -RIBS; j < RIBS; j++) {
+      const c = [0.34, 0.16, 0.058];
+      const v = (k, dz) => { skin(t, Math.abs(k) / RIBS, 0.93, 0.042, q); return [Math.sign(k) * q[0], q[1], z + dz]; };
+      S.quad(v(j, 0.016), v(j + 1, 0.016), v(j + 1, -0.016), v(j, -0.016), ...c);
+    }
+  }
+  parts.push(withGrain(S.build(), 2));
+  const g = mergeGeometries(parts, false);
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Grain runs along `axis` for parts that are not made of strips. */
+function withGrain(g, axis) {
+  const p = g.attributes.position;
+  const a = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    a[i * 2] = 0.5;                                    // mid-strip: no seams
+    a[i * 2 + 1] = axis === 2 ? p.getX(i) * 0.7 + p.getZ(i) : p.getY(i);
+  }
+  g.setAttribute('aGrain', new THREE.BufferAttribute(a, 2));
+  return g;
 }
 
 /**
@@ -157,17 +225,61 @@ function buildHullGeometry() {
  * whole stroke is two rotations of the mesh and no vertex ever moves.
  */
 function buildPaddleGeometry() {
-  const S = makeSink();
-  // 1.55m overall, which is a real single-blade canoe paddle. The first cut was
-  // 2.0m and read as a punt pole sticking half a boat-length out to one side.
+  // 1.55m overall, which is a real single-blade canoe paddle.
   const SHAFT = 1.02;
-  S.box(0, 0.055, 0, 0.115, 0.05, 0.045, ...C_SHAFT);            // T-grip
-  S.box(0, -SHAFT / 2, 0, 0.032, SHAFT / 2, 0.032, ...C_SHAFT);  // shaft
-  S.box(0, -SHAFT - 0.26, 0, 0.145, 0.27, 0.016, ...C_BLADE);    // blade
-  return S.build();
+  const shaft = new THREE.CylinderGeometry(0.017, 0.019, SHAFT + 0.12, 8).translate(0, -SHAFT / 2, 0);
+  const grip = new THREE.CapsuleGeometry(0.024, 0.13, 3, 8).rotateZ(Math.PI / 2).translate(0, 0.055, 0);
+  // A beavertail blade: an ellipsoid flattened to a centimetre, widest low down.
+  const blade = new THREE.SphereGeometry(1, 14, 12);
+  const p = blade.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    p.setXYZ(i, p.getX(i) * 0.105 * (1 - 0.18 * y), y * 0.30, p.getZ(i) * 0.014);
+  }
+  blade.computeVertexNormals();
+  blade.translate(0, -SHAFT - 0.24, 0);
+  const paint = (g, c) => {
+    const n = g.attributes.position.count;
+    const a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) a.set(c, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    g.deleteAttribute('uv');
+    return withGrain(g.toNonIndexed(), 1);
+  };
+  const g = mergeGeometries([paint(shaft, C_SHAFT), paint(grip, C_SHAFT), paint(blade, C_BLADE)], false);
+  g.computeBoundingSphere();
+  return g;
 }
 
-export function createBoats(ctx, material) {
+/** Varnished strip-built cedar: seams, grain, and the sky in the finish. */
+function createWood() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.34, metalness: 0, envMapIntensity: 1.2 });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aGrain;\nvarying vec2 vGrain;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrain = aGrain;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
+      varying vec2 vGrain;
+      float wh( vec2 p ) { return fract( sin( dot( p, vec2( 41.7, 289.3 ) ) ) * 43758.5453 ); }
+      float wn( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+        return mix( mix( wh( i ), wh( i + vec2( 1, 0 ) ), f.x ), mix( wh( i + vec2( 0, 1 ) ), wh( i + vec2( 1, 1 ) ), f.x ), f.y ); }`)
+      .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+      {
+        float strip = floor( vGrain.x );
+        float across = fract( vGrain.x );
+        float g1 = wn( vec2( vGrain.x * 9.0 + strip * 7.0, vGrain.y * 1.6 + strip * 3.0 ) );
+        float g2 = wn( vec2( vGrain.x * 46.0, vGrain.y * 5.0 + strip * 11.0 ) );
+        float each = wh( vec2( strip, 5.0 ) );
+        float px = fwidth( vGrain.x );
+        float seam = 1.0 - ( 1.0 - smoothstep( 0.0, 0.05 + px, min( across, 1.0 - across ) ) ) * 0.55 * ( 1.0 - smoothstep( 0.15, 0.6, px ) );
+        diffuseColor.rgb *= ( 0.72 + 0.46 * each ) * ( 0.80 + 0.34 * g1 ) * ( 0.88 + 0.22 * g2 ) * seam;
+      }`);
+  };
+  m.customProgramCacheKey = () => 'emeem-canoe';
+  return m;
+}
+
+export function createBoats(ctx) {
+  const material = createWood();
   const { state } = ctx;
   const group = new THREE.Group();
   group.name = 'boats';
@@ -183,8 +295,8 @@ export function createBoats(ctx, material) {
   const boats = [];
   for (let i = 0; i < BOATS_PER_LAKE; i++) {
     const mesh = new THREE.Mesh(hullGeo, material);
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     mesh.visible = false;
     const paddle = new THREE.Mesh(paddleGeo, material);
     paddle.castShadow = false;

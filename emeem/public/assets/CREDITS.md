@@ -1,0 +1,12 @@
+# Where the pictures and models come from
+
+Everything in `sky/`, `ground/`, `tree/` and `prop/` was made from assets by
+[Poly Haven](https://polyhaven.com), released under **CC0** (public domain). No
+credit is required; it is given gladly.
+
+- **Skies**: misty_pines, lago_disola, spiaggia_di_mondello, potsdamer_platz, neuer_zollhof
+- **Ground**: forest_leaves_02, rock_ground_02, aerial_beach_01, asphalt_02
+- **Trees**: fir and pine tree scans, photographed in slices for the crowns; their bark
+- **Rocks, logs, plants, street things, facades, concrete and cliff**: scans, simplified for phones
+
+They were resized, colour-corrected and re-packed for this game.

@@ -7,7 +7,7 @@ export default defineConfig({
   server: { host: '0.0.0.0', port: 5173 },
   build: {
     outDir: 'dist',
-    target: 'es2020',
+    target: 'es2022',
     sourcemap: false,
     chunkSizeWarningLimit: 900,
   },

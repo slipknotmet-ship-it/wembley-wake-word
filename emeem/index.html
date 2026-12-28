@@ -40,11 +40,30 @@
     #rotate-nag { display: flex; }
   }
   #rotate-nag .icon { font-size: 44px; display: block; margin-bottom: 14px; }
+  /* A cutscene has the screen to itself. */
+  #ui-root { transition: opacity 0.35s ease; }
+  body.cinema #ui-root { opacity: 0; }
+  #loading {
+    position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; justify-items: center; gap: 18px;
+    background: #10151a url(assets/sky/forest_front.webp) center 72% / cover; transition: opacity 0.6s ease;
+  }
+  #loading::before { content: ""; position: absolute; inset: 0; background: rgba(8, 11, 14, 0.52); }
+  #loading > * { position: relative; }
+  #loading h1 { margin: 0; font-size: 46px; font-weight: 800; letter-spacing: 0.02em; }
+  #loading .track { width: min(300px, 60vw); height: 6px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.22); }
+  #loading-bar { width: 100%; height: 100%; background: #f2b8a2; transform: scaleX(0); transform-origin: left; transition: transform 0.25s ease; }
+  #loading p { margin: 0; font-size: 15px; opacity: 0.86; }
+  #loading .oops, #loading button { display: none; }
+  #loading button { font: 700 17px system-ui, sans-serif; padding: 13px 28px; border: 0; border-radius: 12px; background: #f2b8a2; color: #22130e; }
+  #loading.failed .oops, #loading.failed button { display: block; }
+  #loading.failed .wait, #loading.failed .track { display: none; }
+  #loading.done { opacity: 0; pointer-events: none; }
 </style>
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
   <div id="ui-root"></div>
+  <div id="loading"><h1>Emeem</h1><div class="track"><div id="loading-bar"></div></div><p class="wait">Loading the world</p><p class="oops">The game could not finish loading. Check your connection.</p><button type="button">Try again</button></div>
   <div id="rotate-nag"><div><span class="icon">📱↻</span>Rotate your phone sideways<br /><small style="opacity:.6">Emeem is played in landscape</small></div></div>
   <script type="module" src="/src/main.js"></script>
 </body>
