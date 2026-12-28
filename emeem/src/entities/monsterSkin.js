@@ -567,12 +567,12 @@ const HAIR_BODY = /* glsl */`
   float w = 0.24 * ( 1.0 - 0.80 * t * t ) * smoothstep( - 0.02, 0.10, v );
   float off = ( h.y - 0.5 ) * 0.42 + ( h.z - 0.5 ) * 0.34 * t * t;
   float fine = clamp( ( w - abs( x - id - 0.5 - off ) ) / px + 0.5, 0.0, 1.0 );
-  float mean = 0.66 * smoothstep( - 0.05, 0.15, v ) * ( 1.0 - smoothstep( 0.45, 1.0, v ) ) * ( 1.0 - vHair.x * vHair.x * vHair.x * vHair.x );
+  float mean = 0.78 * smoothstep( - 0.05, 0.15, v ) * ( 1.0 - smoothstep( 0.45, 1.0, v ) ) * ( 1.0 - vHair.x * vHair.x * vHair.x * vHair.x );
   float a = mix( fine * ( 1.0 - smoothstep( 0.86, 1.0, t ) ), mean, smoothstep( 0.35, 1.1, px ) );
   if ( a < 0.01 ) discard;
   // One in ten has gone grey, and none of them is quite the same brown.
   vec3 col = mix( vec3( 0.024, 0.017, 0.013 ) * ( 0.7 + 0.9 * h.z ), vec3( 0.20, 0.185, 0.165 ), step( 0.90, fract( h.x * 7.3 + h.y ) ) );
-  col = mix( col, vec3( 0.036, 0.029, 0.024 ), smoothstep( 0.35, 1.1, px ) );
+  col = mix( col, vec3( 0.028, 0.022, 0.018 ), smoothstep( 0.35, 1.1, px ) );
   diffuseColor = vec4( col * mix( 0.55, 1.0, v ) * ( 1.0 - 0.45 * uWet ), a );
 }
 `;
@@ -699,7 +699,11 @@ export function buildMaterials(T, PAL, aniso) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aHair; varying vec4 vHair;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHair = aHair;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vHair; uniform float uWet;')
-      .replace('#include <color_fragment>', HAIR_BODY);
+      .replace('#include <color_fragment>', HAIR_BODY)
+      // A tuft is mostly gaps. Give it the shine of a solid sheet and the shine is
+      // all there is: black hair goes grey under an open sky.
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        material.specularColor *= 0.3; material.specularColorBlended *= 0.3; material.specularF90 *= 0.3;`);
   };
   hair.customProgramCacheKey = () => 'protector-hair';
 
