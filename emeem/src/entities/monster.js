@@ -316,7 +316,7 @@ export function createMonster(ctx) {
   face.group.traverse((o) => o.layers.enable(PORTRAIT_LAYER));
   if (ctx.engine && ctx.engine.setPortraitSubject) {
     // Aim between the glasses, which sit at chest height, and the mouth.
-    ctx.engine.setPortraitSubject(face.group, { height: 2.46, dist: 4.75, lift: 0.15 });
+    ctx.engine.setPortraitSubject(face.group, { height: 2.42, dist: 4.75, lift: 0.15, front: 0.55 });
   }
   // main.js never adds entity groups itself. ctx.scene is live at construction
   // time; ctx.world and ctx.audio are NOT, so nothing below may touch them
