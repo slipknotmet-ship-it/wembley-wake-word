@@ -570,6 +570,6 @@ export function createBoats(ctx) {
     placeRider: (x, z) => { if (riding >= 0) { boats[riding].x = x; boats[riding].z = z; } },
     /** Diagnostics for the suites. */
     debug: () => ({ riding, lake: lakeShown, hull: state.player.hull || 0, speed,
-                    boats: boats.map((b) => ({ x: +b.x.toFixed(2), z: +b.z.toFixed(2), taken: b.taken })) }),
+                    boats: boats.map((b) => ({ x: +b.x.toFixed(2), z: +b.z.toFixed(2), taken: b.taken, hull: +b.hull.toFixed(2) })) }),
   };
 }

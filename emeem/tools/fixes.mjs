@@ -32,6 +32,7 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 900, height: 420 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error' && /shader|webgl/i.test(m.text())) errors.push((m.text().match(/ERROR:.*/) || [m.text()])[0].slice(0, 160)); });
 await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
 await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 });
 
@@ -124,12 +125,13 @@ for (const h of hide) ok(`standing behind something does not save you (level ${h
 
 const perch = await page.evaluate(() => {
   const E = window.__EMEEM__; const S = E.state; const out = { n: 0, never: 0, times: [] };
-  for (const z0 of [-60, -130]) {
-    window.T.at(0, z0); window.T.level(0);
-    const tops = E.world.colliders.filter((c) => c.max.y > 0.8 && c.max.y < 2.3 && c.max.x - c.min.x > 1.2 && c.max.z - c.min.z > 1.2).slice(0, 10);
+  // Small and full grown: the bigger he is the further out he has to circle.
+  for (const [lvl, z0] of [[0, -60], [3, -60], [4, -130]]) {
+    window.T.at(0, z0); window.T.level(lvl);
+    const tops = E.world.colliders.filter((c) => c.max.y > 0.8 && c.max.y < 2.3 && c.max.x - c.min.x > 1.2 && c.max.z - c.min.z > 1.2).sort((a, b) => (b.max.x - b.min.x) - (a.max.x - a.min.x)).slice(0, 8);
     for (const c of tops) {
       const x = (c.min.x + c.max.x) / 2; const z = (c.min.z + c.max.z) / 2;
-      window.T.at(x, z, c.max.y + 0.01); E.monster.reset(); window.T.level(0); S.monster.pos.set(x + 9, 0, z + 9); out.n++;
+      window.T.at(x, z, c.max.y + 0.01); E.monster.reset(); window.T.level(lvl); S.monster.pos.set(x + 9, 0, z + 9); out.n++;
       const t = window.T.both(45, () => S.phase !== 'playing'); if (t < 0) out.never++; else out.times.push(+t.toFixed(1));
     }
   }
@@ -241,6 +243,72 @@ const skips = await page.evaluate(async () => {
 });
 ok('the waterfall cannot be skipped the first time', skips.first === false && skips.still === 'falling', JSON.stringify(skips));
 ok('and can be once you have seen it all', skips.seen && skips.again && skips.after === 'playing');
+
+console.log('== where the parts meet ==');
+const calls = await page.evaluate(async () => {
+  const E = window.__EMEEM__; const S = E.state; const out = {}; const frames = (n) => new Promise((r) => { const t = () => (n-- > 0 ? requestAnimationFrame(t) : r()); t(); });
+  window.T.at(0, -300); S.phase = 'playing'; E.falls.reset(); let k = 0; while (S.phase === 'playing' && k++ < 120) { S.player.pos.z -= 0.5; E.falls.update(1 / 60, E.ctx); }
+  await frames(3); E.pause.pause(); await frames(2); await new Promise((r) => { setTimeout(r, 700); });
+  const go = [...document.querySelectorAll('.empz button')].find((b) => /carry on/i.test(b.textContent)); const r = go.getBoundingClientRect();
+  out.phase = S.phase; out.seen = +getComputedStyle(document.getElementById('ui-root')).opacity; out.size = getComputedStyle(go).fontSize; out.hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === go;
+  go.click(); await frames(1); const pad = document.elementFromPoint(120, innerHeight - 90); out.through = !pad || !pad.closest('.empz');
+  const until = performance.now() + 15000; while (E.pause.held && performance.now() < until) await frames(1);
+  out.back = !E.pause.held; k = 0; while (S.phase === 'falling' && k++ < 3000) E.falls.update(1 / 30, E.ctx);
+  return out;
+});
+ok('a pause during the waterfall can be seen and pressed', calls.phase === 'falling' && calls.seen > 0.9 && calls.hit && calls.back && calls.size === '17px', JSON.stringify(calls));
+ok('while it counts you can already put a thumb on the pad', calls.through);
+
+const magnet = await page.evaluate(() => {
+  const E = window.__EMEEM__; const S = E.state; const run = (on) => {
+    E.bus.emit('start'); S.monster.pos.set(90, 0, 90); window.T.hand(120); const before = S.stats.emeems;
+    // Sweets never appear beside you, so walk: 25 seconds, straight up the middle.
+    for (let i = 0; i < 1500; i++) {
+      S.time += 1 / 60; S.power.magnetT = on ? 5 : 0; S.player.pos.z -= 0.1; S.player.grabPoint.copy(S.player.pos);
+      if (i % 60 === 0) E.world.update(0.5, E.ctx);
+      E.emeems.update(1 / 60, E.ctx);
+    }
+    const n = S.stats.emeems - before; S.power.magnetT = 0; return n;
+  };
+  return { off: run(false) + run(false), on: run(true) + run(true) };
+});
+ok('the magnet power-up pulls sweets in', magnet.on >= magnet.off + 3, JSON.stringify(magnet));
+
+const kept = await page.evaluate(() => {
+  const E = window.__EMEEM__; const S = E.state; const save = E.ctx.save.data; E.bus.emit('start'); S.monster.pos.set(90, 0, 90);
+  save.endless.slots = [{ id: 'e01', value: 0, done: false }, ...save.endless.slots.filter((s) => s.id !== 'e01').slice(0, 2)]; S.phase = 'dead'; E.bus.emit('start');
+  for (let i = 0; i < 7; i++) E.bus.emit('collect', { points: 1, kind: 'emeem', position: S.player.pos.clone() });
+  E.bus.emit('nav', { to: 'menu' }); const out = { slot: save.endless.slots.find((s) => s.id === 'e01') }; E.bus.emit('start'); return out;
+});
+ok('stopping a run keeps what it did towards the missions', !!kept.slot && kept.slot.value === 7, JSON.stringify(kept));
+
+const dry = await page.evaluate(() => {
+  const E = window.__EMEEM__; const S = E.state; E.campaign.start('night-1'); S.monster.pos.set(90, 0, 90); let k = 0;
+  while (S.phase === 'playing' && S.player.pos.z < -300 && k++ < 2000) { S.player.pos.z += 0.12; E.falls.update(1 / 60, E.ctx); }
+  const out = { phase: S.phase, z: +S.player.pos.z.toFixed(0) }; E.campaign.leave(); E.bus.emit('start'); return out;
+});
+ok('walking back to the lip from the city side is not a waterfall', dry.phase === 'playing', JSON.stringify(dry));
+
+const looks = await page.evaluate(() => {
+  const E = window.__EMEEM__; const S = E.state; const save = E.ctx.save.data; const was = { ...save.stars }; let mat = null;
+  for (let i = 1; i <= 6; i++) for (const c of ['pines', 'peaks', 'shore', 'city']) save.stars[`${c}-${i}`] = 7;
+  const seen = {}; for (const id of ['tanned', 'deep', 'marble', 'bronze', 'default']) {
+    E.campaign.chooseLook(id); E.player.update(1 / 60, E.ctx);
+    E.engine.scene.traverse((o) => { if (o.material && o.material.userData && o.material.userData.look) mat = o.material; }); seen[id] = mat ? mat.color.getHexString() : null;
+  }
+  save.stars = was; E.ctx.save.flush(); return seen;
+});
+ok('a hand you unlock is the hand you play with', new Set(Object.values(looks)).size === 5, JSON.stringify(looks));
+
+const shown = await page.evaluate(async () => {
+  const E = window.__EMEEM__; const S = E.state; const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+  E.bus.emit('start'); window.T.at(0, -60); E.engine.snapCamera(S.player.pos); S.monster.pos.set(70, 0, 40);
+  ['shield', 'boots', 'magnet', 'decoy', 'hourglass'].forEach((k, i) => E.pickups.spawnPower(k, -6 + i * 3, -68));
+  [['gate', 0, -76], ['lantern', -3, -72], ['key', 3, -72]].forEach(([kind, x, z]) => E.pickups.placeQuest({ kind, x, z }));
+  ['thorns', 'mud', 'quicksand', 'vents', 'rocks'].forEach((k, i) => E.hazards.place(k, -8 + i * 4, -74, 1.6));
+  const t0 = S.time; while (S.time - t0 < 0.5 && S.phase === 'playing') await wait(100); return S.phase;
+});
+ok('every power-up, quest item and hazard draws', shown === 'playing' && errors.length === 0, errors.slice(0, 2).join(' | '));
 
 const turned = await page.evaluate(() => {
   const E = window.__EMEEM__; const S = E.state; const m = S.monster;

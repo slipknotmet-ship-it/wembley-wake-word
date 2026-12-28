@@ -180,7 +180,7 @@ const TABLE = [
   {
     id: 'city-1', name: 'Empty Streets', at: [0, -734], sky: ['day', 'fog'], threat: [2, 4],
     hook: 'You can hear him three streets over.',
-    tip: 'Slabs stop him dead. Keep to the corners.',
+    tip: 'He has to go round the slabs. Put one between you and keep moving.',
     main: ['collect', 18], bonus: [['nojump'], ['under', 100]],
   },
   {
@@ -712,6 +712,7 @@ export function createCampaign(ctx) {
    * spawn and weather and then emits 'start' must still get what it asked for.
    */
   function leave() {
+    keep();
     if (state.mode !== 'campaign') return;
     state.mode = 'endless';
     state.spawn.x = 0; state.spawn.z = 0;
@@ -890,6 +891,9 @@ export function createCampaign(ctx) {
     if (!api.level || !now || !now.boats) return;
     for (let i = 0; i < canoes.length && i < now.boats.length; i++) {
       canoes[i].x = now.boats[i].x; canoes[i].z = now.boats[i].z; canoes[i].gone = !!now.boats[i].taken;
+      // A full hull goes about 114 metres. One that would sink on the way over is
+      // no use to you, even though it still floats.
+      if (now.boats[i].hull * 100 < canoes[i].z - farShoreZ(api.level.lake)) canoes[i].gone = true;
     }
   });
 
@@ -1112,6 +1116,17 @@ export function createCampaign(ctx) {
     save.flush();
     bus.emit('bank', { index: i, pay: o.pay, bank: save.data.bank, text: o.text });
   }
+
+  /**
+   * Banks what an endless run has done towards its missions so far. Being caught
+   * is not the only way one ends: it can be stopped from the pause card, or the
+   * page can be closed on it.
+   */
+  function keep() {
+    if (api.status === 'running' && !api.level && state.mode !== 'campaign' && api.objectives.length
+      && (state.phase === 'playing' || state.phase === 'falling')) keepEndless();
+  }
+  api.keep = keep;
 
   function keepEndless() {
     const slots = save.data.endless.slots;

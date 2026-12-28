@@ -288,6 +288,12 @@ const CSS = `
 @media (max-height:400px){
   .emlv-track, .emlv-intro{ top:calc(var(--safe-t,0px) + 52px); }
 }
+/* The very shortest: the box has to end where the arrow pad begins. */
+@media (max-height:360px){
+  .emlv-track{ top:calc(var(--safe-t,0px) + 40px); padding:4px 12px 5px; }
+  .emlv-track .emlv-bar{ margin-top:5px; }
+  .emlv-foot{ margin-top:4px; }
+}
 @media (prefers-reduced-motion:reduce){
   .emlv-big .emlv-got{ animation:none; opacity:1; }
   .emlv-toast, .emlv-ov, .emlv-track{ transition:none; }

@@ -1061,6 +1061,10 @@ export function createEmeems(ctx) {
     const color = k.colors[e.colorIndex];
     spawnBurst(p.x, p.y, p.z, k.prize ? color : (k.haloFixed || color), k);
 
+    // Whether it sat on top of a rock. Asked before deactivate(), which forgets,
+    // and told to everyone, because by now its height is the hand's and not its own.
+    const perch = e.perchY > 0;
+
     // Uncollectable from here on, but still drawn for popTime.
     deactivate(e);
     e.pop = k.popTime;
@@ -1077,6 +1081,7 @@ export function createEmeems(ctx) {
         score: s.score,
         kind: k.id,
         points: k.points,
+        perch,
       });
       // A jolt on a penalty and nothing on a prize. Half the job of telling the
       // player they just made a mistake is done before they have looked down.
@@ -1324,6 +1329,11 @@ export function createEmeems(ctx) {
     // after a death so the pickup you dived for finishes its animation; a field
     // of prizes scattering behind the game-over card is not part of that.
     const simulate = s.phase === 'playing';
+    // The magnet power-up: further, and harder.
+    const magT = s.power ? s.power.magnetT : 0;
+    const magR = magT > 0 ? CONFIG.pickups.magnet.radius : MAGNET_R;
+    const magR2 = magR * magR;
+    const magK = magT > 0 ? CONFIG.pickups.magnet.strength : E.magnetStrength;
 
     const gp = s.player.grabPoint;
     const gx = gp ? gp.x : px;
@@ -1437,7 +1447,7 @@ export function createEmeems(ctx) {
       // shake across the game-over scrim. The nearest-prize publish below is
       // deliberately left ungated, so the hand keeps reaching for whatever it
       // died next to instead of relaxing the moment you are caught.
-      if (simulate && k.magnetic && reachable && d2 < MAGNET_R2) {
+      if (simulate && k.magnetic && reachable && d2 < magR2) {
         const d = Math.sqrt(d2);
         // Pull toward the PINCER, not the player origin: a prize drawn to the
         // body centre ends up hovering over the palm, which looks like it is
@@ -1446,8 +1456,10 @@ export function createEmeems(ctx) {
         // Ease strengthens toward the centre so the pull snaps rather than
         // creeping. exp() form is frame-rate independent: same feel at 60 and
         // 120fps, which matters because this phone can run either.
-        const ease = 1 - d / MAGNET_R;
-        const kk = 1 - Math.exp(-E.magnetStrength * ease * dt);
+        // With the magnet power-up the ease never drops below a third: at the rim
+        // of nine metres the ordinary one is zero, and nothing would ever set off.
+        const ease = magT > 0 ? 0.35 + 0.65 * (1 - d / magR) : 1 - d / MAGNET_R;
+        const kk = 1 - Math.exp(-magK * ease * dt);
         bp.x += (gx - bp.x) * kk;
         bp.z += (gz - bp.z) * kk;
         // Rise to the pincer's height, so a mid-jump catch flies up into the

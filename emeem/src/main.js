@@ -284,6 +284,10 @@ function fillScreen() {
       .catch(() => {});
   } catch { /* not allowed here, and that is fine */ }
 }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') ctx.campaign.keep();
+});
+
 bus.on('start', fillScreen);
 bus.on('restart', fillScreen);
 const FIXED = 1 / 120; // fixed-step physics so collisions stay stable
@@ -358,8 +362,8 @@ function frame(now) {
     keepBest();
     // --- campaign: after everything that can move, score or collect.
     ctx.campaign.update(dt);
-  } else if (state.phase === 'won' && !state.player.boat) {
-    // --- campaign: WON. Nothing that hunts, drifts or counts is stepped, but
+  } else if ((state.phase === 'won' || (state.phase === 'dead' && ctx.campaign.reason === 'time')) && !state.player.boat) {
+    // --- campaign: WON, or out of time. Nothing that hunts, drifts or counts is stepped, but
     // the hand is: frozen where it stood it can be a metre up in mid-jump, and
     // half a second of nobody steering puts it down and brings it to a stop.
     state.input.x = 0;

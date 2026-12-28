@@ -214,7 +214,8 @@ const CSS = `
 
 /* -------------------------------------------------------- levelup banner - */
 .emhud-banner{
-  position:absolute; left:50%; top:34%; transform:translate(-50%,-50%);
+  /* Never higher than just under the power-ups, which are centred too. */
+  position:absolute; left:50%; top:max(34%, calc(var(--safe-t,0px) + 176px)); transform:translate(-50%,-50%);
   text-align:center; pointer-events:none; visibility:hidden; opacity:0;
   width:max-content; max-width:90vw;
 }

@@ -8,6 +8,7 @@ import { CONFIG, levelIndexForScore } from './config.js';
  */
 export const state = {
   phase: 'menu',        // 'menu' | 'playing' | 'falling' | 'dead' | 'won'
+  held: false,          // paused: still 'playing', but nothing is stepped (ui/pause.js)
   time: 0,              // seconds since the current run started
   dt: 0,                // last frame delta, already clamped
   score: 0,
