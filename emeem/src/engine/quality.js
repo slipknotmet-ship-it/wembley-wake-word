@@ -10,10 +10,10 @@
  * `?q=0..3` in the address pins a level and switches the timer off.
  */
 export const TIERS = [
-  { name: 'low', dpr: 1.0, shadow: 512, grass: 1100, maxTexture: 512, msaa: false, near: 11, water: 0 },
-  { name: 'medium', dpr: 1.25, shadow: 1024, grass: 2600, maxTexture: 1024, msaa: true, near: 15, water: 1 },
-  { name: 'high', dpr: 1.6, shadow: 1024, grass: 4600, maxTexture: 2048, msaa: true, near: 19, water: 1 },
-  { name: 'ultra', dpr: 2.0, shadow: 2048, grass: 6500, maxTexture: 2048, msaa: true, near: 24, water: 1 },
+  { name: 'low', dpr: 1.0, shadow: 512, grass: 1100, maxTexture: 512, maxProp: 256, msaa: false, near: 11, water: 0 },
+  { name: 'medium', dpr: 1.25, shadow: 1024, grass: 2600, maxTexture: 1024, maxProp: 512, msaa: true, near: 15, water: 1 },
+  { name: 'high', dpr: 1.6, shadow: 1024, grass: 4600, maxTexture: 2048, maxProp: 1024, msaa: true, near: 19, water: 1 },
+  { name: 'ultra', dpr: 2.0, shadow: 2048, grass: 6500, maxTexture: 2048, maxProp: 1024, msaa: true, near: 24, water: 1 },
 ];
 
 export function pickTier() {
@@ -26,6 +26,8 @@ export function pickTier() {
   const px = Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1);
   if ((mem && mem <= 2) || cores <= 2) return { level: 0, pinned: false };
   if ((mem && mem <= 4) || (cores <= 4 && !/iPhone|iPad|Mac/.test(navigator.userAgent))) return { level: 1, pinned: false };
+  // An iPhone tells you nothing but its screen: the small ones are the old ones.
+  if (/iPhone/.test(navigator.userAgent) && px < 2300) return { level: 1, pinned: false };
   if (mem >= 8 && cores >= 8 && px >= 2400) return { level: 3, pinned: false };
   return { level: 2, pinned: false };
 }

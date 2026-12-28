@@ -57,6 +57,7 @@ try {
   assets = await loadAssets({
     renderer: engine.renderer,
     maxTexture: TIERS[quality.level].maxTexture,
+    maxProp: TIERS[quality.level].maxProp,
     extra: [loadHandModel()],
     onProgress: (f) => { if (loaderBar) loaderBar.style.transform = `scaleX(${f.toFixed(3)})`; },
   });
@@ -257,8 +258,17 @@ function frame(now) {
   engine.render();
 }
 
+// Phones take the graphics chip away from pages in the background, and give it
+// back empty. Everything on it came over the network, so start again from there.
+canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', () => location.reload());
 window.addEventListener('resize', () => engine.resize());
 engine.resize();
+// Build every shader now, behind the loading card. Left to itself WebGL builds
+// each one the first time it is needed, which on a phone is a visible hitch the
+// first time you meet a log, a barrier or the lake.
+try { await engine.renderer.compileAsync(engine.scene, engine.camera); } catch { /* it will compile as it goes */ }
+last = performance.now();
 hud.showStart();
 if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 700); }
 requestAnimationFrame(frame);

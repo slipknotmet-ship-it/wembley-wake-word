@@ -88,12 +88,15 @@ function decodeProps(meta, bin) {
   return out;
 }
 
+const LEAFY = new Set(['fern', 'weed', 'shrub', 'bush']);
+
 /**
- * @param {{renderer:THREE.WebGLRenderer, maxTexture?:number, onProgress?:Function, extra?:Array<Promise>}} o
+ * @param {{renderer:THREE.WebGLRenderer, maxProp?:number, maxTexture?:number, onProgress?:Function, extra?:Array<Promise>}} o
  */
 export async function loadAssets(o) {
   const { renderer } = o;
   const max = o.maxTexture || 2048;
+  const maxProp = Math.min(max, o.maxProp || 1024);
   let done = 0;
   let total = 0;
   const tick = () => { done++; if (o.onProgress) o.onProgress(done / Math.max(1, total)); };
@@ -101,13 +104,13 @@ export async function loadAssets(o) {
   const aniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 
   /** A texture that failed three times becomes a flat stand-in, never a crash. */
-  const image = (path, fallback) => track(
-    retry(() => loadImage(BASE + path)).then((i) => fit(i, max), (e) => {
+  const image = (path, fallback, cap = max) => track(
+    retry(() => loadImage(BASE + path)).then((i) => fit(i, cap), (e) => {
       console.warn(String(e && e.message));
       return solid(...fallback);
     }),
   );
-  const texture = (path, { srgb = false, flipY = true, repeat = false, mips = true, fallback = [128, 128, 128], anisotropy = aniso } = {}) => image(path, fallback).then((img) => {
+  const texture = (path, { srgb = false, flipY = true, repeat = false, mips = true, fallback = [128, 128, 128], anisotropy = aniso, cap = max, keep = false } = {}) => image(path, fallback, cap).then((img) => {
     const t = new THREE.Texture(img);
     t.flipY = flipY;
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -117,6 +120,9 @@ export async function loadAssets(o) {
     t.anisotropy = mips ? anisotropy : 1;
     t.needsUpdate = true;
     renderer.initTexture(t);
+    // The picture is on the graphics chip now. Holding on to the decoded copy as
+    // well would double what the game weighs.
+    if (!keep) t.source.data = { width: img.width, height: img.height };
     return t;
   });
   const NORMAL = [128, 128, 255];
@@ -140,7 +146,7 @@ export async function loadAssets(o) {
   const skyJobs = SKY_NAMES.map(async (n) => {
     const [front, pano, info] = await Promise.all([
       texture(`sky/${n}_front.webp`, { mips: false, fallback: [140, 150, 160] }),
-      texture(`sky/${n}_pano.webp`, { fallback: [140, 150, 160], anisotropy: 1 }),
+      texture(`sky/${n}_pano.webp`, { fallback: [140, 150, 160], anisotropy: 1, keep: true }),
       skyP,
     ]);
     pano.wrapS = THREE.RepeatWrapping;
@@ -196,8 +202,9 @@ export async function loadAssets(o) {
   const [meta, bin] = await Promise.all([metaP, binP]);
   // glTF textures are authored with V pointing down, so these are not flipped.
   for (const k of new Set(Object.values(meta).map((m) => m.tex))) {
-    jobs.push(put(`${k}_d`, texture(`prop/${k}_d.webp`, { srgb: true, flipY: false, repeat: true })));
-    jobs.push(put(`${k}_n`, texture(`prop/${k}_n.webp`, { flipY: false, repeat: true, fallback: NORMAL })));
+    jobs.push(put(`${k}_d`, texture(`prop/${k}_d.webp`, { srgb: true, flipY: false, repeat: true, cap: maxProp })));
+    // Leaves are lit as soft masses, not as surfaces: they have no use for one.
+    if (!LEAFY.has(k)) jobs.push(put(`${k}_n`, texture(`prop/${k}_n.webp`, { flipY: false, repeat: true, fallback: NORMAL, cap: maxProp })));
   }
   const extra = (o.extra || []).map((p) => track(Promise.resolve(p)));
   await Promise.all(jobs);
