@@ -112,6 +112,12 @@ Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
   },
   set(fn) { this[INNER] = fn; },
 });
+/**
+ * The patch a material was given, without the wrapper. Anything that wants to add
+ * to a patch has to build on this one: reading onBeforeCompile gives back the
+ * wrapper, and a patch that calls the wrapper calls itself.
+ */
+export const patchOf = (mat) => mat[INNER] || none;
 
 const DEG = Math.PI / 180;
 

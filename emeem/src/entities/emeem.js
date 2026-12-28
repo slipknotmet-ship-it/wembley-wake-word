@@ -391,7 +391,9 @@ const SEED_RING_MIN2 = SEED_RING_MIN * SEED_RING_MIN;
  * stride, before the player has even seen one, teaches nothing. Inside this
  * radius the weighted draw falls back to a plain emeem.
  */
-const AMAAM_MIN_SPAWN_R = 11;
+const AMAAM_MIN_SPAWN_R = 20;
+/** Seconds to grow from nothing. */
+const GROW_TIME = 0.4;
 
 /**
  * Recycle radius. Comfortably past the ring so a collectible you sprinted past
@@ -839,7 +841,9 @@ export function createEmeems(ctx) {
     e.phase = Math.random() * TAU; // per-entry so the field never bobs in lockstep
     e.active = true;
     e.pop = 0;
-    e.mesh.scale.setScalar(1);
+    // Grows into place. Most of these appear somewhere you can see.
+    e.grow = GROW_TIME;
+    e.mesh.scale.setScalar(0.001);
     e.mesh.position.copy(e.basePos);
     e.mesh.visible = true;
     e.glow.position.copy(e.basePos);
@@ -1502,8 +1506,15 @@ export function createEmeems(ctx) {
       // Halo breathes out of phase with the bob: cheap life, no cost. The rate
       // and depth are the kind's signature - a gentle emeem breath, a fast
       // runner twinkle, a slow heavy amaam warning.
+      let size = 1;
+      if (e.grow > 0) {
+        e.grow = Math.max(0, e.grow - dt);
+        const u = 1 - e.grow / GROW_TIME;
+        size = 1 - (1 - u) * (1 - u) * (1 - u);
+        e.mesh.scale.setScalar(size);
+      }
       e.glow.scale.setScalar(
-        k.glowScale * (1 + k.haloPulse * Math.sin(t * k.haloRate + e.phase)),
+        size * k.glowScale * (1 + k.haloPulse * Math.sin(t * k.haloRate + e.phase)),
       );
     }
 

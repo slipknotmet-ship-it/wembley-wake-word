@@ -1,0 +1,54 @@
+import { Vector3, Vector4 } from 'three';
+import { patchOf } from './atmosphere.js';
+
+/**
+ * engine/see.js
+ *
+ * The camera sits five metres behind the hand, and it does not turn. Whatever
+ * stands in those five metres - a building you have just run round, or him, in
+ * the last seconds of a chase - hides the one thing you need to see. So things
+ * that can stand there open up, softly, around where the hand is.
+ *
+ * Only for materials that ask, because throwing pixels away costs a phone the
+ * early depth test on everything drawn with them: buildings and the Protector,
+ * not trees or rocks, which are never wide enough to hide you for long.
+ */
+const SEE = { value: new Vector4(0, 0, 0, 0) };   // hand x, y in pixels, its distance, radius in pixels
+const _v = new Vector3();
+
+const PARS = /* glsl */`
+  uniform vec4 uSee;
+`;
+const MAIN = /* glsl */`
+  if ( uSee.w > 0.0 ) {
+    float seeK = 1.0 - smoothstep( 0.45, 1.0, distance( gl_FragCoord.xy, uSee.xy ) / uSee.w );
+    seeK *= 1.0 - smoothstep( uSee.z - 1.5, uSee.z - 0.7, 1.0 / gl_FragCoord.w );
+    if ( seeK * 0.92 > fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
+  }
+`;
+
+/** Lets a material open up. Keeps whatever patch it already carries. */
+export function seeThrough(mat) {
+  if (!mat || mat.userData.seeThrough) return mat;
+  mat.userData.seeThrough = true;
+  const patch = patchOf(mat);
+  const key = mat.customProgramCacheKey;
+  const was = key.call(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    patch.call(mat, shader, renderer);
+    shader.uniforms.uSee = SEE;
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${PARS}void main() {${MAIN}`);
+  };
+  mat.customProgramCacheKey = () => `${was}|see`;
+  return mat;
+}
+
+/** Aims it at the hand for the frame about to be drawn; `on` false closes it. */
+export function aimSeeThrough(on, camera, at, buffer) {
+  if (!on) { SEE.value.w = 0; return; }
+  _v.set(at.x, at.y + 0.6, at.z).applyMatrix4(camera.matrixWorldInverse);
+  const depth = -_v.z;
+  if (!(depth > 0.5)) { SEE.value.w = 0; return; }
+  _v.applyMatrix4(camera.projectionMatrix);
+  SEE.value.set((_v.x * 0.5 + 0.5) * buffer.x, (_v.y * 0.5 + 0.5) * buffer.y, depth, buffer.y * 0.36);
+}

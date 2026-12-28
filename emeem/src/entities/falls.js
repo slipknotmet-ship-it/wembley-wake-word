@@ -287,8 +287,9 @@ export function createFalls(ctx) {
       if (p.z >= lip) return 1;
       // Just over, not miles past: a teleport in a test should not fire this.
       if (p.z < lip - 12) return 1;
-      // And genuinely at the water's edge, not walking round the end of it.
-      if (waterAt(p.x, p.z + 4) <= 0) return 1;
+      // Wherever you cross it. The cliff does not stop where the lake does: past
+      // the end of the water there would otherwise be a way round to the city,
+      // which has to stay unseen until you have fallen into it.
       begin();
       return 0.35;
     }
@@ -322,9 +323,20 @@ export function createFalls(ctx) {
 
     // settling: hold the shot on the basin for a beat, then hand it all back.
     poseCamera(1, -DROP);
-    if (t >= SETTLE_TIME) end();
+    if (t >= SETTLE_TIME) {
+      end();
+      if (ctx.save && !ctx.save.data.falls) { ctx.save.data.falls = true; ctx.save.flush(); }
+    }
     return 1;
   }
+
+  /** Cuts straight to the landing. Only for someone who has seen all of it once. */
+  function skip() {
+    if (mode === 'off' || !canSkip()) return false;
+    end();
+    return true;
+  }
+  const canSkip = () => !!(ctx.save && ctx.save.data.falls);
 
   function reset() {
     state.env.scene = '';
@@ -346,6 +358,10 @@ export function createFalls(ctx) {
     bankGroup,
     update,
     reset,
+    skip,
+    canSkip,
+    /** True once this run has been over, which is when the city stops being a secret. */
+    used: () => usedThisRun,
     /** True while the cutscene owns the screen. */
     active: () => mode !== 'off',
     /** Diagnostics for the suites. */

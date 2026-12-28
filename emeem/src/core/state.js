@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONFIG, levelForScore, levelIndexForScore } from './config.js';
+import { CONFIG, levelIndexForScore } from './config.js';
 
 /**
  * The single mutable game state object. Modules read and write this directly;
@@ -7,7 +7,7 @@ import { CONFIG, levelForScore, levelIndexForScore } from './config.js';
  * reference from startup to shutdown.
  */
 export const state = {
-  phase: 'menu',        // 'menu' | 'playing' | 'dead'
+  phase: 'menu',        // 'menu' | 'playing' | 'falling' | 'dead' | 'won'
   time: 0,              // seconds since the current run started
   dt: 0,                // last frame delta, already clamped
   score: 0,
@@ -69,6 +69,12 @@ export const state = {
      * extended: taking one with 5.9s left gives 6.0s, never 11.9s.
      */
     slowT: 0,
+    /** Seconds left stopped dead, by a shield or a falling rock. While it runs
+     *  the Protector cannot steer, chase or catch. */
+    stunT: 0,
+    /** The shove that came with it, m/s. Decays inside monster.js. */
+    knockX: 0,
+    knockZ: 0,
     proximity: 0,       // 0 = far away, 1 = right on top of you
   },
 
@@ -102,16 +108,84 @@ export const state = {
   /** 'endless' | 'campaign'. Same lifetime as `spawn`. */
   mode: 'endless',
 
+  // --- campaign (core/campaign.js) -----------------------------------------
+  /**
+   * THREAT CURVE for this run: which tier it starts on, the highest it may
+   * reach, and a scale on the Protector's speed. Same lifetime as `spawn`. The
+   * values here are "no change at all", which is what endless runs on.
+   */
+  threat: { start: 0, cap: 99, speed: 1 },
+
+  /**
+   * THE HAND'S LOOK, chosen on the Hand page and unlocked with stars. `tint` is
+   * a colour to multiply the skin by; `roughness` replaces the skin's own, and
+   * null means leave it as it is.
+   */
+  cosmetic: { id: 'default', tint: 0xffffff, roughness: null },
+  // --- end campaign --------------------------------------------------------
+
+  /**
+   * POWER-UPS IN EFFECT (entities/pickups.js). Plain numbers, reset every run.
+   * `shield` is a count (0 or 1); the rest are seconds remaining, RESTARTED by
+   * a second pickup rather than extended, the same rule the golden emeem has.
+   */
+  power: {
+    shield: 0, boostT: 0, magnetT: 0, decoyT: 0, hourT: 0,
+    /** Where the decoy lantern was dropped. Means nothing while decoyT is 0. */
+    decoyX: 0, decoyZ: 0,
+  },
+
+  /**
+   * Which power-ups may appear BY THEMSELVES: null for all, or a Set of kinds
+   * (an empty Set for none). Same lifetime as `spawn` - a level sets it.
+   */
+  pickups: { enabled: null },
+
+  /**
+   * HAZARDS (entities/hazards.js).
+   *
+   * `enabled`: null for all of them (an endless run then introduces each at its
+   * own threat tier), or a Set drawn from 'thorns' 'mud' 'quicksand' 'rocks'
+   * 'vents'. Same lifetime as `spawn` - a level sets it, a restart keeps it.
+   *
+   * Everything else is written by hazards.js every frame and reset every run.
+   */
+  hazards: {
+    enabled: null,
+    playerMul: 1,       // pace of the hand in whatever it is standing in
+    monsterMul: 1,      // ditto the Protector
+    sink: 0,            // 0..1, how far the quicksand has you
+    inside: '',         // the kind the hand is standing in, or ''
+  },
+
   stats: { emeems: 0, jumps: 0, runTime: 0 },
 };
+
+// --- campaign: the ladder a run climbs ---------------------------------------
+/** CONFIG.levels itself whenever nothing scales it, so endless reads the very
+ *  same objects it always has. */
+let ladder = CONFIG.levels;
+
+function buildLadder() {
+  const k = state.threat.speed;
+  ladder = k === 1 ? CONFIG.levels : CONFIG.levels.map((l) => ({ ...l, speed: l.speed * k }));
+}
+
+/** The tier a score puts you on, given where this run starts and stops. */
+function tierForScore(score) {
+  const t = state.threat;
+  return Math.min(CONFIG.levels.length - 1, t.cap, t.start + levelIndexForScore(score));
+}
+// --- end campaign ------------------------------------------------------------
 
 /** Resets everything for a fresh run. Called on start and on restart. */
 export function resetState() {
   state.phase = 'playing';
   state.time = 0;
   state.score = 0;
-  state.levelIndex = 0;
-  state.level = CONFIG.levels[0];
+  buildLadder();
+  state.levelIndex = tierForScore(0);
+  state.level = ladder[state.levelIndex];
   state.dread = 0;
 
   state.player.pos.set(state.spawn.x, CONFIG.player.spawnHeight, state.spawn.z);
@@ -138,8 +212,24 @@ export function resetState() {
   state.monster.distanceToPlayer = CONFIG.monster.spawnDistance;
   state.monster.entranceSide = 1;
   state.monster.slowT = 0;
+  state.monster.stunT = 0;
+  state.monster.knockX = 0;
+  state.monster.knockZ = 0;
   state.monster.wet = 0;
   state.monster.proximity = 0;
+
+  state.power.shield = 0;
+  state.power.boostT = 0;
+  state.power.magnetT = 0;
+  state.power.decoyT = 0;
+  state.power.hourT = 0;
+  state.power.decoyX = 0;
+  state.power.decoyZ = 0;
+  // NOT hazards.enabled: which hazards a level has is the level's business.
+  state.hazards.playerMul = 1;
+  state.hazards.monsterMul = 1;
+  state.hazards.sink = 0;
+  state.hazards.inside = '';
 
   state.input.x = 0;
   state.input.z = 0;
@@ -166,11 +256,11 @@ export function addScore(bus, amount = 1) {
   state.score = Math.max(0, state.score + amount);
   const gained = state.score - before;
 
-  const idx = levelIndexForScore(state.score);
+  const idx = tierForScore(state.score);
   if (idx !== state.levelIndex) {
     const rose = idx > state.levelIndex;
     state.levelIndex = idx;
-    state.level = levelForScore(state.score);
+    state.level = ladder[idx];
     // Only announce an ESCALATION. Dropping a tier by eating amaams should not
     // fire the "it is getting angrier" banner, and the Protector easing back
     // down is a reward, not an event.
