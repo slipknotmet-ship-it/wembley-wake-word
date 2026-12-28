@@ -40,8 +40,10 @@ async function open(size) {
   const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon|404/i.test(m.text())) errors.push(m.text()); });
-  await page.goto(URL_, { waitUntil: 'load', timeout: 45000 });
-  await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__EMEEM__.campaign, null, { timeout: 30000 });
+  // Two minutes, because a build with photographs in it has them to load, and
+  // software rendering has every shader to compile, before there is a game.
+  await page.goto(URL_, { waitUntil: 'load', timeout: 120000 });
+  await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__EMEEM__.campaign, null, { timeout: 120000 });
   return page;
 }
 
@@ -352,6 +354,20 @@ if (BOT) {
   await page.waitForFunction(() => window.__EMEEM__.campaign.reason === 'time', null, { timeout: 15000 });
   await page.waitForSelector(card);
   ok('out of time says so', /out of time/i.test(await page.textContent(card)) && await G(page, () => window.__EMEEM__.state.phase === 'dead'));
+  // Ashore on the far side of the lake with no canoe under you: a crossing level
+  // cannot be won from there, so it has to end rather than wait to be caught.
+  await page.click('text=Try again');
+  await G(page, () => {
+    const g = window.__EMEEM__, s = g.state;
+    g.campaign.start('shore-2');
+    const shore = s.player.pos.z;
+    s.monster.pos.z = shore + 60; s.player.pos.z = -1432 - 60; g.world.primeAround(s.player.pos.x, s.player.pos.z, 0);
+  });
+  await page.waitForFunction(() => window.__EMEEM__.campaign.reason !== '', null, { timeout: 15000 });
+  await page.waitForSelector(card);
+  ok('past the lake without crossing it says so', /missed it/i.test(await page.textContent(card)) && await G(page, () => window.__EMEEM__.campaign.reason === 'missed' && window.__EMEEM__.state.phase === 'dead'));
+  await page.waitForTimeout(400);
+  await shot(page, 'land-6-missed');
   ok('and the endless record is untouched', await G(page, () => window.__EMEEM__.state.best === 0 && !Number(localStorage.getItem('emeem.best'))));
 
   console.log('\n== stars ==');

@@ -22,6 +22,9 @@ import { ensureStyle, endlessRow } from './levels.js';
 const STYLE_ID = 'emhud-style';
 const TAU = Math.PI * 2;
 
+/** The game-over card's title, for a level lost some way other than his. */
+const OVER_TITLE = { time: 'Out of time', missed: 'Missed it' };
+
 /** Sub-headline for each threat tier, indexed to CONFIG.levels. */
 const LEVEL_TAGLINES = [
   'IT IS WATCHING',
@@ -364,14 +367,29 @@ const CSS = `
 .emhud-missions p b{ font-weight:600; color:var(--bone); font-variant-numeric:tabular-nums; }
 .emhud-missions .emlv-row + .emlv-row{ border-top:1px solid rgba(255,255,255,.10); }
 
+/* A small phone on its side has no room for a gutter and a column of three-line
+   missions: the words matter more than the air. */
+@media (max-width:719px) and (orientation:landscape){
+  .emhud-two{ grid-template-columns:minmax(0,1fr) minmax(0,1.05fr); gap:0 22px; }
+  .emhud-missions{ padding:10px 14px; }
+  .emhud-missions .emlv-row{ font-size:14px; gap:9px; }
+}
 @media (max-width:719px) and (orientation:portrait){
   .emhud-ov{ align-items:flex-end; }
+  .emhud-dead{ font-size:min(13vh,15.5vw,68px); }
   .emhud-scrim{ background:linear-gradient(0deg, rgba(6,7,9,.95) 0%, rgba(6,7,9,.88) 46%, rgba(6,7,9,.30) 100%); }
   .emhud-two{ grid-template-columns:minmax(0,1fr); grid-template-areas:"main" "side" "btns"; gap:18px; }
   .emhud-two > .emhud-btns{ margin-top:0; }
   .emhud-btns{ width:100%; }
   .emhud-title{ font-size:min(17vw,84px); }
   .emhud-card{ padding-bottom:22px; }
+}
+@media (max-width:719px) and (max-height:620px) and (orientation:portrait){
+  .emhud-two{ gap:12px; }
+  .emhud-missions{ padding:9px 14px; }
+  .emhud-missions .emlv-row{ padding:7px 0; font-size:14px; }
+  .emhud-scores{ margin-top:10px; }
+  .emhud-card{ padding-bottom:8px; }
 }
 `;
 
@@ -701,7 +719,7 @@ export function createHUD(uiRootEl, ctx) {
   function dressGameOver(s, b) {
     const c = ctx && ctx.campaign;
     const lvl = c && c.level;
-    overTitle.textContent = lvl && c.reason === 'time' ? 'Out of time' : 'Caught';
+    overTitle.textContent = (lvl && OVER_TITLE[c.reason]) || 'Caught';
     overSub.textContent = lvl ? `Level ${lvl.n}, ${lvl.name}` : 'The Protector got you';
     againBtn.textContent = lvl ? 'Try again' : 'Run again';
     runKey.textContent = 'Emeems';

@@ -168,9 +168,9 @@ bus.on('restart', startRun);
 
 // --- campaign ---------------------------------------------------------------
 bus.on('missionfailed', (e) => {
-  // Being caught already has its card, from the handler above. Running out of
-  // time has no kill to look at, so its card only waits for the world to stop.
-  if (e.reason === 'time') hud.showGameOver(state.score, state.best, 0.9);
+  // Being caught already has its card, from the handler above. Any other way of
+  // losing has no kill to look at, so its card only waits for the world to stop.
+  if (e.reason !== 'caught') hud.showGameOver(state.score, state.best, 0.9);
 });
 bus.on('nav', (e) => {
   hud.hideOverlays();
