@@ -572,12 +572,9 @@ void main() {
   #include <colorspace_fragment>
   #ifdef USE_FOG
     // Light in fog dims but keeps its colour; paint in fog turns into fog.
-    #ifdef FOG_EXP2
-      float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
-    #else
-      float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
-    #endif
-    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor * ( 1.0 - vAdd ) );
+    float fogDist = length( vFogDir );
+    float fogFactor = smoothstep( fogNear, fogFar, fogDist );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, skyAt( vFogDir / fogDist, 2.0 ), fogFactor * ( 1.0 - vAdd ) );
     a *= mix( 1.0, 0.55, fogFactor * vAdd );
   #endif
   gl_FragColor = vec4( gl_FragColor.rgb * a, a * ( 1.0 - vAdd ) );
