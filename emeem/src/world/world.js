@@ -1597,13 +1597,14 @@ export function createWorld(ctx) {
   function shade(mesh, x, y, z, r) {
     // Fades as they leave the ground, and there is no ground out on the water.
     const gy = sampleGroundY(x, z);
-    const k = Math.max(0, 1 - (y - gy) * 0.55) * (waterAt(x, z) > 0 ? 0 : 1);
+    const k = Math.max(0, 1 - (y + W.groundY - gy) * 0.55) * (waterAt(x, z) > 0 ? 0 : 1);
     mesh.visible = k > 0.05;
     if (!mesh.visible) return;
     mesh.position.set(x, gy + (gy > W.groundY ? 0.06 : 0.022), z);
     mesh.scale.set(r * k, 1, r * k);
   }
 
+  const _facing = new THREE.Vector3();
   let clock = 0;
   /** Feeds the wind, the water and the weather. Cosmetic, so it runs always. */
   function animate(dt, s) {
@@ -1622,7 +1623,13 @@ export function createWorld(ctx) {
     }
     const p = s.player && s.player.pos;
     if (p) {
-      grass.uniforms.uCentre.value.set(p.x, p.z - 13);
+      // The field sits where the camera is looking: ahead of you, or behind you
+      // once it has swung round to see who caught you.
+      if (e && e.isDeathCamera() && ctx.camera) {
+        ctx.camera.getWorldDirection(_facing);
+        const k = 13 / Math.max(0.2, Math.hypot(_facing.x, _facing.z));
+        grass.uniforms.uCentre.value.set(p.x + _facing.x * k, p.z + _facing.z * k);
+      } else grass.uniforms.uCentre.value.set(p.x, p.z - 13);
       const mp = s.monster && s.monster.pos;
       shade(feet[0], p.x, p.y - W.groundY, p.z + 0.1, 0.72);
       if (mp) shade(feet[1], mp.x, mp.y - W.groundY, mp.z, 0.95 * (s.monster.scale || 1));

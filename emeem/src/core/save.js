@@ -28,6 +28,8 @@ export function freshSave() {
     /** level id -> star bitmask: 1 main, 2 first bonus, 4 second. */
     stars: {},
     look: 'default',
+    /** Whether the waterfall has been watched to the end, which is what lets it be skipped. */
+    falls: false,
     /** Three missions on the go, and where in the list the next one comes from. */
     endless: { next: 0, slots: [] },
   };
@@ -68,6 +70,7 @@ export function clean(raw, oldBest) {
     }
   }
   if (typeof d.look === 'string') out.look = d.look.slice(0, 24);
+  out.falls = d.falls === true;
   if (isRecord(d.endless)) {
     out.endless.next = whole(d.endless.next, 1e6);
     if (Array.isArray(d.endless.slots)) {

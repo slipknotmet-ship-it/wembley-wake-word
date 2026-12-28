@@ -323,9 +323,20 @@ export function createFalls(ctx) {
 
     // settling: hold the shot on the basin for a beat, then hand it all back.
     poseCamera(1, -DROP);
-    if (t >= SETTLE_TIME) end();
+    if (t >= SETTLE_TIME) {
+      end();
+      if (ctx.save && !ctx.save.data.falls) { ctx.save.data.falls = true; ctx.save.flush(); }
+    }
     return 1;
   }
+
+  /** Cuts straight to the landing. Only for someone who has seen all of it once. */
+  function skip() {
+    if (mode === 'off' || !canSkip()) return false;
+    end();
+    return true;
+  }
+  const canSkip = () => !!(ctx.save && ctx.save.data.falls);
 
   function reset() {
     state.env.scene = '';
@@ -347,6 +358,8 @@ export function createFalls(ctx) {
     bankGroup,
     update,
     reset,
+    skip,
+    canSkip,
     /** True while the cutscene owns the screen. */
     active: () => mode !== 'off',
     /** Diagnostics for the suites. */

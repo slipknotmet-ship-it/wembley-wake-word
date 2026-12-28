@@ -260,6 +260,32 @@ const governor = createGovernor(quality, (level) => {
 let last = performance.now();
 let acc = 0;
 let wasCinema = false;
+let cinemaAt = 0;
+/** A tap cuts the waterfall short, but not the tap that was already steering you over it. */
+function skipFalls() {
+  if (state.phase === 'falling' && !pause.held && performance.now() - cinemaAt > 700) falls.skip();
+}
+window.addEventListener('pointerdown', skipFalls);
+window.addEventListener('keydown', (e) => {
+  if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) skipFalls();
+});
+
+/**
+ * On a phone the browser's own bars take a fifth of a sideways screen. Asked for
+ * on the tap that starts a run, because a browser only allows it on a tap; and
+ * nothing depends on the answer, because an iPhone always says no.
+ */
+function fillScreen() {
+  const root = document.documentElement;
+  if (!window.matchMedia('(pointer: coarse)').matches || document.fullscreenElement || !root.requestFullscreen) return;
+  try {
+    Promise.resolve(root.requestFullscreen({ navigationUI: 'hide' }))
+      .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'))
+      .catch(() => {});
+  } catch { /* not allowed here, and that is fine */ }
+}
+bus.on('start', fillScreen);
+bus.on('restart', fillScreen);
 const FIXED = 1 / 120; // fixed-step physics so collisions stay stable
 
 function frame(now) {
@@ -294,7 +320,12 @@ function frame(now) {
   const timeScale = falls.update(dt, ctx);
   if (timeScale !== 1) dt *= timeScale;
   const cinema = state.phase === 'falling';
-  if (cinema !== wasCinema) { wasCinema = cinema; document.body.classList.toggle('cinema', cinema); }
+  if (cinema !== wasCinema) {
+    wasCinema = cinema;
+    cinemaAt = now;
+    document.body.classList.toggle('cinema', cinema);
+    document.body.classList.toggle('skippable', cinema && falls.canSkip());
+  }
   state.dt = dt;
 
   if (state.phase === 'playing') {

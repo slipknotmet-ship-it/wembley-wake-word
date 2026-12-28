@@ -186,6 +186,43 @@ ok('the "+1" is on the screen, beside the score', !!score.pop && score.pop.right
 ok('equalling your best is not a new best', score.tie === false);
 ok('beating it is', score.record === true);
 
+console.log('== waiting for you ==');
+const waits = await page.evaluate(async () => {
+  const E = window.__EMEEM__; const S = E.state; const frames = (n) => new Promise((r) => { const t = () => (n-- > 0 ? requestAnimationFrame(t) : r()); t(); });
+  E.startRun(); await frames(2); S.monster.pos.set(80, 0, 80); window.dispatchEvent(new Event('blur')); await frames(1);
+  const t0 = S.time; const m0 = S.monster.pos.x; await frames(5);
+  const out = { held: E.pause.held, frozen: S.time === t0 && S.monster.pos.x === m0 };
+  [...document.querySelectorAll('.empz button')].find((b) => /carry on/i.test(b.textContent)).click(); await frames(1); out.counting = E.pause.held;
+  const until = performance.now() + 20000; while (E.pause.held && performance.now() < until) await frames(1);
+  await frames(3); out.back = !E.pause.held && S.time > t0 && S.phase === 'playing';
+  return out;
+});
+ok('a call or a notification stops everything', waits.held && waits.frozen, JSON.stringify(waits));
+ok('and it carries on after a count, not at once', waits.counting && waits.back);
+
+const round = await page.evaluate(() => {
+  const E = window.__EMEEM__; const S = E.state; const out = [];
+  for (const x of [-150, 131, 260]) {
+    window.T.at(x, -300); E.falls.reset(); let k = 0;
+    while (S.phase === 'playing' && k++ < 120) { S.player.pos.z -= 0.5; E.falls.update(1 / 60, E.ctx); }
+    out.push(`${x}: ${S.phase} at ${S.player.pos.z.toFixed(0)}`);
+    k = 0; while (S.phase === 'falling' && k++ < 3000) E.falls.update(1 / 30, E.ctx);
+  }
+  return out;
+});
+ok('there is no way round the first lake to the city', round.every((r) => /falling/.test(r)), round.join(', '));
+
+const skips = await page.evaluate(async () => {
+  const E = window.__EMEEM__; const S = E.state; const save = E.ctx.save.data; const out = {};
+  const over = () => { window.T.at(0, -300); E.falls.reset(); let k = 0; while (S.phase === 'playing' && k++ < 120) { S.player.pos.z -= 0.5; E.falls.update(1 / 60, E.ctx); } };
+  save.falls = false; over(); out.first = E.falls.skip(); out.still = S.phase;
+  let k = 0; while (S.phase === 'falling' && k++ < 3000) E.falls.update(1 / 30, E.ctx);
+  out.seen = save.falls; over(); out.again = E.falls.skip(); out.after = S.phase;
+  return out;
+});
+ok('the waterfall cannot be skipped the first time', skips.first === false && skips.still === 'falling', JSON.stringify(skips));
+ok('and can be once you have seen it all', skips.seen && skips.again && skips.after === 'playing');
+
 const card = await page.evaluate(() => {
   const el = document.createElement('div'); el.id = 'x'; const before = document.getElementById('loading'); return { gone: !before, script: [...document.scripts].some((s) => !s.src && /Try again|location\.reload/.test(s.textContent)) };
 });

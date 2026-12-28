@@ -118,13 +118,19 @@ export function createPause(root, ctx) {
   }
 
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') pause(); });
-  window.addEventListener('blur', () => { if (document.visibilityState !== 'hidden') pause(); });
+  // Going full screen, which happens on the tap that starts a run, can take the
+  // focus away for a moment. That is not somebody leaving.
+  let begun = -1e9;
+  window.addEventListener('blur', () => {
+    if (document.visibilityState !== 'hidden' && performance.now() - begun > 1500) pause();
+  });
   if (upright.addEventListener) upright.addEventListener('change', () => { if (upright.matches) pause(); });
   window.addEventListener('keydown', (e) => {
     if (e.repeat || (e.code !== 'Escape' && e.code !== 'KeyP')) return;
     if (api.held) resume(); else pause();
   });
-  bus.on('start', clear);
-  bus.on('restart', clear);
+  const fresh = () => { begun = performance.now(); clear(); };
+  bus.on('start', fresh);
+  bus.on('restart', fresh);
   return api;
 }
