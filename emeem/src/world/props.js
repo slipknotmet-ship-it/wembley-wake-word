@@ -554,6 +554,7 @@ export function createProps(ctx, assets, groundMaterial) {
    * @param {number} pz player z
    * @param {{near:number, far:number, tan:number, free:boolean}} view
    *   tan  - tangent of half the horizontal field of view
+   *   cutZ - nothing further on than this is drawn
    *   free - the camera may be pointing anywhere: do not cull by heading
    */
   function fill(chunks, px, pz, view) {
@@ -563,6 +564,7 @@ export function createProps(ctx, assets, groundMaterial) {
       const items = chunk.items;
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
+        if (it.z < view.cutZ) continue;
         const k = it.k;
         const dx = it.x - px;
         const dz = it.z - pz;

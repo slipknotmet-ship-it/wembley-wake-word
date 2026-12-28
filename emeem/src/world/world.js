@@ -1515,7 +1515,7 @@ export function createWorld(ctx) {
   let fillZ = 1e9;
   let fillFree = false;
   let fillTan = 0;
-  const _view = { near: 20, far: 130, tan: 1.5, free: false };
+  const _view = { near: 20, far: 130, tan: 1.5, free: false, cutZ: -Infinity };
   function drawProps() {
     const e = ctx.engine;
     const free = !!(e && (e.isDeathCamera() || e.isCinematic()));
@@ -1530,6 +1530,9 @@ export function createWorld(ctx) {
     fillFree = free;
     fillTan = tan;
     _view.free = free;
+    // The city is a surprise. Until you have gone over the falls there is only
+    // cloud past the lip, however tall the buildings behind it are.
+    _view.cutZ = centreZ > FALLS_Z - 4 ? FALLS_Z - 2 : -Infinity;
     _view.tan = tan * 1.06;
     _view.near = (e && e.tier.near) || 18;
     _view.far = ((e && e.look && e.look.far) || W.fogFar) + 5;
