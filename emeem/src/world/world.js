@@ -1539,6 +1539,26 @@ export function createWorld(ctx) {
     props.fill(chunks.values(), centreX, centreZ, _view);
   }
 
+  // Whoever is walking about gets the same soft patch of shade under them that
+  // the rocks have. In open shade it is the only thing that puts them ON the
+  // ground instead of in front of it.
+  const feetGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+  const feet = [0, 1].map(() => {
+    const m = new THREE.Mesh(feetGeo, props.materials.contact);
+    m.renderOrder = 0.7;
+    m.name = 'contact';
+    group.add(m);
+    return m;
+  });
+  function shade(mesh, x, y, z, r) {
+    // Fades as they leave the ground, and there is no ground out on the water.
+    const k = Math.max(0, 1 - y * 0.55) * (waterAt(x, z) > 0 ? 0 : 1);
+    mesh.visible = k > 0.05;
+    if (!mesh.visible) return;
+    mesh.position.set(x, W.groundY + 0.022, z);
+    mesh.scale.set(r * k, 1, r * k);
+  }
+
   let clock = 0;
   /** Feeds the wind, the water and the weather. Cosmetic, so it runs always. */
   function animate(dt, s) {
@@ -1559,6 +1579,8 @@ export function createWorld(ctx) {
     if (p) {
       grass.uniforms.uCentre.value.set(p.x, p.z - 13);
       const mp = s.monster && s.monster.pos;
+      shade(feet[0], p.x, p.y - W.groundY, p.z + 0.1, 0.72);
+      if (mp) shade(feet[1], mp.x, mp.y - W.groundY, mp.z, 0.95 * (s.monster.scale || 1));
       grass.uniforms.uFeet.value.set(p.x, p.z, mp ? mp.x : 1e6, mp ? mp.z : 1e6);
       const w = waterMaterial.uniforms;
       w.uP.value.set(p.x, p.z, waterAt(p.x, p.z), 0);

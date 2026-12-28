@@ -5,6 +5,7 @@ import { createBus } from './core/bus.js';
 import { createRenderer } from './engine/renderer.js';
 import { loadAssets } from './engine/assets.js';
 import { TIERS, pickTier, createGovernor } from './engine/quality.js';
+import { loadHandModel } from './engine/handAsset.js';
 import { createWorld } from './world/world.js';
 import { createPlayer } from './entities/player.js';
 import { createEmeems } from './entities/emeem.js';
@@ -56,6 +57,7 @@ try {
   assets = await loadAssets({
     renderer: engine.renderer,
     maxTexture: TIERS[quality.level].maxTexture,
+    extra: [loadHandModel()],
     onProgress: (f) => { if (loaderBar) loaderBar.style.transform = `scaleX(${f.toFixed(3)})`; },
   });
 } catch (e) {
@@ -65,6 +67,7 @@ try {
   }
   throw e;
 }
+[assets.handGltf] = assets.extras;
 engine.setSky(assets);
 
 /**
