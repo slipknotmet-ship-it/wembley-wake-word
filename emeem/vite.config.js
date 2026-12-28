@@ -7,7 +7,8 @@ export default defineConfig({
   server: { host: '0.0.0.0', port: 5173 },
   build: {
     outDir: 'dist',
-    target: 'es2022',
+    // Safari 15 is the oldest with WebGL2: an iPhone 6s or 7 stops there.
+    target: ['es2022', 'safari15', 'chrome90'],
     sourcemap: false,
     chunkSizeWarningLimit: 900,
   },

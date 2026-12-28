@@ -154,6 +154,12 @@ export function createFalls(ctx) {
 
     const p = state.player.pos;
     p.set(lipX, GY, lipZ - LAND_AHEAD);
+    // The city is standing before anyone lands in it, so that the landing can be
+    // looked for: a clear patch, with clear air behind it for the camera.
+    if (ctx.world && ctx.world.primeAround) {
+      ctx.world.primeAround(p.x, p.z, state.levelIndex | 0);
+      p.x = clearLanding(p.x, p.z);
+    }
     state.player.vel.set(0, 0, 0);
     state.player.grounded = true;
     state.player.boat = 0;
@@ -163,7 +169,7 @@ export function createFalls(ctx) {
     // it at its spawn distance rather than calling monster.reset(), which would
     // also hand back its base speed and size and undo the whole run's ladder.
     const m = state.monster;
-    m.pos.set(lipX + 3, m.pos.y, lipZ - LAND_AHEAD + CONFIG.monster.spawnDistance);
+    m.pos.set(p.x + 3, m.pos.y, lipZ - LAND_AHEAD + CONFIG.monster.spawnDistance);
     m.vel.set(0, 0, 0);
     m.distanceToPlayer = CONFIG.monster.spawnDistance;
     m.proximity = 0;
@@ -174,11 +180,21 @@ export function createFalls(ctx) {
     if (ctx.engine && ctx.engine.snapCamera) ctx.engine.snapCamera(p);
 
     state.phase = 'playing';
-    if (ctx.world && ctx.world.primeAround) {
-      ctx.world.primeAround(p.x, p.z, state.levelIndex | 0);
-    }
     bus.emit('shake', { amount: 0.9 });
     bus.emit('land', { hard: true });
+  }
+
+  const _lMin = new THREE.Vector3();
+  const _lMax = new THREE.Vector3();
+  const _lHits = [];
+  function clearLanding(x, z) {
+    for (let i = 0; i <= 40; i++) {
+      const at = x + (i % 2 ? 1 : -1) * Math.ceil(i / 2);
+      _lMin.set(at - 1.1, GY + 0.05, z - 3);
+      _lMax.set(at + 1.1, GY + 3.4, z + 6.2);
+      if (ctx.world.queryAABB(_lMin, _lMax, _lHits).length === 0) return at;
+    }
+    return x;
   }
 
   /**

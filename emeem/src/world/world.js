@@ -10,7 +10,7 @@ import { FIELD, createGroundMaterial } from './ground.js';
 import { createWaterMaterial } from './water.js';
 import { createGrass } from './grass.js';
 import { createWeather } from './weather.js';
-import { createProps, NIGHT } from './props.js';
+import { createProps, NIGHT, duneHeight } from './props.js';
 
 /**
  * EMEEM - infinite streaming FOREST.
@@ -367,6 +367,10 @@ export function createWorld(ctx) {
 
   const FALLEN = W.fallen || { len: [4, 9], radius: [0.22, 0.46] };
   const DUNE = W.dune || { halfX: [2.2, 4.4], top: [0.55, 1.30] };
+  /** Furthest any collider can reach past the chunk that owns it: half a log. */
+  const OVERHANG = FALLEN.len[1] * 0.5 + FALLEN.radius[1];
+  /** ...and the furthest a dune's drawn sand can. */
+  const DUNE_REACH = DUNE.halfX[1] * 1.34;
   const PYLON = W.pylon || { half: [1.1, 2.4], height: [4.5, 9.5], spacing: 3.6 };
   // The same rule the slabs are held to: a log or a dune is a thing you HOP,
   // so its top must clear neither more nor less than the measured ceiling.
@@ -1127,6 +1131,7 @@ export function createWorld(ctx) {
    * It is built from ROCK blobs into the STONE buffer rather than the foliage
    * one, so the beach's stone tint carries it - a dune is sand, not a shrub.
    */
+  let dunesNow = [];
   function placeDune(rng, originX, originZ, bucket, B) {
     const hx = range(rng, DUNE.halfX[0], DUNE.halfX[1]);
     const top = range(rng, DUNE.top[0], DUNE.top[1]);
@@ -1151,18 +1156,15 @@ export function createWorld(ctx) {
     const px = spotX;
     const pz = spotZ;
     addFoot(px, pz, hz * 0.85);
-    // One box, sized from the ridge's own extent rather than from a circle:
-    // a dune is much longer than it is wide and a square collider round it
-    // would eat the walkable sand either side.
-    pushCollider(bucket,
-      px, pz,
-      Math.abs(ax) * hx + Math.abs(az) * hz,
-      Math.abs(az) * hx + Math.abs(ax) * hz,
-      top);
-
-    // The mesh runs out well past the collider and feathers into the beach, so
-    // you wade up onto it instead of meeting an edge.
-    props.put(items, 'dune', px, W.groundY - 0.03, pz, hx * 1.34, top * 1.05 + 0.03, hz * 1.62, -yaw, hx * 1.4);
+    // No collider. A box round a turned ridge stops you on bare sand well short
+    // of anything you can see, and then holds you up in the air above it. A dune
+    // is ground: sampleGroundY() answers with the same curve that is drawn, and
+    // the hand, the Protector and the sweets all go up and over it.
+    const sx = hx * 1.34;
+    const sy = top * 1.05 + 0.03;
+    const sz = hz * 1.62;
+    dunesNow.push({ x: px, z: pz, ax, az, sx, sy, sz, r: Math.max(sx, sz) });
+    props.put(items, 'dune', px, W.groundY - 0.03, pz, sx, sy, sz, -yaw, hx * 1.4);
     // Marram on the crest, where it would hold.
     const tufts = 1 + pick(rng, 3);
     for (let i = 0; i < tufts; i++) {
@@ -1294,6 +1296,7 @@ export function createWorld(ctx) {
     const originZ = cz * CS;
 
     const bucket = [];
+    dunesNow = [];
     footCount = 0;
     items = [];
     biomeNow = bi;
@@ -1385,6 +1388,7 @@ export function createWorld(ctx) {
       id: `${cx},${cz}`,
       items,
       colliders: bucket,
+      dunes: dunesNow,
       builtLevel: level,
       biome: bi,
     };
@@ -1659,8 +1663,11 @@ export function createWorld(ctx) {
    */
   function queryAABB(min, max, out = []) {
     out.length = 0;
-    const cx0 = Math.floor(min.x / CS);
-    const cz0 = Math.floor(min.z / CS);
+    // Logs lie across chunk edges, and so does the odd boulder. Look as far past
+    // the box as the longest of them can hang: without this the overhanging end
+    // is not there until you are inside it, and then it throws you out.
+    const cx0 = Math.floor((min.x - OVERHANG) / CS);
+    const cz0 = Math.floor((min.z - OVERHANG) / CS);
     // A NaN corner is already harmless - every comparison below is false, so
     // the loop runs zero times. An INFINITE one is not: `cx++` never advances
     // past +/-Infinity and `cx <= cx1` stays true, so the 120Hz path would spin
@@ -1669,8 +1676,8 @@ export function createWorld(ctx) {
     if (!Number.isFinite(cx0) || !Number.isFinite(cz0)) return out;
     // Defensive clamp: a degenerate/huge query box must not spin the loop.
     // With cx0/cz0 finite these are finite too, so both loops always terminate.
-    const cx1 = Math.min(Math.floor(max.x / CS), cx0 + 8);
-    const cz1 = Math.min(Math.floor(max.z / CS), cz0 + 8);
+    const cx1 = Math.min(Math.floor((max.x + OVERHANG) / CS), cx0 + 9);
+    const cz1 = Math.min(Math.floor((max.z + OVERHANG) / CS), cz0 + 9);
 
     for (let cx = cx0; cx <= cx1; cx++) {
       for (let cz = cz0; cz <= cz1; cz++) {
@@ -1690,12 +1697,29 @@ export function createWorld(ctx) {
   }
 
   /**
-   * Ground height under a point. Flat today, but this is the single source of
-   * truth: a heightmap can be dropped in here without the player controller,
-   * the monster or the emeems ever knowing.
+   * Ground height under a point: flat, except where a dune is. The single source
+   * of truth for the player controller, the monster and the emeems. Cheap away
+   * from a beach, where every chunk's list is empty.
    */
-  function sampleGroundY(x, z) { // eslint-disable-line no-unused-vars
-    return W.groundY;
+  function sampleGroundY(x, z) {
+    let y = W.groundY;
+    const cx1 = Math.floor((x + DUNE_REACH) / CS);
+    const cz1 = Math.floor((z + DUNE_REACH) / CS);
+    for (let cx = Math.floor((x - DUNE_REACH) / CS); cx <= cx1; cx++) {
+      for (let cz = Math.floor((z - DUNE_REACH) / CS); cz <= cz1; cz++) {
+        const chunk = chunks.get(chunkKey(cx, cz));
+        if (chunk === undefined || chunk.dunes.length === 0) continue;
+        for (let i = 0; i < chunk.dunes.length; i++) {
+          const d = chunk.dunes[i];
+          const dx = x - d.x;
+          const dz = z - d.z;
+          if (dx * dx + dz * dz > d.r * d.r) continue;
+          const h = W.groundY - 0.03 + d.sy * duneHeight((dx * d.ax + dz * d.az) / d.sx, (dz * d.ax - dx * d.az) / d.sz);
+          if (h > y) y = h;
+        }
+      }
+    }
+    return y;
   }
 
   /** Diagnostics for the suites: which biome is a point in, by name. */

@@ -64,7 +64,22 @@
   <canvas id="game-canvas"></canvas>
   <div id="ui-root"></div>
   <div id="loading"><h1>Emeem</h1><div class="track"><div id="loading-bar"></div></div><p class="wait">Loading the world</p><p class="oops">The game could not finish loading. Check your connection.</p><button type="button">Try again</button></div>
-  <div id="rotate-nag"><div><span class="icon">📱↻</span>Rotate your phone sideways<br /><small style="opacity:.6">Emeem is played in landscape</small></div></div>
+  <div id="rotate-nag"><div><span class="icon">📱↻</span>Turn your device sideways<br /><small style="opacity:.6">Not turning? Switch off its rotation lock</small></div></div>
+  <script>
+    // Not part of the game's own script on purpose: if that one never arrives,
+    // this is the only thing left that can say so.
+    (function () {
+      var card = document.getElementById('loading');
+      card.querySelector('button').onclick = function () { location.reload(); };
+      function failed(e) {
+        // A picture that failed is tried again; a script that failed is the end.
+        if (e.target && e.target.tagName && e.target.tagName !== 'SCRIPT') return;
+        if (card.isConnected && !card.classList.contains('done')) card.classList.add('failed');
+      }
+      window.addEventListener('error', failed, true);
+      window.addEventListener('unhandledrejection', failed);
+    })();
+  </script>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

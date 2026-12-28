@@ -482,6 +482,10 @@ export function createPlayer(ctx) {
     const gy = world ? world.sampleGroundY(wx, wz) : CONFIG.world.groundY;
     if (world) resolveVertical(world, prevY);
 
+    // Walking down a dune: stay on it. Gravity alone would leave the hand a
+    // hair above the slope on most steps, never quite on the ground.
+    if (grounded0 && !jumped && !wGrounded && wvy <= 0 && wy > gy && wy - gy < 0.1) wy = gy;
+
     // The ground plane itself is not a collider, so clamp to it last.
     if (wy <= gy) {
       wy = gy;
@@ -558,7 +562,11 @@ export function createPlayer(ctx) {
     //               that closes as slowly as it opens reads as a yawn.
     const EM = CONFIG.emeem;
     let reachTarget = 0;
-    if (p.hasNearestEmeem && Number.isFinite(p.nearestEmeemDist)) {
+    // Reaching costs speed, so only reach for what is not already behind you:
+    // running away through a field of sweets must not feel like running in mud.
+    const passed = p.hasNearestEmeem && speed > 2
+      && (p.nearestEmeem.x - p.pos.x) * p.vel.x + (p.nearestEmeem.z - p.pos.z) * p.vel.z < -0.3 * speed;
+    if (p.hasNearestEmeem && !passed && Number.isFinite(p.nearestEmeemDist)) {
       const fullAt = EM.pickupRadius * REACH_FULL_AT;
       const span = Math.max(0.001, EM.reachRadius - fullAt);
       reachTarget = clamp01((EM.reachRadius - p.nearestEmeemDist) / span);

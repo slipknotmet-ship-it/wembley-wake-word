@@ -158,6 +158,9 @@ const STEP_OVER = 0.7;
 /** How high it can reach at scale 1. Player feet above this are out of reach,
  *  which is the whole point of climbing. */
 const REACH_HEIGHT = 2.4;
+/** Seconds of standing on something with him against it: he roars, then he reaches. */
+const PERCH_WARN = 2.6;
+const PERCH_LIMIT = 4.4;
 
 /** Separation left after a push-out so we are never exactly touching. */
 const EPS = 0.002;
@@ -338,6 +341,7 @@ export function createMonster(ctx) {
   let unstickTimer = 0;
   let unstickSign = 1;
   let caught = false;
+  let perchTime = 0;   // seconds the hand has stood on something with him against it
   let roarTimer = M.roarInterval;
   let roarPulse = 0;   // 1 on a roar, decays back to 0
   let mawOpen = 0;     // eased maw aperture actually sent to the rig
@@ -633,8 +637,10 @@ export function createMonster(ctx) {
       planHeading(world, toPlayer, dist);
     }
 
-    // Inside grabbing range the fan is irrelevant - go straight at the player.
-    let wanted = dist < 4 ? toPlayer : desiredHeading;
+    // Inside grabbing range go straight at the player - but only if there is
+    // nothing in the way. Without that test a tree between the two of you was a
+    // place to stand for ever, with him shuffling against the other side of it.
+    let wanted = dist < 4 && directClear >= probeLen - 0.01 ? toPlayer : desiredHeading;
     if (unstickTimer > 0) {
       // Committed sidestep: aim across the obstruction rather than into it.
       wanted = wrapPi(wanted + unstickSign * UNSTICK_TURN * (unstickTimer / UNSTICK_TIME));
@@ -775,7 +781,24 @@ export function createMonster(ctx) {
     // than it can reach is a real escape - and stops being one as it grows.
     const verticalGap = state.player.pos.y - m.pos.y;
     const canReach = verticalGap <= REACH_HEIGHT * scale;
-    if (!caught && state.phase === 'playing' && dist < M.catchRadius && canReach) {
+    // His arms grow with the rest of him; a fixed reach ended up inside his own
+    // chest at the top levels, where touching you did not count as catching you.
+    let catchDist = Math.max(M.catchRadius, BODY_RADIUS * scale + 0.5);
+    // A rock is a breather, not a home. Stood against it long enough he shakes
+    // it, and then he reaches up.
+    if (verticalGap > 0.45 && state.player.grounded && dist < r + 2.6) {
+      const before = perchTime;
+      perchTime += dt;
+      if (before < PERCH_WARN && perchTime >= PERCH_WARN) {
+        bus.emit('roar', { intensity: 1 });
+        bus.emit('shake', { amount: 0.8 });
+        roarPulse = 1;
+      }
+      if (perchTime >= PERCH_LIMIT) catchDist = r + 2.6;
+    } else if (perchTime > 0) {
+      perchTime = Math.max(0, perchTime - dt * 2);
+    }
+    if (!caught && state.phase === 'playing' && dist < catchDist && canReach) {
       caught = true; // exactly once per run; main.js also guards, but do not spam
       bus.emit('caught', { score: state.score });
     }
@@ -849,6 +872,7 @@ export function createMonster(ctx) {
     placeForEntrance(ctx.world);
 
     caught = false;
+    perchTime = 0;
     scraping = false;
     stuckTimer = 0;
     unstickTimer = 0;

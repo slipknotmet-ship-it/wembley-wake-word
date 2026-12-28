@@ -177,7 +177,7 @@ function defineKind(id, raw, look) {
 
     // --- gameplay ---------------------------------------------------------
     /** Prizes come to the pincer; hazards never move toward you. */
-    magnetic: num(raw.points, 1) > 0,
+    magnetic: look.prize !== undefined ? !!look.prize : num(raw.points, 1) > 0,
     /**
      * Vertical grab window, relative to the player's FEET. A collectible hovers
      * hoverY above whatever ground it sits on, so on flat ground the gap is
@@ -185,10 +185,12 @@ function defineKind(id, raw, look) {
      * beside a low kerb grabbable; reaching UP as far as player.height + hoverY
      * lets you snatch one at the apex of a jump (apex = jumpVelocity^2 /
      * 2|gravity| = 1.47m) while still refusing to vacuum the ground from the
-     * roof of a 4m block. It is also why you can JUMP AN AMAAM: an amaam hangs
-     * low, so it leaves the window well before the apex of a hop.
+     * roof of a 4m block.
+     *
+     * A hazard reaches down for nothing: its window is its own height, so that a
+     * well-timed hop really does clear it.
      */
-    pickYMin: -(hoverY + CONFIG.player.radius),
+    pickYMin: num(raw.points, 1) < 0 ? -(hoverY + 0.15) : -(hoverY + CONFIG.player.radius),
     pickYMax: CONFIG.player.height + hoverY,
 
     /** Clearance box tested against world colliders before a spawn is accepted. */
@@ -1595,5 +1597,9 @@ export function createEmeems(ctx) {
   // ctx.scene is live at construction (the renderer is built first).
   if (ctx.scene) ctx.scene.add(group);
 
-  return { group, update, reset };
+  return {
+    group, update, reset,
+    /** Diagnostics for the suites: the rules each kind is played by. */
+    kinds: () => ({ emeem: EMEEM, golden: GOLDEN, amaam: AMAAM, runner: RUNNER }),
+  };
 }

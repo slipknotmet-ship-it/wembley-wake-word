@@ -323,22 +323,39 @@ function trunkGeometry(sides, broken) {
 }
 
 /** A sand ridge: long, low, steeper on one side, feathering to nothing at the rim. */
+function duneProfile(r, a) {
+  const x = 1 - r;
+  const h = x * x * (3 - 2 * x);
+  return Math.max(0, h * (1 + 0.10 * Math.sin(a * 3 + r * 4) * r));
+}
+
+/**
+ * Height of the dune mesh over a point of its own unit disc, for feet. The mesh
+ * leans a little to +z, so the ring a point lies on is found by stepping back.
+ */
+export function duneHeight(u, v) {
+  let r = Math.hypot(u, v);
+  if (r >= 1.1) return 0;
+  let w = v;
+  for (let i = 0; i < 3; i++) {
+    const k = 1 - Math.min(1, r);
+    w = v - 0.10 * k * k;
+    r = Math.hypot(u, w);
+  }
+  return r >= 1 ? 0 : duneProfile(r, Math.atan2(w, u));
+}
+
 function duneGeometry() {
   const R = 9;
   const S = 26;
   const P = [0, 1, 0];
   const I = [];
-  const height = (r, a) => {
-    const x = 1 - r;
-    const h = x * x * (3 - 2 * x);
-    return Math.max(0, h * (1 + 0.10 * Math.sin(a * 3 + r * 4) * r));
-  };
   for (let j = 1; j <= R; j++) {
     for (let i = 0; i < S; i++) {
       const a = (i / S) * Math.PI * 2;
       const r = j / R;
       const lean = 0.10 * (1 - r) * (1 - r);
-      P.push(Math.cos(a) * r, j === R ? -0.02 : height(r, a), Math.sin(a) * r + lean);
+      P.push(Math.cos(a) * r, j === R ? -0.02 : duneProfile(r, a), Math.sin(a) * r + lean);
     }
   }
   for (let i = 0; i < S; i++) I.push(0, 1 + ((i + 1) % S), 1 + i);

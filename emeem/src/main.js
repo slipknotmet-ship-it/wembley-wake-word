@@ -32,6 +32,7 @@ function hasWebGL2() {
   }
 }
 if (!hasWebGL2()) {
+  document.getElementById('loading')?.remove();
   uiRoot.innerHTML =
     '<div style="position:fixed;inset:0;display:grid;place-content:center;gap:10px;' +
     'text-align:center;padding:28px;background:#0b0510;color:#f2c4b3;' +
@@ -62,10 +63,7 @@ try {
     onProgress: (f) => { if (loaderBar) loaderBar.style.transform = `scaleX(${f.toFixed(3)})`; },
   });
 } catch (e) {
-  if (loader) {
-    loader.classList.add('failed');
-    loader.querySelector('button').onclick = () => location.reload();
-  }
+  if (loader) loader.classList.add('failed');   // index.html wires its button
   throw e;
 }
 [assets.handGltf] = assets.extras;
@@ -144,22 +142,31 @@ bus.on('roar', (e) => ctx.audio.roar(e));
 bus.on('levelup', (e) => { ctx.audio.levelup(e); bus.emit('shake', { amount: 0.7 }); });
 bus.on('shake', (e) => { state.camera.shake = Math.min(1.6, state.camera.shake + (e?.amount ?? 0.4)); });
 
+/** The best before this run began: beating it is a record, matching it is not. */
+let bestBefore = 0;
+/** Kept as it happens: closing the page is as common an ending as being caught. */
+function keepBest() {
+  if (state.score <= state.best) return;
+  state.best = state.score;
+  try { localStorage.setItem('emeem.best', String(state.best)); } catch { /* private mode */ }
+}
+
 bus.on('caught', () => {
   if (state.phase !== 'playing') return;
   state.phase = 'dead';
-  state.best = Math.max(state.best, state.score);
-  try { localStorage.setItem('emeem.best', String(state.best)); } catch { /* private mode */ }
+  keepBest();
   ctx.audio.caught();
   bus.emit('shake', { amount: 1.6 });
   // Swing the camera onto the kill, and hold the card back until it lands.
   // The whole point of the shot is the face, and a full-screen scrim over it
   // is the same as not having taken it.
   engine.deathCamera();
-  hud.showGameOver(state.score, state.best, DEATH_CAM_SECONDS);
+  hud.showGameOver(state.score, state.best, DEATH_CAM_SECONDS, state.score > bestBefore);
 });
 
 function startRun() {
   resetState();
+  bestBefore = state.best;
   ctx.audio.resume();
   ctx.world.reset();
   boats.reset();
@@ -243,6 +250,7 @@ function frame(now) {
     // XZ, and everything downstream reads that position.
     boats.update(dt, ctx);
     emeems.update(dt, ctx);
+    keepBest();
   }
 
   ctx.world.animate(dt, state);

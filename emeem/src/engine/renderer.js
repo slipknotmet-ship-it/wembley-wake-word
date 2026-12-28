@@ -795,6 +795,11 @@ export function createRenderer(canvasEl, quality) {
         cinePos = (cinePos || new THREE.Vector3()).copy(pos);
         cineLook = (cineLook || new THREE.Vector3()).copy(look);
         cineFov = Number.isFinite(fov) && fov > 1 ? fov : 0;
+        // Now, not next frame: the camera has already been placed for this one,
+        // and the first frame of a cut would be seen from the wrong place.
+        camera.position.copy(cinePos);
+        camera.lookAt(cineLook);
+        if (cineFov) { appliedFov = currentFov = camera.fov = cineFov; camera.updateProjectionMatrix(); }
       } else {
         cinePos = null;
         cineLook = null;
