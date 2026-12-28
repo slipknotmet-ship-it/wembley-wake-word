@@ -848,6 +848,11 @@ export function createWorld(ctx) {
     const k = H / C.top;
     const wide = k * range(rng, 0.92, 1.18);
     props.put(items, `trunk_${C.bark}`, px, W.groundY - 0.05, pz, foot, H * 0.94, foot, yaw, 2, look);
+    if (biomeNow < 2 && rng() < 0.35) {
+      // Ground that has washed away and left the roots standing.
+      const rk = foot * range(rng, 0.55, 0.75);
+      props.put(items, 'roots', px, W.groundY - rk * 0.62, pz, rk, rk, rk, rng() * TAU, rk * 2, { tint: tint(rng, 0.92, 0.1, 0.04) });
+    }
     props.put(items, `tree_${kind}`, px, W.groundY + C.y0 * k, pz, C.R * wide, (C.top - C.y0) * k, C.R * wide, yaw, C.R * wide,
       { lean: tilt, leanDir, tint: tint(rng, biomeNow === 0 ? 0.92 : 1.0, 0.20, 0.09) });
     contact(px, pz, foot * 3.2, foot * 3.2, 0);
@@ -921,11 +926,17 @@ export function createWorld(ctx) {
     let hx;
     let hz;
     let top;
-    if (roll < 0.42) { hx = 0.80 * k; hz = 1.95 * k; top = 1.30 * k; } else if (roll < 0.72) {
+    if (roll < 0.42) { hx = 0.80 * k; hz = 1.95 * k; top = 1.30 * k; } else if (roll < 0.66) {
       key = rng() < 0.5 ? 'barrier1' : 'barrier2';
       k = range(rng, 1.15, 1.30);
       const S = props.info[key].size;
       hx = S[0] * 0.48 * k; hz = S[2] * 0.42 * k; top = S[1] * 0.98 * k;
+    } else if (roll < 0.84) {
+      // A packing crate somebody left in the road.
+      key = 'crate';
+      k = range(rng, 1.45, 1.80);
+      const S = props.info[key].size;
+      hx = S[0] * 0.49 * k; hz = S[2] * 0.49 * k; top = S[1] * k;
     } else {
       key = 'block'; k = 1; hx = range(rng, 0.9, 1.5); hz = hx * range(rng, 0.7, 1.0); top = range(rng, 0.6, 1.3);
     }
@@ -1195,12 +1206,24 @@ export function createWorld(ctx) {
       { tint: tint(rng, 0.98, 0.20, 0.07) });
     contact(px, pz, hxr * 1.5, hzr * 1.5, 0);
     // What collects against a wall. None of it can stop you.
-    const junk = pick(rng, 3);
+    const junk = 1 + pick(rng, 3);
     for (let i = 0; i < junk; i++) {
       const side = rng() < 0.5 ? -1 : 1;
       const x = px + side * (hxr + range(rng, 0.35, 0.8));
       const z = pz + range(rng, -hzr, hzr);
-      if (rng() < 0.45) props.put(items, 'tyre', x, W.groundY, z, 1.1, 1.1, 1.1, rng() * TAU, 0.6, { tint: tint(rng, 1.1, 0.1, 0) });
+      const what = pick(rng, 7);
+      const wall = px + side * hxr;
+      const t = { tint: tint(rng, 1.02, 0.12, 0.03) };
+      if (what === 0) props.put(items, 'tyre', x, W.groundY, z, 1.1, 1.1, 1.1, rng() * TAU, 0.6, t);
+      else if (what === 1) props.put(items, 'bench', wall + side * 0.30, W.groundY, pz, 1.05, 1.05, 1.05, side * Math.PI / 2, 0.8, t);
+      else if (what === 2) props.put(items, 'hydrant', x, W.groundY, z, 1.0, 1.0, 1.0, rng() * TAU, 0.5, t);
+      else if (what === 3) {
+        // Rubbish never comes one bag at a time.
+        for (let n = 0; n < 3; n++) {
+          const k = range(rng, 0.9, 1.25);
+          props.put(items, n === 2 ? 'carton' : 'trash', wall + side * range(rng, 0.30, 0.62), W.groundY - 0.02, z + (n - 1) * 0.55, k, k, k, rng() * TAU, 0.6, t);
+        }
+      } else if (what === 4) props.put(items, 'bin1', wall + side * 0.42, W.groundY, z, 1.05, 1.05, 1.05, rng() * TAU, 0.6, t);
       else props.put(items, oneOf(rng, DRY), x, W.groundY, z, 0.9, 0.9, 0.9, rng() * TAU, 0.6, { tint: [0.9, 1.0, 0.6] });
     }
   }
@@ -1260,6 +1283,7 @@ export function createWorld(ctx) {
 
   const STICKS = ['branch_a', 'branch_b', 'branch_c'];
   const WEEDS = ['weed_a', 'weed_c'];
+  const FLOWERS = ['flower_a', 'flower_c', 'flower_e', 'flower_g'];
 
   function buildChunk(cx, cz, level) {
     const rng = mulberry32(hashChunk(cx, cz));
@@ -1330,6 +1354,22 @@ export function createWorld(ctx) {
         const k = range(rng, 0.8, 1.6);
         props.put(items, oneOf(rng, STICKS), px, W.groundY - 0.02, pz, k, k, k, rng() * TAU, 0.8,
           { tint: tint(rng, biomeNow === 2 ? 1.5 : 1.0, 0.15, 0.04) });
+      } else if (biomeNow < 2 && roll > (biomeNow === 1 ? 0.80 : 0.95)) {
+        // Flowers grow where one grew last year, so they come in drifts.
+        const drift = 3 + pick(rng, 5);
+        for (let n = 0; n < drift; n++) {
+          const a = rng() * TAU;
+          const d = range(rng, 0.1, 0.95);
+          const k = range(rng, 1.1, 1.8);
+          props.put(items, oneOf(rng, FLOWERS), px + Math.cos(a) * d, W.groundY - 0.01, pz + Math.sin(a) * d, k, k * 1.25, k, rng() * TAU, 0.3,
+            { tint: tint(rng, 1.1, 0.12, 0.05) });
+        }
+      } else if (biomeNow === 2 && roll > 0.965) {
+        // What the tide brings in: half buried, bleached, going nowhere.
+        const what = pick(rng, 3);
+        if (what === 0) props.put(items, 'buoy', px, W.groundY - 0.40, pz, 1, 1, 1, rng() * TAU, 0.6, { lean: range(rng, -0.5, 0.5), leanDir: rng() * TAU });
+        else if (what === 1) props.put(items, 'crate', px, W.groundY - 0.24, pz, 1.1, 1.1, 1.1, rng() * TAU, 0.8, { lean: 0.22, leanDir: rng() * TAU, tint: [1.25, 1.2, 1.1] });
+        else props.put(items, 'roots', px, W.groundY - 0.22, pz, 0.42, 0.42, 0.42, rng() * TAU, 0.9, { tint: [1.7, 1.6, 1.45] });
       } else {
         const k = range(rng, 0.75, 1.5);
         const key = biomeNow === 0 ? oneOf(rng, FERNS) : biomeNow === 2 ? oneOf(rng, DRY) : oneOf(rng, WEEDS);

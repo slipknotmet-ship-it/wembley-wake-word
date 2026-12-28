@@ -203,6 +203,16 @@ function buildHullGeometry() {
     }
   }
   parts.push(withGrain(S.build(), 2));
+  // The painter - the rope you tie her up with - coiled on the front seat.
+  for (const [r, y, x] of [[0.115, 0, 0], [0.108, 0.026, 0.006], [0.112, 0.052, -0.005], [0.074, 0.010, 0]]) {
+    const coil = new THREE.TorusGeometry(r, 0.015, 6, 22).rotateX(Math.PI / 2).translate(x, gunwaleY(-0.43) - 0.026 + y, -0.95);
+    coil.deleteAttribute('uv');
+    const n = coil.attributes.position.count;
+    const c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.set([0.50, 0.40, 0.25], i * 3);
+    coil.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    parts.push(withGrain(coil.toNonIndexed(), 2));
+  }
   const g = mergeGeometries(parts, false);
   g.computeBoundingSphere();
   return g;
@@ -244,42 +254,68 @@ function buildPaddleGeometry() {
     for (let i = 0; i < n; i++) a.set(c, i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(a, 3));
     g.deleteAttribute('uv');
-    return withGrain(g.toNonIndexed(), 1);
+    return withGrain(g.index ? g.toNonIndexed() : g, 1);
   };
   const g = mergeGeometries([paint(shaft, C_SHAFT), paint(grip, C_SHAFT), paint(blade, C_BLADE)], false);
   g.computeBoundingSphere();
   return g;
 }
 
-/** Varnished strip-built cedar: seams, grain, and the sky in the finish. */
-function createWood() {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.34, metalness: 0, envMapIntensity: 1.2 });
+/**
+ * Real timber: photographs of paint coming off an old hull, and of a grained
+ * plank. The outside is painted and has been dragged up beaches; the inside is
+ * oiled. One material, told apart by the colour baked into the shape.
+ */
+function createWood(tex) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.34, metalness: 0, envMapIntensity: 1.1 });
   m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aGrain;\nvarying vec2 vGrain;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrain = aGrain;');
+    shader.uniforms.tHull = { value: tex.hullD };
+    shader.uniforms.tWood = { value: tex.woodD };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aGrain;\nvarying vec2 vGrain;\nvarying vec3 vHullP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrain = aGrain;\nvHullP = position;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
-      varying vec2 vGrain;
-      float wh( vec2 p ) { return fract( sin( dot( p, vec2( 41.7, 289.3 ) ) ) * 43758.5453 ); }
-      float wn( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
-        return mix( mix( wh( i ), wh( i + vec2( 1, 0 ) ), f.x ), mix( wh( i + vec2( 0, 1 ) ), wh( i + vec2( 1, 1 ) ), f.x ), f.y ); }`)
-      .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+      varying vec2 vGrain; varying vec3 vHullP;
+      uniform sampler2D tHull; uniform sampler2D tWood;
+      float gRough; float gHigh;`)
+      .replace('#include <color_fragment>', /* glsl */`
       {
         float strip = floor( vGrain.x );
         float across = fract( vGrain.x );
-        float g1 = wn( vec2( vGrain.x * 9.0 + strip * 7.0, vGrain.y * 1.6 + strip * 3.0 ) );
-        float g2 = wn( vec2( vGrain.x * 46.0, vGrain.y * 5.0 + strip * 11.0 ) );
-        float each = wh( vec2( strip, 5.0 ) );
+        float each = fract( sin( strip * 41.7 + 5.0 ) * 4375.85 );
         float px = fwidth( vGrain.x );
-        float seam = 1.0 - ( 1.0 - smoothstep( 0.0, 0.05 + px, min( across, 1.0 - across ) ) ) * 0.55 * ( 1.0 - smoothstep( 0.15, 0.6, px ) );
-        diffuseColor.rgb *= ( 0.72 + 0.46 * each ) * ( 0.80 + 0.34 * g1 ) * ( 0.88 + 0.22 * g2 ) * seam;
+        float seam = ( 1.0 - smoothstep( 0.0, 0.05 + px, min( across, 1.0 - across ) ) ) * ( 1.0 - smoothstep( 0.15, 0.6, px ) );
+        float paint = step( 3.4, vColor.r / max( vColor.g, 0.001 ) );
+        vec3 hull = texture2D( tHull, vec2( vGrain.y * 0.62 + each * 3.0, vGrain.x * 0.11 ) ).rgb;
+        float wood = texture2D( tWood, vec2( vGrain.x * 0.13 + each * 5.0, vGrain.y * 0.55 ) ).r;
+        vec3 oiled = vColor.rgb * ( 0.35 + 1.35 * wood ) * ( 0.80 + 0.36 * each );
+        diffuseColor.rgb = mix( oiled, hull * ( 0.90 + 0.16 * each ), paint );
+        diffuseColor.rgb *= 1.0 - 0.60 * seam;
+        // The part that lives in the water: stained, slimy, always damp.
+        float low = paint * ( 1.0 - smoothstep( 0.04, 0.17, vHullP.y + ( hull.g - 0.2 ) * 0.10 ) );
+        diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.34, 0.40, 0.28 ), low );
+        // Paint shines, bare wood does not.
+        float bare = paint * smoothstep( 0.10, 0.30, hull.g );
+        gRough = mix( mix( 0.40 + 0.20 * ( 1.0 - wood ), mix( 0.36, 0.80, bare ), paint ), 0.16, low );
+        gHigh = mix( wood * 0.0022, - bare * 0.0016, paint ) - seam * 0.0030;
+      }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
+      .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
+      {
+        vec3 sp = - vViewPosition;
+        vec3 sx = dFdx( sp ), sy = dFdy( sp );
+        vec3 r1 = cross( sy, normal ), r2 = cross( normal, sx );
+        float det = dot( sx, r1 );
+        vec3 grad = sign( det ) * ( dFdx( gHigh ) * r1 + dFdy( gHigh ) * r2 );
+        vec3 nn = abs( det ) * normal - grad;
+        if ( dot( nn, nn ) > 1e-20 ) normal = normalize( mix( normal, normalize( nn ), 0.8 ) );
       }`);
   };
-  m.customProgramCacheKey = () => 'emeem-canoe';
+  m.customProgramCacheKey = () => 'emeem-canoe-photo';
   return m;
 }
 
 export function createBoats(ctx) {
-  const material = createWood();
+  const material = createWood(ctx.assets.tex);
   const { state } = ctx;
   const group = new THREE.Group();
   group.name = 'boats';

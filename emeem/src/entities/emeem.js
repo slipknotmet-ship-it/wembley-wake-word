@@ -245,8 +245,8 @@ const EMEEM = defineKind('emeem', KC.emeem || {}, {
  */
 const RUNNER = defineKind('runner', KC.runner || {}, {
   colors: PAL.runners,
-  emissiveBase: 0.231,
-  emissiveGain: 0.85,
+  emissiveBase: 0.130,
+  emissiveGain: 0.70,
   haloBase: 0.58,
   haloGain: 0.34,
   haloPulse: 0.24,      // the twinkle
@@ -330,10 +330,11 @@ const AMAAM = defineKind('amaam', KC.amaam || {}, {
  */
 const GOLDEN = defineKind('golden', KC.golden || {}, {
   colors: PAL.goldens,
-  metalness: 0.0,
+  metal: 0.92,
+  gloss: 0.16,
   prize: true,          // worth 0 points and still the thing you want most
-  emissiveBase: 0.260,
-  emissiveGain: 0.85,
+  emissiveBase: 0.120,
+  emissiveGain: 0.70,
   haloBase: 0.60,
   haloGain: 0.40,
   haloPulse: 0.16,
@@ -556,7 +557,7 @@ function buildKindGeometry(kind) {
   const body = new THREE.SphereGeometry(kind.radius, g.segW, g.segH);
   body.scale(1, g.squash, 1);
   mark(body, 0);
-  const parts = [body];
+  const parts = [];
   if (g.form === 'float') {
     for (let i = 0; i < 2; i++) {
       const hoop = new THREE.TorusGeometry(kind.radius * 1.004, kind.radius * 0.045, 6, 36);
@@ -566,6 +567,7 @@ function buildKindGeometry(kind) {
       parts.push(hoop);
     }
   }
+  parts.push(body);        // after the ironwork: the far hoops show through the glass
   const merged = mergeGeometries(parts, false);
   for (const p of parts) p.dispose();
   if (g.lift) merged.translate(0, g.lift, 0);      // hangs as low as before, without sitting in the ground
@@ -599,14 +601,17 @@ function glaze(m, kind) {
         // Bubbles and drawn-out streaks, the way old glass sets.
         float streak = sin( inP.x * 5.0 + sin( inP.y * 4.0 + inP.z * 3.0 ) * 1.6 ) * 0.5 + 0.5;
         float core = exp( - dot( inP, inP ) * 2.4 );
-        diffuseColor.rgb *= 0.35 + 0.55 * streak * streak;
+        float edge = 1.0 - abs( dot( inN, normalize( vEye ) ) );
+        diffuseColor.rgb *= mix( 0.16 + 0.42 * streak * streak, 0.75, edge * edge );
+        // Clear through the middle, thick and green round the rim.
+        diffuseColor.a = mix( 0.42 + 0.40 * edge + 0.10 * streak, 1.0, vHoop );
         diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.055, 0.045, 0.040 ), vHoop );
         float inside = ( 0.30 + 0.70 * streak ) * core * ( 1.0 - vHoop );` : /* glsl */`
         float arm = sin( inA * 5.0 + inR * 5.5 );
         float band = smoothstep( -0.10, 0.35, arm ) * smoothstep( 0.06, 0.22, inR );
-        diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb, vec3( 1.0, 0.94, 0.86 ), 0.72 ), band );
+        ${kind.metal > 0 ? '// Gold leaf: the swirl is chased into the metal, not dyed into sugar.\n        diffuseColor.rgb *= 1.0 - 0.38 * band;' : 'diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb, vec3( 1.0, 0.94, 0.86 ), 0.72 ), band );'}
         float inside = 0.0;`}`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor, 0.62, vHoop );')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor' + (float || !kind.metal ? '' : ' + 0.22 * band') + ', 0.62, vHoop );')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix( metalnessFactor, 0.85, vHoop );')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= ( 1.0 - vHoop ) * ( 1.0 + inside * 5.0 );')
       .replace('#include <opaque_fragment>', /* glsl */`
@@ -657,7 +662,8 @@ export function createEmeems(ctx) {
         metalness: k.metal,
         emissive: k.emissiveHex || hex,
         emissiveIntensity: k.emissiveBase,
-        envMapIntensity: 1.5,
+        envMapIntensity: k.geo.form === 'float' ? 2.2 : 1.5,
+        transparent: k.geo.form === 'float',
       });
       return glaze(m, k);
     });

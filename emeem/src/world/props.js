@@ -138,10 +138,10 @@ function buildMaterials(assets) {
   const T = assets.tex;
   const M = {};
   const lambert = (o) => new THREE.MeshLambertMaterial(o);
-  for (const k of ['rockA', 'rockB', 'rockC', 'rockD', 'log1', 'log2', 'stump', 'branch', 'car', 'barrier1', 'barrier2', 'barrel', 'tyre', 'bin']) {
+  for (const k of ['rockA', 'rockB', 'rockC', 'rockD', 'log1', 'log2', 'stump', 'branch', 'car', 'barrier1', 'barrier2', 'barrel', 'tyre', 'bin', 'hydrant', 'bench', 'trash', 'carton', 'crate', 'buoy', 'roots']) {
     M[k] = patch(lambert({ map: T[`${k}_d`], normalMap: T[`${k}_n`] }), { key: 'solid', ao: 0.40, aoH: 0.5 });
   }
-  for (const k of ['fern', 'weed', 'shrub', 'bush']) {
+  for (const k of ['fern', 'weed', 'shrub', 'bush', 'flower']) {
     M[k] = patch(lambert({ map: T[`${k}_d`], alphaTest: 0.38, side: THREE.DoubleSide, alphaToCoverage: true }), {
       key: `leaf-${k}`, leaf: true, ao: 0.34, aoH: k === 'shrub' ? 0.9 : 0.35, snow: 0.3,
       vertex: `#ifdef USE_INSTANCING
@@ -462,6 +462,8 @@ export function createProps(ctx, assets, groundMaterial) {
     const o = { cap: 96 };
     if (p.mode === 'rock') { o.cap = 160; }
     if (/^(fern|weed)/.test(key)) { o.max = 48; o.lod = 0.55; o.cap = 160; o.cast = false; }
+    if (/^flower/.test(key)) { o.max = 44; o.lod = 0.5; o.cap = 160; o.cast = false; }
+    if (/^(trash|carton|buoy|hydrant|bin1|bench)$/.test(key)) o.max = 90;
     if (/^bush/.test(key)) { o.max = 70; o.lod = 0.55; }
     if (/^shrub/.test(key)) { o.max = 100; o.lod = 0.8; }
     if (/^branch/.test(key)) { o.max = 42; o.lod = 0.8; }

@@ -609,7 +609,7 @@ export const CONFIG = {
      * Runner tones: paler and hotter than a normal emeem so a moving speck
      * still reads as treasure at forty metres through fog.
      */
-    runners: [0xfff0d8, 0xffe0b0, 0xffd28f],
+    runners: [0xffd9a0, 0xffc46a, 0xffb04a],
     /**
      * Amaam tones: sickly, desaturated and cold against a warm palette. The
      * point is that you can tell one from an emeem in peripheral vision while

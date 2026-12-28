@@ -88,7 +88,7 @@ function decodeProps(meta, bin) {
   return out;
 }
 
-const LEAFY = new Set(['fern', 'weed', 'shrub', 'bush']);
+const LEAFY = new Set(['fern', 'weed', 'shrub', 'bush', 'flower']);
 
 /**
  * @param {{renderer:THREE.WebGLRenderer, maxProp?:number, maxTexture?:number, onProgress?:Function, extra?:Array<Promise>}} o
@@ -192,6 +192,8 @@ export async function loadAssets(o) {
       put(`${n}_n`, texture(`tree/${n}_n.webp`, { repeat: true, fallback: NORMAL })),
     ]),
     put('grass', texture('prop/grass.webp', { srgb: true, fallback: [80, 110, 50] })),
+    put('hullD', texture('prop/hull_d.webp', { srgb: true, repeat: true, cap: maxProp, fallback: [150, 40, 30] })),
+    put('woodD', texture('prop/wood_d.webp', { repeat: true, cap: maxProp })),
     put('waterN', texture('prop/water_n.webp', { repeat: true, fallback: NORMAL })),
     ...['fac0', 'fac1', 'concrete', 'cliff'].flatMap((n) => [
       put(`${n}_d`, texture(`prop/${n}_d.webp`, { srgb: true, repeat: true })),
