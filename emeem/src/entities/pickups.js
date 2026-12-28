@@ -597,11 +597,7 @@ void main(){
   a *= smoothstep( 0.0, 0.55, vP.y );
   gl_FragColor = vec4( vec3( 1.0, 0.80, 0.50 ) * a, 1.0 );
   #ifdef USE_FOG
-    #ifdef FOG_EXP2
-      float ff = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
-    #else
-      float ff = smoothstep( fogNear, fogFar, vFogDepth );
-    #endif
+    float ff = smoothstep( fogNear, fogFar, length( vFogDir ) );
     gl_FragColor.rgb *= 1.0 - 0.6 * ff;
   #endif
 }`,
