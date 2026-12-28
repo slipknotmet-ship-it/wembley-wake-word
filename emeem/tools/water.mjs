@@ -12,6 +12,9 @@ import { existsSync } from 'node:fs';
 
 const _u = process.argv.indexOf('--url');
 const URL = (_u >= 0 && process.argv[_u + 1]) || 'http://127.0.0.1:4199/';
+/** `--only lake|later|falls` runs one part, so that they can go side by side. */
+const _o = process.argv.indexOf('--only');
+const part = (name) => _o < 0 || process.argv[_o + 1] === name;
 const PINNED = '/opt/pw-browsers/chromium';
 const fails = [];
 const ok = (label, cond, detail = '') => {
@@ -23,7 +26,7 @@ const browser = await chromium.launch({
   ...(existsSync(PINNED) ? { executablePath: PINNED } : {}),
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'],
 });
-const page = await browser.newPage({ viewport: { width: 1040, height: 480 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const page = await browser.newPage({ viewport: { width: 1040, height: 480 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
@@ -65,6 +68,7 @@ await page.evaluate(([cz, hz]) => {
   window.__L_FAR__ = cz - 14;       // open water, far side
 }, [lakeZ(0), LK.halfZ]);
 
+if (part('lake')) {
 console.log('\n== the lake ==');
 const lake = await page.evaluate(() => {
   const E = window.__EMEEM__;
@@ -403,6 +407,8 @@ await mark(); await gameWait(0.5);
  * waterSpeedMul, swimFactor or boat.speed, so it is pinned rather than left to
  * be rediscovered by someone drowning.
  */
+}
+if (part('later')) {
 console.log('\n== the canoe is the answer and wading is not ==');
 // LAKE 1, not lake 0. Crossing lake 0 now ends in the waterfall cutscene, so
 // "did wading get you caught" cannot be asked there any more - the answer is
@@ -655,6 +661,8 @@ for (const n of [1, 2]) {
  * that leaves the world hidden, the camera in a gorge or the phase stuck is a
  * dead game, and none of that shows up in a screenshot of the pretty part.
  */
+}
+if (part('falls')) {
 console.log('\n== the waterfall ==');
 const farLip = lakeZ(0) - LK.halfZ;
 
@@ -776,6 +784,7 @@ ok('it closes on a standing target through a dune field',
   hunt.caught || hunt.closest < 3,
   `${hunt.caught ? 'caught' : 'got to ' + hunt.closest + 'm'} in ${hunt.secs}s from ${hunt.start}m`);
 
+}
 const realErrors = errors.filter((e) => !/WebGL|SwiftShader|fallback|deprecated/i.test(e));
 ok('no console errors', realErrors.length === 0, realErrors.slice(0, 2).join(' | '));
 await browser.close();
