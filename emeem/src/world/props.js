@@ -1,3 +1,4 @@
+import { seeThrough } from '../engine/see.js';
 import * as THREE from 'three';
 import { SKY, SKY_PARS } from '../engine/atmosphere.js';
 import { FIELD } from './ground.js';
@@ -510,6 +511,9 @@ export function createProps(ctx, assets, groundMaterial) {
   }
   kind('dune', duneGeometry(), null, groundMaterial, { cap: 200, nearCap: 80 });
   kind('block', blockGeometry(), null, M.concrete, { cap: 120, lod: 1.6 });
+  // A building between the camera and the hand opens up around the hand.
+  seeThrough(M.fac0);
+  seeThrough(M.fac1);
   [['fac0', 2, 1, 0], ['fac1', 2, 2, 1], ['fac0', 1, 2, 2], ['fac1', 1, 1, 0], ['fac0', 2, 2, 3], ['fac1', 1, 2, 2]].forEach(([mat, bx, bz, sh], i) => {
     kind(`bld${i}`, buildingGeometry(bx, bz, sh), null, M[mat], { cap: 60, lod: 2.4 });
     kinds[`bld${i}`].bays = [bx, bz];

@@ -1,3 +1,4 @@
+import { aimSeeThrough } from './see.js';
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { state as globalState } from '../core/state.js';
@@ -756,9 +757,11 @@ export function createRenderer(canvasEl, quality) {
   const gpu = { calls: 0, triangles: 0, points: 0, lines: 0 };
 
   function render() {
+    renderer.getDrawingBufferSize(_buf);
+    camera.updateMatrixWorld();
+    aimSeeThrough(!cinePos && !deathCam && globalState.phase === 'playing', camera, globalState.player.pos, _buf);
     const finishing = post && tier.post > 0;
     if (finishing) {
-      renderer.getDrawingBufferSize(_buf);
       post.resize(_buf.x, _buf.y);
       renderer.setRenderTarget(post.target);
     }
@@ -769,6 +772,7 @@ export function createRenderer(canvasEl, quality) {
     gpu.points = ri.points;
     gpu.lines = ri.lines;
     if (finishing) drawFinish();
+    aimSeeThrough(false);
     renderPortrait();
   }
 

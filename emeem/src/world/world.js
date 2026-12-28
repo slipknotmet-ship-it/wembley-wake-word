@@ -1596,10 +1596,11 @@ export function createWorld(ctx) {
   });
   function shade(mesh, x, y, z, r) {
     // Fades as they leave the ground, and there is no ground out on the water.
-    const k = Math.max(0, 1 - y * 0.55) * (waterAt(x, z) > 0 ? 0 : 1);
+    const gy = sampleGroundY(x, z);
+    const k = Math.max(0, 1 - (y - gy) * 0.55) * (waterAt(x, z) > 0 ? 0 : 1);
     mesh.visible = k > 0.05;
     if (!mesh.visible) return;
-    mesh.position.set(x, W.groundY + 0.022, z);
+    mesh.position.set(x, gy + (gy > W.groundY ? 0.06 : 0.022), z);
     mesh.scale.set(r * k, 1, r * k);
   }
 

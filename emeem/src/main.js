@@ -20,6 +20,7 @@ import { createHUD } from './ui/hud.js';
 import { createSave } from './core/save.js';
 import { createCampaign } from './core/campaign.js';
 import { createLevelsUI } from './ui/levels.js';
+import { createPause } from './ui/pause.js';
 import { createAudio } from './audio/sfx.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -124,6 +125,7 @@ const hud = createHUD(uiRoot, ctx);
 const powerbar = createPowerbar(uiRoot, ctx);              // [pickups/hazards]
 const touch = createTouchControls(uiRoot, ctx);
 const levels = createLevelsUI(uiRoot, ctx);
+const pause = createPause(uiRoot, ctx);
 
 /**
  * Seconds the death camera gets to itself before the game-over card lands.
@@ -265,6 +267,13 @@ function frame(now) {
 
   let dt = (now - last) / 1000;
   last = now;
+  pause.update(now);
+  if (pause.held) {
+    // Still drawn: turning the phone or resizing the window empties the canvas.
+    state.dt = 0;
+    engine.render();
+    return;
+  }
   if (state.phase === 'playing') governor.sample(dt * 1000);
   if (!Number.isFinite(dt) || dt < 0) dt = 0;
   dt = Math.min(dt, CONFIG.render.maxDelta);
@@ -367,5 +376,5 @@ requestAnimationFrame(frame);
 // Expose a tiny handle for the automated smoke test / manual debugging.
 window.__EMEEM__ = {
   ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, touch, CONFIG,
-  campaign: ctx.campaign, levels, pickups, hazards,
+  campaign: ctx.campaign, levels, pickups, hazards, pause,
 };

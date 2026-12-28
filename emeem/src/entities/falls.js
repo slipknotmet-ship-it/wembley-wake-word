@@ -287,8 +287,9 @@ export function createFalls(ctx) {
       if (p.z >= lip) return 1;
       // Just over, not miles past: a teleport in a test should not fire this.
       if (p.z < lip - 12) return 1;
-      // And genuinely at the water's edge, not walking round the end of it.
-      if (waterAt(p.x, p.z + 4) <= 0) return 1;
+      // Wherever you cross it. The cliff does not stop where the lake does: past
+      // the end of the water there would otherwise be a way round to the city,
+      // which has to stay unseen until you have fallen into it.
       begin();
       return 0.35;
     }

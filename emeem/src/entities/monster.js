@@ -1,3 +1,4 @@
+import { seeThrough } from '../engine/see.js';
 import * as THREE from 'three';
 import { buildFace } from './monsterFace.js';
 import { CONFIG } from '../core/config.js';
@@ -325,7 +326,11 @@ export function createMonster(ctx) {
   // because three.js tests the light's layers against the OBJECT's, and the
   // object is on both.
   const PORTRAIT_LAYER = (ctx.engine && ctx.engine.PORTRAIT_LAYER) || 1;
-  face.group.traverse((o) => o.layers.enable(PORTRAIT_LAYER));
+  face.group.traverse((o) => {
+    o.layers.enable(PORTRAIT_LAYER);
+    // Between the camera and the hand he opens up, so that you can see to dodge.
+    if (o.material) for (const m of [o.material].flat()) seeThrough(m);
+  });
   if (ctx.engine && ctx.engine.setPortraitSubject) {
     // Aim between the glasses, which sit at chest height, and the mouth.
     ctx.engine.setPortraitSubject(face.group, { height: 2.42, dist: 4.75, lift: 0.15, front: 0.55 });
