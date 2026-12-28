@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONFIG, levelForScore, levelIndexForScore } from './config.js';
+import { CONFIG, levelIndexForScore } from './config.js';
 
 /**
  * The single mutable game state object. Modules read and write this directly;
@@ -7,7 +7,7 @@ import { CONFIG, levelForScore, levelIndexForScore } from './config.js';
  * reference from startup to shutdown.
  */
 export const state = {
-  phase: 'menu',        // 'menu' | 'playing' | 'dead'
+  phase: 'menu',        // 'menu' | 'playing' | 'falling' | 'dead' | 'won'
   time: 0,              // seconds since the current run started
   dt: 0,                // last frame delta, already clamped
   score: 0,
@@ -102,16 +102,50 @@ export const state = {
   /** 'endless' | 'campaign'. Same lifetime as `spawn`. */
   mode: 'endless',
 
+  // --- campaign (core/campaign.js) -----------------------------------------
+  /**
+   * THREAT CURVE for this run: which tier it starts on, the highest it may
+   * reach, and a scale on the Protector's speed. Same lifetime as `spawn`. The
+   * values here are "no change at all", which is what endless runs on.
+   */
+  threat: { start: 0, cap: 99, speed: 1 },
+
+  /**
+   * THE HAND'S LOOK, chosen on the Hand page and unlocked with stars. `tint` is
+   * a colour to multiply the skin by; `roughness` replaces the skin's own, and
+   * null means leave it as it is.
+   */
+  cosmetic: { id: 'default', tint: 0xffffff, roughness: null },
+  // --- end campaign --------------------------------------------------------
+
   stats: { emeems: 0, jumps: 0, runTime: 0 },
 };
+
+// --- campaign: the ladder a run climbs ---------------------------------------
+/** CONFIG.levels itself whenever nothing scales it, so endless reads the very
+ *  same objects it always has. */
+let ladder = CONFIG.levels;
+
+function buildLadder() {
+  const k = state.threat.speed;
+  ladder = k === 1 ? CONFIG.levels : CONFIG.levels.map((l) => ({ ...l, speed: l.speed * k }));
+}
+
+/** The tier a score puts you on, given where this run starts and stops. */
+function tierForScore(score) {
+  const t = state.threat;
+  return Math.min(CONFIG.levels.length - 1, t.cap, t.start + levelIndexForScore(score));
+}
+// --- end campaign ------------------------------------------------------------
 
 /** Resets everything for a fresh run. Called on start and on restart. */
 export function resetState() {
   state.phase = 'playing';
   state.time = 0;
   state.score = 0;
-  state.levelIndex = 0;
-  state.level = CONFIG.levels[0];
+  buildLadder();
+  state.levelIndex = tierForScore(0);
+  state.level = ladder[state.levelIndex];
   state.dread = 0;
 
   state.player.pos.set(state.spawn.x, CONFIG.player.spawnHeight, state.spawn.z);
@@ -166,11 +200,11 @@ export function addScore(bus, amount = 1) {
   state.score = Math.max(0, state.score + amount);
   const gained = state.score - before;
 
-  const idx = levelIndexForScore(state.score);
+  const idx = tierForScore(state.score);
   if (idx !== state.levelIndex) {
     const rose = idx > state.levelIndex;
     state.levelIndex = idx;
-    state.level = levelForScore(state.score);
+    state.level = ladder[idx];
     // Only announce an ESCALATION. Dropping a tier by eating amaams should not
     // fire the "it is getting angrier" banner, and the Protector easing back
     // down is a reward, not an event.
