@@ -169,14 +169,19 @@ check('no NaN in physics state', after.finite);
 // Collecting is not something to hope happens during a fixed drive: emeems sit
 // roughly 8.5m apart and the scripted path may simply miss them, which made this
 // check fail at random. Steer at the nearest one and wait for the score to move.
+//
+// He is sent well back first. The bot runs at the nearest prize whoever is
+// standing beside it, and being caught in the middle freezes the score AND his
+// speed, which then reads as two things broken that are not.
 const collected = await page.evaluate(() => new Promise((res) => {
   const g = window.__EMEEM__;
   const s = g.state;
+  s.monster.pos.set(s.player.pos.x, s.monster.pos.y, s.player.pos.z + 60);
   const start = s.score;
   const t0 = performance.now();
   const tick = () => {
     if (s.score > start) return res({ ok: true, score: s.score });
-    if (performance.now() - t0 > 30000) return res({ ok: false, score: s.score });
+    if (performance.now() - t0 > 30000 || s.phase !== 'playing') return res({ ok: false, score: s.score, phase: s.phase });
     // Drive straight at whatever emeem.js currently reports as nearest.
     if (s.player.hasNearestEmeem) {
       const dx = s.player.nearestEmeem.x - s.player.pos.x;
@@ -192,7 +197,7 @@ const collected = await page.evaluate(() => new Promise((res) => {
   requestAnimationFrame(tick);
 }));
 await page.evaluate(() => { window.__EMEEM__.state.input.x = 0; window.__EMEEM__.state.input.z = 0; });
-check('emeems are collectable', collected.ok, `score ${collected.score}`);
+check('emeems are collectable', collected.ok, `score ${collected.score}${collected.phase ? `, ${collected.phase}` : ''}`);
 
 // --------------------------------------- escalation + game over paths
 await page.evaluate(() => {
