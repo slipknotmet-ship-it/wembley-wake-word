@@ -36,6 +36,9 @@ await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
 await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 });
 
 console.log('== a keyboard is enough ==');
+// Once for Play, which opens the level's briefing, and once to begin it.
+await page.keyboard.press('Enter');
+await page.waitForTimeout(1200);
 await page.keyboard.press('Enter');
 await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 30000 }).catch(() => {});
 ok('Enter starts the game', await page.evaluate(() => window.__EMEEM__.state.phase === 'playing'));
@@ -173,7 +176,7 @@ ok('and a glass float can be hopped', !!reach && reach.amaam > -0.9, reach ? `le
 console.log('== the score ==');
 const score = await page.evaluate(async () => {
   const E = window.__EMEEM__; const S = E.state; const frame = () => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); });
-  localStorage.setItem('emeem.best', '3'); S.best = 3; E.startRun(); S.monster.pos.set(80, 0, 80); await frame();
+  E.ctx.campaign.leave(); E.ctx.save.data.best = 3; E.ctx.save.flush(); S.best = 3; E.startRun(); S.monster.pos.set(80, 0, 80); await frame();
   E.ctx.addScore(4); E.bus.emit('collect', { points: 4, kind: 'emeem', position: S.player.pos.clone() }); await frame(); await frame();
   const d = document.querySelector('.emhud-delta'); const r = d ? d.getBoundingClientRect() : null;
   const out = { saved: localStorage.getItem('emeem.best'), pop: r && { text: d.textContent, left: Math.round(r.left), right: Math.round(r.right) }, w: innerWidth };

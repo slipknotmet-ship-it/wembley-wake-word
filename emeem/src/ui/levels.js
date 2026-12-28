@@ -493,6 +493,9 @@ export function createLevelsUI(uiRoot, ctx) {
     open = pane;
     for (const p of panes) p.classList.toggle('emlv-off', p !== pane);
     if (pane) clearToasts();
+    // With a keyboard, Enter takes the obvious way on from whatever is showing.
+    const next = pane && pane !== map && pane.querySelector('.emlv-primary');
+    if (next && window.matchMedia('(hover: hover) and (pointer: fine)').matches) next.focus({ preventScroll: true });
   }
 
   // -------------------------------------------------------------------- map
