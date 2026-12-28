@@ -556,7 +556,7 @@ uniform sampler2D poreMap;
 /* Red reaches 10mm or so, blue barely one. */
 const vec3 SKIN_WRAP = vec3( 0.36, 0.16, 0.10 );
 const vec3 SKIN_BLUR = vec3( 0.72, 0.40, 0.22 );
-const vec3 SKIN_GLOW = vec3( 1.0, 0.20, 0.07 );
+const vec3 SKIN_GLOW = vec3( 1.0, 0.34, 0.17 );
 
 vec3 skinScatter( vec3 sun, vec3 L, vec3 N, vec3 smoothN, vec3 V, vec3 albedo, float thin, float nail, float shade ) {
 	float sharp = max( dot( N, L ), 0.0 );
@@ -565,8 +565,9 @@ vec3 skinScatter( vec3 sun, vec3 L, vec3 N, vec3 smoothN, vec3 V, vec3 albedo, f
 	soft *= mix( vec3( 1.0 ), soft, 0.35 );
 	/* what the scatter adds beyond the sharp Lambert already in the total */
 	vec3 lit = soft * max( vec3( shade ), SKIN_WRAP * 0.7 ) - sharp * shade;
-	/* light from behind, through whatever is thin */
-	float through = pow( saturate( dot( V, - normalize( L + smoothN * 0.35 ) ) ), 3.0 ) * thin * 0.85;
+	/* light from behind, through whatever is thin. Squared, because it has to stay
+	   in the fingers: a palm is an inch thick, and one that glows is a red glove. */
+	float through = pow( saturate( dot( V, - normalize( L + smoothN * 0.35 ) ) ), 3.0 ) * thin * thin * 0.42;
 	through += saturate( - dot( smoothN, L ) + 0.15 ) * thin * thin * 0.10;
 	return sun * ( lit * albedo + through * SKIN_GLOW * albedo ) * RECIPROCAL_PI;
 }

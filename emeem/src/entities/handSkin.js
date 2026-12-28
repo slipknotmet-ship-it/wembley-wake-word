@@ -37,6 +37,16 @@ const PALM_X = 0.030;
 const PALM_Y = 0.004;
 const PALM_Z = 0.012;
 
+/**
+ * Light the hand carries with it, as a fraction of its own colour. At the last
+ * threat tiers the forest is all but black, and a correctly lit hand standing in
+ * a tree's shadow there is not dim, it is GONE: the player cannot see what they
+ * are steering. By day it is hardly there in the sun, and in the shade it is what
+ * keeps the skin alive: lit by blue sky alone it goes the grey of a cadaver.
+ */
+const FLOOR_DAY = 0.10;
+const FLOOR_DREAD = 0.15;
+
 const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'];
 
 /** Joint names per finger, root first. The thumb has no intermediate phalanx. */
@@ -64,6 +74,8 @@ const THUMB_PLANTED = 0.62;
 const THUMB_PRESS = 0.0;
 
 const MAX_BEND = 2.05;      // radians at the middle joint: a finger folded shut
+/** The last fraction of a finger's length it approaches but never quite reaches. */
+const SOFT_REACH = 0.02;
 const DEG = Math.PI / 180;
 
 /** Closed-fist joint angles, radians: knuckle, middle joint, last joint. */
@@ -385,13 +397,18 @@ export function createHandSkin(T, gltf, o) {
 
   // ---- the skeleton. Bind matrices are pure translations: a bone's rotation is
   // then exactly the model-to-rig delta, which is the only thing we compute.
+  //
+  // The bones are NOT in the scene graph. Their `matrixWorld` is written straight
+  // from the pose, in the rig's own space, and the mesh is bound detached, so the
+  // rig's transform reaches the shader through the model matrix like any other
+  // object's. Hung in the scene they would carry the hand's world position into
+  // the bone texture, which is 32 bit: twenty kilometres into a run the fingers
+  // would be shivering by millimetres. It also saves walking forty extra nodes.
   const bones = [];
   const inverses = [];
   const bindAt = [];
   for (let j = 0; j < BN; j++) {
-    const b = new T.Bone();
-    b.matrixAutoUpdate = false;
-    bones.push(b);
+    bones.push(new T.Bone());
     const p = j < JN ? rest[j] : helpers[j - JN].at;
     bindAt.push(p);
     inverses.push(new T.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
@@ -404,6 +421,10 @@ export function createHandSkin(T, gltf, o) {
     roughnessMap: maps.surfaceMap,
     metalness: 0,
     roughness: 1,
+    // See `setDread`: the same picture again, as light.
+    emissive: 0xffe0cc,
+    emissiveMap: maps.map,
+    emissiveIntensity: FLOOR_DAY,
   });
   patchSkinShader(T, mat, maps);
 
@@ -421,8 +442,8 @@ export function createHandSkin(T, gltf, o) {
   const object = new T.Group();
   object.name = 'hand-flesh';
   object.add(cuff);
-  for (const b of bones) object.add(b);
   object.add(mesh);
+  mesh.bindMode = T.DetachedBindMode;
   mesh.bind(new T.Skeleton(bones, inverses), new T.Matrix4());
 
   // ------------------------------------------------------------------- pose
@@ -466,14 +487,14 @@ export function createHandSkin(T, gltf, o) {
     palmP.set(x, y, z);
     for (let j = 0; j < JN; j++) {
       onPalm(at, bindAt[j]);
-      bones[j].matrix.compose(at, palmQ, one);
+      bones[j].matrixWorld.compose(at, palmQ, one);
     }
     e0.set(-wrist, sway, 0, 'YXZ');
     wristQ.copy(q2).multiply(q1.setFromEuler(e0)).multiply(toRig);
     const w = jointIx.wrist;
     onPalm(at, bindAt[w]);
-    bones[w].matrix.compose(at, wristQ, one);
-    cuff.matrix.copy(bones[w].matrix);
+    bones[w].matrixWorld.compose(at, wristQ, one);
+    cuff.matrix.copy(bones[w].matrixWorld);
     for (let i = 0; i < 5; i++) onPalm(fingers[i].hip, bindAt[fingers[i].joints[0]]);
   }
 
@@ -500,15 +521,27 @@ export function createHandSkin(T, gltf, o) {
     let d = chord.length();
     if (d < 1e-4) { chord.set(0, -1, 0); d = 1e-4; } else chord.multiplyScalar(1 / d);
 
-    // How far to fold. Chord length falls steadily as the finger closes, so a
-    // dozen halvings pin it to a tenth of a degree without a special case for
-    // the third bone, which has no closed form.
+    // How far to fold. A pressed pad bends the last joint BACKWARDS, so the finger
+    // is not at its longest with the middle joint straight but a little way into
+    // the bend. Start the search from that point (small angles, so it has a closed
+    // form). From there on, chord length falls steadily as the finger closes and a
+    // dozen halvings pin it to a tenth of a degree. Searching from straight finds
+    // two answers, and the finger snaps 15 degrees whenever it changes its mind.
     const ratio = f.free + (f.planted - f.free) * load;
     const press = f.press * load;
-    let lo = 0.04;
+    const l0 = f.len[0];
+    const l1 = f.len[1];
+    const l2 = f.len[2];
+    const r1 = 1 + ratio;
+    let lo = Math.max(0.04, press * l2 * (l0 * r1 + l1 * ratio)
+      / (l0 * l1 + l0 * l2 * r1 * r1 + l1 * l2 * ratio * ratio));
     let hi = MAX_BEND;
-    if (d >= chordAt(f, lo, ratio, press)) hi = lo;
-    else if (d <= chordAt(f, hi, ratio, press)) lo = hi;
+    // And ease into full stretch: the last few millimetres of reach cost ten
+    // degrees of bend each, which on screen is a knee locking.
+    const full = chordAt(f, lo, ratio, press);
+    const give = full * SOFT_REACH;
+    if (d > full - give) d = full - give * Math.exp((full - give - d) / give);
+    if (d <= chordAt(f, hi, ratio, press)) lo = hi;
     for (let n = 0; n < 12 && hi - lo > 1e-3; n++) {
       const m = (lo + hi) * 0.5;
       if (chordAt(f, m, ratio, press) > d) lo = m; else hi = m;
@@ -544,13 +577,20 @@ export function createHandSkin(T, gltf, o) {
     for (let k = 0; k < 3; k++) {
       if (k) q1.multiply(q2.setFromAxisAngle(AX, -(k === 1 ? t1 : t2)));
       const dq = f.delta[k].copy(q1).multiply(f.invRest[k]);
-      bones[f.joints[k]].matrix.compose(at, dq, one);
+      bones[f.joints[k]].matrixWorld.compose(at, dq, one);
       // the knuckle helper: half way between this bone and the one before it
       q0.copy(k ? f.delta[k - 1] : palmQ).slerp(dq, 0.5);
-      bones[f.helper[k]].matrix.compose(at, q0, one);
+      bones[f.helper[k]].matrixWorld.compose(at, q0, one);
       dir.copy(FWD).applyQuaternion(q1);
       at.addScaledVector(dir, f.len[k]);
     }
+  }
+
+  /** @param {number} dread 0..1: how dark the world has gone. */
+  function setDread(dread) {
+    const k = FLOOR_DAY + (FLOOR_DREAD - FLOOR_DAY) * dread;
+    mat.emissiveIntensity = k;
+    cuff.material.emissiveIntensity = k;
   }
 
   for (let i = 0; i < 5; i++) {
@@ -564,7 +604,7 @@ export function createHandSkin(T, gltf, o) {
   }
 
   return {
-    object, mesh, fingers, posePalm, poseFinger,
+    object, mesh, fingers, posePalm, poseFinger, setDread,
     pad: fingers.map((f) => f.pad),
     triangles: (geo.index.count + cuff.geometry.index.count) / 3,
   };
@@ -700,12 +740,12 @@ const CUFF_ROWS = [
   [3.0, -0.8, 0], [-3.4, 0.5, 0], [-4.4, 1.3, 0], [-3.6, 2.2, 0], [0.5, 2.5, 0], [6.0, 2.6, 0], [9.0, 2.7, 0],
   // the jacket: the same edge, heavier, then up to the closed end
   [9.0, 2.8, 1], [4.0, 3.5, 1], [2.9, 4.4, 1], [3.6, 5.3, 1], [7.0, 5.7, 1], [12.0, 5.9, 1], [18.0, 6.2, 1],
-  [21.6, 6.1, 1], [23.0, 5.2, 1], [22.9, 4.1, 1], [21.4, 3.2, 1],
-  // the lining, tucked in and stitched shut a little way inside
-  [19.8, 2.8, 2], [18.8, -4.0, 2], [18.4, -12.0, 2], [18.2, -40, 2],
+  // and the end of it, padded and drawn shut like the end of a bolster
+  [21.0, 5.9, 1], [23.7, 4.5, 1], [25.6, 1.9, 1], [26.8, -2.3, 1], [27.5, -7.4, 1],
+  [27.6, -12.6, 1], [27.2, -15.8, 2], [26.6, -17.8, 2], [26.3, -40, 2],
 ];
-/** Shirt, jacket, lining. */
-const CLOTH = [0xe9e6df, 0x363b4d, 0x454b60];
+/** Shirt, jacket, and the gathered middle of the closed end. */
+const CLOTH = [0xe9e6df, 0x3f465b, 0x3f465b];
 
 function buildCuff(T, wrist) {
   const SEG = 32;
@@ -739,7 +779,7 @@ function buildCuff(T, wrist) {
       else uv.push((i / SEG) * 32, v * 0.23);
       c.setHex(CLOTH[cloth]);
       // the turn of each edge holds a little shadow
-      const dark = (j === 0 || (cloth === 1 && j === 7)) ? 0.35 : cloth === 2 ? (f > 0.5 ? 0.62 : 0.8) : 1;
+      const dark = (j === 0 || (cloth === 1 && j === 7)) ? 0.35 : cloth === 2 ? 0.85 : 1;
       col.push(c.r * dark, c.g * dark, c.b * dark);
     }
   });
@@ -810,6 +850,7 @@ function buildCuff(T, wrist) {
 
   const mesh = new T.Mesh(g, new T.MeshStandardMaterial({
     vertexColors: true, roughness: 0.88, metalness: 0, normalMap: weave(T), normalScale: new T.Vector2(0.45, 0.45),
+    emissive: CLOTH[1], emissiveIntensity: FLOOR_DAY,
   }));
   mesh.name = 'hand-cuff';
   mesh.castShadow = true;
