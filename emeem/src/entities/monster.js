@@ -914,6 +914,15 @@ export function createMonster(ctx) {
     const dx = p.x - m.pos.x, dz = p.z - m.pos.z;
     let lookYaw = Math.atan2(-dx, -dz) - m.yaw;
     lookYaw -= TAU * Math.round(lookYaw / TAU);
+    // Run into the back of him and he still turns to see what he has got. The
+    // camera is on its way round to look at his face.
+    if (state.phase === 'dead') {
+      const turn = lookYaw * (1 - Math.exp(-9 * step));
+      heading += turn;
+      lookYaw -= turn;
+      m.yaw = heading;
+      group.rotation.y = heading;
+    }
     const lookPitch = Math.atan2(p.y + 0.4 - m.pos.y - EYE_HEIGHT * m.scale, Math.hypot(dx, dz) + 0.01);
 
     face.setAnger(anger);

@@ -223,6 +223,15 @@ const skips = await page.evaluate(async () => {
 ok('the waterfall cannot be skipped the first time', skips.first === false && skips.still === 'falling', JSON.stringify(skips));
 ok('and can be once you have seen it all', skips.seen && skips.again && skips.after === 'playing');
 
+const turned = await page.evaluate(() => {
+  const E = window.__EMEEM__; const S = E.state; const m = S.monster;
+  window.T.at(0, -60); m.pos.set(0, 0, -61.2);            // you have run into the back of him
+  E.bus.emit('caught'); for (let i = 0; i < 40; i++) E.monster.update(1 / 60, E.ctx);
+  const d = Math.atan2(-(S.player.pos.x - m.pos.x), -(S.player.pos.z - m.pos.z)) - E.monster.group.rotation.y;
+  return Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+});
+ok('he turns to face what he has caught', turned < 0.2, `${turned.toFixed(2)} radians off`);
+
 const card = await page.evaluate(() => {
   const el = document.createElement('div'); el.id = 'x'; const before = document.getElementById('loading'); return { gone: !before, script: [...document.scripts].some((s) => !s.src && /Try again|location\.reload/.test(s.textContent)) };
 });
