@@ -232,6 +232,42 @@ const halted = await page.evaluate(() => {
 });
 ok('stop while they are far off, and they still come and wave from close by', halted.tries >= 3 && halted.near.every((d) => d < 30), `${halted.near.join(', ')} m away`);
 
+// Nobody runs dead straight. On a slant, and square across the picture, they
+// have to be met where you will be; and wherever they start from, it must not be
+// in the middle of the screen. Trees being where they are, not every one can be
+// lucky; planned for somebody running straight, none of the sixteen were.
+const askew = await page.evaluate(() => {
+  const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, o = { slant: [0, 0], side: [0, 0], back: 0, thin: 0 };
+  const run = (keys, how) => {
+    for (let n = 0; n < 8; n++) {
+      T.fresh(n * 9 - 30, -11 * n);
+      const turn = n & 1 ? 'KeyA' : 'KeyD', all = keys.map((k) => (k === 'turn' ? turn : k));
+      for (const k of all) T.key(k, true);
+      let was = 0, seen = 0, stuck = 0;
+      while (S.time < 45) {
+        const x = S.player.pos.x, z = S.player.pos.z;
+        T.calm(); T.step();
+        stuck = Math.hypot(S.player.pos.x - x, S.player.pos.z - z) < 0.06 ? stuck + 1 : 0;
+        T.key('Space', stuck % 8 > 0 && stuck % 8 < 5);
+        if (stuck > 24) { if (how === 'side') S.player.pos.z -= 1.3; else S.player.pos.x += 1.3; stuck = 0; }
+        const i = F.info();
+        if (i.visits !== was) { was = i.visits; if (T.folk(i).some((f) => T.onScreen(f)) && i.fade > 0.1) o.thin++; if (how === 'back') o.back++; }
+        const who = T.folk(i)[0];
+        if (who && who.waving > 0.6 && T.inView(who)) seen += 1 / 30;
+      }
+      if (how !== 'back') { o[how][0]++; if (seen >= 1) o[how][1]++; }
+      for (const k of all) T.key(k, false);
+      T.key('Space', false);
+    }
+  };
+  run(['KeyW', 'turn'], 'slant'); run(['turn'], 'side'); run(['KeyS'], 'back');
+  return o;
+});
+ok('on a slant, and square across, the wave is still seen', askew.slant[1] >= 2 && askew.side[1] >= 2 && askew.slant[1] + askew.side[1] >= 7, `${askew.slant[1]} of ${askew.slant[0]} on a slant, ${askew.side[1]} of ${askew.side[0]} sideways, within 45 s`);
+ok('nobody ever starts from the middle of the picture', askew.thin === 0, `${askew.thin} out of thin air`);
+// Backed up against a tree you are standing still, and they may well come then.
+ok('and nobody comes and goes, over and over, while you back away', askew.back <= 16, `${askew.back} visits in 8 runs`);
+
 // Go off to one side just as they arrive, and they must not stand there waving
 // at nobody past the edge of the picture.
 const veered = await page.evaluate(() => {
@@ -293,7 +329,7 @@ const chase = await page.evaluate(() => {
       const j = F.info();
       if (!j.active) { o.hidden++; break; }
       for (const f of T.folk(j)) {
-        const gap = Math.hypot(f.x - S.monster.pos.x, f.z - S.monster.pos.z) - 0.85 * S.monster.scale - 0.3;
+        const gap = Math.hypot(f.x - S.monster.pos.x, f.z - S.monster.pos.z) - 1.84 * S.monster.scale - 0.3;   // its arms, not its box
         if (gap < o.gap) { o.gap = gap; o.worst = `size ${S.monster.scale.toFixed(2)} at ${lv.speed} m/s`; }
         if (T.inSomething(f)) o.hit++;
         if (f.jog > 0.5) jogged = true;
@@ -319,7 +355,7 @@ const chase = await page.evaluate(() => {
   return o;
 });
 ok('a place near the Protector is never chosen', chase.picked >= 7, `nearest ${chase.picked.toFixed(1)} m`);
-ok('driven straight at them, it never overlaps either of them', chase.runs >= 8 && chase.gap > 0.5, `${chase.runs} tries, closest ${chase.gap.toFixed(2)} m clear, ${chase.worst}`);
+ok('driven straight at them, it never overlaps either of them', chase.runs >= 8 && chase.gap > 0.3, `${chase.runs} tries, closest ${chase.gap.toFixed(2)} m clear, ${chase.worst}`);
 ok('they jog out of its way, and not into anything', chase.jogged >= chase.runs * 0.7 && chase.hit === 0, `${chase.jogged} of ${chase.runs} jogged, ${chase.hit} frames in something`);
 
 ok('put down right beside them, it finds nobody there', chase.dropped >= 3 && chase.vanished === chase.dropped, `${chase.vanished} of ${chase.dropped}`);

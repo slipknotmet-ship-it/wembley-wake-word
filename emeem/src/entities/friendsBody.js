@@ -578,11 +578,12 @@ function addShoe(b, K, o) {
   const top = curve(o.top);
   const _h = [0];
   b.patch({
-    us: steps(10), vs: [-0.996, -0.90, -0.60, -0.15, 0.22, 0.48, 0.68, 0.83, 0.93, 0.996], mirror: true, shade: 1, bones,
+    us: steps(10), vs: [-1, -0.90, -0.60, -0.15, 0.22, 0.48, 0.68, 0.83, 0.93, 1], mirror: true, shade: 1, bones,
     fn: (u, v, p) => {
       // Slices across the foot, each an arch from one edge of the sole to the other.
+      // The first and last have no width at all, or there is a slot up the heel.
       const z = v > 0 ? v * toe : v * heel;
-      const cv = clamp(Math.abs(v), 0, 0.9999);
+      const cv = Math.min(1, Math.abs(v));
       const th = Math.atan2(Math.pow(1 - Math.pow(cv, 2.7), 1 / 2.7), v);
       const a = [0, 0, 0], c = [0, 0, 0];
       outline(th, -0.001, a); outline(-th, -0.001, c);
@@ -681,14 +682,17 @@ export function buildGrownup() {
   };
   const beardUs = [-1.72, -1.60, -1.42, -1.20, -1.00, -0.82, -0.68, -0.58, -0.50, -0.43, -0.36, -0.28, -0.16, 0];
   b.patch({
-    us: [...beardUs, ...beardUs.slice(0, -1).reverse().map((x) => -x)], vs: [0, 0.10, 0.30, 0.55, 0.78, 1], shade: 0, flip: true,
+    us: [...beardUs, ...beardUs.slice(0, -1).reverse().map((x) => -x)], vs: [0, 0.10, 0.30, 0.55, 0.78, 0.96, 1], shade: 0, flip: true,
     fn: (u, v, o) => {
       const top = beardTop(u);
       // Down the front it wraps right under the chin, at the sides only to the
       // corner of the jaw, or it would grow down the neck.
       const low = mix(-0.1405, -0.086, ss(0.5, 1.5, Math.abs(u)));
-      const y = mix(top, low, Math.pow(v, 0.9));
-      const thick = 0.0008 + 0.0125 * ss(0, 0.30, v) * (1 - 0.55 * ss(0.95, 1.7, Math.abs(u)));
+      const y = mix(top, low, Math.pow(Math.min(1, v / 0.96), 0.9));
+      // Down to the skin again all the way round its edge: left open, it is a
+      // mask hung on the chin as soon as he turns away.
+      const shut = (1 - ss(0.955, 1, v)) * (1 - ss(1.60, 1.72, Math.abs(u)));
+      const thick = -0.0008 + (0.0016 + 0.0125 * ss(0, 0.30, v) * (1 - 0.55 * ss(0.95, 1.7, Math.abs(u)))) * shut;
       const tuft = 1 + 0.10 * Math.sin(u * 23) * ss(0.4, 1, v) + 0.07 * Math.sin(u * 41 + 1.3) * ss(0.3, 1, v);
       H.shell(u, y, thick * tuft, o);
     },
@@ -718,7 +722,8 @@ export function buildGrownup() {
       const side = Math.abs(u - Math.PI) / (Math.PI - 1.36);           // 1 by the ear, 0 behind
       const low = mix(-0.088, 0.004, ss(0.52, 0.80, side)) + 0.03 * ss(0.9, 1, side);
       const y = mix(0.074, low, v);
-      H.shell(u, y, 0.0095 * Math.pow(Math.sin(Math.PI * clamp(0.32 + 0.66 * v, 0, 1)), 0.5) * (1 - 0.7 * ss(0.86, 1, side)) + 0.0006, o);
+      // Pressed flat where the cap sits on it, or it comes through the band.
+      H.shell(u, y, 0.0095 * (1 - 0.85 * ss(0.026, 0.050, y)) * Math.pow(Math.sin(Math.PI * clamp(0.32 + 0.66 * v, 0, 1)), 0.5) * (1 - 0.7 * ss(0.86, 1, side)) + 0.0006, o);
     },
     color: COLOUR.darkHair, surf: [LAYER.HAIR, 0.62, 1.0, 0],
   });

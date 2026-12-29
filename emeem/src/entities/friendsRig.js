@@ -101,7 +101,7 @@ export function createFriend(kind, material) {
   bone.head.scale.setScalar(K.headScale);
 
   // ------------------------------------------------------------------- state
-  const hipY = K.hip[1], thigh = K.hip[1] - K.knee, shin = K.knee - K.ankle, reach = (thigh + shin) * 0.997;
+  const hipY = K.hip[1], thigh = K.hip[1] - K.knee, shin = K.knee - K.ankle, whole = thigh + shin, reach = whole * 0.999;
   /** What the outside world steers. The rig reads it and owns the rest. */
   const m = {
     x: 0, z: 0, h: 0, v: 0,
@@ -245,10 +245,10 @@ export function createFriend(kind, material) {
     if (waving > 0.001) {
       const w = Math.sin(waveT * TAU);
       if (kid) {
-        // Straight up as high as it goes, and the whole arm shakes.
-        _d.set(s * (0.86 + 0.13 * w), 1.0, 0.24);
+        // As high as it goes without going through his hair, and the whole arm shakes.
+        _d.set(s * (1.14 + 0.12 * w), 1.0, 0.16);
         _b.set(-s * 0.4, 1, 0.1);
-        flex = mix(flex, 0.42 - 0.26 * w, waving);
+        flex = mix(flex, 0.31 - 0.27 * w, waving);
         twistHand = 0.34 * w;
       } else {
         // Out and up, elbow leading, the forearm sweeping a broad arc.
@@ -300,7 +300,10 @@ export function createFriend(kind, material) {
     for (let i = 0; i < 2; i++) ankleOf(foot[i], _ank[i]);
     const flightMid = (duty + 0.5) * 0.5;
     const flight = duty < 0.5 && !standing ? G.hop * (m.jog + m.skip) * stepAmp * Math.cos((phase - flightMid) * 2 * TAU) : 0;
-    let want = hipY - 0.006 - 0.022 * m.jog - squash + up + flight - 0.004 * stepAmp;
+    let want = hipY - 0.001 - 0.022 * m.jog - squash + up + flight - 0.009 * stepAmp;
+    // Knees soft on the move, all but straight standing still. Any less and he waits
+    // in a crouch, which from the side is all you see.
+    const stretch = whole * whole * mix(0.9976, 0.988, stepAmp);
     pel.rotation.set(lean * 0.35, -0.085 * cos1 * stepAmp - 0.06 * m.jog * cos1, 0.040 * sin1 * stepAmp + (standing ? 0.012 * Math.sin(clock * 0.5) : 0));
     pel.position.x = G.sway * sin1 * stepAmp + (standing ? 0.006 * Math.sin(clock * 0.5) : 0);
     pel.position.z = 0.012 * m.jog;
@@ -311,7 +314,7 @@ export function createFriend(kind, material) {
       if (f.air) continue;
       _v.set(K.hip[0] * f.s, 0, 0).applyQuaternion(pel.quaternion);
       const dx = _ank[i].x - pel.position.x - _v.x, dz = _ank[i].z - pel.position.z - _v.z;
-      const top = _ank[i].y - _v.y + Math.sqrt(Math.max(0.01, reach * reach * 0.994 - dx * dx - dz * dz));
+      const top = _ank[i].y - _v.y + Math.sqrt(Math.max(0.01, stretch - dx * dx - dz * dz));
       if (top < want) want = top;
     }
     hipNow = want < hipNow ? damp(hipNow, want, 45, dt) : damp(hipNow, want, bounceNow > 0.004 ? 60 : 22, dt);

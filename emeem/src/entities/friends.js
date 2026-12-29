@@ -24,7 +24,9 @@ import { createFriend, wrapPi } from './friendsRig.js';
  * screen. If you are running they cannot: the edge of the picture, out where
  * they have to be, sweeps outwards faster than a person walks. So then they
  * come out of the haze, already walking, at a distance where they are a dozen
- * pixels tall.
+ * pixels tall. And if you are running sideways it is the picture that sweeps
+ * over them, so they walk where it is going to be. Run AWAY from where the
+ * camera looks and nobody can be met at all: then they simply wait.
  *
  * THEY ARE NEVER IN DANGER. A place within seven metres of the Protector is
  * never chosen. If it comes near later they jog out of its way, cheerfully and
@@ -37,6 +39,9 @@ const CAM_BACK = 5.4;
 const WALK = 1.30, JOG = 3.7;
 /** How far apart they walk: the kid half a step ahead, on the side nearer the camera. */
 const FORE = 0.62, ASIDE = 0.44;
+/** How far the Protector's hands reach from its middle, at size 1. It runs with
+ *  its arms held out, so this is twice the box it collides with. */
+const REACH = 1.85;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (b - a) * t;
@@ -61,13 +66,16 @@ export function createFriends(ctx) {
   let lead = null, tail = null;  // whoever sets the pace, and whoever keeps up
   let nextAt = 0, t = 0, age = 0, visits = 0, waves = 0, fade = 0, unseen = 0, warmed = false, wasPlaying = false;
   let dir = 1;                   // which way they are crossing: +1 is screen right
-  let flank = 1, settled = false, calm = 0, followIn = 0, pace = WALK, seenYet = false, stalled = 0, missed = 0, looked = true, pickIn = 0, exitH = 0, waveFor = 3, chatIn = 2, chat = 0, skipIn = 3, skipFor = 0, skipLead = 0;
+  let flank = 1, settled = false, calm = 0, followIn = 0, pace = WALK, seenYet = false, stalled = 0, missed = 0, looked = true, pickIn = 0, exitH = 0, waveFor = 3, chatIn = 2, chat = 0, skipIn = 3, skipFor = 0, skipLead = 0, held = 0;
   const stand = { x: 0, z: 0 }, from = { x: 0, z: 0 };
   const spin = { grownup: 0, kid: 0 };
   // How fast you are really getting along, with the wobble taken out. Taken from
   // where you were and not from the velocity: held against a boulder that still
   // says seven metres a second, and they would plan to meet you fifty metres on.
   const run = { x: 0, z: 0 }, was = { x: 0, z: 0 };
+  // And which way you are drifting over several seconds: weaving round trees
+  // comes to nothing here, running on a slant does not.
+  let drift = 0;
 
   const hits = [], lo = { x: 0, y: 0, z: 0 }, hi = { x: 0, y: 0, z: 0 };
   const soft = new Float32Array(3 * 400);
@@ -145,6 +153,9 @@ export function createFriends(ctx) {
    *  not standing about: he will be off again in a moment. But only a moment. */
   const coming = () => Math.max(0, -run.z, state.input.z > 0.4 && -run.z < 5 && stalled < 2 ? 5 : 0);
 
+  /** Your sideways speed if it is one you are keeping up, or nothing. */
+  const slant = () => (Math.abs(drift) > 3.1 && drift * run.x > 0 ? run.x : 0);
+
   /**
    * You weave about; they notice. While there is still time, the place they are
    * making for slides along to stay beside the path you are really on.
@@ -163,17 +174,18 @@ export function createFriends(ctx) {
       }
     }
     if (w < 1.6 || ahead < meetAt(w) + 5) return;
-    const m = lead.m, lane = state.player.pos.x + clamp(run.x, -3, 3) * 0.8;
+    // On a slant, the place to be is where you will be half way through the wave.
+    const m = lead.m, across = slant(), lane = state.player.pos.x + (across ? across * ((ahead - meetAt(w)) / w + 1.2) : clamp(run.x, -3, 3) * 0.8);
     const off = stand.x - lane, room = Math.max(3.1, (9 + CAM_BACK) * TAN_V * ctx.camera.aspect - 1.3);
-    if (Math.abs(off) > 2.5 && Math.abs(off) < room) return;
+    if (across ? Math.abs(off) < 2.8 : Math.abs(off) > 2.5 && Math.abs(off) < room) return;
     for (let k = 0; k < 2; k++) {
-      const s = (off < 0 ? -1 : 1) * (k ? -1 : 1), x = lane + s * 2.9;
+      const s = (off < 0 ? -1 : 1) * (k ? -1 : 1), x = lane + s * (across ? 0.8 : 2.9);
       // Never back across your path once you are nearly there.
       if (k && ahead < meetAt(w) + 18) return;
       if (Math.abs(x - m.x) > 14 || !lineClear(m.x, m.z, x, stand.z, 0.5, 7, true)) continue;
       const far = tail ? Math.sign(x - m.x || s) * FORE : 0;
       const eye = stand.z + meetAt(w) + CAM_BACK;
-      if (!inSight(lane, eye, x, stand.z, 1.0) || !inSight(lane, eye - 8, x + far, stand.z, 0.7)) continue;
+      if (!inSight(lane - across * 1.2, eye, x, stand.z, 1.0) || !inSight(lane, eye - 8, x + far, stand.z, 0.7)) continue;
       if (far && !lineClear(tail.m.x, tail.m.z, x + far, stand.z + ASIDE, 0.42, 7, true)) continue;
       stand.x = x;
       if (Math.abs(x - m.x) > 0.5) { dir = x > m.x ? 1 : -1; phase = 'stroll'; if (tail) flank = -Math.sin(Math.atan2(x - m.x, stand.z - m.z)) > 0 ? 1 : -1; }
@@ -187,8 +199,11 @@ export function createFriends(ctx) {
     if (state.player.boat) return false;
     const w = coming(), quick = w > 1.6;
     const tanH = TAN_V * ctx.camera.aspect;
+    const across = slant(), passing = !quick && across !== 0;
+    // Backing away from the picture, or only just off to one side: hold on.
+    if (!opts.stand && (run.z > 1.5 || (!quick && !passing && Math.abs(run.x) > 2.5))) return false;
     const lane = P.x + clamp(run.x, -2.5, 2.5);
-    gatherSoft(P.x, P.z);
+    gatherSoft(P.x + across * (quick ? 6 : 3), P.z);
     // Standing among dunes the nearest strip is often walled off from both sides,
     // so when the good places are used up they look further out. And if it has
     // been no, over and over for some seconds, then they come down a gap from
@@ -199,7 +214,7 @@ export function createFriends(ctx) {
       const roll = Math.random();
       const who = opts.who || (roll < 0.74 ? 'both' : roll < 0.87 ? 'grownup' : 'kid');
       const d = opts.side || (Math.random() < 0.5 ? -1 : 1);
-      let sx, sz, ax, az, seen;
+      let sx, sz, ax, az, seen, path = lane, sweep = 0;       // the lane you will be in when it matters, and how it moves
       if (opts.stand) { sx = opts.stand.x; sz = opts.stand.z; }
       if (quick) {
         const D = meetAt(w);
@@ -208,10 +223,20 @@ export function createFriends(ctx) {
         // Clear of the player's own path, but not so far out that a tall
         // narrow phone has lost them by the time they are close.
         const room = clamp((8 + CAM_BACK) * tanH - 1.3, 2.9, 5.2);
-        if (!opts.stand) { sx = lane + d * rand(2.8, room); sz = P.z - ahead; }
-        const length = clamp(WALK * ((ahead - D) / w) - 0.8, 3.5, 9), slant = rand(-0.38, 0.38);
-        ax = sx - d * length * Math.cos(slant); az = sz + length * Math.sin(slant);
+        if (across) { path = P.x + across * ((ahead - D) / w + 1.2); sweep = across; }
+        if (!opts.stand) { sx = path + (across ? rand(-2, 2) : d * rand(2.8, room)); sz = P.z - ahead; }
+        const length = clamp(WALK * ((ahead - D) / w) - 0.8, 3.5, 9), slope = rand(-0.38, 0.38);
+        ax = sx - d * length * Math.cos(slope); az = sz + length * Math.sin(slope);
         seen = true;
+      } else if (passing) {
+        // They are strolling along out there and the picture arrives. Further
+        // off, because at arm's length it would be over them and gone.
+        const ahead = opts.stand ? P.z - sz : tanH > 0.8 ? rand(11, 15) : rand(15.5, 19.5);
+        const length = rand(3, 5.5), T = length / WALK, slope = rand(-0.4, 0.4);
+        path = P.x + across * T;
+        if (!opts.stand) { sx = path + Math.sign(across) * Math.min((ahead + CAM_BACK) * tanH + 0.5, 13); sz = P.z - ahead; }
+        ax = sx - d * length * Math.cos(slope); az = sz + length * Math.sin(slope);
+        seen = false;
       } else {
         const ahead = opts.stand ? P.z - sz : wide ? rand(9, 18) : rand(9.3, 11.5);
         const half = Math.min((ahead + CAM_BACK) * tanH, 8);
@@ -224,32 +249,36 @@ export function createFriends(ctx) {
         const near = wide ? rand(1.5, ahead + 8) : n > 3 ? rand(2.5, ahead) : tanH > 0.8 ? rand(2.5, 5) : ahead + rand(-2.5, 1);
         ax = lane - d * ((near + CAM_BACK) * tanH + 1.9); az = P.z - near;
         seen = false;
-        if (down) { ax = sx + rand(-7, 7); az = sz - rand(13, 17); seen = true; }
+        if (down) { if (!opts.stand) sz = P.z - rand(13, 18); ax = sx + rand(-7, 7); az = P.z - rand(30, 34); seen = true; }
       }
       if (opts.from) { ax = opts.from.x; az = opts.from.z; }
       const len = Math.hypot(sx - ax, sz - az);
       if (len > 19) continue;
       // Past you at arm's length is too near: they would have to vanish.
-      if (!quick) {
+      if (!quick && !passing) {
         const k = clamp(((P.x - ax) * (sx - ax) + (P.z - az) * (sz - az)) / (len * len), 0, 1);
         if (Math.hypot(mix(ax, sx, k) - P.x, mix(az, sz, k) - P.z) < 2.6) continue;
       }
       // Not across a lake from you, or past the lip of the falls.
       let shore = false;
-      for (let z = P.z - 2; z > sz; z -= 4) if (waterNear(lane, z, 0.5) || inFallsVoid(lane, z, 1)) { shore = true; break; }
+      for (let z = P.z - 2; z > sz; z -= 4) if (waterNear(path, z, 0.5) || inFallsVoid(path, z, 1)) { shore = true; break; }
       if (shore) continue;
 
       const h = Math.atan2(sx - ax, sz - az), fx = Math.sin(h), fz = Math.cos(h);
       const f = -fx > 0 ? 1 : -1;                    // the side of them that faces the camera
       const ox = who === 'both' ? fx * FORE + Math.cos(h) * f * ASIDE : 0, oz = who === 'both' ? fz * FORE - Math.sin(h) * f * ASIDE : 0;
+      // Never out of thin air: whoever does not come out of the haze starts from
+      // outside the picture as it is this moment, not as it ought to be.
+      if (!seen && !opts.from && (inside(ax, az) > -0.9 || (who === 'both' && inside(ax + ox, az + oz) > -0.9))) continue;
       if (!lineClear(ax, az, sx + fx * 0.4, sz + fz * 0.4, 0.42, 7, true)) continue;
       if (who === 'both' && !lineClear(ax + ox, az + oz, sx + ox + fx * 0.4, sz + oz + fz * 0.4, 0.42, 7, true)) continue;
       const eye = (quick ? Math.min(P.z, sz + meetAt(w)) : P.z) + CAM_BACK;
       // From where you will be when it starts, and from half and a third as far.
       let plain = true;
       for (let k = 0; k < 3 && plain; k++) {
-        const z = sz + (eye - sz) * (k === 0 ? 1 : k === 1 ? 0.68 : 0.48);
-        plain = inSight(lane, z, sx, sz, 1.0) && (who !== 'both' || inSight(lane, z, sx + ox, sz + oz, 0.55));
+        const u = k === 0 ? 1 : k === 1 ? 0.68 : 0.48;
+        const z = sz + (eye - sz) * u, x = path + sweep * ((1 - u) * (eye - sz) / Math.max(w, 1) - 1.2);
+        plain = inSight(x, z, sx, sz, 1.0) && (who !== 'both' || inSight(x, z, sx + ox, sz + oz, 0.55));
       }
       // Fussy at first; by the last tries, glad of anywhere at all, since the view
       // opens and closes as you run. It will not if you are standing still.
@@ -280,7 +309,7 @@ export function createFriends(ctx) {
     group.visible = true;
     spin.grownup = spin.kid = 0;
     fade = seen ? 0 : 1;
-    phase = 'stroll'; t = age = unseen = calm = pickIn = 0; followIn = 0.5; pace = WALK; seenYet = false;
+    phase = 'stroll'; held = t = age = unseen = calm = pickIn = 0; followIn = 0.5; pace = WALK; seenYet = false;
     settled = false; skipFor = 0; skipLead = 0; skipIn = rand(1.2, 3.5); chatIn = rand(0.6, 2); chat = 0;
     waveFor = rand(3.0, 3.6);
     visits++; missed = 0;
@@ -345,6 +374,7 @@ export function createFriends(ctx) {
     for (let k = 0; k < 16; k++) {
       const h = (k / 16) * Math.PI * 2, s = Math.sin(h), c = Math.cos(h);
       let score = -0.5 * Math.abs(wrapPi(h - m.h));
+      if (nearest(m, ctx.camera.position.x, ctx.camera.position.z, -s, -c, 9) < 3) score -= 4;
       for (let q = 1; q <= 3; q++) {
         const u = q * 0.45, x = m.x + s * JOG * u, z = m.z + c * JOG * u;
         score += Math.min(9, Math.hypot(M.pos.x + M.vel.x * u - x, M.pos.z + M.vel.z * u - z));
@@ -357,13 +387,13 @@ export function createFriends(ctx) {
   }
 
   /** Metres inside the side of the picture; negative is that far outside it.
-   *  `on` is how much nearer you will be by then. */
-  function inside(m, on = 0) {
-    const C = ctx.camera, depth = C.position.z - m.z - on;
-    return depth < 0.5 ? -99 : depth * Math.tan((C.fov / 2) * Math.PI / 180) * C.aspect - Math.abs(m.x - C.position.x);
+   *  `soon` is seconds from now, if you go on as you are. */
+  function inside(x, z, soon = 0) {
+    const C = ctx.camera, depth = C.position.z - z - soon * Math.max(0, -run.z);
+    return depth < 0.5 ? -99 : depth * Math.tan((C.fov / 2) * Math.PI / 180) * C.aspect - Math.abs(x - C.position.x - soon * run.x);
   }
   /** Has the camera lost him? The margin is for the shadow as much as for him. */
-  const outOfView = (m) => inside(m) < -2.2;
+  const outOfView = (m) => inside(m.x, m.z) < -2.2;
 
   // ------------------------------------------------------------- every frame
   function update(dt) {
@@ -380,10 +410,11 @@ export function createFriends(ctx) {
       return;
     }
     // Back from the falls, or at the start of a run: not straight away.
-    if (!wasPlaying) { wasPlaying = true; run.x = run.z = stalled = 0; was.x = state.player.pos.x; was.z = state.player.pos.z; group.visible = phase !== 'away'; nextAt = Math.max(nextAt, state.time + rand(12, 19)); }
+    if (!wasPlaying) { wasPlaying = true; run.x = run.z = drift = stalled = 0; was.x = state.player.pos.x; was.z = state.player.pos.z; group.visible = phase !== 'away'; nextAt = Math.max(nextAt, state.time + rand(12, 19)); }
     if (dt > 0) {
       const { x, z } = state.player.pos;                          // clamped, for being carried off somewhere
       run.x = damp(run.x, clamp((x - was.x) / dt, -12, 12), 2, dt); run.z = damp(run.z, clamp((z - was.z) / dt, -12, 12), 2, dt);
+      drift = damp(drift, run.x, 0.3, dt);
       was.x = x; was.z = z;
     }
     stalled = run.z > -1.5 ? stalled + dt : 0;
@@ -396,22 +427,24 @@ export function createFriends(ctx) {
 
     const P = state.player.pos, M = state.monster, L = lead.m, K = tail ? tail.m : L, cam = ctx.camera.position;
     const w = coming(), ahead = P.z - L.z;
-    const bulk = 1.3 * M.scale;
+    const bulk = REACH * M.scale;
     // Nobody waves from off the edge of the picture, or from behind a house. If
     // you have veered away they wait, in case you come back or the view opens,
     // and if it does not they come again soon.
     // Turning round takes the best part of a second, and the edge of the picture
     // closes in as you run: it is where they will be when the arm goes up.
-    const near = (phase === 'stroll' || phase === 'wait') && ahead < 32, on = 0.9 * Math.max(0, -run.z);
-    const framed = near && inside(L, on) > 0.2 && inside(K, on) > -0.2 && inside(L) > 0.3 && inSight(cam.x, cam.z, L.x, L.z, 1.0);
+    // Run across them, and it is the edge coming to meet them that counts.
+    const across = slant(), sweep = across !== 0 && w < 1.6, early = across ? 0.6 : 0;
+    const near = (phase === 'stroll' || phase === 'wait') && ahead < 32;
+    const framed = near && inside(L.x, L.z, 0.9) > 0.2 && inside(K.x, K.z, 0.9) > -0.2 && inside(L.x, L.z, early) > 0.3 && inSight(cam.x, cam.z, L.x, L.z, 1.0);
 
     // ------------------------------------------------- the Protector, and you
     const now = Math.min(Math.hypot(M.pos.x - L.x, M.pos.z - L.z), Math.hypot(M.pos.x - K.x, M.pos.z - K.z));
     const touching = Math.min(Math.hypot(P.x - L.x, P.z - L.z), Math.hypot(P.x - K.x, P.z - K.z));
-    if (now < bulk + 1.0 || touching < 1.0) { hide(rand(25, 45)); return; }
+    if (now < bulk + 0.6 || touching < 1.0) { hide(rand(25, 45)); return; }
     const soon = Math.min(nearest(L, M.pos.x, M.pos.z, M.vel.x, M.vel.z, 1.3), nearest(K, M.pos.x, M.pos.z, M.vel.x, M.vel.z, 1.3));
     const you = Math.min(nearest(L, P.x, P.z, state.player.vel.x, state.player.vel.z, 1.2), nearest(K, P.x, P.z, state.player.vel.x, state.player.vel.z, 1.2));
-    const pressed = now < Math.max(5.5, bulk + 3.6) || soon < bulk + 2.4 || you < 1.7;
+    const pressed = now < Math.max(5.5, bulk + 3.0) || soon < bulk + 1.9 || you < 1.7;
     if (pressed) {
       if (phase !== 'dodge') { phase = 'dodge'; t = 0; pickIn = 0; }
       calm = 0;
@@ -432,13 +465,16 @@ export function createFriends(ctx) {
       steer(lead, left > 0.3 ? Math.atan2(dx, dz) : L.h, Math.min(pace, 0.2 + Math.sqrt(2.2 * left)), dt);
       if (tail) keepUp(dt, pace);
       const aside = (Math.abs(L.x - P.x) > 2.4 || ahead < 9) && !inBush(L.x, L.z, 0.1) && !(tail && inBush(K.x, K.z, 0.1));
-      if (w > 1 && ahead < meetAt(w) && framed && inside(K) > 0.5 && aside) { phase = 'turn'; t = 0; }
+      if ((sweep || (w > 1 && ahead < meetAt(w))) && framed && inside(K.x, K.z, early) > 0.5 && aside) { phase = 'turn'; t = 0; }
       else if (left < 0.22) { phase = ahead < 27 && framed ? 'turn' : 'wait'; t = 0; }
+      // Something in the way that was not there when it was planned. Here will do.
+      held = L.v < 0.1 ? held + dt : 0;
+      if (held > 1.2) { phase = 'wait'; t = held = 0; }
     } else if (phase === 'wait') {
       // Early. Stand and look about until you are near enough to wave to.
       steer(lead, L.h, 0, dt);
       if (tail) keepUp(dt, WALK);
-      if (framed && (ahead < meetAt(w) || (t > 4 && ahead < 30) || t > 14)) { phase = 'turn'; t = 0; }
+      if (framed && (sweep || ahead < meetAt(w) || (t > 4 && ahead < 30) || t > 14)) { phase = 'turn'; t = 0; }
       else if (t > 14) { phase = 'leave'; t = 1; pickIn = 0; if (tail) flank = side(exitH); }
     } else if (phase === 'turn' || phase === 'wave') {
       steer(lead, toCamera(L), 0, dt);
@@ -455,15 +491,20 @@ export function createFriends(ctx) {
         K.skip = damp(K.skip, 0, 8, dt);
         kidWave = Math.abs(wrapPi(toCamera(K) - K.h)) < 0.9 && K.v < 0.5 ? 1 : 0;
       }
-      if (phase === 'turn' && facing) { phase = 'wave'; t = 0; waves++; }
+      // Turned round and ready as the picture arrives; the arm waits until it has.
+      if (phase === 'turn' && facing && inside(L.x, L.z) > 0.1) { phase = 'wave'; t = 0; waves++; }
+      else if (phase === 'turn' && t > 3) { phase = 'wait'; t = 0; }
       if (phase === 'wave') {
         wave = 1; joy = 1;
-        if (t > waveFor || ahead < -1.5) { phase = 'leave'; t = 0; pickIn = 0.8; if (tail) flank = side(exitH); }
+        if (t > waveFor || ahead < -1.5) { phase = 'leave'; t = held = 0; pickIn = 0.8; if (tail) flank = side(exitH); }
       }
     } else if (phase === 'leave') {
       pickIn -= dt;
       if (pickIn <= 0) { pickIn = 0.4; reroute(); }
       steer(lead, exitH, WALK * 1.05, dt);
+      // Walked into a corner? Out again by whichever way is open, and stay on it.
+      held = L.v < 0.1 ? held + dt : 0;
+      if (held > 1.2) { exitH = wayOut(); if (tail) flank = side(exitH); pickIn = 1.6; held = 0; }
       if (tail) {
         // The last one still waving is always the smaller one.
         if (t < 0.7) { kidWave = 1; steer(tail, toCamera(K), 0, dt); } else keepUp(dt, WALK * 1.05);
@@ -479,7 +520,9 @@ export function createFriends(ctx) {
     }
 
     // ------------------------------------------------------------ and how
-    for (const f of tail ? [lead, tail] : [lead]) {
+    for (let k = 0; k < 2; k++) {
+      const f = k ? tail : lead;
+      if (!f) break;
       const m = f.m;
       m.jog = damp(m.jog, jog, phase === 'dodge' ? 14 : 5, dt);
       m.wave = f === tail ? kidWave : wave;
@@ -499,24 +542,26 @@ export function createFriends(ctx) {
 
     // ------------------------------------------------------- coming and going
     let show = 1;
-    const quickly = now < bulk + 2.6 || touching < 1.9;           // run straight at them and they are gone before you arrive
+    const quickly = now < bulk + 2.1 || touching < 1.9;           // run straight at them and they are gone before you arrive
     if (quickly) show = 0;
     // Stopped, have you, with them still away off in the haze, or with a house in
     // between? A wave from there is lost. They slip away while they are only a few
     // pixels tall, or none, and come again from close by, the way they do for
     // somebody standing still.
-    if (stalled > 3 && ((ahead >= 30 && (phase === 'wait' || phase === 'stroll')) || (phase === 'wait' && t > 3 && !framed && inside(L) > 0.3))) { show = 0; if (fade < 0.02) { hide(0.2); return; } }
+    if (stalled > 3 && ((ahead >= 30 && (phase === 'wait' || phase === 'stroll')) || (phase === 'wait' && t > 3 && !framed && inside(L.x, L.z) > 0.3))) { show = 0; if (fade < 0.02) { hide(0.2); return; } }
     if (age > 70 || ahead > 95) { show = 0; if (fade < 0.02) { hide(rand(15, 30)); return; } }
     fade = clamp(fade + (show ? dt / 1.1 : -dt / (quickly ? 0.12 : 0.8)), 0, 1);
     skin.uniforms.uFade.value = fade;
+    // The shadow cannot dissolve, so it goes while there is still somebody there.
+    grownup.mesh.castShadow = kid.mesh.castShadow = fade > 0.5;
 
     lead.update(dt);
     if (tail) tail.update(dt);
 
     const lost = outOfView(L) && (!tail || outOfView(K));
-    if (inside(L) > 0) seenYet = true;
+    if (inside(L.x, L.z) > 0) seenYet = true;
     unseen = lost ? unseen + dt : 0;
-    if ((lost && (phase === 'leave' || phase === 'dodge')) || (unseen > 0.3 && ahead < -1) || unseen > 9) {
+    if ((lost && (phase === 'leave' || phase === 'dodge')) || (unseen > 0.3 && ahead < -1) || unseen > (across * (L.x - P.x) < 0 ? 1.5 : 9)) {
       // Missed them altogether? Then it will not be so long until the next time.
       hide(!seenYet ? rand(2, 5) : phase === 'leave' ? rand(25, 55) : rand(8, 16));
     }
@@ -527,11 +572,13 @@ export function createFriends(ctx) {
 
   /** On the way out: keep going straight for as long as there is a straight. */
   function reroute() {
-    const m = lead.m;
+    const m = lead.m, eye = ctx.camera.position, you = state.player.pos;
     for (let k = 0; k < 11; k++) {
       const h = exitH + (k & 1 ? 1 : -1) * Math.ceil(k / 2) * 0.42;
       const s = Math.sin(h), c = Math.cos(h);
       if (!lineClear(m.x, m.z, m.x + s * 3.4, m.z + c * 3.4, 0.5, 5.5, k < 7)) continue;
+      // Not through the lens on the way, nor past the end of your nose.
+      if (k < 9 && Math.min(nearest(m, eye.x, eye.z, -s, -c, 9), nearest(m, you.x, you.z, -s, -c, 9)) < 3) continue;
       if (tail) {
         const f = side(h), x = m.x + c * f * ASIDE, z = m.z - s * f * ASIDE;
         if (!lineClear(x + s * FORE, z + c * FORE, x + s * 4, z + c * 4, 0.42, 5.5, false)) continue;
@@ -546,7 +593,7 @@ export function createFriends(ctx) {
 
   return {
     group, update,
-    reset() { hide(0); nextAt = rand(12, 19); wasPlaying = false; run.x = run.z = 0; waves = visits = 0; },
+    reset() { hide(0); nextAt = rand(12, 19); wasPlaying = false; run.x = run.z = drift = 0; waves = visits = 0; },
     /**
      * Have them come now. { who: 'both' | 'grownup' | 'kid', side: 1 | -1,
      * stand: {x, z}, from: {x, z} }, all optional. False if there was no way.
