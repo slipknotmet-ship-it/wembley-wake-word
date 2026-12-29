@@ -8,7 +8,7 @@
  * simulation in it, but the only ones drawn are the ones something is measured
  * in. All times below are GAME time.
  *
- * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/]
+ * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/] [--tall]
  */
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
@@ -26,8 +26,9 @@ const browser = await chromium.launch({
   ...(existsSync(PINNED) ? { executablePath: PINNED } : {}),
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--ignore-gpu-blocklist'],
 });
-// A phone held upright: the narrowest view there is, so the hardest to be seen in.
-const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+// A phone on its side, which is how it is played. --tall is the narrow window
+// somebody on a computer might have, which is the hardest to be seen in.
+const page = await browser.newPage({ viewport: process.argv.includes('--tall') ? { width: 390, height: 844 } : { width: 844, height: 390 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
@@ -103,26 +104,28 @@ await page.evaluate(() => {
 console.log('\n== they turn up ==');
 const coming = await page.evaluate(() => {
   const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T;
-  const first = [], gaps = [];
+  const first = [], gaps = [], missed = [];
   for (let r = 0; r < 4; r++) {
     T.fresh(r * 9 - 14, -r * 9);
-    let left = null;
+    let left = null, waved = 0;
     while (S.time < 140) {
       if (r % 2) T.onward();
       T.calm(); T.step();
       const i = F.info();
       if (i.active && i.visits === 1 && first.length === r) first.push(S.time);
-      if (!i.active && i.visits === 1 && left === null) left = S.time;
-      if (i.visits === 2) { gaps.push(S.time - left); break; }
+      if (!i.active && i.visits === 1 && left === null) { left = S.time; waved = i.waves; }
+      if (i.visits === 2) { (waved ? gaps : missed).push(S.time - left); break; }
       if (r % 2 && i.visits === 1 && !i.active) break;           // the runner is only here for the first
     }
   }
   T.halt();
-  return { first, gaps };
+  return { first, gaps, missed };
 });
 ok('they turn up in every run', coming.first.length === 4, `${coming.first.length} of 4`);
 ok('the first time is within about 12 to 25 seconds', coming.first.every((t) => t > 11.5 && t < 25.5), coming.first.map((t) => t.toFixed(1)).join(', ') + ' s');
-ok('and they are back within 25 to 60 seconds', coming.gaps.length > 0 && coming.gaps.every((t) => t > 24 && t < 61), coming.gaps.map((t) => t.toFixed(1)).join(', ') + ' s after leaving');
+// Sooner if something stood in the way and there never was a wave.
+ok('and they are back within 25 to 60 seconds', coming.gaps.length + coming.missed.length === 2 && coming.gaps.every((t) => t > 24 && t < 61) && coming.missed.every((t) => t > 2 && t < 40),
+  coming.gaps.map((t) => t.toFixed(1) + ' s after a wave').concat(coming.missed.map((t) => t.toFixed(1) + ' s after a visit without one')).join(', '));
 
 // ---------------------------------------------------------- walking and waving
 console.log('\n== the visit, in all four places, standing and running ==');
