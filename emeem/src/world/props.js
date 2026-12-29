@@ -1,3 +1,4 @@
+import { seeThrough } from '../engine/see.js';
 import * as THREE from 'three';
 import { SKY, SKY_PARS } from '../engine/atmosphere.js';
 import { FIELD } from './ground.js';
@@ -85,7 +86,11 @@ function patch(mat, o = {}) {
 const mipCoverage = (w, h, k) => /* glsl */`{
   vec2 tx = vMapUv * vec2( ${w}.0, ${h}.0 );
   vec2 dx = dFdx( tx ), dy = dFdy( tx );
-  diffuseColor.a *= 1.0 + ${k} * max( 0.0, 0.5 * log2( max( dot( dx, dx ), dot( dy, dy ) ) ) );
+  float da = max( dot( dx, dx ), dot( dy, dy ) ), db = min( dot( dx, dx ), dot( dy, dy ) );
+  diffuseColor.a *= 1.0 + ${k} * max( 0.0, 0.5 * log2( min( da, db * 16.0 ) + 1e-6 ) );
+  // A card seen edge-on is a line, and a line of leaves breaks up into dots
+  // hanging in the air. The other cards of the same plant are facing you.
+  diffuseColor.a *= 1.0 - smoothstep( 49.0, 225.0, da / max( db, 1e-6 ) );
 }`;
 
 /** Projects a tiling texture from three sides, for shapes that carry no uvs. */
@@ -261,7 +266,10 @@ function crownGeometry() {
         // Lit as a soft cone, not as eight flat boards.
         const n = new THREE.Vector3(sx * (0.35 + c * 0.75), 0.35 + v * 0.75, sz * (0.35 + c * 0.75)).normalize();
         N.push(n.x, n.y, n.z);
-        U.push((k + 0.004 + c * 0.992) / 8, 0.002 + v * 0.996);
+        // Stops well short of the slice's far edge. The next slice in the picture
+        // begins with its trunk, and once the photograph shrinks with distance
+        // that dark bleeds across as a column of dots hanging beside the tree.
+        U.push((k + 0.004 + c * 0.926) / 8, 0.002 + v * 0.996);
       }
     }
     for (let r = 0; r < ROWS; r++) {
@@ -316,22 +324,39 @@ function trunkGeometry(sides, broken) {
 }
 
 /** A sand ridge: long, low, steeper on one side, feathering to nothing at the rim. */
+function duneProfile(r, a) {
+  const x = 1 - r;
+  const h = x * x * (3 - 2 * x);
+  return Math.max(0, h * (1 + 0.10 * Math.sin(a * 3 + r * 4) * r));
+}
+
+/**
+ * Height of the dune mesh over a point of its own unit disc, for feet. The mesh
+ * leans a little to +z, so the ring a point lies on is found by stepping back.
+ */
+export function duneHeight(u, v) {
+  let r = Math.hypot(u, v);
+  if (r >= 1.1) return 0;
+  let w = v;
+  for (let i = 0; i < 3; i++) {
+    const k = 1 - Math.min(1, r);
+    w = v - 0.10 * k * k;
+    r = Math.hypot(u, w);
+  }
+  return r >= 1 ? 0 : duneProfile(r, Math.atan2(w, u));
+}
+
 function duneGeometry() {
   const R = 9;
   const S = 26;
   const P = [0, 1, 0];
   const I = [];
-  const height = (r, a) => {
-    const x = 1 - r;
-    const h = x * x * (3 - 2 * x);
-    return Math.max(0, h * (1 + 0.10 * Math.sin(a * 3 + r * 4) * r));
-  };
   for (let j = 1; j <= R; j++) {
     for (let i = 0; i < S; i++) {
       const a = (i / S) * Math.PI * 2;
       const r = j / R;
       const lean = 0.10 * (1 - r) * (1 - r);
-      P.push(Math.cos(a) * r, j === R ? -0.02 : height(r, a), Math.sin(a) * r + lean);
+      P.push(Math.cos(a) * r, j === R ? -0.02 : duneProfile(r, a), Math.sin(a) * r + lean);
     }
   }
   for (let i = 0; i < S; i++) I.push(0, 1 + ((i + 1) % S), 1 + i);
@@ -486,6 +511,9 @@ export function createProps(ctx, assets, groundMaterial) {
   }
   kind('dune', duneGeometry(), null, groundMaterial, { cap: 200, nearCap: 80 });
   kind('block', blockGeometry(), null, M.concrete, { cap: 120, lod: 1.6 });
+  // A building between the camera and the hand opens up around the hand.
+  seeThrough(M.fac0);
+  seeThrough(M.fac1);
   [['fac0', 2, 1, 0], ['fac1', 2, 2, 1], ['fac0', 1, 2, 2], ['fac1', 1, 1, 0], ['fac0', 2, 2, 3], ['fac1', 1, 2, 2]].forEach(([mat, bx, bz, sh], i) => {
     kind(`bld${i}`, buildingGeometry(bx, bz, sh), null, M[mat], { cap: 60, lod: 2.4 });
     kinds[`bld${i}`].bays = [bx, bz];

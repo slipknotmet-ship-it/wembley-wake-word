@@ -44,23 +44,40 @@ export function pickTier() {
   return { level: 2, pinned: false };
 }
 
-/** Feed it real frame times; it calls `down(level)` when the game cannot keep up. */
+/** Feed it real frame times; it calls `down(level)` with the level to draw at. */
 export function createGovernor(start, down) {
   let level = start.level;
   let n = 0;
   let slow = 0;
   let rest = 90;                 // frames to ignore after start-up or a change
+  let sum = 0;
+  let before = 0;                // average frame time that caused the last step down
+  let settled = false;
   return {
     get level() { return level; },
     sample(ms) {
-      if (start.pinned || level === 0 || ms > 250) return;
+      if (start.pinned || settled || ms > 250 || (level === 0 && !before)) return;
       if (rest > 0) { rest--; return; }
       n++;
+      sum += ms;
       if (ms > 24) slow++;       // under about 42 fps
       if (n < 120) return;
-      if (slow > 66) { level--; rest = 90; down(level); }
+      const mean = sum / n;
+      if (before && mean > before * 0.93) {
+        // Less to draw and no faster: something else sets the pace, such as an
+        // iPhone saving its battery at 30 frames a second. Give the picture back.
+        level++;
+        settled = true;
+        down(level);
+      } else if (slow > 66 && level > 0) {
+        before = mean;
+        level--;
+        rest = 90;
+        down(level);
+      } else before = 0;
       n = 0;
       slow = 0;
+      sum = 0;
     },
   };
 }

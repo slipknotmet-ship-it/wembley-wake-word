@@ -17,8 +17,13 @@
  * cannot collide with ui/touch.js, which shares #ui-root.
  */
 
+import { ensureStyle, endlessRow } from './levels.js';
+
 const STYLE_ID = 'emhud-style';
 const TAU = Math.PI * 2;
+
+/** The game-over card's title, for a level lost some way other than his. */
+const OVER_TITLE = { time: 'Out of time', missed: 'Missed it' };
 
 /** Sub-headline for each threat tier, indexed to CONFIG.levels. */
 const LEVEL_TAGLINES = [
@@ -31,8 +36,6 @@ const LEVEL_TAGLINES = [
   'IT IS ALMOST ON YOU',
   'RUN.',
 ];
-
-const FALLBACK_CANDY = [0xff4d5a, 0xffb43d, 0x3ddc84, 0x4da3ff, 0xc46bff, 0xfff06b];
 
 /**
  * Clamp to 0..1. Written so a NaN lands on 0 rather than propagating: this is
@@ -47,10 +50,6 @@ function smoothstep(a, b, v) {
   if (b === a) return v < a ? 0 : 1;
   const t = clamp01((v - a) / (b - a));
   return t * t * (3 - 2 * t);
-}
-
-function hexCss(n) {
-  return '#' + ((n >>> 0) & 0xffffff).toString(16).padStart(6, '0');
 }
 
 const CSS = `
@@ -215,7 +214,8 @@ const CSS = `
 
 /* -------------------------------------------------------- levelup banner - */
 .emhud-banner{
-  position:absolute; left:50%; top:34%; transform:translate(-50%,-50%);
+  /* Never higher than just under the power-ups, which are centred too. */
+  position:absolute; left:50%; top:max(34%, calc(var(--safe-t,0px) + 176px)); transform:translate(-50%,-50%);
   text-align:center; pointer-events:none; visibility:hidden; opacity:0;
   width:max-content; max-width:90vw;
 }
@@ -248,47 +248,32 @@ const CSS = `
 }
 .emhud-ov.emhud-off .emhud-card{ transform:translateY(14px) scale(.97); }
 .emhud-ov.emhud-off .emhud-btn{ animation-play-state:paused; }
+.emhud-ov{ --bone:#ece7de; --dim:rgba(236,231,222,.66); --amber:#e0ab62; }
+/* The words sit on the left and the world shows through on the right, so the
+   card is a caption on a shot of the place rather than a box in front of it. */
 .emhud-scrim{
   position:absolute; inset:0;
-  background:
-    radial-gradient(ellipse 70% 90% at 50% 42%, rgba(52,10,58,.62) 0%, rgba(8,3,14,.9) 68%, rgba(4,1,8,.97) 100%);
-  backdrop-filter:blur(2px); -webkit-backdrop-filter:blur(2px);
+  background:linear-gradient(90deg, rgba(6,7,9,.94) 0%, rgba(6,7,9,.86) 38%, rgba(6,7,9,.34) 100%);
 }
 .emhud-card{
-  position:relative; text-align:center; max-width:640px;
-  transform:translateY(0) scale(1);
-  transition:transform .3s cubic-bezier(.2,.9,.28,1.1);
+  position:relative; width:min(980px,100%); color:var(--bone);
+  transform:translateY(0) scale(1); transition:transform .3s ease;
 }
+.emhud-two{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.8fr); align-items:center; gap:0 48px;
+  grid-template-areas:"main side" "btns side"; }
+.emhud-two > .emhud-main-col{ grid-area:main; }
+.emhud-two > .emhud-missions{ grid-area:side; }
+.emhud-two > .emhud-btns{ grid-area:btns; }
 
-.emhud-title{
-  font-size:clamp(38px,15vh,92px); font-weight:900; line-height:.92;
-  letter-spacing:.02em; margin:0;
-  filter:drop-shadow(0 4px 0 rgba(0,0,0,.45)) drop-shadow(0 0 26px rgba(255,120,60,.35));
-}
-.emhud-title span{ display:inline-block; }
-.emhud-hook{
-  margin:clamp(8px,2vh,14px) 0 0;
-  font-size:clamp(12px,3.1vh,18px); font-weight:600; color:rgba(255,255,255,.9);
-  text-shadow:0 1px 4px rgba(0,0,0,.7);
-}
-.emhud-hint{
-  margin:clamp(5px,1.4vh,10px) 0 0;
-  font-size:clamp(9px,2.2vh,12px); font-weight:600;
-  letter-spacing:.1em; text-transform:uppercase; color:rgba(255,255,255,.5);
-}
-.emhud-startbest{
-  margin:clamp(5px,1.4vh,10px) 0 0;
-  font-size:clamp(9px,2.2vh,12px); font-weight:800;
-  letter-spacing:.18em; text-transform:uppercase; color:rgba(255,214,120,.85);
-}
-
-.emhud-dead{
-  font-size:clamp(30px,12vh,72px); font-weight:900; line-height:1; margin:0;
-  letter-spacing:.14em; color:#ff3b39;
-  text-shadow:0 0 30px rgba(255,30,30,.6), 0 3px 0 rgba(70,0,6,.8);
-}
-.emhud-tomb{ margin-top:clamp(4px,1.2vh,9px); font-size:clamp(9px,2.2vh,12px);
-  letter-spacing:.24em; text-transform:uppercase; color:rgba(255,180,180,.6); font-weight:700; }
+.emhud-title, .emhud-dead{ margin:0; font-weight:300; line-height:1; color:var(--bone); }
+/* The negative indent takes back the space the tracking puts after a letter, so
+   the word lines up with the text under it. */
+.emhud-title{ font-size:clamp(46px,17vh,84px); letter-spacing:.16em; text-transform:uppercase; margin-left:-.05em; }
+.emhud-dead{ font-size:clamp(40px,13vh,68px); letter-spacing:.01em; }
+.emhud-hook, .emhud-tomb{ text-wrap:balance; margin:clamp(8px,2vh,14px) 0 0; font-size:clamp(15px,3.6vh,18px); line-height:1.4; color:var(--dim); }
+.emhud-hint{ margin:clamp(10px,3vh,18px) 0 0; font-size:13px; line-height:1.4; color:var(--dim); }
+.emhud-startbest{ margin:8px 0 0; font-size:14px; font-weight:600; color:var(--bone); font-variant-numeric:tabular-nums; }
+.emhud-startbest i{ font-style:normal; font-weight:500; color:var(--dim); }
 /* --- the Protector's portrait, left edge ------------------------------- */
 .emhud-port{
   /* Top-RIGHT, under the best score. The left side belongs to the D-pad, and
@@ -333,8 +318,12 @@ const CSS = `
   filter:drop-shadow(0 1px 3px rgba(0,0,0,.6));
 }
 .emhud-portdist{
+  /* On the portrait's lower edge rather than under it: straight down is where
+     the needle points when he is behind you, which is most of the time. */
+  position:relative; margin-top:-28px; padding:3px 7px; border-radius:9px;
+  background:rgba(14,6,16,.62);
   font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
-  letter-spacing:.06em; color:#fff; opacity:.78;
+  letter-spacing:.06em; color:#fff;
   text-shadow:0 1px 3px rgba(0,0,0,.7); font-variant-numeric:tabular-nums;
 }
 @media (max-height:400px){
@@ -349,62 +338,62 @@ const CSS = `
   text-shadow:0 2px 6px rgba(0,0,0,.65); pointer-events:none;
   font-variant-numeric:tabular-nums;
 }
-.emhud-score{ position:relative; }
 
-.emhud-scores{
-  display:flex; align-items:flex-end; justify-content:center;
-  gap:clamp(18px,6vw,44px); margin-top:clamp(8px,2.4vh,18px);
-}
-.emhud-stat{ display:flex; flex-direction:column; align-items:center; gap:2px; }
-.emhud-stat-k{
-  font-size:clamp(8px,2vh,11px); font-weight:800; letter-spacing:.22em;
-  text-transform:uppercase; color:rgba(255,255,255,.45);
-}
-.emhud-stat-v{
-  font-size:clamp(26px,8.5vh,52px); font-weight:900; line-height:1;
-  font-variant-numeric:tabular-nums; text-shadow:0 2px 0 rgba(0,0,0,.5);
-}
-.emhud-stat-v.is-best{ color:rgba(255,255,255,.6); font-size:clamp(20px,6.4vh,38px); }
-.emhud-newbest{
-  display:inline-block; margin-top:clamp(6px,1.8vh,12px);
-  padding:4px 14px; border-radius:99px;
-  font-size:clamp(9px,2.2vh,12px); font-weight:900; letter-spacing:.2em;
-  color:#2a1400; background:linear-gradient(90deg,#ffe066,#ffa72e);
-  box-shadow:0 3px 12px rgba(255,170,40,.45);
-  animation:emhud-flourish 1.1s ease-in-out infinite;
-}
-.emhud-newbest[hidden]{ display:none; }
-@keyframes emhud-flourish{
-  0%,100%{ transform:scale(1) rotate(-1.4deg); }
-  50%{ transform:scale(1.07) rotate(1.4deg); }
-}
+.emhud-scores{ display:flex; align-items:flex-end; gap:clamp(20px,5vw,36px); margin-top:clamp(12px,3.4vh,22px); }
+.emhud-stat{ display:flex; flex-direction:column-reverse; gap:3px; }
+.emhud-stat-k{ font-size:13px; font-weight:500; color:var(--dim); }
+.emhud-stat-v{ font-size:clamp(28px,8.5vh,44px); font-weight:400; line-height:1; font-variant-numeric:tabular-nums; }
+.emhud-stat-v.is-best{ color:var(--dim); }
+.emhud-newbest{ margin-top:clamp(8px,2vh,12px); font-size:14px; font-weight:600; color:var(--amber); }
+.emhud-newbest[hidden], .emhud-missions[hidden]{ display:none; }
 
+.emhud-btns{ display:grid; grid-template-columns:1fr 1fr; gap:10px; width:min(380px,100%); margin-top:clamp(14px,4vh,26px); }
 .emhud-btn{
-  -webkit-appearance:none; appearance:none; border:0; cursor:pointer;
-  margin-top:clamp(10px,3vh,22px);
-  padding:clamp(10px,2.6vh,17px) clamp(30px,8vw,62px);
-  border-radius:99px; touch-action:manipulation; pointer-events:auto;
-  font-family:inherit; font-size:clamp(15px,4vh,24px); font-weight:900;
-  letter-spacing:.14em; text-transform:uppercase; color:#2a0d00;
-  background:linear-gradient(180deg,#fff0b8 0%,#ffc63d 42%,#ff8a2e 100%);
-  box-shadow:0 5px 0 #b3500f, 0 10px 26px rgba(255,140,40,.4),
-             inset 0 2px 0 rgba(255,255,255,.75);
-  transform:translateY(0);
-  transition:transform .07s ease, box-shadow .07s ease;
-  animation:emhud-breathe 2.4s ease-in-out infinite;
+  -webkit-appearance:none; appearance:none; cursor:pointer; touch-action:manipulation; pointer-events:auto;
+  display:flex; align-items:center; justify-content:center; gap:10px;
+  min-height:50px; padding:0 20px; border-radius:8px;
+  background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); color:var(--bone);
+  font-family:inherit; font-size:16px; font-weight:600;
+  transition:transform .1s ease, background-color .1s linear;
 }
-.emhud-btn:active{
-  transform:translateY(4px);
-  box-shadow:0 1px 0 #b3500f, 0 4px 12px rgba(255,140,40,.35),
-             inset 0 2px 0 rgba(255,255,255,.6);
-}
-@keyframes emhud-breathe{
-  0%,100%{ filter:brightness(1); }
-  50%{ filter:brightness(1.12); }
-}
+.emhud-btn:active{ transform:scale(.98); background:rgba(255,255,255,.16); }
+.emhud-btn:focus-visible{ outline:2px solid var(--amber); outline-offset:2px; }
+/* order:-1, because ENDLESS comes first in the document. See where it is built. */
+.emhud-btn.emhud-main{ grid-column:1 / -1; order:-1; min-height:58px; background:var(--bone); border-color:var(--bone); color:#15120d; font-size:19px; }
+.emhud-btn.emhud-main:active{ background:#fff; }
+.emhud-btn small{ font-size:14px; font-weight:500; opacity:.72; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.emhud-sr{ position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 
-@media (prefers-reduced-motion: reduce){
-  .emhud-btn, .emhud-newbest{ animation:none; }
+.emhud-missions{ padding:14px 18px; border-radius:12px; background:rgba(9,10,12,.62); border:1px solid rgba(255,255,255,.10); }
+.emhud-missions .emlv-row b{ color:var(--bone); }
+.emhud-missions h3{ margin:0 0 4px; font-size:15px; font-weight:600; }
+.emhud-missions p{ margin:8px 0 0; font-size:14px; color:var(--dim); }
+.emhud-missions p b{ font-weight:600; color:var(--bone); font-variant-numeric:tabular-nums; }
+.emhud-missions .emlv-row + .emlv-row{ border-top:1px solid rgba(255,255,255,.10); }
+
+/* A small phone on its side has no room for a gutter and a column of three-line
+   missions: the words matter more than the air. */
+@media (max-width:719px) and (orientation:landscape){
+  .emhud-two{ grid-template-columns:minmax(0,1fr) minmax(0,1.05fr); gap:0 22px; }
+  .emhud-missions{ padding:10px 14px; }
+  .emhud-missions .emlv-row{ font-size:14px; gap:9px; }
+}
+@media (max-width:719px) and (orientation:portrait){
+  .emhud-ov{ align-items:flex-end; }
+  .emhud-dead{ font-size:min(13vh,15.5vw,68px); }
+  .emhud-scrim{ background:linear-gradient(0deg, rgba(6,7,9,.95) 0%, rgba(6,7,9,.88) 46%, rgba(6,7,9,.30) 100%); }
+  .emhud-two{ grid-template-columns:minmax(0,1fr); grid-template-areas:"main" "side" "btns"; gap:18px; }
+  .emhud-two > .emhud-btns{ margin-top:0; }
+  .emhud-btns{ width:100%; }
+  .emhud-title{ font-size:min(17vw,84px); }
+  .emhud-card{ padding-bottom:22px; }
+}
+@media (max-width:719px) and (max-height:620px) and (orientation:portrait){
+  .emhud-two{ gap:12px; }
+  .emhud-missions{ padding:9px 14px; }
+  .emhud-missions .emlv-row{ padding:7px 0; font-size:14px; }
+  .emhud-scores{ margin-top:10px; }
+  .emhud-card{ padding-bottom:8px; }
 }
 `;
 
@@ -434,7 +423,6 @@ export function createHUD(uiRootEl, ctx) {
   })();
   const bus = (ctx && ctx.bus) || null;
   const stateRef = (ctx && ctx.state) || null;
-  const candy = (CONFIG.palette && CONFIG.palette.emeems) || FALLBACK_CANDY;
 
   /** Wall clock, with a fallback for harnesses that have no performance. */
   const now = () => (typeof performance !== 'undefined' && performance.now
@@ -537,38 +525,62 @@ export function createHUD(uiRootEl, ctx) {
   const startOv = el('div', 'emhud-ov emhud-off', root);
   el('div', 'emhud-scrim', startOv);
   const startCard = el('div', 'emhud-card', startOv);
-  const title = el('h1', 'emhud-title', startCard);
-  // Each letter takes a different candy-button colour.
-  const word = 'EMEEM';
-  for (let i = 0; i < word.length; i++) {
-    const s = el('span', null, title, word[i]);
-    s.style.color = hexCss(candy[i % candy.length]);
-  }
+  el('h1', 'emhud-title', startCard, 'Emeem');
   el('p', 'emhud-hook', startCard, 'Catch the emeems. Do not let him catch you.');
-  el('p', 'emhud-hint', startCard, 'Pad to run · tap JUMP to hop · run into an emeem to pinch it');
-  const startBest = el('p', 'emhud-startbest', startCard, '');
-  const playBtn = el('button', 'emhud-btn', startCard, 'Play');
+  let desktop = false;
+  try { desktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches; } catch { /* old browser */ }
+  /** With a keyboard, Enter and Space should press the button you are looking at. */
+  const offer = (btn) => { if (desktop) btn.focus({ preventScroll: true }); };
+  const startBtns = el('div', 'emhud-btns', startCard);
+  /**
+   * ENDLESS IS FIRST IN THE DOCUMENT AND LAST ON THE SCREEN.
+   *
+   * Every browser suite in tools/ starts a run by clicking the first button
+   * whose text matches /play/i and then assumes the endless game it has always
+   * had: spawn at the origin, tier 0, no objective that could end it. So the
+   * button that means that stays the first match, and CSS puts the campaign
+   * above it. The hidden word also makes it "Play Endless" to a screen reader.
+   */
+  const endlessBtn = el('button', 'emhud-btn', startBtns);
+  el('span', 'emhud-sr', endlessBtn, 'Play ');
+  endlessBtn.appendChild(document.createTextNode('Endless'));
+  endlessBtn.type = 'button';
+  const playBtn = el('button', 'emhud-btn emhud-main', startBtns, 'Play');
+  const playNext = el('small', null, playBtn, '');
   playBtn.type = 'button';
-  playBtn.setAttribute('aria-label', 'Play Emeem');
+  const levelsBtn = el('button', 'emhud-btn', startBtns, 'Levels');
+  levelsBtn.type = 'button';
+  levelsBtn.style.order = '-1';
+  el('p', 'emhud-hint', startCard, desktop
+    ? 'Arrow keys or WASD to run, Space to hop. Run into an emeem to pinch it.'
+    : 'Pad to run, JUMP to hop. Run into an emeem to pinch it.');
+  const startBest = el('p', 'emhud-startbest', startCard, '');
 
   // ---------------------------------------------------- game-over overlay -
   const overOv = el('div', 'emhud-ov emhud-off', root);
   el('div', 'emhud-scrim', overOv);
-  const overCard = el('div', 'emhud-card', overOv);
-  el('h1', 'emhud-dead', overCard, 'Caught');
-  el('div', 'emhud-tomb', overCard, 'The Protector got you');
-  const scores = el('div', 'emhud-scores', overCard);
+  const overCard = el('div', 'emhud-card emhud-two', overOv);
+  const overMain = el('div', 'emhud-main-col', overCard);
+  const overTitle = el('h1', 'emhud-dead', overMain, 'Caught');
+  const overSub = el('div', 'emhud-tomb', overMain, 'The Protector got you');
+  const scores = el('div', 'emhud-scores', overMain);
   const statRun = el('div', 'emhud-stat', scores);
-  el('div', 'emhud-stat-k', statRun, 'Emeems');
+  const runKey = el('div', 'emhud-stat-k', statRun, 'Emeems');
   const runVal = el('div', 'emhud-stat-v', statRun, '0');
   const statBest = el('div', 'emhud-stat', scores);
-  el('div', 'emhud-stat-k', statBest, 'Best');
+  const bestKey = el('div', 'emhud-stat-k', statBest, 'Best');
   const bestVal = el('div', 'emhud-stat-v is-best', statBest, '0');
-  const newBest = el('div', 'emhud-newbest', overCard, 'New best!');
+  const newBest = el('div', 'emhud-newbest', overMain, 'New best');
   newBest.hidden = true;
-  const againBtn = el('button', 'emhud-btn', overCard, 'Run again');
+  // Endless: the three missions and what they have paid. A level: its tip again.
+  const missions = el('div', 'emhud-missions', overCard);
+  const overBtns = el('div', 'emhud-btns', overCard);
+  const againBtn = el('button', 'emhud-btn emhud-main', overBtns, 'Run again');
   againBtn.type = 'button';
-  againBtn.setAttribute('aria-label', 'Run again');
+  const overMenuBtn = el('button', 'emhud-btn', overBtns, 'Menu');
+  overMenuBtn.type = 'button';
+  const overMapBtn = el('button', 'emhud-btn', overBtns, 'Levels');
+  overMapBtn.type = 'button';
 
   // ------------------------------------------------------------- buttons --
   // `click` keeps the emit inside the user-gesture call stack, which is what
@@ -584,7 +596,12 @@ export function createHUD(uiRootEl, ctx) {
       fn();
     };
   };
-  playBtn.addEventListener('click', fireOnce(() => { hideOverlays(); if (bus) bus.emit('start'); }));
+  const go = (to) => fireOnce(() => { hideOverlays(); if (bus) bus.emit('nav', { to }); });
+  endlessBtn.addEventListener('click', fireOnce(() => { hideOverlays(); if (bus) bus.emit('start'); }));
+  playBtn.addEventListener('click', go('continue'));
+  levelsBtn.addEventListener('click', go('levels'));
+  overMenuBtn.addEventListener('click', go('menu'));
+  overMapBtn.addEventListener('click', go('levels'));
   againBtn.addEventListener('click', fireOnce(() => { hideOverlays(); if (bus) bus.emit('restart'); }));
 
   // -------------------------------------------------------- write caches --
@@ -691,26 +708,76 @@ export function createHUD(uiRootEl, ctx) {
   function showStart() {
     overOv.classList.add('emhud-off');
     const best = stateRef ? (stateRef.best | 0) : 0;
-    startBest.textContent = best > 0 ? 'Best ' + best : '';
+    const c = ctx && ctx.campaign;
+    const nx = c && c.nextLevel();
+    playNext.textContent = nx ? `Level ${nx.n}, ${nx.name}` : '';
+    const bits = [];
+    const stars = c ? c.stars() : 0;
+    if (stars > 0) bits.push(['Stars', stars]);
+    if (best > 0) bits.push(['Endless best', best]);
+    if (c && c.save.data.bank > 0) bits.push(['Bank', c.save.data.bank]);
+    startBest.textContent = '';
+    bits.forEach(([k, v], i) => {
+      el('i', null, startBest, `${i ? '\u2003' : ''}${k} `);
+      startBest.appendChild(document.createTextNode(String(v)));
+    });
     startOv.classList.remove('emhud-off');
+    offer(playBtn);
+  }
+
+  /** What the game-over card says beyond the score: which level, or how the
+   *  endless missions are going. */
+  function dressGameOver(s, b) {
+    const c = ctx && ctx.campaign;
+    const lvl = c && c.level;
+    overTitle.textContent = (lvl && OVER_TITLE[c.reason]) || 'Caught';
+    overSub.textContent = lvl ? `Level ${lvl.n}, ${lvl.name}` : 'The Protector got you';
+    againBtn.textContent = lvl ? 'Try again' : 'Run again';
+    runKey.textContent = 'Emeems';
+    bestKey.textContent = 'Best';
+    runVal.textContent = String(s);
+    bestVal.textContent = String(b);
+    missions.textContent = '';
+    missions.hidden = !c;
+    if (!c) return;
+    ensureStyle();
+    if (lvl) {
+      // The first number is how far into the objective you got, because that is
+      // the one that says whether to try again.
+      const o = c.objectives[0];
+      const whole = o.target === 1;
+      statRun.style.display = whole ? 'none' : '';
+      runKey.textContent = o.text;
+      runVal.textContent = `${Math.floor(o.value)} / ${o.target}`;
+      bestKey.textContent = whole ? o.text : 'Emeems taken';
+      bestVal.textContent = whole ? 'Not yet' : String(stateRef.stats.emeems | 0);
+      el('h3', null, missions, 'Tip');
+      el('p', null, missions, lvl.tip);
+    } else {
+      statRun.style.display = '';
+      el('h3', null, missions, 'Endless missions');
+      for (const o of c.objectives) missions.appendChild(endlessRow(o));
+      const p = el('p', null, missions, 'Emeem bank ');
+      el('b', null, p, String(c.save.data.bank));
+    }
   }
 
   /**
    * @param {number} score
    * @param {number} best
+   * @param {boolean} [record] whether this run beat the old best
    * @param {number} [delaySec] seconds to hold the card back. The death camera
    *   needs the screen to itself, and a scrim over that shot is the same as not
    *   having taken it. Checked from update() rather than on a setTimeout, so it
    *   cannot fire into the middle of the next run.
    */
-  function showGameOver(score, best, delaySec) {
+  function showGameOver(score, best, delaySec, record) {
     const s = Number.isFinite(score) ? score | 0 : 0;
     const b = Number.isFinite(best) ? best | 0 : 0;
-    runVal.textContent = String(s);
-    bestVal.textContent = String(b);
-    // main.js folds the run into `best` before calling us, so a record run
-    // arrives as score === best. Only celebrate a run that actually scored.
-    newBest.hidden = !(s > 0 && s >= b);
+    dressGameOver(s, b);
+    // `best` already has this run in it, so main.js says whether it was beaten
+    // or only equalled.
+    newBest.hidden = !(s > 0 && record);
     // Dying inside 2.2s of a tier-up is common (the tier-up is what speeds him
     // up); without this the banner ghosts through the card's scrim.
     bannerT = 0;
@@ -721,6 +788,7 @@ export function createHUD(uiRootEl, ctx) {
     } else {
       overAt = 0;
       overOv.classList.remove('emhud-off');
+      offer(againBtn);
     }
   }
 
@@ -766,7 +834,7 @@ export function createHUD(uiRootEl, ctx) {
     // live run.
     if (overAt > 0 && now() >= overAt) {
       overAt = 0;
-      if (!s || s.phase !== 'playing') overOv.classList.remove('emhud-off');
+      if (!s || s.phase !== 'playing') { overOv.classList.remove('emhud-off'); offer(againBtn); }
     }
     if (!s) return;
     const step = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0;

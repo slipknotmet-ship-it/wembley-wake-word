@@ -3,8 +3,8 @@ import { rng, FACE_UV, MOUTH_Y, EYE_X, EYE_Y, EYE_R } from './monsterHead.js';
 /**
  * entities/monsterSkin.js  -  what the Protector is made of.
  *
- * Three small textures, all painted into typed arrays once at load (no canvas,
- * so it is the same creature in every browser), and six materials.
+ * Five small textures, all painted into typed arrays once at load (no canvas,
+ * so it is the same creature in every browser), and seven materials.
  *
  * WHY THE DETAIL IS PROJECTED, NOT UNWRAPPED. The body is polygonised from a
  * field and has no UVs worth the name. Pores, blotches, veins and body hair are
@@ -134,23 +134,24 @@ function paintPores(S) {
 function paintMacro(S) {
   const out = new Uint8Array(S * S * 4);
   const blot = noiseTile(S, [[4, 1], [9, 0.8], [19, 0.55], [41, 0.35]], 21);
-  const wx = noiseTile(S, [[5, 1], [13, 0.5]], 22);
-  const wy = noiseTile(S, [[5, 1], [13, 0.5]], 23);
+  const h = S >> 1;              // the slow layers need no more than half the pixels
+  const wx = noiseTile(h, [[5, 1], [13, 0.5]], 22);
+  const wy = noiseTile(h, [[5, 1], [13, 0.5]], 23);
   const ridge = noiseTile(S, [[6, 1], [12, 0.35]], 24);
-  const gate = noiseTile(S, [[5, 1], [9, 0.5]], 25);
+  const gate = noiseTile(h, [[5, 1], [9, 0.5]], 25);
   const spots = new Float32Array(S * S), hair = new Float32Array(S * S);
   const R = rng(404);
   for (let i = 0; i < 150; i++) dab(spots, S, S, R() * S, R() * S, 0.5 + R() * R() * 2.2, 0.35 + 0.5 * R(), true);
   // Hair lies down the limb, which is -v in both upright projections.
-  for (let i = 0; i < 620; i++) {
-    stroke(hair, S, S, R() * S, R() * S, -Math.PI / 2 + (R() - 0.5) * 1.3, 14 + 26 * R(), 0.50, 0.15, 0.45 + 0.5 * R(), (R() - 0.5) * 0.09, true);
+  for (let i = 0; i < 1300; i++) {
+    stroke(hair, S, S, R() * S, R() * S, -Math.PI / 2 + (R() - 0.5) * 1.3, 14 + 26 * R(), 0.62, 0.20, 0.45 + 0.5 * R(), (R() - 0.5) * 0.09, true);
   }
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const o = y * S + x;
+    const o = y * S + x, q = (y >> 1) * h + (x >> 1);
     // Veins: the zero line of a warped noise. It wanders, forks and fades.
-    const ux = (x + Math.round((wx[o] - 0.5) * S * 0.16) + S) % S, uy = (y + Math.round((wy[o] - 0.5) * S * 0.16) + S) % S;
+    const ux = (x + Math.round((wx[q] - 0.5) * S * 0.16) + S) % S, uy = (y + Math.round((wy[q] - 0.5) * S * 0.16) + S) % S;
     const v = Math.abs(ridge[uy * S + ux] - 0.5);
-    const vein = (1 - ss(0.0, 0.055, v)) * ss(0.42, 0.60, gate[o]);
+    const vein = (1 - ss(0.0, 0.055, v)) * ss(0.42, 0.60, gate[q]);
     out[o * 4] = clamp01((blot[o] - 0.5) * 2.1 + 0.5) * 255;
     out[o * 4 + 1] = vein * 255;
     out[o * 4 + 2] = spots[o] * 255;
@@ -467,12 +468,14 @@ uniform float uWet; uniform float uFlush; uniform float uVein;
 const SKIN_BODY = /* glsl */`
 {
   vec3 P = vA.xyz, Nb = normalize( vB.xyz );
-  float strand = vC0.w, moist = vC1.w, face = vMask.z, oil = vMask.y;
+  float moist = vC1.w, face = vMask.z, oil = vMask.y;
   vec3 gp, gm;
   vec4 pores = project3( tPores, P, Nb, 3.25, gp );
   vec4 macro = project3( tMacro, P, Nb, 0.667, gm );
   vec4 fm = texture2D( tFace, vec2( vA.w, vB.w ) );
-  float flesh = 1.0 - strand;
+  // The face map is thrown on from the front, so where the skin turns away -
+  // over the top of the chest, round the flanks - it would smear into dashes.
+  float flat_ = smoothstep( 0.20, 0.55, - Nb.z ) * face;
 
   vec3 col = diffuseColor.rgb * vColor.rgb;
   // Uneven circulation: sallow here, mottled red-violet there.
@@ -485,32 +488,30 @@ const SKIN_BODY = /* glsl */`
   // Body hair is the same tile laid three times finer, and only where there is any.
   if ( vMask.w > 0.12 ) { vec3 gh; col = mix( col, vec3( 0.060, 0.044, 0.034 ), project3( tMacro, P + 0.31, Nb, 2.3, gh ).a * vMask.w ); }
   col *= 1.0 - 0.30 * pores.b;
-  float tint = ( fm.a - 0.502 ) * 2.0 * face;
+  float tint = ( fm.a - 0.502 ) * 2.0 * flat_;
   col *= tint > 0.0 ? mix( vec3( 1.0 ), vec3( 1.02, 0.42, 0.38 ), tint ) : mix( vec3( 1.0 ), vec3( 0.62, 0.62, 0.78 ), - tint );
-  col = mix( col, vec3( 0.045, 0.036, 0.032 ), fm.b * face * 0.82 );
+  col = mix( col, vec3( 0.045, 0.036, 0.032 ), fm.b * flat_ * 0.82 );
   // Rage goes to the face first, and unevenly.
   float hot = uFlush * ( 0.22 + 0.78 * face ) * ( 0.80 + 0.75 * blot );
   col *= mix( vec3( 1.0 ), vec3( 0.98, 0.60, 0.57 ), clamp( hot, 0.0, 1.0 ) );
-  col = mix( col, vec3( 0.040, 0.031, 0.026 ) * vColor.r, strand );
 
   // Sweat gathers on the forehead, the nose and the shoulders and runs in
   // tracks; water simply covers everything.
   float track = smoothstep( 0.62 - 0.50 * uSweat, 0.98 - 0.42 * uSweat, macro.r * 0.45 + pores.a * 0.35 + oil * 0.42 ) * uSweat;
   float film = max( max( track, moist ), uWet );
-  col *= mix( 1.0, 0.74, uWet * flesh ) * ( 1.0 - 0.10 * track );
+  col *= mix( 1.0, 0.74, uWet ) * ( 1.0 - 0.10 * track );
   diffuseColor.rgb = col;
 
   gRough = 0.635 - 0.15 * oil + 0.12 * ( pores.a - 0.5 ) + 0.12 * pores.b;
   gRough = mix( gRough, 0.30, track );
   gRough = mix( gRough, 0.20, uWet * 0.9 );
   gRough = mix( gRough, 0.24, moist );
-  gRough = mix( gRough, 0.42, strand );
-  gGloss = flesh * ( 0.06 * oil + 0.55 * track + 0.7 * uWet + 0.5 * moist );
+  gGloss = 0.06 * oil + 0.55 * track + 0.7 * uWet + 0.5 * moist;
   gAO = vMask.x;
 
-  float grain = flesh * ( 1.0 - 0.70 * moist ) * ( 1.0 - 0.45 * uWet );
+  float grain = ( 1.0 - 0.70 * moist ) * ( 1.0 - 0.45 * uWet );
   gGrad = gp * 0.80 * grain * ( 0.85 + 0.5 * oil );
-  gGrad += vec3( fm.xy - 0.502, 0.0 ) * 1.15 * face * grain;
+  gGrad += vec3( fm.xy - 0.502, 0.0 ) * 1.15 * flat_ * grain;
 }
 `;
 
@@ -524,7 +525,9 @@ const WAIST = /* glsl */`
   // here from the same plane the cloth was cut with.
   float wy = P.y - 1.475 - 0.16 * P.z;
   float px = max( fwidth( wy ), 0.0008 );
-  if ( wy > 0.006 * sin( atan( P.z, P.x ) * 46.0 ) * 0.35 ) discard;
+  // Handed over as coverage, so that the edge is as smooth as any other.
+  diffuseColor.a = saturate( 0.5 - wy / px );
+  if ( diffuseColor.a <= 0.0 ) discard;
   float band = smoothstep( - 0.071 - px, - 0.071 + px, wy );
   float lip = 1.0 - smoothstep( 0.0, 0.0045 + px, abs( wy + 0.071 ) );
   float hem = 1.0 - smoothstep( 0.0, 0.0028 + px, abs( P.y - 0.915 + 0.02 * ( abs( P.x ) - 0.285 ) ) );
@@ -545,6 +548,32 @@ const WAIST = /* glsl */`
   gGrad = gp * mix( 0.85, 0.25, band );
   gGrad.y += band * 0.50 * sin( wy * 560.0 ) * ( 1.0 - smoothstep( 0.002, 0.008, px ) );
   gGrad.y -= lip * 0.7;
+}
+`;
+
+/** A tuft: `vHair` is across it, along it, which one it is, and how many hairs.
+ *  Close to, every hair is drawn; once they are thinner than a pixel the tuft
+ *  turns into the average of itself, so at a distance it is a soft dark mass
+ *  and not a scatter of dots. */
+const HAIR_BODY = /* glsl */`
+{
+  float seed = floor( vHair.z + 0.5 ), n = floor( vHair.w + 0.5 ), v = vHair.y;
+  float x = ( vHair.x * 0.5 + 0.5 ) * n;
+  float id = min( floor( x ), n - 1.0 ), px = max( fwidth( vHair.x ) * 0.5 * n, 1e-4 );
+  vec3 h = fract( sin( vec3( 12.9898, 78.233, 39.425 ) * ( id + 1.0 ) + seed * vec3( 4.1414, 2.6563, 7.1713 ) ) * 4375.85 );
+  // Longest in the middle, so a tuft comes to a point.
+  float side = ( id + 0.5 ) / n * 2.0 - 1.0;
+  float t = v / ( ( 0.60 + 0.40 * h.x ) * ( 1.0 - 0.38 * side * side ) );
+  float w = 0.24 * ( 1.0 - 0.80 * t * t ) * smoothstep( - 0.02, 0.10, v );
+  float off = ( h.y - 0.5 ) * 0.42 + ( h.z - 0.5 ) * 0.34 * t * t;
+  float fine = clamp( ( w - abs( x - id - 0.5 - off ) ) / px + 0.5, 0.0, 1.0 );
+  float mean = 0.78 * smoothstep( - 0.05, 0.15, v ) * ( 1.0 - smoothstep( 0.45, 1.0, v ) ) * ( 1.0 - vHair.x * vHair.x * vHair.x * vHair.x );
+  float a = mix( fine * ( 1.0 - smoothstep( 0.86, 1.0, t ) ), mean, smoothstep( 0.35, 1.1, px ) );
+  if ( a < 0.01 ) discard;
+  // One in ten has gone grey, and none of them is quite the same brown.
+  vec3 col = mix( vec3( 0.024, 0.017, 0.013 ) * ( 0.7 + 0.9 * h.z ), vec3( 0.20, 0.185, 0.165 ), step( 0.90, fract( h.x * 7.3 + h.y ) ) );
+  col = mix( col, vec3( 0.028, 0.022, 0.018 ), smoothstep( 0.35, 1.1, px ) );
+  diffuseColor = vec4( col * mix( 0.55, 1.0, v ) * ( 1.0 - 0.45 * uWet ), a );
 }
 `;
 
@@ -643,7 +672,7 @@ export function buildMaterials(T, PAL, aniso) {
   // The palette colour was chosen for a surface that lit itself. As cloth it
   // would be blacker than coal, so it is let out to the darkest a dye gets.
   const cloth = new T.Color(PAL.monster !== undefined ? PAL.monster : 0x2b1220).multiplyScalar(1.6).lerp(new T.Color(0x1d1712), 0.35);
-  const shorts = patch(new T.MeshStandardMaterial({ color: cloth.clone(), vertexColors: true, roughness: 0.95, metalness: 0 }),
+  const shorts = patch(new T.MeshStandardMaterial({ color: cloth.clone(), vertexColors: true, roughness: 0.95, metalness: 0, alphaToCoverage: true }),
     'cloth', { tWeave: { value: tWeave }, tMacro: { value: tMacro }, uBand: { value: cloth.clone().multiplyScalar(1.7) } },
     'uniform sampler2D tWeave; uniform sampler2D tMacro; uniform vec3 uBand; uniform float uWet; uniform float uSweat;\n', WAIST, '', 'vec3( 1.0 )');
 
@@ -661,6 +690,22 @@ export function buildMaterials(T, PAL, aniso) {
     color: 0xffffff, roughness: 0.35, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.045,
   }), 'eye', { tEye: { value: tEye } }, 'varying vec4 vEye; uniform sampler2D tEye; uniform float uPupil; uniform float uBlood; uniform float uGaze; uniform vec2 uLids; uniform float uShine;\n',
   EYE_FRAG, '', 'vec3( 0.85, 1.05, 1.1 )');
+
+  // Blended, not cut out: it has to be soft on a phone with no antialiasing, and
+  // it is all one colour, so it does not matter which hair is drawn first.
+  const hair = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0, transparent: true, depthWrite: false });
+  hair.onBeforeCompile = (sh) => {
+    sh.uniforms.uWet = U.uWet;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aHair; varying vec4 vHair;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHair = aHair;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vHair; uniform float uWet;')
+      .replace('#include <color_fragment>', HAIR_BODY)
+      // A tuft is mostly gaps. Give it the shine of a solid sheet and the shine is
+      // all there is: black hair goes grey under an open sky.
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        material.specularColor *= 0.3; material.specularColorBlended *= 0.3; material.specularF90 *= 0.3;`);
+  };
+  hair.customProgramCacheKey = () => 'protector-hair';
 
   const frame = new T.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.30, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.12 });
   frame.onBeforeCompile = (sh) => {
@@ -693,7 +738,7 @@ export function buildMaterials(T, PAL, aniso) {
   };
   lens.customProgramCacheKey = () => 'protector-lens';
 
-  const materials = { skin, shorts, mouth, eye, frame, lens };
+  const materials = { skin, shorts, mouth, eye, hair, frame, lens };
   return {
     ...materials, uniforms: U,
     dispose() { for (const t of textures) t.dispose(); for (const k in materials) materials[k].dispose(); },

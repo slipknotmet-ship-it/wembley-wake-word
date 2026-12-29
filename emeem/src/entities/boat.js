@@ -339,7 +339,7 @@ export function createBoats(ctx) {
     paddle.receiveShadow = false;
     mesh.add(paddle);
     group.add(mesh);
-    boats.push({ mesh, paddle, x: 0, z: 0, yaw: 0, taken: false, lake: -1 });
+    boats.push({ mesh, paddle, x: 0, z: 0, yaw: 0, taken: false, lake: -1, hull: 1, hold: false, rest: 0 });
   }
 
   /**
@@ -390,6 +390,7 @@ export function createBoats(ctx) {
   let lakeShown = -1;
   /** Index into `boats` of the one being ridden, or -1. */
   let riding = -1;
+  let aboardT = 0;
   let heading = 0;            // 0 is up-screen, the way you arrive
   let speed = 0;
 
@@ -398,7 +399,7 @@ export function createBoats(ctx) {
     for (let i = 0; i < boats.length; i++) {
       const b = boats[i];
       boatSpot(n, i, _spot);
-      b.x = _spot.x; b.z = _spot.z; b.yaw = 0; b.taken = false; b.lake = n;
+      b.x = _spot.x; b.z = _spot.z; b.yaw = 0; b.taken = false; b.lake = n; b.hull = 1; b.hold = false; b.rest = 0;
       b.mesh.visible = true;
       stowPaddle(b);
     }
@@ -416,15 +417,29 @@ export function createBoats(ctx) {
     heading = boats[i].yaw;
     speed = 0;
     state.player.boat = 1;
-    state.player.hull = 1;
+    state.player.hull = boats[i].hull;
+    aboardT = 0;
     ctx.bus.emit('board', {});
   }
 
-  /** Leaves the boat where it is; it is spent either way. */
+  /**
+   * Leaves the boat where it is. A sunk one is gone; any other keeps the hull it
+   * has left, and takes you again once you have stepped away from it - so it
+   * cannot snatch you straight back out of the water.
+   */
   function leave(swamped) {
     if (riding < 0) return;
     const b = boats[riding];
-    b.taken = true;
+    b.taken = !!swamped;
+    b.hull = state.player.hull;
+    b.hold = true;
+    // Aground: it slides back until it floats, and swings round to face the
+    // water, so that getting in again is not running aground again.
+    for (let k = 0; k < 8 && waterAt(b.x, b.z) <= 0.02; k++) {
+      b.x += Math.sin(heading) * 0.4;
+      b.z += Math.cos(heading) * 0.4;
+    }
+    b.rest = b.z > lakeCentreZ(b.lake) ? 0 : Math.PI;
     if (swamped) b.mesh.visible = false;
     riding = -1;
     speed = 0;
@@ -454,13 +469,18 @@ export function createBoats(ctx) {
         if (b.taken) continue;
         const dx = p.x - b.x;
         const dz = p.z - b.z;
-        if (dx * dx + dz * dz < r2) { board(i); break; }
+        const d2 = dx * dx + dz * dz;
+        if (b.hold) { if (d2 > r2 * 2.2) b.hold = false; continue; }
+        if (d2 < r2) { board(i); break; }
       }
     }
 
     if (riding >= 0) {
       const b = boats[riding];
       // JUMP is the only control that is not steering: it puts you overboard.
+      // Not in the first half second, though: people arrive tapping it.
+      aboardT += dt;
+      if (s.input.jumpPressed && aboardT < 0.5) s.input.jumpPressed = false;
       if (s.input.jumpPressed) {
         s.input.jumpPressed = false;
         p.x = b.x - Math.sin(heading) * B.hopOut;
@@ -514,7 +534,14 @@ export function createBoats(ctx) {
     }
 
     for (let i = 0; i < boats.length; i++) {
-      if (i !== riding) stowPaddle(boats[i]);
+      if (i !== riding) {
+        const b = boats[i];
+        stowPaddle(b);
+        let d = b.rest - b.yaw;
+        while (d > Math.PI) d -= TAU;
+        while (d < -Math.PI) d += TAU;
+        b.yaw += d * Math.min(1, dt * 1.6);
+      }
       place(boats[i]);
     }
   }
@@ -525,7 +552,7 @@ export function createBoats(ctx) {
     speed = 0;
     state.player.boat = 0;
     state.player.hull = 0;
-    for (const b of boats) { b.taken = false; b.mesh.visible = false; }
+    for (const b of boats) { b.taken = false; b.hull = 1; b.hold = false; b.mesh.visible = false; }
   }
 
   return {
@@ -543,6 +570,6 @@ export function createBoats(ctx) {
     placeRider: (x, z) => { if (riding >= 0) { boats[riding].x = x; boats[riding].z = z; } },
     /** Diagnostics for the suites. */
     debug: () => ({ riding, lake: lakeShown, hull: state.player.hull || 0, speed,
-                    boats: boats.map((b) => ({ x: +b.x.toFixed(2), z: +b.z.toFixed(2), taken: b.taken })) }),
+                    boats: boats.map((b) => ({ x: +b.x.toFixed(2), z: +b.z.toFixed(2), taken: b.taken, hull: +b.hull.toFixed(2) })) }),
   };
 }

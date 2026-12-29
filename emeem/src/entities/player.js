@@ -166,7 +166,7 @@ export function createPlayer(ctx) {
   if (ctx.scene) ctx.scene.add(group);
 
   // Reused every frame - hand.update() must not keep a reference to it.
-  const handOpts = { speed: 0, grounded: false, dread: 0, time: 0 };
+  const handOpts = { speed: 0, grounded: false, dread: 0, time: 0, boat: 0 };
 
   // ---------------------------------------------------------------- timers
   let coyote = 0;        // >0 = a jump is still legal after walking off an edge
@@ -413,7 +413,14 @@ export function createPlayer(ctx) {
       const wet = (world && world.waterAt) ? world.waterAt(wx, wz) : 0;
       const wetMul = wet > 0 ? 1 - wet * (1 - WATER_SPEED_MUL) : 1;
       state.player.wet = wet;
-      const reachSpeed = P.walkSpeed * wetMul * (1 - P.reachSlowdown * state.player.reach);
+      // [pickups/hazards] The ground slows are a MINIMUM, never a product: mud
+      // at the edge of a lake is as slow as the worse of the two, not 60% of
+      // it. Sprint boots then lift whatever is left, so they still help you out
+      // of a thorn patch.
+      const groundMul = Math.min(wetMul, state.hazards.playerMul);
+      const boostMul = state.power.boostT > 0 ? CONFIG.pickups.boots.speedMul : 1;
+      const reachSpeed = P.walkSpeed * groundMul * boostMul
+        * (1 - P.reachSlowdown * state.player.reach);
       const ddx = dx * reachSpeed - wvx;
       const ddz = dz * reachSpeed - wvz;
       const need = Math.hypot(ddx, ddz);
@@ -455,7 +462,9 @@ export function createPlayer(ctx) {
 
     let jumped = false;
     if (jumpBuf > 0 && coyote > 0) {
-      wvy = P.jumpVelocity;
+      // max, not an assignment: a steam vent throws you up faster than a jump
+      // does, and a tap on the way out of the vent must not cut that short.
+      wvy = Math.max(wvy, P.jumpVelocity);
       jumpBuf = 0;
       coyote = 0;
       jumped = true;
@@ -481,6 +490,10 @@ export function createPlayer(ctx) {
 
     const gy = world ? world.sampleGroundY(wx, wz) : CONFIG.world.groundY;
     if (world) resolveVertical(world, prevY);
+
+    // Walking down a dune: stay on it. Gravity alone would leave the hand a
+    // hair above the slope on most steps, never quite on the ground.
+    if (grounded0 && !jumped && !wGrounded && wvy <= 0 && wy > gy && wy - gy < 0.1) wy = gy;
 
     // The ground plane itself is not a collider, so clamp to it last.
     if (wy <= gy) {
@@ -558,7 +571,11 @@ export function createPlayer(ctx) {
     //               that closes as slowly as it opens reads as a yawn.
     const EM = CONFIG.emeem;
     let reachTarget = 0;
-    if (p.hasNearestEmeem && Number.isFinite(p.nearestEmeemDist)) {
+    // Reaching costs speed, so only reach for what is not already behind you:
+    // running away through a field of sweets must not feel like running in mud.
+    const passed = p.hasNearestEmeem && speed > 2
+      && (p.nearestEmeem.x - p.pos.x) * p.vel.x + (p.nearestEmeem.z - p.pos.z) * p.vel.z < -0.3 * speed;
+    if (p.hasNearestEmeem && !passed && Number.isFinite(p.nearestEmeemDist)) {
       const fullAt = EM.pickupRadius * REACH_FULL_AT;
       const span = Math.max(0.001, EM.reachRadius - fullAt);
       reachTarget = clamp01((EM.reachRadius - p.nearestEmeemDist) / span);
@@ -605,6 +622,9 @@ export function createPlayer(ctx) {
     writeGrabPoint(faceYaw);
 
     group.position.copy(p.pos);
+    // [hazards] Quicksand sinks the PICTURE of the hand, never its position:
+    // the ground is flat for every system in the game and stays that way.
+    group.position.y -= state.hazards.sink * CONFIG.hazards.quicksand.depth;
     group.rotation.y = faceYaw;
 
     // Neutral relaxes toward wide open as the reach builds; the grab overrides
@@ -624,8 +644,26 @@ export function createPlayer(ctx) {
       handOpts.grounded = p.grounded;
       handOpts.dread = state.dread;
       handOpts.time = clock;
+      handOpts.boat = state.player.boat;
       hand.update(step, handOpts);
+      wearLook();
     }
+  }
+
+  /**
+   * The hand you have chosen, from the ones your stars have unlocked. The
+   * roughness multiplies a picture that averages a half - hence the doubling.
+   */
+  function wearLook() {
+    const c = state.cosmetic;
+    const m = hand.skin && hand.skin.mesh && hand.skin.mesh.material;
+    if (!m || !c || m.userData.look === c.id) return;
+    m.userData.look = c.id;
+    m.color.setHex(c.tint);
+    m.emissive.setHex(0xffe0cc).multiply(m.color);
+    m.roughness = c.roughness == null ? 1 : c.roughness * 2;
+    m.metalness = c.metal || 0;
+    if (m.userData.stone) m.userData.stone.value = c.stone || 0;
   }
 
   // ---------------------------------------------------------------- reset
@@ -665,7 +703,11 @@ export function createPlayer(ctx) {
 
   // emeem.js owns the pickup test and fires 'collect'. All we do here is start
   // the clamp; the claw drive in update() plays it out over the next frames.
-  if (bus) bus.on('collect', () => { grabHold = CONFIG.player.pinchHoldTime; });
+  if (bus) {
+    bus.on('collect', () => { grabHold = CONFIG.player.pinchHoldTime; });
+    // [pickups] A power-up is taken by the same claw, so it closes on one too.
+    bus.on('powerup', () => { grabHold = CONFIG.player.pinchHoldTime; });
+  }
 
   reset();
 

@@ -553,10 +553,12 @@ function pores() {
  */
 const SCATTER_PARS = /* glsl */`
 uniform sampler2D poreMap;
+uniform float skinStone;
+uniform float skinMean;
 /* Red reaches 10mm or so, blue barely one. */
 const vec3 SKIN_WRAP = vec3( 0.36, 0.16, 0.10 );
 const vec3 SKIN_BLUR = vec3( 0.72, 0.40, 0.22 );
-const vec3 SKIN_GLOW = vec3( 1.0, 0.20, 0.07 );
+const vec3 SKIN_GLOW = vec3( 1.0, 0.34, 0.17 );
 
 vec3 skinScatter( vec3 sun, vec3 L, vec3 N, vec3 smoothN, vec3 V, vec3 albedo, float thin, float nail, float shade ) {
 	float sharp = max( dot( N, L ), 0.0 );
@@ -565,8 +567,9 @@ vec3 skinScatter( vec3 sun, vec3 L, vec3 N, vec3 smoothN, vec3 V, vec3 albedo, f
 	soft *= mix( vec3( 1.0 ), soft, 0.35 );
 	/* what the scatter adds beyond the sharp Lambert already in the total */
 	vec3 lit = soft * max( vec3( shade ), SKIN_WRAP * 0.7 ) - sharp * shade;
-	/* light from behind, through whatever is thin */
-	float through = pow( saturate( dot( V, - normalize( L + smoothN * 0.35 ) ) ), 3.0 ) * thin * 0.85;
+	/* light from behind, through whatever is thin. Squared, because it has to stay
+	   in the fingers: a palm is an inch thick, and one that glows is a red glove. */
+	float through = pow( saturate( dot( V, - normalize( L + smoothN * 0.35 ) ) ), 3.0 ) * thin * thin * 0.42;
 	through += saturate( - dot( smoothN, L ) + 0.15 ) * thin * thin * 0.10;
 	return sun * ( lit * albedo + through * SKIN_GLOW * albedo ) * RECIPROCAL_PI;
 }
@@ -577,12 +580,35 @@ const HOOKS = [
   '#include <normal_fragment_maps>', '#include <lights_fragment_begin>',
 ];
 
+/** The average brightness of a picture, in linear light. Sampled; it is a big one. */
+function meanLight(tex) {
+  const img = tex && tex.image;
+  const d = img && img.data;
+  if (!d) return 0.42;
+  let sum = 0, n = 0;
+  for (let i = 0; i + 2 < d.length; i += 4 * 61) {
+    sum += 0.2126 * (d[i] / 255) ** 2.2 + 0.7152 * (d[i + 1] / 255) ** 2.2 + 0.0722 * (d[i + 2] / 255) ** 2.2;
+    n++;
+  }
+  return Math.max(0.05, sum / Math.max(1, n));
+}
+
 export function patchSkinShader(T, mat, maps) {
   mat.aoMap = maps.surfaceMap;
   mat.aoMapIntensity = 0.9;
+  // 0 is skin. Towards 1 the photograph gives up its colour and keeps only its
+  // light and dark, measured against its own average, so that the material's
+  // colour IS the colour of the hand: a marble one, a bronze one.
+  const stone = { value: 0 };
+  mat.userData.stone = stone;
+  // The picture has empty corners that pull its average down, and the sun here is
+  // strong: without the allowance white marble is a hole in the screen.
+  const mean = { value: meanLight(maps.map) * 1.75 };
   mat.onBeforeCompile = (shader) => {
     if (!HOOKS.every((h) => shader.fragmentShader.includes(h))) return;
     shader.uniforms.poreMap = { value: maps.poreMap };
+    shader.uniforms.skinStone = stone;
+    shader.uniforms.skinMean = mean;
     let begin = T.ShaderChunk.lights_fragment_begin;
     // The sun as it would arrive if the hand cast no shadow on ITSELF: the same
     // lookup, biased past the thickness of a hand. A shadow map marks the whole
@@ -611,7 +637,13 @@ export function patchSkinShader(T, mat, maps) {
     }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>\n${SCATTER_PARS}`)
-      .replace('#include <map_fragment>', '#include <map_fragment>\n\tfloat skinThin = diffuseColor.a;\n\tdiffuseColor.a = 1.0;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+	float skinThin = diffuseColor.a * ( 1.0 - skinStone );
+	diffuseColor.a = 1.0;
+	float skinLight = dot( sampledDiffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) / skinMean;
+	diffuseColor.rgb = mix( diffuseColor.rgb, diffuse * skinLight, skinStone );`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+	totalEmissiveRadiance = mix( totalEmissiveRadiance, emissive * skinLight, skinStone );`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 	float skinNail = texelRoughness.a;
 	vec4 pore = texture2D( poreMap, vNormalMapUv * ${PORE_REPEAT.toFixed(1)} );

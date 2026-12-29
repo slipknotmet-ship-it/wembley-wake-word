@@ -153,12 +153,15 @@ ok('no two biomes share a ground colour', worstPair > 18,
 
 console.log('\n== the boundary is a fade, not a step ==');
 // Walk the forest->mountain boundary and watch the ground move. A per-chunk
-// switch would show up as one big jump; a per-fragment blend should not.
-const z0 = geom.lead + geom.band * 0.5;
-const z1 = geom.lead + geom.band * 1.5;
-const walk = [];
-for (let k = 0; k <= 6; k++) {
-  const z = z0 + (z1 - z0) * (k / 6);
+// switch would show up as ground that is all forest and then all mountain; a
+// per-fragment blend has ground in between that is genuinely part way.
+//
+// The floor is a photograph, so each biome's own colour wanders by a third of
+// the difference between them. Comparing neighbouring samples therefore measures
+// that wander. Instead: what fraction of the way from forest to mountain is each
+// sample, taking each biome's colour from two samples well inside it?
+const zb = geom.lead + geom.band;
+const sampleGround = async (z) => {
   await page.evaluate((d) => {
     const E = window.__EMEEM__;
     E.state.player.pos.set(0, 0, -d);
@@ -168,16 +171,26 @@ for (let k = 0; k <= 6; k++) {
   await mark(); await gameWait(0.9);
   await isolateGround(true);
   await page.evaluate(() => { document.getElementById('ui-root').style.visibility = 'hidden'; });
-  walk.push((await patches()).wide);
+  const c = (await patches()).wide;
   await page.evaluate(() => { document.getElementById('ui-root').style.visibility = ''; });
   await isolateGround(false);
+  return c;
+};
+const mean = (list) => [0, 1, 2].map((c) => list.reduce((t, v) => t + v[c], 0) / list.length);
+const from = mean([await sampleGround(zb - 48), await sampleGround(zb - 32)]);
+const to = mean([await sampleGround(zb + 32), await sampleGround(zb + 48)]);
+const total = dist(from, to);
+const crossing = [];
+for (const d of [-20, -12, -6, 0, 6, 12, 20]) {
+  const c = await sampleGround(zb + d);
+  crossing.push([0, 1, 2].reduce((t, i) => t + (c[i] - from[i]) * (to[i] - from[i]), 0) / (total * total));
 }
-let biggest = 0;
-for (let k = 1; k < walk.length; k++) biggest = Math.max(biggest, dist(walk[k], walk[k - 1]));
-const total = dist(walk[walk.length - 1], walk[0]);
+console.log('  part way across: ' + crossing.map((v) => v.toFixed(2)).join('  '));
 ok('the crossing actually changes the ground', total > 18, `total ${total.toFixed(1)}`);
-ok('and no single step is most of the change', biggest < total * 0.62,
-  `largest step ${biggest.toFixed(1)} of ${total.toFixed(1)} total`);
+const between = crossing.filter((v) => v > 0.15 && v < 0.85).length;
+ok('and the ground is part way between for several paces', between >= 2, `${between} of 7 samples in between`);
+ok('it starts as one and ends as the other', crossing[0] < 0.35 && crossing[6] > 0.65,
+  `${crossing[0].toFixed(2)} to ${crossing[6].toFixed(2)}`);
 
 console.log('');
 const real = errors.filter((e) => !/WebGL|SwiftShader|fallback|deprecated/i.test(e));

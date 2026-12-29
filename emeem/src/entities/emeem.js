@@ -177,7 +177,7 @@ function defineKind(id, raw, look) {
 
     // --- gameplay ---------------------------------------------------------
     /** Prizes come to the pincer; hazards never move toward you. */
-    magnetic: num(raw.points, 1) > 0,
+    magnetic: look.prize !== undefined ? !!look.prize : num(raw.points, 1) > 0,
     /**
      * Vertical grab window, relative to the player's FEET. A collectible hovers
      * hoverY above whatever ground it sits on, so on flat ground the gap is
@@ -185,10 +185,12 @@ function defineKind(id, raw, look) {
      * beside a low kerb grabbable; reaching UP as far as player.height + hoverY
      * lets you snatch one at the apex of a jump (apex = jumpVelocity^2 /
      * 2|gravity| = 1.47m) while still refusing to vacuum the ground from the
-     * roof of a 4m block. It is also why you can JUMP AN AMAAM: an amaam hangs
-     * low, so it leaves the window well before the apex of a hop.
+     * roof of a 4m block.
+     *
+     * A hazard reaches down for nothing: its window is its own height, so that a
+     * well-timed hop really does clear it.
      */
-    pickYMin: -(hoverY + CONFIG.player.radius),
+    pickYMin: num(raw.points, 1) < 0 ? -(hoverY + 0.15) : -(hoverY + CONFIG.player.radius),
     pickYMax: CONFIG.player.height + hoverY,
 
     /** Clearance box tested against world colliders before a spawn is accepted. */
@@ -389,7 +391,9 @@ const SEED_RING_MIN2 = SEED_RING_MIN * SEED_RING_MIN;
  * stride, before the player has even seen one, teaches nothing. Inside this
  * radius the weighted draw falls back to a plain emeem.
  */
-const AMAAM_MIN_SPAWN_R = 11;
+const AMAAM_MIN_SPAWN_R = 20;
+/** Seconds to grow from nothing. */
+const GROW_TIME = 0.4;
 
 /**
  * Recycle radius. Comfortably past the ring so a collectible you sprinted past
@@ -837,7 +841,9 @@ export function createEmeems(ctx) {
     e.phase = Math.random() * TAU; // per-entry so the field never bobs in lockstep
     e.active = true;
     e.pop = 0;
-    e.mesh.scale.setScalar(1);
+    // Grows into place. Most of these appear somewhere you can see.
+    e.grow = GROW_TIME;
+    e.mesh.scale.setScalar(0.001);
     e.mesh.position.copy(e.basePos);
     e.mesh.visible = true;
     e.glow.position.copy(e.basePos);
@@ -1055,6 +1061,10 @@ export function createEmeems(ctx) {
     const color = k.colors[e.colorIndex];
     spawnBurst(p.x, p.y, p.z, k.prize ? color : (k.haloFixed || color), k);
 
+    // Whether it sat on top of a rock. Asked before deactivate(), which forgets,
+    // and told to everyone, because by now its height is the hand's and not its own.
+    const perch = e.perchY > 0;
+
     // Uncollectable from here on, but still drawn for popTime.
     deactivate(e);
     e.pop = k.popTime;
@@ -1071,6 +1081,7 @@ export function createEmeems(ctx) {
         score: s.score,
         kind: k.id,
         points: k.points,
+        perch,
       });
       // A jolt on a penalty and nothing on a prize. Half the job of telling the
       // player they just made a mistake is done before they have looked down.
@@ -1318,6 +1329,11 @@ export function createEmeems(ctx) {
     // after a death so the pickup you dived for finishes its animation; a field
     // of prizes scattering behind the game-over card is not part of that.
     const simulate = s.phase === 'playing';
+    // The magnet power-up: further, and harder.
+    const magT = s.power ? s.power.magnetT : 0;
+    const magR = magT > 0 ? CONFIG.pickups.magnet.radius : MAGNET_R;
+    const magR2 = magR * magR;
+    const magK = magT > 0 ? CONFIG.pickups.magnet.strength : E.magnetStrength;
 
     const gp = s.player.grabPoint;
     const gx = gp ? gp.x : px;
@@ -1431,7 +1447,7 @@ export function createEmeems(ctx) {
       // shake across the game-over scrim. The nearest-prize publish below is
       // deliberately left ungated, so the hand keeps reaching for whatever it
       // died next to instead of relaxing the moment you are caught.
-      if (simulate && k.magnetic && reachable && d2 < MAGNET_R2) {
+      if (simulate && k.magnetic && reachable && d2 < magR2) {
         const d = Math.sqrt(d2);
         // Pull toward the PINCER, not the player origin: a prize drawn to the
         // body centre ends up hovering over the palm, which looks like it is
@@ -1440,8 +1456,10 @@ export function createEmeems(ctx) {
         // Ease strengthens toward the centre so the pull snaps rather than
         // creeping. exp() form is frame-rate independent: same feel at 60 and
         // 120fps, which matters because this phone can run either.
-        const ease = 1 - d / MAGNET_R;
-        const kk = 1 - Math.exp(-E.magnetStrength * ease * dt);
+        // With the magnet power-up the ease never drops below a third: at the rim
+        // of nine metres the ordinary one is zero, and nothing would ever set off.
+        const ease = magT > 0 ? 0.35 + 0.65 * (1 - d / magR) : 1 - d / MAGNET_R;
+        const kk = 1 - Math.exp(-magK * ease * dt);
         bp.x += (gx - bp.x) * kk;
         bp.z += (gz - bp.z) * kk;
         // Rise to the pincer's height, so a mid-jump catch flies up into the
@@ -1500,8 +1518,15 @@ export function createEmeems(ctx) {
       // Halo breathes out of phase with the bob: cheap life, no cost. The rate
       // and depth are the kind's signature - a gentle emeem breath, a fast
       // runner twinkle, a slow heavy amaam warning.
+      let size = 1;
+      if (e.grow > 0) {
+        e.grow = Math.max(0, e.grow - dt);
+        const u = 1 - e.grow / GROW_TIME;
+        size = 1 - (1 - u) * (1 - u) * (1 - u);
+        e.mesh.scale.setScalar(size);
+      }
       e.glow.scale.setScalar(
-        k.glowScale * (1 + k.haloPulse * Math.sin(t * k.haloRate + e.phase)),
+        size * k.glowScale * (1 + k.haloPulse * Math.sin(t * k.haloRate + e.phase)),
       );
     }
 
@@ -1595,5 +1620,9 @@ export function createEmeems(ctx) {
   // ctx.scene is live at construction (the renderer is built first).
   if (ctx.scene) ctx.scene.add(group);
 
-  return { group, update, reset };
+  return {
+    group, update, reset,
+    /** Diagnostics for the suites: the rules each kind is played by. */
+    kinds: () => ({ emeem: EMEEM, golden: GOLDEN, amaam: AMAAM, runner: RUNNER }),
+  };
 }

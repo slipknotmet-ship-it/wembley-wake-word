@@ -31,7 +31,8 @@ import { createFriend, wrapPi } from './friendsRig.js';
  * THEY ARE NEVER IN DANGER. A place within seven metres of the Protector is
  * never chosen. If it comes near later they jog out of its way, cheerfully and
  * well before it arrives; and if it is ever put down right beside them they are
- * simply not there any more in the frame that would have shown it.
+ * simply not there any more in the frame that would have shown it. They walk
+ * round brambles, mud, quicksand and steam, and no rock is ever aimed near them.
  */
 
 const TAN_V = Math.tan((68 / 2) * Math.PI / 180);
@@ -39,6 +40,8 @@ const CAM_BACK = 5.4;
 const WALK = 1.30, JOG = 3.7;
 /** How far apart they walk: the kid half a step ahead, on the side nearer the camera. */
 const FORE = 0.62, ASIDE = 0.44;
+/** The steepest sand they will walk on, and the steepest they will stop on. */
+const STEEP = 0.62, LEVEL = 0.26;
 /** How far the Protector's hands reach from its middle, at size 1. It runs with
  *  its arms held out, so this is twice the box it collides with. */
 const REACH = 1.85;
@@ -55,7 +58,8 @@ const SOFT = /^(bush|shrub|buoy|crate|tyre|bench|hydrant|bin1|trash|carton|rock|
 export function createFriends(ctx) {
   const { state, world } = ctx;
   const skin = createFriendsMaterial(THREE, ctx.renderer);
-  const grownup = createFriend('grownup', skin.material), kid = createFriend('kid', skin.material);
+  const ground = (x, z) => world.sampleGroundY(x, z);
+  const grownup = createFriend('grownup', skin.material, ground), kid = createFriend('kid', skin.material, ground);
   const group = new THREE.Group();
   group.name = 'friends';
   group.visible = false;
@@ -87,6 +91,10 @@ export function createFriends(ctx) {
     return world.queryAABB(lo, hi, hits).length > 0;
   }
   const wetOrVoid = (x, z) => waterNear(x, z, 1.8) || inFallsVoid(x, z, 2.5);
+  /** Something lying there that nobody would tread in, or a prize standing there. */
+  const nasty = (x, z) => (ctx.hazards && ctx.hazards.near(x, z, 0.45)) || (ctx.pickups && ctx.pickups.near(x, z, 0.9));
+  /** Flat enough to stand about on? */
+  const level = (x, z) => Math.abs(ground(x + 0.3, z) - ground(x - 0.3, z)) < 0.6 * LEVEL && Math.abs(ground(x, z + 0.3) - ground(x, z - 0.3)) < 0.6 * LEVEL;
 
   /** Bushes and litter have no colliders, but nobody walks through a bush. Nor
    *  do they stop with a sweet floating through somebody's middle. */
@@ -126,11 +134,15 @@ export function createFriends(ctx) {
 
   /** Can one person walk this line? `far` is how close it may come to the Protector. */
   function lineClear(ax, az, bx, bz, r, far, bushes) {
-    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.45));
+    const long = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(long / 0.45));
     const M = state.monster.pos;
+    let under = ground(ax, az);
     for (let i = 0; i <= n; i++) {
       const x = mix(ax, bx, i / n), z = mix(az, bz, i / n);
-      if (wetOrVoid(x, z) || boxed(x, 0.06, 1.95, z, r)) return false;
+      const g = ground(x, z);
+      if (Math.abs(g - under) > STEEP * long / n + 0.01) return false;
+      under = g;
+      if (wetOrVoid(x, z) || boxed(x, 0.06, 1.95 + g, z, r) || nasty(x, z)) return false;
       if (far && Math.hypot(x - M.x, z - M.z) < far) return false;
       if (bushes && inBush(x, z, 0.25)) return false;
     }
@@ -139,10 +151,10 @@ export function createFriends(ctx) {
 
   /** Would the wave be hidden behind a tree or a boulder from here? `y` is chest height. */
   function inSight(cx, cz, x, z, y0) {
-    const n = Math.ceil(Math.hypot(cx - x, cz - z) / 0.8);
+    const n = Math.ceil(Math.hypot(cx - x, cz - z) / 0.8), up = y0 + ground(x, z);
     for (let i = 1; i < n - 1; i++) {
-      const k = i / n, y = mix(y0, 2.9, k);
-      if (boxed(mix(x, cx, k), y - 0.25, y + 0.25, mix(z, cz, k), 0.22)) return false;
+      const k = i / n, y = mix(up, 2.9, k), px = mix(x, cx, k), pz = mix(z, cz, k);
+      if (ground(px, pz) > y - 0.1 || boxed(px, y - 0.25, y + 0.25, pz, 0.22)) return false;
     }
     return true;
   }
@@ -168,7 +180,7 @@ export function createFriends(ctx) {
       const m = lead.m, far = tail ? (stand.x > m.x ? FORE : -FORE) : 0;
       for (let k = 0; k < 9; k++) {
         const x = stand.x + (k & 1 ? 1 : -1) * Math.ceil(k / 2) * 0.55;
-        if (inBush(x, stand.z, 0.25) || (tail && inBush(x + far, stand.z + ASIDE, 0.25)) || (k && !lineClear(m.x, m.z, x + far, stand.z, 0.5, 7, false))) continue;
+        if (inBush(x, stand.z, 0.25) || !level(x, stand.z) || (tail && inBush(x + far, stand.z + ASIDE, 0.25)) || (k && !lineClear(m.x, m.z, x + far, stand.z, 0.5, 7, false))) continue;
         stand.x = x;
         break;
       }
@@ -182,7 +194,7 @@ export function createFriends(ctx) {
       const s = (off < 0 ? -1 : 1) * (k ? -1 : 1), x = lane + s * (across ? 0.8 : 2.9);
       // Never back across your path once you are nearly there.
       if (k && ahead < meetAt(w) + 18) return;
-      if (Math.abs(x - m.x) > 14 || !lineClear(m.x, m.z, x, stand.z, 0.5, 7, true)) continue;
+      if (Math.abs(x - m.x) > 14 || !level(x, stand.z) || !lineClear(m.x, m.z, x, stand.z, 0.5, 7, true)) continue;
       const far = tail ? Math.sign(x - m.x || s) * FORE : 0;
       const eye = stand.z + meetAt(w) + CAM_BACK;
       if (!inSight(lane - across * 1.2, eye, x, stand.z, 1.0) || !inSight(lane, eye - 8, x + far, stand.z, 0.7)) continue;
@@ -253,7 +265,7 @@ export function createFriends(ctx) {
       }
       if (opts.from) { ax = opts.from.x; az = opts.from.z; }
       const len = Math.hypot(sx - ax, sz - az);
-      if (len > 19) continue;
+      if (len > 19 || !level(sx, sz)) continue;
       // Past you at arm's length is too near: they would have to vanish.
       if (!quick && !passing) {
         const k = clamp(((P.x - ax) * (sx - ax) + (P.z - az) * (sz - az)) / (len * len), 0, 1);
@@ -333,7 +345,7 @@ export function createFriends(ctx) {
     const x = m.x + Math.sin(m.h) * m.v * dt, z = m.z + Math.cos(m.h) * m.v * dt;
     // The way was looked over before they set off, so this is a belt and braces:
     // cutting a corner may graze something, and then it is mark time and look again.
-    if (m.v > 0 && boxed(x, 0.06, 1.7, z, 0.24) && !boxed(m.x, 0.06, 1.7, m.z, 0.24)) { m.v = 0; pickIn = 0; return; }
+    if (m.v > 0 && boxed(x, 0.06, 1.7 + m.y, z, 0.24) && !boxed(m.x, 0.06, 1.7 + m.y, m.z, 0.24)) { m.v = 0; pickIn = 0; return; }
     m.x = x; m.z = z;
   }
   const toCamera = (m) => Math.atan2(ctx.camera.position.x - m.x, ctx.camera.position.z - m.z);
@@ -537,7 +549,7 @@ export function createFriends(ctx) {
       // Talking as they go: one looks at the other, then at the path again.
       chatIn -= dt;
       if (chatIn <= 0) { chat = chat || !tail ? 0 : Math.random() < 0.5 ? 1 : 2; chatIn = chat ? rand(0.9, 1.8) : rand(1.2, 3); }
-      if (tail) { lookAt(L, K.x, 1.1, K.z, chat === 1 ? 0.75 : 0, dt); lookAt(K, L.x, 1.7, L.z, chat === 2 ? 0.85 : 0, dt); } else lookAt(L, cam.x, cam.y, cam.z, 0, dt);
+      if (tail) { lookAt(L, K.x, K.y + 1.1, K.z, chat === 1 ? 0.75 : 0, dt); lookAt(K, L.x, L.y + 1.7, L.z, chat === 2 ? 0.85 : 0, dt); } else lookAt(L, cam.x, cam.y, cam.z, 0, dt);
     }
 
     // ------------------------------------------------------- coming and going
@@ -603,9 +615,15 @@ export function createFriends(ctx) {
       if (phase !== 'away') hide(0);
       return plan(opts || NONE);
     },
+    /** Is either of them within r metres of a point? The hazards ask this before
+     *  they drop a rock: not on these two, nor anywhere it could startle them. */
+    near(x, z, r) {
+      if (phase === 'away') return false;
+      return Math.hypot(lead.m.x - x, lead.m.z - z) < r || (tail !== null && Math.hypot(tail.m.x - x, tail.m.z - z) < r);
+    },
     /** Plain numbers for the suites. */
     info() {
-      const one = (f) => ({ visible: group.visible && f.mesh.visible, x: f.m.x, z: f.m.z, h: f.m.h, v: f.m.v, waving: f.waving, jog: f.m.jog, bounce: f.m.joy });
+      const one = (f) => ({ visible: group.visible && f.mesh.visible, x: f.m.x, y: f.m.y, z: f.m.z, h: f.m.h, v: f.m.v, waving: f.waving, jog: f.m.jog, bounce: f.m.joy });
       return {
         active: phase !== 'away', phase, t, age, fade, visits, waves, nextAt, dir,
         who: phase === 'away' ? null : tail ? 'both' : lead.kind,

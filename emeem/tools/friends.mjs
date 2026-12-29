@@ -61,7 +61,7 @@ await page.evaluate(() => {
     halt() { T.key('KeyW', false); T.key('Space', false); T.stuck = 0; },
     /** On the picture, not merely in front of the camera. */
     onScreen(f) {
-      const v = new E.ctx.THREE.Vector3(f.x, 1.2, f.z).project(E.engine.camera);
+      const v = new E.ctx.THREE.Vector3(f.x, f.y + 1.2, f.z).project(E.engine.camera);
       return f.visible && Math.abs(v.x) < 0.97 && Math.abs(v.y) < 1 && v.z < 1;
     },
     /** And with nothing standing in between, from his chest to the camera. */
@@ -69,7 +69,8 @@ await page.evaluate(() => {
       if (!T.onScreen(f)) return false;
       const c = E.engine.camera.position;
       for (let q = 1; q < 40; q++) {
-        const k = q / 40, x = f.x + (c.x - f.x) * k, y = 1.2 + (c.y - 1.2) * k, z = f.z + (c.z - f.z) * k;
+        const k = q / 40, x = f.x + (c.x - f.x) * k, y = f.y + 1.2 + (c.y - f.y - 1.2) * k, z = f.z + (c.z - f.z) * k;
+        if (E.world.sampleGroundY(x, z) > y) return false;       // over the top of a dune
         if (E.world.queryAABB({ x: x - 0.05, y: y - 0.05, z: z - 0.05 }, { x: x + 0.05, y: y + 0.05, z: z + 0.05 }, T.hits).length) return false;
       }
       return true;
@@ -134,7 +135,7 @@ for (const running of [false, true]) {
     const z = running ? moving : still;
     const r = await page.evaluate(({ z, running }) => {
       const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, P = F.people;
-      const o = { came: 0, seen: [], far: 0, near: 99, hit: 0, wet: 0, drift: 0, facing: 0, both: 0, inFront: 0, entered: 0, haze: 0, unseen: 0, clutter: '', phases: '', floor: 0, high: 0, steps: 0, where: [] };
+      const o = { came: 0, seen: [], far: 0, near: 99, hit: 0, wet: 0, drift: 0, climbed: 0, facing: 0, both: 0, inFront: 0, entered: 0, haze: 0, unseen: 0, clutter: '', phases: '', floor: 0, high: 0, steps: 0, where: [] };
       const v = new E.ctx.THREE.Vector3();
       for (let n = 0; n < 3; n++) {
         T.fresh([-22, 6, 27][n], z);
@@ -165,11 +166,14 @@ for (const running of [false, true]) {
             const s = w * 2 + q;
             who.mesh.updateMatrixWorld(true);
             v.setFromMatrixPosition(who.bone[q ? 'toeR' : 'toeL'].matrixWorld);
-            o.floor = Math.min(o.floor, v.y - 0.018);
+            // Above the sand it is over, which on a beach is not level.
+            const up = v.y - 0.018 - E.world.sampleGroundY(v.x, v.z), sand = E.world.sampleGroundY(f.x, f.z);
+            o.climbed = Math.max(o.climbed, sand);
+            if (sand > 0.01) { o.sandFloor = Math.min(o.sandFloor || 0, up); if (!f.air && f.py <= 0.001 && f.pitch >= 0) o.sandHigh = Math.max(o.sandHigh || 0, up); } else o.floor = Math.min(o.floor, up);
             if (f.air || f.pitch < 0 || f.py > 0.001) { planted[s] = null; return; }
             if (!planted[s]) planted[s] = [v.x, v.z];
             o.steps++;
-            o.high = Math.max(o.high, v.y - 0.018);
+            if (sand <= 0.01) o.high = Math.max(o.high, up);
             o.drift = Math.max(o.drift, Math.hypot(v.x - planted[s][0], v.z - planted[s][1]));
           }));
           // The arm goes up while they can be seen. (You may still swerve away.)
@@ -198,6 +202,10 @@ for (const running of [false, true]) {
       `${r.hit} frames in something, ${r.wet} in the wet, ${r.clutter ? 'standing in' + r.clutter : 'nobody standing in a rock or a bush'}`);
     ok(`${name}, ${how}: planted feet stay planted`, r.steps > 300 && r.drift < 0.035 && r.floor > -0.02 && r.high < 0.03,
       `the ball of the foot moves at most ${(r.drift * 1000).toFixed(0)} mm while it is down, and stays within ${(-r.floor * 1000).toFixed(0)} mm below and ${(r.high * 1000).toFixed(0)} mm above the floor`);
+    if (r.climbed > 0.05) {
+      ok(`${name}, ${how}: over the dunes and not through them`, r.sandFloor > -0.07 && r.sandHigh < 0.09,
+        `up to ${r.climbed.toFixed(2)} m, shoes at most ${(-r.sandFloor * 100).toFixed(0)} cm into the sand and ${(r.sandHigh * 100).toFixed(0)} cm off it`);
+    }
     if (!running) {
       ok(`${name}: they walk in from off screen, turn to you, and wave together`, r.entered + r.haze === r.came && r.entered >= r.came - 1 && r.facing < 0.75 && r.both > 2 && /stroll.*turn.*wave.*leave/.test(r.phases),
         `${r.entered} of ${r.came} from off screen${r.haze ? ` and ${r.haze} out of the haze` : ''}, at most ${(r.facing * 57.3).toFixed(0)} degrees off, both waving ${r.both.toFixed(1)} s,${r.phases.slice(0, 40)}`);
@@ -359,6 +367,42 @@ ok('driven straight at them, it never overlaps either of them', chase.runs >= 8 
 ok('they jog out of its way, and not into anything', chase.jogged >= chase.runs * 0.7 && chase.hit === 0, `${chase.jogged} of ${chase.runs} jogged, ${chase.hit} frames in something`);
 
 ok('put down right beside them, it finds nobody there', chase.dropped >= 3 && chase.vanished === chase.dropped, `${chase.vanished} of ${chase.dropped}`);
+
+// ------------------------------------------------------------- and the ground
+const care = await page.evaluate(() => {
+  const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, H = E.hazards, C = E.CONFIG.hazards;
+  const o = { visits: 0, frames: 0, laid: 0, trod: '', rocks: 0, close: 99, prize: 0 }, was = S.hazards.enabled, every = C.rocks.every;
+  S.hazards.enabled = new Set(['thorns', 'mud', 'quicksand', 'vents']);
+  for (let n = 0; n < 16; n++) {
+    T.fresh((n * 13) % 60 - 30, [0, -165, -640, -345][n % 4] - n);
+    for (let k = 0; k < 30; k++) { T.calm(); T.step(); }
+    if (!F.visit()) continue;
+    o.visits++; o.laid += H.debug().spots.length;
+    for (let k = 0; k < 900 && F.info().active; k++) {
+      T.calm(); T.step(); o.frames++;
+      for (const f of T.folk(F.info())) for (const s of H.debug().spots) if (Math.hypot(f.x - s.x, f.z - s.z) < s.r) o.trod = s.kind;
+    }
+  }
+  // Rocks, ten times as often as they really come, on somebody who stands right
+  // beside the two of them for as long as they are there.
+  S.hazards.enabled = new Set(['rocks']); C.rocks.every = [0.2, 0.3];
+  for (let n = 0; n < 6; n++) {
+    T.fresh(n * 11 - 26, -165 - n * 3);
+    for (let k = 0; k < 30; k++) { T.calm(); T.step(); }
+    if (!F.visit()) continue;
+    for (let k = 0; k < 900 && F.info().active; k++) {
+      const i = F.info();
+      if (i.phase === 'wave' || i.phase === 'leave') { const f = T.folk(i)[0]; S.player.pos.x += Math.max(-0.2, Math.min(0.2, f.x - S.player.pos.x)); S.player.pos.z += Math.max(-0.2, Math.min(0.2, f.z + 5 - S.player.pos.z)); }
+      T.calm(); T.step();
+      const d = H.debug().rocks; o.rocks = Math.max(o.rocks, d.length);
+      for (const f of T.folk(F.info())) for (const q of d) o.close = Math.min(o.close, Math.hypot(f.x - q.x, f.z - q.z));
+    }
+  }
+  S.hazards.enabled = was; C.rocks.every = every;
+  return o;
+});
+ok('they walk round the brambles, the mud, the quicksand and the steam', care.visits >= 8 && care.laid > 10 && !care.trod, `${care.visits} visits, ${care.laid} patches about, ${care.trod || 'none trodden in'}`);
+ok('no rock ever comes down near them', care.rocks > 0 && care.close > 1.9, `closest ${care.close.toFixed(1)} m, up to ${care.rocks} rocks at once`);
 
 // ---------------------------------------------------------------- put away
 console.log('\n== put away at once ==');

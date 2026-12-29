@@ -13,8 +13,15 @@ import { createMonster } from './entities/monster.js';
 import { createBoats } from './entities/boat.js';
 import { createFalls } from './entities/falls.js';
 import { createFriends } from './entities/friends.js';
+import { createPickups, loadPickupAssets } from './entities/pickups.js';   // [pickups/hazards]
+import { createHazards } from './entities/hazards.js';   // [pickups/hazards]
+import { createPowerbar } from './ui/powerbar.js';       // [pickups/hazards]
 import { createTouchControls } from './ui/touch.js';
 import { createHUD } from './ui/hud.js';
+import { createSave } from './core/save.js';
+import { createCampaign } from './core/campaign.js';
+import { createLevelsUI } from './ui/levels.js';
+import { createPause } from './ui/pause.js';
 import { createAudio } from './audio/sfx.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -33,6 +40,7 @@ function hasWebGL2() {
   }
 }
 if (!hasWebGL2()) {
+  document.getElementById('loading')?.remove();
   uiRoot.innerHTML =
     '<div style="position:fixed;inset:0;display:grid;place-content:center;gap:10px;' +
     'text-align:center;padding:28px;background:#0b0510;color:#f2c4b3;' +
@@ -59,14 +67,11 @@ try {
     renderer: engine.renderer,
     maxTexture: TIERS[quality.level].maxTexture,
     maxProp: TIERS[quality.level].maxProp,
-    extra: [loadHandModel()],
+    extra: [loadHandModel(), loadPickupAssets()],
     onProgress: (f) => { if (loaderBar) loaderBar.style.transform = `scaleX(${f.toFixed(3)})`; },
   });
 } catch (e) {
-  if (loader) {
-    loader.classList.add('failed');
-    loader.querySelector('button').onclick = () => location.reload();
-  }
+  if (loader) loader.classList.add('failed');   // index.html wires its button
   throw e;
 }
 [assets.handGltf] = assets.extras;
@@ -99,6 +104,7 @@ const monster = createMonster(ctx);
 // Two people out for a walk. In the world group, so a cutscene hides them too.
 const friends = createFriends(ctx);
 ctx.world.group.add(friends.group);
+ctx.friends = friends;
 // Boats share barkMaterial so they cost no new material; three meshes, three
 // draw calls, and they are only visible near a lake.
 const boats = createBoats(ctx);
@@ -110,8 +116,21 @@ const falls = createFalls(ctx);
 engine.scene.add(falls.group);
 engine.scene.add(falls.bankGroup);
 ctx.falls = falls;
+// --- campaign: before the HUD, which asks it what to write on the start card.
+ctx.save = createSave();
+ctx.campaign = createCampaign(ctx);
+
+// [pickups/hazards] Both add their own group to the scene, and each looks the
+// other up on ctx so neither ever lands on top of the other.
+const pickups = createPickups(ctx);
+ctx.pickups = pickups;
+const hazards = createHazards(ctx);
+ctx.hazards = hazards;
 const hud = createHUD(uiRoot, ctx);
+const powerbar = createPowerbar(uiRoot, ctx);              // [pickups/hazards]
 const touch = createTouchControls(uiRoot, ctx);
+const levels = createLevelsUI(uiRoot, ctx);
+const pause = createPause(uiRoot, ctx);
 
 /**
  * Seconds the death camera gets to itself before the game-over card lands.
@@ -148,22 +167,50 @@ bus.on('roar', (e) => ctx.audio.roar(e));
 bus.on('levelup', (e) => { ctx.audio.levelup(e); bus.emit('shake', { amount: 0.7 }); });
 bus.on('shake', (e) => { state.camera.shake = Math.min(1.6, state.camera.shake + (e?.amount ?? 0.4)); });
 
+/** The best before this run began: beating it is a record, matching it is not. */
+let bestBefore = 0;
+/**
+ * Kept as it happens: closing the page is as common an ending as being caught.
+ * The record is endless's own. A campaign level can start on a high tier and
+ * stop at a target, so its score says nothing about how good a run was.
+ */
+function keepBest() {
+  if (state.mode === 'campaign' || state.score <= state.best) return;
+  state.best = state.score;
+  ctx.save.setBest(state.best);
+}
+
+// [pickups/hazards] Existing sounds for the new events, and a jolt where the
+// Protector is thrown back.
+bus.on('powerup', () => ctx.audio.collect({ kind: 'runner', points: 0 }));
+bus.on('quest', () => ctx.audio.collect({ kind: 'runner', points: 0 }));
+bus.on('shieldbreak', () => {
+  ctx.audio.land({ impact: 30 });
+  bus.emit('shake', { amount: 0.9 });
+});
+bus.on('hazard', (e) => {
+  if (!e || e.target !== 'player') return;
+  if (e.kind === 'vents') ctx.audio.jump();
+  else if (e.kind === 'rocks') ctx.audio.land({ impact: 26 });
+  else if (e.points < 0) ctx.audio.collect({ kind: 'amaam', points: e.points });
+});
+
 bus.on('caught', () => {
   if (state.phase !== 'playing') return;
   state.phase = 'dead';
-  state.best = Math.max(state.best, state.score);
-  try { localStorage.setItem('emeem.best', String(state.best)); } catch { /* private mode */ }
+  keepBest();
   ctx.audio.caught();
   bus.emit('shake', { amount: 1.6 });
   // Swing the camera onto the kill, and hold the card back until it lands.
   // The whole point of the shot is the face, and a full-screen scrim over it
   // is the same as not having taken it.
   engine.deathCamera();
-  hud.showGameOver(state.score, state.best, DEATH_CAM_SECONDS);
+  hud.showGameOver(state.score, state.best, DEATH_CAM_SECONDS, state.mode !== 'campaign' && state.score > bestBefore);
 });
 
 function startRun() {
   resetState();
+  bestBefore = state.best;
   ctx.audio.resume();
   ctx.world.reset();
   boats.reset();
@@ -176,15 +223,39 @@ function startRun() {
   // dead zone ahead of the player and occasionally seeding an emeem directly
   // underneath the Protector.
   monster.reset();
+  // [pickups/hazards] After the world and the player: both place things on the
+  // ground around where the run starts. Pickups first, so hazards keep clear.
+  pickups.reset();
+  hazards.reset();
   emeems.reset();
   friends.reset();
   engine.reset();
   hud.hideOverlays();
+  // --- campaign: last, when the world it puts things into is standing.
+  ctx.campaign.onRunStart();
 }
-bus.on('start', startRun);
+// 'start' is always a fresh ENDLESS run; 'restart' is another go at whatever you
+// were just playing, which is also how the campaign starts a level.
+bus.on('start', () => { ctx.campaign.leave(); startRun(); });
 bus.on('restart', startRun);
 
-try { state.best = Number(localStorage.getItem('emeem.best')) || 0; } catch { /* ignore */ }
+// --- campaign ---------------------------------------------------------------
+bus.on('missionfailed', (e) => {
+  // Being caught already has its card, from the handler above. Any other way of
+  // losing has no kill to look at, so its card only waits for the world to stop.
+  if (e.reason !== 'caught') hud.showGameOver(state.score, state.best, 0.9);
+});
+bus.on('nav', (e) => {
+  hud.hideOverlays();
+  if (e.to !== 'menu') return;
+  // Coming back from a run, put the title shot back: spawn, daylight, and him a
+  // long way off, instead of a menu over the spot where you just died.
+  if (state.phase !== 'menu') { ctx.campaign.leave(); startRun(); state.phase = 'menu'; }
+  hud.showStart();
+});
+// --- end campaign -----------------------------------------------------------
+
+state.best = ctx.save.data.best;
 
 // --------------------------------------------------------------- main loop
 const governor = createGovernor(quality, (level) => {
@@ -195,6 +266,36 @@ const governor = createGovernor(quality, (level) => {
 let last = performance.now();
 let acc = 0;
 let wasCinema = false;
+let cinemaAt = 0;
+/** A tap cuts the waterfall short, but not the tap that was already steering you over it. */
+function skipFalls() {
+  if (state.phase === 'falling' && !pause.held && performance.now() - cinemaAt > 700) falls.skip();
+}
+window.addEventListener('pointerdown', skipFalls);
+window.addEventListener('keydown', (e) => {
+  if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) skipFalls();
+});
+
+/**
+ * On a phone the browser's own bars take a fifth of a sideways screen. Asked for
+ * on the tap that starts a run, because a browser only allows it on a tap; and
+ * nothing depends on the answer, because an iPhone always says no.
+ */
+function fillScreen() {
+  const root = document.documentElement;
+  if (!window.matchMedia('(pointer: coarse)').matches || document.fullscreenElement || !root.requestFullscreen) return;
+  try {
+    Promise.resolve(root.requestFullscreen({ navigationUI: 'hide' }))
+      .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'))
+      .catch(() => {});
+  } catch { /* not allowed here, and that is fine */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') ctx.campaign.keep();
+});
+
+bus.on('start', fillScreen);
+bus.on('restart', fillScreen);
 const FIXED = 1 / 120; // fixed-step physics so collisions stay stable
 
 function frame(now) {
@@ -202,6 +303,13 @@ function frame(now) {
 
   let dt = (now - last) / 1000;
   last = now;
+  pause.update(now);
+  if (pause.held) {
+    // Still drawn: turning the phone or resizing the window empties the canvas.
+    state.dt = 0;
+    engine.render();
+    return;
+  }
   if (state.phase === 'playing') governor.sample(dt * 1000);
   if (!Number.isFinite(dt) || dt < 0) dt = 0;
   dt = Math.min(dt, CONFIG.render.maxDelta);
@@ -222,7 +330,12 @@ function frame(now) {
   const timeScale = falls.update(dt, ctx);
   if (timeScale !== 1) dt *= timeScale;
   const cinema = state.phase === 'falling';
-  if (cinema !== wasCinema) { wasCinema = cinema; document.body.classList.toggle('cinema', cinema); }
+  if (cinema !== wasCinema) {
+    wasCinema = cinema;
+    cinemaAt = now;
+    document.body.classList.toggle('cinema', cinema);
+    document.body.classList.toggle('skippable', cinema && falls.canSkip());
+  }
   state.dt = dt;
 
   if (state.phase === 'playing') {
@@ -247,7 +360,24 @@ function frame(now) {
     // BEFORE the emeems and the hand: while aboard the boat owns the player's
     // XZ, and everything downstream reads that position.
     boats.update(dt, ctx);
+    // [pickups/hazards] After the boats, which own the position while aboard,
+    // and before the emeems, which read the magnet clock this one runs.
+    pickups.update(dt, ctx);
+    hazards.update(dt, ctx);
     emeems.update(dt, ctx);
+    keepBest();
+    // --- campaign: after everything that can move, score or collect.
+    ctx.campaign.update(dt);
+  } else if ((state.phase === 'won' || (state.phase === 'dead' && ctx.campaign.reason === 'time')) && !state.player.boat) {
+    // --- campaign: WON, or out of time. Nothing that hunts, drifts or counts is stepped, but
+    // the hand is: frozen where it stood it can be a metre up in mid-jump, and
+    // half a second of nobody steering puts it down and brings it to a stop.
+    state.input.x = 0;
+    state.input.z = 0;
+    state.input.jump = false;
+    state.input.jumpPressed = false;
+    acc = Math.min(acc + dt, 0.25);
+    while (acc >= FIXED) { player.fixedUpdate(FIXED, ctx); acc -= FIXED; }
   }
 
   ctx.world.animate(dt, state);
@@ -257,8 +387,14 @@ function frame(now) {
   // Pickup flashes and the crush animation have to keep playing after a death,
   // or the last emeem you dived for hangs frozen mid-burst behind the game-over
   // card until you restart.
-  if (state.phase !== 'playing') emeems.update(dt, ctx);
+  if (state.phase !== 'playing') {
+    pickups.update(dt, ctx);                               // [pickups/hazards]
+    hazards.update(dt, ctx);                               // [pickups/hazards]
+    emeems.update(dt, ctx);
+  }
   hud.update(dt, ctx);
+  levels.update();
+  powerbar.update(dt, ctx);                                // [pickups/hazards]
   ctx.audio.update(dt, ctx);
 
   engine.render();
@@ -280,4 +416,7 @@ if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 70
 requestAnimationFrame(frame);
 
 // Expose a tiny handle for the automated smoke test / manual debugging.
-window.__EMEEM__ = { ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, friends, touch, CONFIG };
+window.__EMEEM__ = {
+  ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, friends, touch, CONFIG,
+  campaign: ctx.campaign, levels, pickups, hazards, pause,
+};

@@ -93,7 +93,7 @@ const SNARL = {
   naso: 0.050, cheek: 0.044, cheekUp: 0.026, flare: 0.010, wrinkle: 0.010, sneer: 0.034,
 };
 const full = (o) => Object.assign({}, NEUTRAL, o);
-export const FACES = [NEUTRAL, full(SCOWL), full(MAW), full(SNARL)];
+const FACES = [NEUTRAL, full(SCOWL), full(MAW), full(SNARL)];
 export const MORPHS = ['scowl', 'maw', 'snarl'];
 
 // ------------------------------------------------------------- the sculpt ---
@@ -121,16 +121,16 @@ function noseAt(y) {
 
 /** Nasolabial fold: signed distance in the plane, + on the cheek side. */
 const NL = [0.150, 2.500, 0.262, 2.330, 0.400, 2.160, 0.505, 1.980];
-let nlSide = 0, nlT = 0;
+const NLS = new Float64Array(2);          // [which side, how far along 0..1]
 function nasolabial(x, y) {
-  let best = 9; nlSide = 1; nlT = 0;
+  let best = 9; NLS[0] = 1; NLS[1] = 0;
   for (let i = 0; i < 3; i++) {
     const ax = NL[i * 2], ay = NL[i * 2 + 1], bx = NL[i * 2 + 2] - ax, by = NL[i * 2 + 3] - ay;
     const px = x - ax, py = y - ay;
     const t = clamp01((px * bx + py * by) / (bx * bx + by * by));
     const dx = px - bx * t, dy = py - by * t;
     const d = Math.sqrt(dx * dx + dy * dy);
-    if (d < best) { best = d; nlSide = bx * py - by * px > 0 ? 1 : -1; nlT = (i + t) / 3; }
+    if (d < best) { best = d; NLS[0] = bx * py - by * px > 0 ? 1 : -1; NLS[1] = (i + t) / 3; }
   }
   return best;
 }
@@ -143,7 +143,7 @@ function nasolabial(x, y) {
  * stays on the same piece of skin whatever the face is doing. `lip` is +1 for
  * the upper-lip copy of the mouth row, -1 for the lower, 0 elsewhere.
  */
-const off = { n: 0, x: 0, y: 0, z: 0 };
+const off = { n: 0.5, x: 0.5, y: 0.5, z: 0.5 };
 function sculpt(P, x, y, lip) {
   const ax = x < 0 ? -x : x;
   const sg = x < 0 ? -1 : 1;
@@ -170,7 +170,7 @@ function sculpt(P, x, y, lip) {
   dx -= sg * P.narrow * gauss(u - 1, 0.55) * gauss(d, 0.20);
 
   const lat = 1 - smoothstep(0.80, 1.06, u);   // lips thin out into the corners
-  const over = 1 - smoothstep(1.00, 1.28, u);  // the line runs on a little past them
+  const over = 1 - smoothstep(0.98, 1.16, u);  // the line runs on a little past them
   if (up) {
     n += P.lipU * gauss(d - 0.024, 0.024) * lat;
     n -= 0.006 * gauss(d - 0.058, 0.012) * lat;                               // vermilion edge
@@ -186,13 +186,14 @@ function sculpt(P, x, y, lip) {
   }
   n -= P.seam * Math.exp(-(d * d) / (0.011 * 0.011)) * over;
   n -= P.corner * gauss(u - 1.03, 0.115) * gauss(d, 0.040);
-  n += 0.018 * gauss(u - 1.24, 0.15) * gauss(d, 0.095);
+  n += 0.010 * gauss(u - 1.24, 0.17) * gauss(d, 0.120);
   // Marionette lines, corner to jowl, and the jowl that hangs outside them.
   if (d < 0.02) {
     const xm = MOUTH_W * (1.05 + 0.10 * clamp01(-d / 0.30));
-    const run = smoothstep(0.02, -0.03, d) * (1 - smoothstep(-0.20, -0.32, d) * 1);
-    n -= P.jowl * gauss(ax - xm, 0.024) * smoothstep(-0.34, -0.22, d) * (d < 0 ? 1 : run);
-    n += P.jowl * 1.0 * gauss(ax - xm - 0.075, 0.055) * gauss(d + 0.13, 0.11);
+    // It comes in gradually from the corner. Started at full depth on the lip
+    // line it leaves a square step there, and the jowl looks pegged on.
+    n -= P.jowl * 0.70 * gauss(ax - xm, 0.034) * smoothstep(-0.34, -0.20, d) * smoothstep(0.02, -0.13, d);
+    n += P.jowl * 0.40 * gauss(ax - xm - 0.060, 0.075) * gauss(d + 0.15, 0.14);
   }
 
   // ---- nose
@@ -217,7 +218,7 @@ function sculpt(P, x, y, lip) {
   }
 
   // ---- cheeks
-  const nl = nasolabial(ax, y);
+  const nl = nasolabial(ax, y), nlSide = NLS[0], nlT = NLS[1];
   const nt = smoothstep(0.0, 0.16, nlT) * (1 - smoothstep(0.80, 1.0, nlT));
   n -= P.naso * Math.exp(-(nl * nl) / (0.026 * 0.026)) * nt;
   // The cheek swells over the fold and dies away long before the nose.
@@ -349,16 +350,7 @@ function onChest(x, y, from) {
     if (d < 0.0006 && d > -0.0006) break;
   }
   P3[2] = z;
-  gradient(bodyDist, x, y, z, 0.008, N3);
-}
-
-/** Position of a canonical face point under one expression. */
-export function facePoint(P, x, y, lip, out, at) {
-  onChest(x, y + rowBend(x, y));
-  sculpt(P, x, y, lip);
-  out[at] = P3[0] + N3[0] * off.n + off.x;
-  out[at + 1] = P3[1] + N3[1] * off.n + off.y;
-  out[at + 2] = P3[2] + N3[2] * off.n + off.z;
+  gradient(bodyDist, x, y, z, 0.006, N3);
 }
 
 /** Eye centre in the body: sunk so the ball sits just inside the brow. */
@@ -400,7 +392,7 @@ function faceNormals(T, N, index) {
 
 const POCKET = 6;
 /** `kind` of the wet red flesh just inside the lids. */
-export const INNER = POCKET + 1;
+const INNER = POCKET + 1;
 /**
  * @param {{cols:number, low:number, high:number}} res columns (even), and rows
  *        below and above the mouth line
@@ -414,6 +406,8 @@ export function buildSheet(res) {
     const x = Math.abs(s) * 0.6;
     return 1 + 1.3 * gauss(x - 0.075, 0.085) + 0.75 * gauss(x - EYE_X, 0.15) - 0.25 * gauss(x - 0.60, 0.08);
   });
+  // Exactly even, so that the left half can be read off the right.
+  for (let c = 0; c < NC / 2; c++) sCol[c] = -sCol[cols - c];
   const dens = (y) => 1 + 3.4 * gauss(y - MOUTH_Y, 0.085) + 2.8 * gauss(y - 2.425, 0.055)
     + 1.1 * gauss(y - EYE_Y, 0.15) + 0.9 * gauss(y - 3.05, 0.07) + 0.4 * gauss(y - 1.9, 0.12);
   const yLow = stations(low, FACE_BOT, MOUTH_Y, dens);
@@ -432,11 +426,17 @@ export function buildSheet(res) {
 
   const place = (r, y0, lip) => {
     let from;
-    for (let c = 0; c < NC; c++) {
+    // Finding the chest is most of the work, and the chest is the same on both
+    // sides (the expressions are not): settle the right, then copy it across.
+    for (let c = cols; c >= 0; c--) {
       const x = sCol[c] * faceHalf(y0);
       const v = r * NC + c, o = v * 3;
-      onChest(x, y0 + rowBend(x, y0), from);
-      from = P3[2];
+      if (c * 2 >= cols) { onChest(x, y0 + rowBend(x, y0), from); from = P3[2]; }
+      else {
+        const m = (r * NC + cols - c) * 3;
+        P3[0] = x; P3[1] = base[m + 1]; P3[2] = base[m + 2];
+        N3[0] = -bnrm[m]; N3[1] = bnrm[m + 1]; N3[2] = bnrm[m + 2];
+      }
       base[o] = P3[0]; base[o + 1] = P3[1]; base[o + 2] = P3[2];
       bnrm[o] = N3[0]; bnrm[o + 1] = N3[1]; bnrm[o + 2] = N3[2];
       canon[v * 2] = x; canon[v * 2 + 1] = y0;
@@ -527,24 +527,26 @@ export function buildSheet(res) {
   // neighbours at three widths. Cheap, and it finds every crease by itself.
   const ao = new Float32Array(count);
   const T = tgt[0], N = nrm[0];
-  for (let r = 0; r < rows; r++) for (let c = 0; c < NC; c++) {
+  const body = new Float32Array(NC);           // one row of it; symmetric, like the chest
+  for (let r = 0; r < rows; r++) for (let c = cols; c >= 0; c--) {
     const v = r * NC + c, o = v * 3;
     if (kind[v]) { ao[v] = kind[v] === 1 || kind[v] === POCKET ? 0.55 : kind[v] === 3 || kind[v] === 4 ? 0.22 : 0.42; continue; }
     let cav = 0;
     for (let s = 1; s <= 4; s *= 2) {
       const lo = r <= IL ? 0 : IU, hi = r <= IL ? IL : rows - 1;
-      const rr = [Math.max(lo, r - s), Math.min(hi, r + s)], cc = [Math.max(0, c - s), Math.min(cols, c + s)];
       let sum = 0, len = 0;
-      for (const q of [rr[0] * NC + c, rr[1] * NC + c, r * NC + cc[0], r * NC + cc[1]]) {
-        const w = q * 3;
+      for (let q = 0; q < 4; q++) {
+        const w = 3 * (q === 0 ? Math.max(lo, r - s) * NC + c : q === 1 ? Math.min(hi, r + s) * NC + c
+          : r * NC + (q === 2 ? Math.max(0, c - s) : Math.min(cols, c + s)));
         const ex = T[w] - T[o], ey = T[w + 1] - T[o + 1], ez = T[w + 2] - T[o + 2];
         sum += ex * N[o] + ey * N[o + 1] + ez * N[o + 2];
         len += Math.hypot(ex, ey, ez);
       }
       cav += Math.max(0, sum / Math.max(len, 1e-5));
     }
-    const body = occlusion(bodyDist, base[o], base[o + 1], base[o + 2], bnrm[o], bnrm[o + 1], bnrm[o + 2]);
-    ao[v] = body * (1 - clamp01(cav * 0.85) * 0.80);
+    body[c] = c * 2 >= cols
+      ? occlusion(bodyDist, base[o], base[o + 1], base[o + 2], bnrm[o], bnrm[o + 1], bnrm[o + 2]) : body[cols - c];
+    ao[v] = body[c] * (1 - clamp01(cav * 0.85) * 0.80);
   }
 
   // ---------------------------------------------------------- the eye rims
@@ -684,17 +686,22 @@ export function rng(seed) {
 }
 
 /**
- * Real hairs, for the places where hair makes a silhouette: brows, moustache,
- * and the thin crop on the chin and chest. Each is a bent, tapering sliver of
- * three triangles. The stubble between them is painted.
+ * Hair, for the places where it makes a silhouette: brows, moustache, a few
+ * days on the chin, strays on the chest. It is laid on in TUFTS, the way hair is
+ * put on for film: each is a narrow strip lying along the skin and lifting off
+ * it, and the hairs themselves - eight or nine, each with its own length, lean
+ * and colour - are drawn across it by the shader. One sliver of mesh per hair
+ * cannot be made thin enough to be a hair at this budget; it looks like wire.
  *
- * A hair rides its root: every vertex of it takes the root's morph offset.
+ * A tuft rides its root: every vertex of it takes the root's morph offset.
  */
 export function buildHair() {
   const R = rng(90210);
   const root = FACES.map(() => new Float32Array(3));
-  const out = { pos: [], nrm: [], shade: [], canon: [], delta: FACES.slice(1).map(() => []), index: [], root: [] };
-  const strand = (x, y, dirx, diry, lift, len, wid, shade) => {
+  const out = { pos: [], nrm: [], card: [], delta: FACES.slice(1).map(() => []), index: [], root: [] };
+  const ROWS = 3;
+  let seed = 0;
+  const tuft = (x, y, dirx, diry, lift, len, wid, hairs) => {
     onChest(x, y + rowBend(x, y));
     const bx = P3[0], by = P3[1], bz = P3[2], nx = N3[0], ny = N3[1], nz = N3[2];
     for (let f = 0; f < FACES.length; f++) {
@@ -708,59 +715,58 @@ export function buildHair() {
     const sx = ty * nz - tz * ny, sy = tz * nx - tx * nz, sz = tx * ny - ty * nx;   // side
     const first = out.pos.length / 3;
     const curl = (R() - 0.5) * 0.5;
-    for (let k = 0; k <= 2; k++) {
-      const t = k / 2;
-      const w = wid * (1 - t * 0.55);
+    seed++;
+    for (let k = 0; k < ROWS; k++) {
+      const t = k / (ROWS - 1);
+      const w = wid * (0.85 + 0.35 * t);                       // tufts splay toward the ends
       const up = lift * len * (t - 0.45 * t * t) + 0.002;
       const al = len * t * (1 - 0.12 * t);
       const cx = root[0][0] + tx * al + nx * up + sx * curl * al * t;
       const cy = root[0][1] + ty * al + ny * up + sy * curl * al * t;
       const cz = root[0][2] + tz * al + nz * up + sz * curl * al * t;
-      const sides = k === 2 ? [0] : [-1, 1];
-      for (const s of sides) {
+      for (let s = -1; s <= 1; s += 2) {
         out.pos.push(cx + sx * w * s, cy + sy * w * s, cz + sz * w * s);
         // Lit mostly as the skin it lies on, rounded across: hair shaded with
         // its own flat normal sparkles.
         const mx = nx * 0.8 + sx * s * 0.45 - tx * 0.2, my = ny * 0.8 + sy * s * 0.45 - ty * 0.2, mz = nz * 0.8 + sz * s * 0.45 - tz * 0.2;
         l = Math.hypot(mx, my, mz) || 1;
         out.nrm.push(mx / l, my / l, mz / l);
-        out.shade.push(shade * (0.75 + 0.5 * t));
-        out.canon.push(x, y);
+        out.card.push(s, t, seed, hairs);
         out.root.push(bx, by, bz);
         for (let f = 1; f < FACES.length; f++) {
           out.delta[f - 1].push(root[f][0] - root[0][0], root[f][1] - root[0][1], root[f][2] - root[0][2]);
         }
       }
+      if (k) { const a = first + k * 2 - 2; out.index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
-    out.index.push(first, first + 1, first + 2, first + 1, first + 3, first + 2, first + 2, first + 3, first + 4);
   };
 
   // Brows: thick, wiry, swept outward along the bone, wild at the outer ends.
-  for (let side = -1; side <= 1; side += 2) for (let i = 0; i < 190; i++) {
-    const t = Math.pow(R(), 0.85);
-    const ax = 0.085 + 0.430 * t;
+  for (let side = -1; side <= 1; side += 2) for (let i = 0; i < 130; i++) {
+    const t = Math.pow((i + R()) / 130, 0.85);
+    const ax = 0.080 + 0.430 * t;
     const yb = 3.052 + 0.030 * Math.sin((ax - 0.08) * 6.2) - 0.03 * smoothstep(0.40, 0.55, ax);
     const y = yb + (R() - 0.5) * 0.070 * (1 - 0.55 * t) + 0.004;
-    const a = 1.15 - 1.35 * t + (R() - 0.5) * 0.7;            // up near the middle, out and down at the ends
-    strand(side * ax, y, side * Math.cos(a), Math.sin(a), 0.35 + R() * 0.6, 0.050 + 0.050 * R(), 0.0019, 0.7 + 0.5 * R());
+    const a = 1.15 - 1.35 * t + (R() - 0.5) * 0.8;            // up near the middle, out and down at the ends
+    tuft(side * ax, y, side * Math.cos(a), Math.sin(a), 0.30 + R() * 0.45, 0.050 + 0.045 * R(), 0.0100, 9);
   }
-  // Moustache: parted, coarse, hanging over the lip without hiding it.
-  for (let i = 0; i < 300; i++) {
-    const s = R() < 0.5 ? -1 : 1;
-    const ax = 0.022 + 0.330 * Math.pow(R(), 0.9);
-    const y = MOUTH_Y + 0.105 + 0.150 * R() * (1 - ax * 1.6) + 0.02 * R();
-    const a = -1.45 + 1.0 * (ax / 0.33) + (R() - 0.5) * 0.5;
-    strand(s * ax, y, s * Math.cos(a), Math.sin(a), 0.22 + R() * 0.30, 0.040 + 0.045 * R(), 0.0018, 0.75 + 0.6 * R());
+  // Moustache: parted, coarse, hanging over the lip without hiding it. Rooted
+  // from the lip upward, so that each row falls over the one below.
+  for (let i = 0; i < 330; i++) {
+    const s = i & 1 ? -1 : 1;
+    const ax = 0.012 + 0.345 * Math.pow(R(), 0.95);
+    const y = MOUTH_Y + 0.105 + 0.155 * (i / 330) * (1 - ax * 1.6) + 0.02 * R();
+    const a = -1.45 + 1.0 * (ax / 0.33) + (R() - 0.5) * 0.62;
+    tuft(s * ax, y, s * Math.cos(a), Math.sin(a), 0.20 + R() * 0.28, 0.046 + 0.040 * R(), 0.0110, 9);
   }
-  // Chin, and a few long strays on the chest above the brow.
-  for (let i = 0; i < 80; i++) {
-    const s = R() < 0.5 ? -1 : 1;
-    const ax = 0.26 * Math.sqrt(R());
-    strand(s * ax, 1.735 + 0.15 * R(), s * (0.2 + 0.4 * R()) , -1, 0.40 + 0.4 * R(), 0.030 + 0.045 * R(), 0.0017, 0.8 + 0.7 * R());
+  // The odd long stray, on the chin and on the chest above the brow.
+  for (let i = 0; i < 40; i++) {
+    const x = (R() + R() - 1) * 0.34;
+    tuft(x, 1.735 + 0.16 * R(), x * 1.6 + (R() - 0.5) * 1.1, -1, 0.35 + 0.35 * R(), 0.022 + 0.030 * R(), 0.0022, 1);
   }
-  for (let i = 0; i < 14; i++) {
-    const x = (R() - 0.5) * 0.70;
-    strand(x, 3.105 + 0.075 * R(), x * 1.5 + (R() - 0.5), 0.8 * (R() - 0.35), 0.3 + 0.4 * R(), 0.025 + 0.03 * R(), 0.0012, 0.9 + 0.6 * R());
+  for (let i = 0; i < 26; i++) {
+    const x = (R() - 0.5) * 0.74;
+    tuft(x, 3.105 + 0.075 * R(), x * 1.5 + (R() - 0.5), 0.8 * (R() - 0.35), 0.3 + 0.4 * R(), 0.025 + 0.03 * R(), 0.0018, 1);
   }
   out.count = out.pos.length / 3;
   return out;

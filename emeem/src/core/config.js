@@ -640,6 +640,98 @@ export const CONFIG = {
   },
 
   audio: { masterVolume: 0.55 },
+
+  // --------------------------------------------------------------- pickups
+  /**
+   * POWER-UPS AND QUEST ITEMS (entities/pickups.js).
+   *
+   * One about every 45 seconds of play, and the first one early: a measured run
+   * is often over inside 40 seconds, so a first power-up at 45 would be a
+   * feature most players never saw.
+   */
+  pickups: {
+    firstDelay: 13,        // seconds of play before the first one
+    every: 45,             // mean seconds between them...
+    jitter: 0.2,           // ...plus or minus this fraction
+    minGap: 12,            // metres: never two closer together than this
+    ahead: [30, 44],       // metres up-screen they appear at
+    side: 9,               // metres either side of your line
+    radius: 1.45,          // how close you have to run to take one
+    max: 4,                // most of them standing in the world at once
+    /** Relative chance per kind. A kind at 0 never appears by itself. */
+    weights: { shield: 1.0, boots: 1.1, magnet: 1.1, decoy: 0.9, hourglass: 0.8 },
+    /** Absorbs ONE catch: shoves the Protector back and stuns it. */
+    shield: { knock: 8, stun: 2.5 },
+    boots: { time: 6, speedMul: 1.35 },
+    /** `strength` is the pull rate; entities/emeem.js reads both of these. */
+    magnet: { time: 8, radius: 9, strength: 5.5 },
+    decoy: { time: 6, holdRadius: 1.9 },
+    /** The Protector's pace. The STRONGER of this and the golden slow applies. */
+    hourglass: { time: 5, slowFactor: 0.40 },
+    quest: {
+      lanternRadius: 1.5,
+      keyRadius: 1.5,
+      gateHalf: 1.65,      // half-width of the opening you pass through
+      gateOuter: 2.75,     // half-width of the whole arch, pillars included
+      unlockRadius: 5.5,   // how close a carried key opens a locked gate
+    },
+  },
+
+  // --------------------------------------------------------------- hazards
+  /**
+   * HAZARDS (entities/hazards.js). None of them kills and none of them has a
+   * collider, so none can ever wall you in: they cost speed, points or footing.
+   *
+   * `tier` is the threat tier (index into `levels`) that brings each one into
+   * an ENDLESS run. A campaign level lists its own in state.hazards.enabled and
+   * tiers are ignored.
+   */
+  hazards: {
+    cell: 17,              // metres per placement cell: at most one hazard each
+    fill: 0.52,            // chance a cell tries to hold one at all
+    clearSpawn: 13,        // metres around the start of a run kept clear
+    freshDistance: 34,     // never pops into being closer than this
+    lane: 1.7,             // metres of open ground kept down at least one side
+    thorns: {
+      tier: 2, share: { forest: 0.55, mountain: 0.55 },
+      radius: [1.5, 2.3],
+      slow: 0.5,           // half speed
+      drain: 1,            // points per second
+      monsterSlow: 0.85,
+    },
+    mud: {
+      tier: 1, share: { forest: 0.45, city: 0.42 },
+      radius: [1.7, 2.7],
+      slow: 0.6,
+      monsterSlow: 0.85,
+    },
+    quicksand: {
+      tier: 1, share: { beach: 0.85 },
+      radius: [2.2, 3.0],
+      slowStart: 0.72,     // on the first step in...
+      slowEnd: 0.14,       // ...and after sinkTime of standing about in it
+      sinkTime: 2.4,
+      depth: 0.34,         // metres the hand sinks. Visual only.
+      monsterSlow: 0.75,
+    },
+    rocks: {
+      tier: 2,             // mountain only, and it is a timer, not a place
+      warn: 1.2,           // seconds the shadow is on the ground first
+      every: [2.4, 4.4],
+      hitRadius: 1.5,
+      knock: 11, pop: 4.4, // m/s back, m/s up
+      shake: 0.75,
+      atMonster: 0.3,      // share of them that come down on the Protector
+      stagger: 1.1,        // seconds it is stopped by one
+    },
+    vents: {
+      tier: 1, share: { city: 0.5 },
+      radius: 0.85,
+      period: 3.4, blast: 1.1, warn: 0.7,
+      launch: 3.0,         // metres of lift
+      monsterSlow: 0.6,
+    },
+  },
 };
 
 /** Returns the level object for a given score. */

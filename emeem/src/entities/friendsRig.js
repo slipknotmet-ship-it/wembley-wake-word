@@ -54,7 +54,8 @@ function aimArm(out, s, dir, fold) {
   return out.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)).multiply(BIND[s]);
 }
 
-export function createFriend(kind, material) {
+/** `ground(x, z)` is how high the ground is there: flat but for the dunes. */
+export function createFriend(kind, material, ground = () => 0) {
   const K = kind === 'kid' ? KID : GROWNUP;
   const G = GAIT[kind];
   const kid = kind === 'kid';
@@ -104,7 +105,7 @@ export function createFriend(kind, material) {
   const hipY = K.hip[1], thigh = K.hip[1] - K.knee, shin = K.knee - K.ankle, whole = thigh + shin, reach = whole * 0.999;
   /** What the outside world steers. The rig reads it and owns the rest. */
   const m = {
-    x: 0, z: 0, h: 0, v: 0,
+    x: 0, y: 0, z: 0, h: 0, v: 0,
     jog: 0, skip: 0, wave: 0, waveSide: 1, joy: 0,
     lookX: 0, lookY: 1.5, lookZ: 10, look: 0,          // where, and how much
   };
@@ -112,6 +113,7 @@ export function createFriend(kind, material) {
     s: i ? -1 : 1, x: 0, z: 0, h: 0, air: false,
     fx: 0, fz: 0, fh: 0, pitch0: 0, t: 0,
     px: 0, pz: 0, py: 0, ph: 0, pitch: 0, toe: 0,      // what the leg was solved to
+    gy: 0, tilt: 0,                                    // the ground under it, and how that slopes
   }));
   let phase = 0, standing = true, clock = Math.random() * 10, hipNow = hipY;
   let blinkIn = 1.5, blinkT = -1, dartIn = 1, dartX = 0, dartY = 0;
@@ -121,11 +123,18 @@ export function createFriend(kind, material) {
   const restX = (f, x, h) => x + Math.cos(h) * G.side * f.s;
   const restZ = (f, z, h) => z - Math.sin(h) * G.side * f.s;
 
+  /** Sand is not level: how high it is under this foot, and which way it leans. */
+  function tread(f) {
+    f.gy = ground(f.x, f.z);
+    const s = Math.sin(f.h) * 0.11, c = Math.cos(f.h) * 0.11;
+    f.tilt = Math.atan2(ground(f.x + s, f.z + c) - ground(f.x - s, f.z - c), 0.22);
+  }
+
   /** Puts them down somewhere new, standing still. */
   function place(x, z, h) {
-    m.x = x; m.z = z; m.h = h; m.v = 0;
+    m.x = x; m.y = ground(x, z); m.z = z; m.h = h; m.v = 0;
     m.jog = m.skip = m.wave = m.joy = m.look = 0;
-    for (const f of foot) { f.x = restX(f, x, h); f.z = restZ(f, z, h); f.h = h; f.air = false; f.pitch = f.toe = 0; }
+    for (const f of foot) { f.x = restX(f, x, h); f.z = restZ(f, z, h); f.h = h; f.air = false; f.pitch = f.toe = 0; tread(f); }
     phase = 0; standing = true; hipNow = hipY; yawNow = pitchNow = waveNow = waveT = stepAmp = lean = bounceNow = 0;
     swingA = swingV = 0;
   }
@@ -192,10 +201,12 @@ export function createFriend(kind, material) {
     const c = Math.cos(f.pitch), s = Math.sin(f.pitch), a = K.ankle;
     let y, z;
     if (f.pitch >= 0) { y = a * c + K.ball * s; z = K.ball + a * s - K.ball * c; } else { y = a * c - K.heel * s; z = -K.heel + a * s + K.heel * c; }
+    // The sole lies along the slope, so the heel and the ball it turns on do too.
+    if (f.tilt !== 0) { const ct = Math.cos(f.tilt), st = Math.sin(f.tilt), flat = z; z = flat * ct - y * st; y = y * ct + flat * st; }
     // Into the space of the body: it stands at (x, z) facing h.
     const dx = f.x + Math.sin(f.h) * z - m.x, dz = f.z + Math.cos(f.h) * z - m.z;
     const ch = Math.cos(m.h), sh = Math.sin(m.h);
-    return out.set(dx * ch - dz * sh, y + f.py, dx * sh + dz * ch);
+    return out.set(dx * ch - dz * sh, y + f.py + f.gy - m.y, dx * sh + dz * ch);
   }
 
   const _ank = [new THREE.Vector3(), new THREE.Vector3()];
@@ -223,7 +234,7 @@ export function createFriend(kind, material) {
     const sn = bone['shin' + L];
     sn.quaternion.setFromAxisAngle(X, Math.PI - Math.acos(cosK));
     // And the shoe goes where the ground says, whatever the leg above it does.
-    _foot.setFromEuler(_e.set(f.pitch, wrapPi(f.h - m.h), 0));
+    _foot.setFromEuler(_e.set(f.pitch - f.tilt, wrapPi(f.h - m.h), 0));
     _q.copy(pel.quaternion).multiply(th.quaternion).multiply(sn.quaternion).invert();
     bone['foot' + L].quaternion.copy(_q.multiply(_foot));
     bone['toe' + L].quaternion.setFromAxisAngle(X, f.toe);
@@ -284,6 +295,8 @@ export function createFriend(kind, material) {
     lean = damp(lean, 0.018 * stepAmp + 0.13 * m.jog + 0.05 * m.skip, 5, dt);
 
     const duty = walkFeet(dt);
+    m.y = damp(m.y, ground(m.x, m.z), 14, dt);
+    tread(foot[0]); tread(foot[1]);
     const cos1 = Math.cos(phase * TAU), sin1 = Math.sin(phase * TAU);
     const cosLate = Math.cos(phase * TAU - 0.35);
 
@@ -333,7 +346,7 @@ export function createFriend(kind, material) {
 
     // ------------------------------------------------------------- the head
     const hx = m.lookX - m.x, hz = m.lookZ - m.z;
-    const yawTo = wrapPi(Math.atan2(hx, hz) - m.h), pitchTo = -Math.atan2(m.lookY - K.eye[1], Math.hypot(hx, hz) + 0.05);
+    const yawTo = wrapPi(Math.atan2(hx, hz) - m.h), pitchTo = -Math.atan2(m.lookY - m.y - K.eye[1], Math.hypot(hx, hz) + 0.05);
     // Past what a neck can do, they look as far round as it goes and no further.
     const yawAim = Math.abs(yawTo) > 2.4 ? 0 : clamp(yawTo, -1.05, 1.05);
     const idleYaw = standing ? 0 : 0.03 * Math.sin(clock * 0.9);
@@ -371,7 +384,7 @@ export function createFriend(kind, material) {
     bone.swingL.rotation.set(-swingA * (kid ? 1.6 : 0.8), 0, 0.05 * sin1 * stepAmp + (kid ? 0.6 : 0.35) * swingA);
     bone.swingR.rotation.set(-swingA * (kid ? 1.4 : 0.8), 0, 0.05 * sin1 * stepAmp - (kid ? 0.5 : 0.35) * swingA);
 
-    mesh.position.set(m.x, 0, m.z);
+    mesh.position.set(m.x, m.y, m.z);
     mesh.rotation.y = m.h;
   }
 

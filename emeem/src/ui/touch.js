@@ -422,7 +422,7 @@ export function createTouchControls(uiRootEl, ctx) {
       // jumpPressed is an EDGE flag consumed and cleared by player.js. Only the
       // first source to take the button raises it, and only while a run is
       // live, so a press on the menu can never leak into the next run.
-      if (act === 'jump' && state.phase === 'playing') state.input.jumpPressed = true;
+      if (act === 'jump' && state.phase === 'playing' && !state.held) state.input.jumpPressed = true;
     }
     apply();
   }
@@ -727,6 +727,8 @@ export function createTouchControls(uiRootEl, ctx) {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || typingInAField(e)) return;
     const act = actForKey(e);
     if (!act) return;
+    // On a card, Space belongs to its button.
+    if (act === 'jump' && (state.phase !== 'playing' || state.held)) return;
     // Space scrolls the page and arrows scroll/focus-navigate by default.
     if (e.cancelable) e.preventDefault();
     press(act, 'k' + (e.code || e.key));
@@ -735,7 +737,7 @@ export function createTouchControls(uiRootEl, ctx) {
   function onKeyUp(e) {
     const act = actForKey(e);
     if (!act) return;
-    if (e.cancelable) e.preventDefault();
+    if (e.cancelable && !(act === 'jump' && (state.phase !== 'playing' || state.held))) e.preventDefault();
     release(act, 'k' + (e.code || e.key));
   }
 

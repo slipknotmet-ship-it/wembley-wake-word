@@ -17,30 +17,51 @@ const TREES = ['fir_a', 'fir_c', 'pine_a', 'pine_c'];
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
-/** Three tries: a phone on a train drops requests, and one lost file is not fatal. */
+/** With no signal at all there is nothing to try; wait for it, up to a minute. */
+function online() {
+  if (navigator.onLine !== false) return null;
+  return Promise.race([wait(60000), new Promise((r) => { window.addEventListener('online', r, { once: true }); })]);
+}
+
+/** Four tries over eight seconds: long enough to ride out a tunnel or a change of network. */
 async function retry(fn) {
   let err;
-  for (let i = 0; i < 3; i++) {
-    try { return await fn(); } catch (e) { err = e; await wait(350 * (i + 1)); }
+  for (const pause of [0, 500, 2000, 5000]) {
+    if (pause) { await wait(pause); await online(); }
+    try { return await fn(); } catch (e) { err = e; }
   }
   throw err;
 }
 
+/** A connection can also just stop, with no error, for as long as you care to wait. */
+const STALLED = 45000;
+
 function loadImage(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();
+    const t = setTimeout(() => { img.onload = img.onerror = null; img.src = ''; reject(new Error(`stalled ${url}`)); }, STALLED);
     img.decoding = 'async';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`could not load ${url}`));
+    img.onload = () => { clearTimeout(t); resolve(img); };
+    img.onerror = () => { clearTimeout(t); reject(new Error(`could not load ${url}`)); };
     img.src = url;
   });
 }
 
-function solid(r, g, b) {
+async function load(path, as) {
+  const stop = new AbortController();
+  const t = setTimeout(() => stop.abort(), STALLED);
+  try {
+    const r = await fetch(BASE + path, { signal: stop.signal });
+    if (!r.ok && r.status !== 0) throw new Error(`${path}: ${r.status}`);
+    return await r[as]();
+  } finally { clearTimeout(t); }
+}
+
+function solid(r, g, b, a = 1) {
   const c = document.createElement('canvas');
   c.width = c.height = 4;
   const x = c.getContext('2d');
-  x.fillStyle = `rgb(${r},${g},${b})`;
+  x.fillStyle = `rgba(${r},${g},${b},${a})`;
   x.fillRect(0, 0, 4, 4);
   return c;
 }
@@ -99,14 +120,18 @@ export async function loadAssets(o) {
   const maxProp = Math.min(max, o.maxProp || 1024);
   let done = 0;
   let total = 0;
-  const tick = () => { done++; if (o.onProgress) o.onProgress(done / Math.max(1, total)); };
+  let shown = 0;
+  let lost = 0;
+  // The list grows while it is being worked through; the bar only goes forward.
+  const tick = () => { done++; shown = Math.max(shown, done / Math.max(1, total)); if (o.onProgress) o.onProgress(shown); };
   const track = (p) => { total++; return p.then((v) => { tick(); return v; }); };
   const aniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 
-  /** A texture that failed three times becomes a flat stand-in, never a crash. */
+  /** A texture that never came becomes a flat stand-in, never a crash. */
   const image = (path, fallback, cap = max) => track(
     retry(() => loadImage(BASE + path)).then((i) => fit(i, cap), (e) => {
       console.warn(String(e && e.message));
+      lost++;
       return solid(...fallback);
     }),
   );
@@ -127,16 +152,10 @@ export async function loadAssets(o) {
   });
   const NORMAL = [128, 128, 255];
 
-  const json = (path) => track(retry(async () => {
-    const r = await fetch(BASE + path);
-    if (!r.ok && r.status !== 0) throw new Error(`${path}: ${r.status}`);
-    return r.json();
-  }));
-  const binary = (path) => track(retry(async () => {
-    const r = await fetch(BASE + path);
-    if (!r.ok && r.status !== 0) throw new Error(`${path}: ${r.status}`);
-    return r.arrayBuffer();
-  }));
+  const json = (path) => track(retry(() => load(path, 'json')));
+  const binary = (path) => track(retry(() => load(path, 'arrayBuffer')));
+  // A leaf that did not load is nothing at all. Opaque, it would be a green board.
+  const NO_LEAF = [70, 90, 50, 0];
 
   const metaP = json('prop/props.json');
   const binP = binary('prop/props.bin');
@@ -186,12 +205,12 @@ export async function loadAssets(o) {
     ...skyJobs,
     put('groundD', groundArray('diff', true)),
     put('groundN', groundArray('nor', false)),
-    ...TREES.map((n) => put(`tree_${n}`, texture(`tree/${n}.webp`, { srgb: true, fallback: [70, 90, 50] }))),
+    ...TREES.map((n) => put(`tree_${n}`, texture(`tree/${n}.webp`, { srgb: true, fallback: NO_LEAF }))),
     ...['bark_fir', 'bark_pine'].flatMap((n) => [
       put(`${n}_d`, texture(`tree/${n}_d.webp`, { srgb: true, repeat: true })),
       put(`${n}_n`, texture(`tree/${n}_n.webp`, { repeat: true, fallback: NORMAL })),
     ]),
-    put('grass', texture('prop/grass.webp', { srgb: true, fallback: [80, 110, 50] })),
+    put('grass', texture('prop/grass.webp', { srgb: true, fallback: NO_LEAF })),
     put('hullD', texture('prop/hull_d.webp', { srgb: true, repeat: true, cap: maxProp, fallback: [150, 40, 30] })),
     put('woodD', texture('prop/wood_d.webp', { repeat: true, cap: maxProp })),
     put('waterN', texture('prop/water_n.webp', { repeat: true, fallback: NORMAL })),
@@ -201,16 +220,19 @@ export async function loadAssets(o) {
     ]),
   ];
 
-  const [meta, bin] = await Promise.all([metaP, binP]);
+  // The small file names the pictures. Asking for them does not wait for the big one.
+  const meta = await metaP;
   // glTF textures are authored with V pointing down, so these are not flipped.
   for (const k of new Set(Object.values(meta).map((m) => m.tex))) {
-    jobs.push(put(`${k}_d`, texture(`prop/${k}_d.webp`, { srgb: true, flipY: false, repeat: true, cap: maxProp })));
+    jobs.push(put(`${k}_d`, texture(`prop/${k}_d.webp`, { srgb: true, flipY: false, repeat: true, cap: maxProp, fallback: LEAFY.has(k) ? NO_LEAF : undefined })));
     // Leaves are lit as soft masses, not as surfaces: they have no use for one.
     if (!LEAFY.has(k)) jobs.push(put(`${k}_n`, texture(`prop/${k}_n.webp`, { flipY: false, repeat: true, fallback: NORMAL, cap: maxProp })));
   }
   const extra = (o.extra || []).map((p) => track(Promise.resolve(p)));
   await Promise.all(jobs);
   const extras = await Promise.all(extra);
+  // One missing picture is a plain rock. A dozen is not the game: say so instead.
+  if (lost > 2) throw new Error(`${lost} pictures never arrived`);
 
-  return { skies, skyInfo: await skyP, tex, props: decodeProps(meta, bin), extras };
+  return { skies, skyInfo: await skyP, tex, props: decodeProps(meta, await binP), extras };
 }

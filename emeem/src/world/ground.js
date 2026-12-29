@@ -101,7 +101,9 @@ export function createGroundMaterial(assets) {
           float n3 = noise2( p * 0.045 + 5.0 );
           vec3 bf = biomeField( p );
           // The blend is ragged: leaves blow onto sand, sand drifts onto rock.
-          float w = smoothstep( 0.30, 0.70, bf.z + ( n1 - 0.5 ) * 0.7 + ( n2 - 0.5 ) * 0.35 );
+          // The noise fades out at both ends, so the crossing still takes the whole
+          // width biome.js gives it instead of happening within a few paces.
+          float w = clamp( bf.z + ( ( n1 - 0.5 ) * 0.7 + ( n2 - 0.5 ) * 0.35 ) * 4.0 * bf.z * ( 1.0 - bf.z ), 0.0, 1.0 );
           vec3 ba = vec3( 0.0, 0.0, 1.0 ), bb = ba;
           vec3 c = vec3( 0.0 );
           if ( w < 0.996 ) c += gLayer( int( bf.x + 0.5 ), p, n1, ba ) * ( 1.0 - w );

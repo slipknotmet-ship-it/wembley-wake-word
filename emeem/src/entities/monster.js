@@ -1,3 +1,4 @@
+import { seeThrough } from '../engine/see.js';
 import * as THREE from 'three';
 import { buildFace } from './monsterFace.js';
 import { CONFIG } from '../core/config.js';
@@ -28,9 +29,9 @@ import { CONFIG } from '../core/config.js';
  * BUDGET. Steering costs one world.queryAABB per plan tick (12Hz) and movement
  * costs one more per fixed step; the whole candidate fan is scored analytically
  * against that single cached collider list, so the 120Hz step never queries
- * more than once. Every scratch vector is module scope. The body is seven
- * skinned meshes on one skeleton, a little under 45k triangles close to and a
- * third of that past 26 m; it moves by setting bones and three morph weights,
+ * more than once. Every scratch vector is module scope. The body is eight
+ * skinned meshes on one skeleton, a little under 45k triangles close to and
+ * about half of that past 26 m; it moves by setting bones and three morph weights,
  * so what it costs the CPU per frame is a few dozen assignments.
  */
 
@@ -120,6 +121,15 @@ const SLOW_FACTOR = (() => {
   return Number.isFinite(v) ? v : 0.55;
 })();
 
+/** [pickups] Speed multiplier while an hourglass is running. */
+const HOUR_FACTOR = (() => {
+  const h = CONFIG.pickups && CONFIG.pickups.hourglass;
+  return h && Number.isFinite(h.slowFactor) ? h.slowFactor : 0.4;
+})();
+/** [pickups] How fast a shove dies away, per second. Distance thrown is the
+ *  launch speed divided by this, so nearly all of it is over in half a second. */
+const KNOCK_DAMP = 5;
+
 // ---------------------------------------------------------------- physique
 
 /** Half-extent in X/Z at scale 1. The rig is ~2.2m across the shoulders; the
@@ -158,6 +168,11 @@ const STEP_OVER = 0.7;
 /** How high it can reach at scale 1. Player feet above this are out of reach,
  *  which is the whole point of climbing. */
 const REACH_HEIGHT = 2.4;
+/** Seconds of standing on something with him against it: he roars, then he reaches. */
+const PERCH_WARN = 2.6;
+const PERCH_LIMIT = 4.4;
+/** How near his side has to be to the hand on its rock for the wait to count. */
+const PERCH_NEAR = 4.4;
 
 /** Separation left after a push-out so we are never exactly touching. */
 const EPS = 0.002;
@@ -313,10 +328,14 @@ export function createMonster(ctx) {
   // because three.js tests the light's layers against the OBJECT's, and the
   // object is on both.
   const PORTRAIT_LAYER = (ctx.engine && ctx.engine.PORTRAIT_LAYER) || 1;
-  face.group.traverse((o) => o.layers.enable(PORTRAIT_LAYER));
+  face.group.traverse((o) => {
+    o.layers.enable(PORTRAIT_LAYER);
+    // Between the camera and the hand he opens up, so that you can see to dodge.
+    if (o.material) for (const m of [o.material].flat()) seeThrough(m);
+  });
   if (ctx.engine && ctx.engine.setPortraitSubject) {
     // Aim between the glasses, which sit at chest height, and the mouth.
-    ctx.engine.setPortraitSubject(face.group, { height: 2.46, dist: 4.35, lift: 0.15 });
+    ctx.engine.setPortraitSubject(face.group, { height: 2.42, dist: 4.75, lift: 0.15, front: 0.55 });
   }
   // main.js never adds entity groups itself. ctx.scene is live at construction
   // time; ctx.world and ctx.audio are NOT, so nothing below may touch them
@@ -338,6 +357,7 @@ export function createMonster(ctx) {
   let unstickTimer = 0;
   let unstickSign = 1;
   let caught = false;
+  let perchTime = 0;   // seconds the hand has stood on something with him against it
   let roarTimer = M.roarInterval;
   let roarPulse = 0;   // 1 on a roar, decays back to 0
   let mawOpen = 0;     // eased maw aperture actually sent to the rig
@@ -355,6 +375,8 @@ export function createMonster(ctx) {
   let clock = 0;
   /** True while the golden slow is running, so its onset can be detected. */
   let slowActive = false;
+  /** [pickups] Last step's golden/hourglass multiplier, for the same reason. */
+  let powerF = 1;
 
   /**
    * Duty cycle of obstacleSlowdown: how often the creature is actually braked
@@ -551,13 +573,21 @@ export function createMonster(ctx) {
     if (!world) return;
 
     const m = state.monster;
+    // [pickups] What it is chasing. A decoy lantern takes the whole chase - the
+    // steering, the probe and the final lunge - and hands it back when it goes
+    // out. The catch at the bottom of this function still measures to YOU:
+    // running into a distracted Protector is still running into the Protector.
+    const pw = state.power;
+    const lured = pw.decoyT > 0;
     const p = state.player.pos;
+    const tx = lured ? pw.decoyX : p.x;
+    const tz = lured ? pw.decoyZ : p.z;
 
     // ------------------------------------------------------- size and pace
     m.scale = damp(m.scale, state.level.scale || M.baseScale, SCALE_LERP, dt);
 
-    let dx = p.x - m.pos.x;
-    let dz = p.z - m.pos.z;
+    let dx = tx - m.pos.x;
+    let dz = tz - m.pos.z;
     let dist = Math.hypot(dx, dz);
 
     // Mild, one-way rubber banding. It may catch up when it has been left for
@@ -602,7 +632,6 @@ export function createMonster(ctx) {
     // Protector cannot buy its speed back by falling behind. 0.55 puts every
     // tier under the player's 7.2 m/s, and keeps it there at full stretch:
     // 9.2 * 0.55 * 1.35 = 6.83.
-    const wasSlow = slowActive;
     slowActive = state.monster.slowT > 0;
     if (slowActive) state.monster.slowT = Math.max(0, state.monster.slowT - dt);
     // The two slows COMBINE AS A MINIMUM, never as a product. Multiplying them
@@ -610,15 +639,28 @@ export function createMonster(ctx) {
     // 0.396 - a creature crawling at 3.6 m/s at the top tier, five metres a
     // second slower than the player, for free. The worst slow wins; they do not
     // stack.
-    const f = Math.min(swimF, slowActive ? SLOW_FACTOR : 1);
+    //
+    // [pickups/hazards] The hourglass and the ground underfoot join the same
+    // MINIMUM. Golden 0.55 and hourglass 0.40 together are 0.40, not 0.22.
+    const wasPowerF = powerF;
+    powerF = Math.min(slowActive ? SLOW_FACTOR : 1, pw.hourT > 0 ? HOUR_FACTOR : 1);
+    const f = Math.min(swimF, powerF, state.hazards.monsterMul);
     if (f < 1) target *= f;
-    if (slowActive && !wasSlow) {
+    // Reached the lantern: stand over it instead of orbiting it.
+    if (lured && dist < CONFIG.pickups.decoy.holdRadius + 0.3 * m.scale) target = 0;
+    const stunned = m.stunT > 0;
+    if (stunned) {
+      m.stunT = Math.max(0, m.stunT - dt);
+      target *= 0.3;   // it comes round slowly; it does not spring out of it
+    }
+    if (powerF < wasPowerF) {
       // INSTANT on the way in. m.speed damps toward its target at SPEED_LERP
       // 1.6, so easing into the slow would take 1.44s to reach 90% - a quarter
       // of the six seconds spent ramping, and a quarter of the effect lost
       // (measured: +10.3m of gap instead of +12.8m at the top tier). The player
-      // has to SEE it falter the moment they take the thing.
-      m.speed = target;
+      // has to SEE it falter the moment they take the thing. Never upward: it
+      // may already be going slower than this, coming out of a stun.
+      m.speed = Math.min(m.speed, target);
     } else {
       // Easing OUT is deliberate, though: a snap back to full speed at t=6.0
       // would be unreadable, and the ramp is the warning that your time is up.
@@ -633,8 +675,10 @@ export function createMonster(ctx) {
       planHeading(world, toPlayer, dist);
     }
 
-    // Inside grabbing range the fan is irrelevant - go straight at the player.
-    let wanted = dist < 4 ? toPlayer : desiredHeading;
+    // Inside grabbing range go straight at the player - but only if there is
+    // nothing in the way. Without that test a tree between the two of you was a
+    // place to stand for ever, with him shuffling against the other side of it.
+    let wanted = dist < 4 && directClear >= probeLen - 0.01 ? toPlayer : desiredHeading;
     if (unstickTimer > 0) {
       // Committed sidestep: aim across the obstruction rather than into it.
       wanted = wrapPi(wanted + unstickSign * UNSTICK_TURN * (unstickTimer / UNSTICK_TIME));
@@ -643,7 +687,7 @@ export function createMonster(ctx) {
     // Rate-limited turn. This is what makes it bank around a corner instead of
     // snapping onto the new heading like a turret.
     const turn = wrapPi(wanted - heading);
-    const maxTurn = M.turnRate * dt;
+    const maxTurn = stunned ? 0 : M.turnRate * dt;
     heading = wrapPi(heading + (turn > maxTurn ? maxTurn : turn < -maxTurn ? -maxTurn : turn));
 
     // -------------------------------------------------------------- motion
@@ -675,7 +719,17 @@ export function createMonster(ctx) {
     let vx = fx * speed;
     let vz = fz * speed;
 
-    if (unstickTimer > 0) {
+    if (stunned) {
+      // [pickups/hazards] Stopped dead, except for the shove that stopped it.
+      // It goes through the ordinary collision pass below, so it is thrown
+      // against a tree rather than into one.
+      vx = m.knockX;
+      vz = m.knockZ;
+      const k = Math.exp(-KNOCK_DAMP * dt);
+      m.knockX *= k;
+      m.knockZ *= k;
+      stuckTimer = 0;
+    } else if (unstickTimer > 0) {
       // Shove it sideways out of the corner it wedged itself into. The
       // perpendicular of (fx,fz) is (fz,-fx); sign picks the open flank.
       const w = (unstickTimer / UNSTICK_TIME) * M.stuckUnstickForce * unstickSign;
@@ -733,13 +787,15 @@ export function createMonster(ctx) {
     // Report what it ACTUALLY achieved, not what it intended: the gait, the
     // audio and any HUD threat meter should all reflect a monster that just
     // walked into a wall.
-    m.vel.set((nx - ox) / dt, 0, (nz - oz) / dt);
+    // A shove is not a stride: report standstill, or its legs sprint backwards.
+    if (stunned) m.vel.set(0, 0, 0);
+    else m.vel.set((nx - ox) / dt, 0, (nz - oz) / dt);
     m.yaw = heading;
 
     // ------------------------------------------------------------- unstick
     const moved = Math.hypot(nx - ox, nz - oz);
     const expected = speed * dt;
-    if (unstickTimer <= 0 && moved < expected * STUCK_RATIO) {
+    if (!stunned && unstickTimer <= 0 && moved < expected * STUCK_RATIO) {
       stuckTimer += dt;
       if (stuckTimer > STUCK_TRIGGER) {
         stuckTimer = 0;
@@ -775,7 +831,43 @@ export function createMonster(ctx) {
     // than it can reach is a real escape - and stops being one as it grows.
     const verticalGap = state.player.pos.y - m.pos.y;
     const canReach = verticalGap <= REACH_HEIGHT * scale;
-    if (!caught && state.phase === 'playing' && dist < M.catchRadius && canReach) {
+    // His arms grow with the rest of him; a fixed reach ended up inside his own
+    // chest at the top levels, where touching you did not count as catching you.
+    let catchDist = Math.max(M.catchRadius, BODY_RADIUS * scale + 0.5);
+    // A rock is a breather, not a home. Stood against it long enough he shakes
+    // it, and then he reaches up.
+    if (!stunned && verticalGap > 0.45 && state.player.grounded && dist < r + PERCH_NEAR) {
+      const before = perchTime;
+      perchTime += dt;
+      if (before < PERCH_WARN && perchTime >= PERCH_WARN) {
+        bus.emit('roar', { intensity: 1 });
+        bus.emit('shake', { amount: 0.8 });
+        roarPulse = 1;
+      }
+      // Grown, he cannot get in close to a wide rock and circles it a stride out
+      // of reach. So the reach goes on growing for as long as you stay.
+      if (perchTime >= PERCH_LIMIT) catchDist = r + Math.min(PERCH_NEAR, 2.6 + (perchTime - PERCH_LIMIT) * 0.6);
+    } else if (perchTime > 0) {
+      perchTime = Math.max(0, perchTime - dt * (state.player.grounded && verticalGap > 0.45 ? 0.5 : 2));
+    }
+    if (!caught && !stunned && state.phase === 'playing' && dist < catchDist && canReach) {
+      if (pw.shield > 0) {
+        // [pickups] THE SHIELD. Spent on this one catch: the Protector is thrown
+        // back along the line it came in on and stands there stunned while you
+        // go. Launch speed = distance * damping, see KNOCK_DAMP.
+        const S = CONFIG.pickups.shield;
+        pw.shield = 0;
+        const inv = dist > 0.05 ? 1 / dist : 0;
+        // Dead centre has no line to throw it along, so use its own back.
+        const ax = inv ? -dx * inv : Math.sin(heading);
+        const az = inv ? -dz * inv : Math.cos(heading);
+        m.knockX = ax * S.knock * KNOCK_DAMP;
+        m.knockZ = az * S.knock * KNOCK_DAMP;
+        m.stunT = S.stun;
+        m.speed = 0;
+        bus.emit('shieldbreak', { x: p.x, z: p.z });
+        return;
+      }
       caught = true; // exactly once per run; main.js also guards, but do not spam
       bus.emit('caught', { score: state.score });
     }
@@ -826,6 +918,15 @@ export function createMonster(ctx) {
     const dx = p.x - m.pos.x, dz = p.z - m.pos.z;
     let lookYaw = Math.atan2(-dx, -dz) - m.yaw;
     lookYaw -= TAU * Math.round(lookYaw / TAU);
+    // Run into the back of him and he still turns to see what he has got. The
+    // camera is on its way round to look at his face.
+    if (state.phase === 'dead') {
+      const turn = lookYaw * (1 - Math.exp(-9 * step));
+      heading += turn;
+      lookYaw -= turn;
+      m.yaw = heading;
+      group.rotation.y = heading;
+    }
     const lookPitch = Math.atan2(p.y + 0.4 - m.pos.y - EYE_HEIGHT * m.scale, Math.hypot(dx, dz) + 0.01);
 
     face.setAnger(anger);
@@ -844,11 +945,16 @@ export function createMonster(ctx) {
     m.speed = M.baseSpeed;
     m.scale = M.baseScale;
     m.slowT = 0;
+    m.stunT = 0;
+    m.knockX = 0;
+    m.knockZ = 0;
     slowActive = false;
+    powerF = 1;
     rollEntranceSide();
     placeForEntrance(ctx.world);
 
     caught = false;
+    perchTime = 0;
     scraping = false;
     stuckTimer = 0;
     unstickTimer = 0;
@@ -866,10 +972,8 @@ export function createMonster(ctx) {
     mawOpen = 0;
     // Snap the creature back to its placid face; easing it down from a scowl
     // across the start of a fresh run would look like it was still angry about
-    // the last one.
-    face.setAnger(0);
-    face.setMouthOpen(0);
-    face.update(0, { anger: 0, proximity: 0, speed: 0, time: clock });
+    // the last one. That goes for the water running off it as well.
+    face.reset();
     group.position.copy(m.pos);
     group.rotation.y = m.yaw;
     group.scale.setScalar(m.scale);

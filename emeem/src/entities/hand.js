@@ -517,6 +517,7 @@ export function createHand(threeArg, configArg, assets) {
       tuck: new T.Vector3(0.12 * U, -0.26 * U, 0.14 * U),
       fist: new T.Vector3(0.16 * U, -0.18 * U, 0.18 * U),
       flesh: {
+        stride: 0.72,   // the shortest finger, hung furthest back: it takes the shortest step
         home: new T.Vector3(0.54 * U, 0, -0.558 * U),
         tuck: new T.Vector3(0.018 * U, -0.252 * U, -0.036 * U),
         hang: new T.Vector3(0.144 * U, -0.414 * U, -0.288 * U),
@@ -745,7 +746,16 @@ export function createHand(threeArg, configArg, assets) {
   /** Puts on the skinned model if it is here, the capsules if it is not. */
   function fit() {
     tried = (assets && assets.handGltf) || null;
-    skin = tried ? createHandSkin(T, tried, { U, palette: P }) : null;
+    skin = null;
+    if (tried) {
+      // A file that parses is not yet a file with this hand in it. Whatever is
+      // wrong with it, the answer is the capsules, never a game that will not start.
+      try {
+        skin = createHandSkin(T, tried, { U, palette: P });
+      } catch (err) {
+        console.warn('[hand] model not usable, using the simple one:', err && err.message);
+      }
+    }
     if (skin) {
       if (capsules) {
         rig.remove(capsules);
@@ -944,8 +954,15 @@ export function createHand(threeArg, configArg, assets) {
 
     // ------------------------------------------------------------- legs ---
     if (skin) {
+      skin.setDread(dread);
+      // The capsule body sinks in step with its SPEED, but the stride is full
+      // length from RUN_SPEED up. Real fingers have no slack to spend on that: at
+      // half speed they ran out of length at the end of the stride, and a finger
+      // at full stretch snaps straight and leaves the floor. So take the whole
+      // crouch as soon as the hand is striding.
+      const sink = Math.max(0, moving - speedF * (1 - air)) * CROUCH * (1 - reach);
       skin.posePalm(
-        SKIN_REACH_X * U * reach, STAND_Y + (SKIN_RISE + (SKIN_REACH_Y - SKIN_RISE) * reach) * U,
+        SKIN_REACH_X * U * reach, STAND_Y + (SKIN_RISE - sink + (SKIN_REACH_Y - SKIN_RISE) * reach) * U,
         (SKIN_BACK + (SKIN_REACH_Z - SKIN_BACK) * reach) * U,
         SKIN_PITCH + (SKIN_REACH_PITCH - SKIN_PITCH) * reach, SKIN_REACH_ROLL * reach,
         SKIN_WRIST, SKIN_REACH_SWAY * reach - SKIN_WAG * moving * Math.sin(gaitPhase + 1.5),

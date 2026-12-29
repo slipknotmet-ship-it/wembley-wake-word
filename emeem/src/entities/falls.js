@@ -154,6 +154,12 @@ export function createFalls(ctx) {
 
     const p = state.player.pos;
     p.set(lipX, GY, lipZ - LAND_AHEAD);
+    // The city is standing before anyone lands in it, so that the landing can be
+    // looked for: a clear patch, with clear air behind it for the camera.
+    if (ctx.world && ctx.world.primeAround) {
+      ctx.world.primeAround(p.x, p.z, state.levelIndex | 0);
+      p.x = clearLanding(p.x, p.z);
+    }
     state.player.vel.set(0, 0, 0);
     state.player.grounded = true;
     state.player.boat = 0;
@@ -163,7 +169,7 @@ export function createFalls(ctx) {
     // it at its spawn distance rather than calling monster.reset(), which would
     // also hand back its base speed and size and undo the whole run's ladder.
     const m = state.monster;
-    m.pos.set(lipX + 3, m.pos.y, lipZ - LAND_AHEAD + CONFIG.monster.spawnDistance);
+    m.pos.set(p.x + 3, m.pos.y, lipZ - LAND_AHEAD + CONFIG.monster.spawnDistance);
     m.vel.set(0, 0, 0);
     m.distanceToPlayer = CONFIG.monster.spawnDistance;
     m.proximity = 0;
@@ -174,11 +180,21 @@ export function createFalls(ctx) {
     if (ctx.engine && ctx.engine.snapCamera) ctx.engine.snapCamera(p);
 
     state.phase = 'playing';
-    if (ctx.world && ctx.world.primeAround) {
-      ctx.world.primeAround(p.x, p.z, state.levelIndex | 0);
-    }
     bus.emit('shake', { amount: 0.9 });
     bus.emit('land', { hard: true });
+  }
+
+  const _lMin = new THREE.Vector3();
+  const _lMax = new THREE.Vector3();
+  const _lHits = [];
+  function clearLanding(x, z) {
+    for (let i = 0; i <= 40; i++) {
+      const at = x + (i % 2 ? 1 : -1) * Math.ceil(i / 2);
+      _lMin.set(at - 1.1, GY + 0.05, z - 3);
+      _lMax.set(at + 1.1, GY + 3.4, z + 6.2);
+      if (ctx.world.queryAABB(_lMin, _lMax, _lHits).length === 0) return at;
+    }
+    return x;
   }
 
   /**
@@ -271,8 +287,9 @@ export function createFalls(ctx) {
       if (p.z >= lip) return 1;
       // Just over, not miles past: a teleport in a test should not fire this.
       if (p.z < lip - 12) return 1;
-      // And genuinely at the water's edge, not walking round the end of it.
-      if (waterAt(p.x, p.z + 4) <= 0) return 1;
+      // Wherever you cross it. The cliff does not stop where the lake does: past
+      // the end of the water there would otherwise be a way round to the city,
+      // which has to stay unseen until you have fallen into it.
       begin();
       return 0.35;
     }
@@ -306,9 +323,20 @@ export function createFalls(ctx) {
 
     // settling: hold the shot on the basin for a beat, then hand it all back.
     poseCamera(1, -DROP);
-    if (t >= SETTLE_TIME) end();
+    if (t >= SETTLE_TIME) {
+      end();
+      if (ctx.save && !ctx.save.data.falls) { ctx.save.data.falls = true; ctx.save.flush(); }
+    }
     return 1;
   }
+
+  /** Cuts straight to the landing. Only for someone who has seen all of it once. */
+  function skip() {
+    if (mode === 'off' || !canSkip()) return false;
+    end();
+    return true;
+  }
+  const canSkip = () => !!(ctx.save && ctx.save.data.falls);
 
   function reset() {
     state.env.scene = '';
@@ -320,7 +348,9 @@ export function createFalls(ctx) {
     }
     mode = 'off';
     t = 0;
-    usedThisRun = false;
+    // A run that begins on the city side has nothing left to fall off, and coming
+    // back to the lip on dry land is not going over it.
+    usedThisRun = state.spawn.z < lipZAt(state.spawn.x);
     bankGroup.visible = false;
   }
 
@@ -330,6 +360,10 @@ export function createFalls(ctx) {
     bankGroup,
     update,
     reset,
+    skip,
+    canSkip,
+    /** True once this run has been over, which is when the city stops being a secret. */
+    used: () => usedThisRun,
     /** True while the cutscene owns the screen. */
     active: () => mode !== 'off',
     /** Diagnostics for the suites. */
