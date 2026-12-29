@@ -437,6 +437,11 @@ export function createHazards(ctx) {
       const s = spots[i];
       if (s.active && (s.x - x) ** 2 + (s.z - z) ** 2 < (s.r + r) ** 2) return true;
     }
+    // A rock on its way down, or lying where it landed.
+    for (let i = 0; i < rocks.length; i++) {
+      const k = rocks[i];
+      if (k.state && (k.x - x) ** 2 + (k.z - z) ** 2 < (2 + r) ** 2) return true;
+    }
     return false;
   }
 
@@ -588,6 +593,8 @@ export function createHazards(ctx) {
     if (BIOME_NAMES[biomeAt(x, z, _bm)] !== 'mountain') return false;
     if (w.waterAt && w.waterAt(x, z) > 0) return false;
     if (w.inFallsVoid && w.inFallsVoid(x, z, 1)) return false;
+    // Never on the two people out for a walk, nor near enough to make them jump.
+    if (ctx.friends && ctx.friends.near(x, z, 6)) return false;
     return empty(x - 0.6, x + 0.6, z - 0.6, z + 0.6, 3);
   }
 
@@ -919,7 +926,7 @@ export function createHazards(ctx) {
     ready,
     /** Compile again, after changing the lights, the fog or the environment. */
     warm: () => warmUp(ctx, group),
-    /** True if a placed hazard comes within r metres of a point. */
+    /** True if a hazard comes within r metres of a point. */
     near,
     /** Takes up every hazard within r metres of a point. */
     clear,

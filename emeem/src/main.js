@@ -12,6 +12,7 @@ import { createEmeems } from './entities/emeem.js';
 import { createMonster } from './entities/monster.js';
 import { createBoats } from './entities/boat.js';
 import { createFalls } from './entities/falls.js';
+import { createFriends } from './entities/friends.js';
 import { createPickups, loadPickupAssets } from './entities/pickups.js';   // [pickups/hazards]
 import { createHazards } from './entities/hazards.js';   // [pickups/hazards]
 import { createPowerbar } from './ui/powerbar.js';       // [pickups/hazards]
@@ -100,6 +101,10 @@ ctx.world = createWorld(ctx);
 const player = createPlayer(ctx);
 const emeems = createEmeems(ctx);
 const monster = createMonster(ctx);
+// Two people out for a walk. In the world group, so a cutscene hides them too.
+const friends = createFriends(ctx);
+ctx.world.group.add(friends.group);
+ctx.friends = friends;
 // Boats share barkMaterial so they cost no new material; three meshes, three
 // draw calls, and they are only visible near a lake.
 const boats = createBoats(ctx);
@@ -223,6 +228,7 @@ function startRun() {
   pickups.reset();
   hazards.reset();
   emeems.reset();
+  friends.reset();
   engine.reset();
   hud.hideOverlays();
   // --- campaign: last, when the world it puts things into is standing.
@@ -377,6 +383,7 @@ function frame(now) {
   ctx.world.animate(dt, state);
   player.update(dt, ctx);
   monster.update(dt, ctx);
+  friends.update(dt, ctx);
   // Pickup flashes and the crush animation have to keep playing after a death,
   // or the last emeem you dived for hangs frozen mid-burst behind the game-over
   // card until you restart.
@@ -410,6 +417,6 @@ requestAnimationFrame(frame);
 
 // Expose a tiny handle for the automated smoke test / manual debugging.
 window.__EMEEM__ = {
-  ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, touch, CONFIG,
+  ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, friends, touch, CONFIG,
   campaign: ctx.campaign, levels, pickups, hazards, pause,
 };
