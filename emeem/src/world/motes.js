@@ -93,24 +93,24 @@ export function createMotes(tier = 2) {
         vec3 col = vec3( 1.0 );
         float alpha = 0.8, spin = 0.0, kind = 0.0, along = 0.0, lamp = 0.0, soft = 0.0;
         if ( place == 0 ) {
-          if ( r1 < 0.70 ) { size *= 0.55 + 0.9 * r2; col = vec3( 1.0, 0.93, 0.66 ); alpha = 0.95; lamp = 1.0; }
-          else { kind = 1.0; size = vec2( 0.055, 0.085 ) * ( 0.8 + 0.6 * r2 ); go = WIND * ( 0.7 + r3 * 0.6 ); rise = - 0.55 - 0.45 * r2; high = 7.5; low = 0.03; spin = 1.0;
-            col = mix( vec3( 0.42, 0.20, 0.045 ), vec3( 0.44, 0.38, 0.07 ), r3 ); alpha = 1.0; }
+          if ( r1 < 0.62 ) { size *= 1.3 + 1.5 * r2; col = vec3( 1.9, 1.7, 1.05 ); alpha = 1.0; lamp = 1.0; high = 3.6; }
+          else { kind = 1.0; size = vec2( 0.085, 0.130 ) * ( 0.8 + 0.6 * r2 ); go = WIND * ( 0.7 + r3 * 0.6 ); rise = - 0.55 - 0.45 * r2; high = 5.5; low = 0.03; spin = 1.0;
+            col = mix( vec3( 0.74, 0.30, 0.05 ), vec3( 0.86, 0.68, 0.10 ), r3 ); alpha = 1.0; }
         } else if ( place == 1 ) {
           go = WIND * ( 5.5 + 3.5 * r2 ); rise = 0.0; high = 1.5; bunch = 2.6; low = 0.03; along = 1.0; kind = 2.0;
           col = vec3( 0.92, 0.95, 1.0 );
-          if ( r1 < 0.72 ) { size = vec2( 0.42 + 0.4 * r3, 0.012 ); alpha = 0.60; }
-          else { size = vec2( 2.6 + 1.8 * r3, 0.42 ); kind = 3.0; alpha = 0.20; soft = 0.22; low = 0.10; high = 0.7; }
+          if ( r1 < 0.72 ) { size = vec2( 0.42 + 0.4 * r3, 0.020 ); alpha = 0.85; }
+          else { size = vec2( 2.6 + 1.8 * r3, 0.42 ); kind = 3.0; alpha = 0.42; soft = 0.22; low = 0.10; high = 0.7; }
         } else if ( place == 2 ) {
           go = WIND * ( 4.6 + 3.0 * r2 ); rise = 0.0; high = 0.55; bunch = 2.0; low = 0.02; along = 1.0; kind = 2.0;
           col = vec3( 0.86, 0.68, 0.44 );
-          if ( r1 < 0.60 ) { size = vec2( 0.34 + 0.3 * r3, 0.010 ); alpha = 0.62; }
-          else if ( r1 < 0.86 ) { size = vec2( 3.0 + 2.0 * r3, 0.30 ); kind = 3.0; alpha = 0.26; soft = 0.16; low = 0.08; high = 0.35; }
-          else { size = vec2( 0.014 ); kind = 0.0; along = 0.0; go = WIND * 1.6; rise = - 0.25; high = 3.4; bunch = 1.0; col = vec3( 1.0 ); alpha = 0.7; lamp = 0.6; }
+          if ( r1 < 0.60 ) { size = vec2( 0.34 + 0.3 * r3, 0.017 ); alpha = 0.85; }
+          else if ( r1 < 0.86 ) { size = vec2( 3.0 + 2.0 * r3, 0.30 ); kind = 3.0; alpha = 0.46; soft = 0.16; low = 0.08; high = 0.35; }
+          else { size = vec2( 0.030 ); kind = 0.0; along = 0.0; go = WIND * 1.6; rise = - 0.25; high = 3.4; bunch = 1.0; col = vec3( 1.0 ); alpha = 0.7; lamp = 0.6; }
         } else {
-          if ( r1 < 0.70 ) { size = vec2( 0.020 + 0.022 * r2 ); kind = 1.0; go = WIND * ( 0.5 + r3 * 0.5 ); rise = - 0.22 - 0.16 * r2; high = 6.0; low = 0.02; spin = 1.0; col = vec3( 0.40 + 0.25 * r3 ); alpha = 0.9; }
-          else if ( r1 < 0.80 ) { size = vec2( 0.15, 0.20 ); kind = 4.0; go = WIND * ( 1.1 + 0.9 * r2 ); rise = 0.0; high = 0.5; bunch = 2.0; low = 0.09; spin = 1.0; col = vec3( 0.74, 0.71, 0.64 ); alpha = 1.0; }
-          else { size = vec2( 1.5, 2.4 ) * ( 0.8 + 0.5 * r2 ); kind = 3.0; go = WIND * 0.35; rise = 0.55; high = 4.2; low = 0.2; col = vec3( 0.80, 0.82, 0.86 ); alpha = 0.17; soft = 0.9; }
+          if ( r1 < 0.70 ) { size = vec2( 0.028 + 0.030 * r2 ); kind = 1.0; go = WIND * ( 0.5 + r3 * 0.5 ); rise = - 0.22 - 0.16 * r2; high = 6.0; low = 0.02; spin = 1.0; col = vec3( 0.40 + 0.25 * r3 ); alpha = 0.9; }
+          else if ( r1 < 0.76 ) { size = vec2( 0.11, 0.16 ) * ( 0.7 + 0.8 * r3 ); kind = 4.0; go = WIND * ( 1.1 + 0.9 * r2 ); rise = 0.0; high = 0.5; bunch = 2.0; low = 0.09; spin = 1.0; col = mix( vec3( 0.30, 0.27, 0.22 ), vec3( 0.60, 0.58, 0.52 ), r2 ); alpha = 1.0; }
+          else { size = vec2( 1.5, 2.4 ) * ( 0.8 + 0.5 * r2 ); kind = 3.0; go = WIND * 0.35; rise = 0.55; high = 4.2; low = 0.2; col = vec3( 0.80, 0.82, 0.86 ); alpha = 0.34; soft = 0.9; }
         }
         vec2 box = vec2( ${BOX}.0 );
         vec2 at = mod( aSeed.xz * box + go * t - uAt, box ) - box * 0.5;
@@ -119,7 +119,7 @@ export function createMotes(tier = 2) {
         float lake = lakeField( w0 );
         if ( r3 > 0.86 && lake > 1.5 ) {
           size = vec2( 7.0 + 4.0 * r2, 0.9 ); kind = 3.0; go = WIND * 0.35; along = 0.0; spin = 0.0; rise = 0.0; high = 0.5; low = 0.45; bunch = 1.0; lamp = 0.0; soft = 0.6;
-          col = vec3( 0.86, 0.90, 0.95 ); alpha = 0.30 * smoothstep( 1.5, 6.0, lake );
+          col = vec3( 0.86, 0.90, 0.95 ); alpha = 0.42 * smoothstep( 1.5, 6.0, lake );
           at = mod( aSeed.xz * box + go * t - uAt, box ) - box * 0.5;
         } else if ( lake > 0.0 && place != 0 && kind > 1.5 ) alpha = 0.0;
         float y = fract( aSeed.y + rise * t / high );
@@ -240,7 +240,7 @@ export function createMotes(tier = 2) {
         vQ = position.xy * 2.0;
         vRnd = rnd;
         vWet = aKind.w;
-        vCol = vec4( aTint.rgb * ( uAmb + uSunC * 0.34 ), k < 0.0 || k > 1.0 ? 0.0 : aTint.a * ( 1.0 - k ) * ( 1.0 - k ) * smoothstep( 0.0, 0.08, k ) );
+        vCol = vec4( aTint.rgb * ( uAmb + uSunC * 0.34 ), k < 0.0 || k > 1.0 ? 0.0 : aTint.a * pow( max( 1.0 - k, 0.0 ), 1.4 ) * smoothstep( 0.0, 0.08, k ) );
         vec4 mvPosition = viewMatrix * vec4( p, 1.0 );
         gl_Position = projectionMatrix * mvPosition;
         if ( vCol.a < 0.004 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
@@ -284,7 +284,7 @@ export function createMotes(tier = 2) {
   }
 
   /** Dust in the colour of what it comes off: forest floor, scree, sand, street. */
-  const DUST = [[0.30, 0.22, 0.13, 0.34], [0.50, 0.48, 0.45, 0.42], [0.80, 0.64, 0.42, 0.55], [0.42, 0.42, 0.43, 0.30]];
+  const DUST = [[0.42, 0.31, 0.19, 0.62], [0.62, 0.60, 0.56, 0.66], [0.92, 0.75, 0.50, 0.80], [0.52, 0.52, 0.53, 0.42]];
   function kick(x, z, vx, vz, size, much, L) {
     const d = DUST[L.biome] || DUST[0];
     const wet = L.wet > 0.5;
@@ -334,13 +334,13 @@ export function createMotes(tier = 2) {
       if (ground && !feet.down) kick(p.pos.x, p.pos.z + 0.1, 0, 0, 0.62, 1.4, L);
       feet.down = ground;
       feet.hand -= dt * (0.4 + v * 0.16);
-      if (ground && v > 2.5 && feet.hand <= 0) { feet.hand = 0.24; kick(p.pos.x, p.pos.z + 0.25, p.vel.x, p.vel.z, 0.38, 1, L); }
+      if (ground && v > 2.5 && feet.hand <= 0) { feet.hand = 0.24; kick(p.pos.x, p.pos.z + 0.25, p.vel.x, p.vel.z, 0.50, 1, L); }
       const q = s.monster;
       const qv = Math.hypot(q.vel.x, q.vel.z);
       feet.him -= dt * (0.3 + qv * 0.12);
       if (qv > 1.5 && feet.him <= 0 && Math.abs(q.pos.x - eye.x) + Math.abs(q.pos.z - eye.z) < 34 && waterAt(q.pos.x, q.pos.z) <= 0) {
         feet.him = 0.32;
-        kick(q.pos.x, q.pos.z, q.vel.x, q.vel.z, 0.85 * (q.scale || 1), 1.1, L);
+        kick(q.pos.x, q.pos.z, q.vel.x, q.vel.z, 1.05 * (q.scale || 1), 1.1, L);
       }
     },
   };

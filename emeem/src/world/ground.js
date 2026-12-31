@@ -145,7 +145,7 @@ export function createGroundMaterial(assets) {
           vec4 t = textureGrad( tGN, vec3( far ? v : u, float( l ) ), far ? vx : ux, far ? vy : uy );
           b = vec3( t.xy * 2.0 - 1.0, 0.0 );
           if ( far ) b.xy = b.xy * mat2( 0.788, - 0.616, 0.616, 0.788 );
-          b.xy *= abs( k - 0.5 ) * 2.0;
+          b.xy *= min( abs( k - 0.5 ) * 3.4, 1.0 ) * ( l == 2 ? 1.55 : 1.25 );
           b.z = sqrt( max( 1.0 - dot( b.xy, b.xy ), 0.01 ) );
           gR = t.b; gO = t.a;
           return c;
@@ -196,7 +196,7 @@ export function createGroundMaterial(assets) {
           if ( uMatter.x > 0.5 ) {
             vec2 st = textureLod( tNoise, p * 0.0131 + 0.21, 0.0 ).ba;
             broad = st.x;
-            c *= mix( vec3( 0.80, 0.84, 0.90 ), vec3( 1.17, 1.12, 1.02 ), st.x * 0.7 + st.y * 0.3 );
+            c *= mix( vec3( 0.84, 0.85, 0.87 ), vec3( 1.18, 1.13, 1.03 ), st.x * 0.7 + st.y * 0.3 );
           }
 
           // The street holds water: a little when it is dry, a lot in the rain.
@@ -213,6 +213,8 @@ export function createGroundMaterial(assets) {
           gRough = mix( ro, mix( 0.24, 0.42, sand ) + ro * 0.16, film );
           gOcc = mix( oc, 1.0, film * 0.5 );
           gRough = mix( gRough, 0.05, gPool.x );
+          // Loose dry stuff swallows its own shine; only what is wet or set has one.
+          gShine = mix( mix( 0.75, 0.30, sand ), 1.0, film );
           float sn = uSnow * smoothstep( 0.18, 0.52, n1 * 0.55 + n2 * 0.25 + 0.30 ) * smoothstep( 0.6, - 1.2, f );
           c = mix( c, vec3( 0.60, 0.64, 0.70 ) * ( 0.86 + 0.28 * n2 ), sn );
           gBump = mix( gBump, vec3( 0.0, 0.0, 1.0 ), max( sn * 0.75, gPool.x ) );
@@ -225,7 +227,7 @@ export function createGroundMaterial(assets) {
           // Close to, the photograph runs out of detail and this takes over.
           if ( uMatter.x > 0.5 && eye < 12.0 ) {
             vec2 gr = textureLod( tNoise, p * 1.9, max( 0.0, log2( eye * 0.62 ) ) ).rg - 0.5;
-            gBump.xy += gr * 1.1 * ( 1.0 - smoothstep( 6.0, 12.0, eye ) ) * ( 1.0 - gPool.x ) * ( 1.0 - sn );
+            gBump.xy += gr * mix( 1.1, 0.55, sand ) * ( 1.0 - smoothstep( 6.0, 12.0, eye ) ) * ( 1.0 - gPool.x ) * ( 1.0 - sn );
             gRough = clamp( gRough + ( gr.x + gr.y ) * 0.4 * ( 1.0 - gPool.x ), 0.05, 1.0 );
           }
           if ( gPool.x > 0.0 && uWet > 0.5 ) gBump.xy += rainRings( p ) * 0.16 * gPool.x * ( 1.0 - smoothstep( 8.0, 26.0, eye ) );

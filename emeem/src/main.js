@@ -410,6 +410,7 @@ engine.resize();
 // each one the first time it is needed, which on a phone is a visible hitch the
 // first time you meet a log, a barrier or the lake.
 try { await engine.renderer.compileAsync(engine.scene, engine.camera); } catch { /* it will compile as it goes */ }
+engine.warm();
 last = performance.now();
 hud.showStart();
 if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 700); }

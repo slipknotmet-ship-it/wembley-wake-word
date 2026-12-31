@@ -82,6 +82,7 @@ THREE.ShaderChunk.fog_pars_fragment = /* glsl */`
 	varying vec3 vFogDir;
 	uniform float fogNear;
 	uniform float fogFar;
+	uniform float uMirrored;
 	${SKY_PARS}
 #endif
 `;
@@ -89,7 +90,10 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
 #ifdef USE_FOG
 	float fogDist = length( vFogDir );
 	float fogFactor = smoothstep( fogNear, fogFar, fogDist );
-	if ( fogFactor > 0.002 ) gl_FragColor.rgb = mix( gl_FragColor.rgb, skyAt( vFogDir / fogDist, 2.0 ), fogFactor );
+	// In the mirror (engine/mirror.js) what the haze takes becomes a HOLE, and the
+	// water puts its own sky in it. Painted sky would sit on the waves as a pale block.
+	if ( uMirrored > 0.5 ) gl_FragColor *= 1.0 - fogFactor;
+	else if ( fogFactor > 0.002 ) gl_FragColor.rgb = mix( gl_FragColor.rgb, skyAt( vFogDir / fogDist, 2.0 ), fogFactor );
 #endif
 `;
 

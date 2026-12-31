@@ -33,7 +33,7 @@ export const PUDDLE_PARS = /* glsl */`
 vec2 puddleAt( vec2 p, float open ) {
 	vec2 n = textureLod( tNoise, p * ${(1 / PUDDLE.size).toFixed(6)}, 0.0 ).ba;
 	float h = n.x * ${PUDDLE.broad.toFixed(2)} + n.y * ${(1 - PUDDLE.broad).toFixed(2)} - ( 1.0 - open );
-	return vec2( smoothstep( 0.0, 0.035, h ), smoothstep( - 0.10, 0.01, h ) );
+	return vec2( smoothstep( 0.0, 0.012, h ), smoothstep( - 0.055, 0.004, h ) );
 }
 `;
 /** The same for the CPU: true where the ground holds water. */
@@ -146,12 +146,13 @@ export function createMirror(renderer, scene, camera) {
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
   }
 
-  function render(tier, buf, look, cinematic) {
+  /** `force`: draw it even though nothing on screen shows it. For the loading card. */
+  function render(tier, buf, look, cinematic, force = false) {
     out.on = false;
     MATTER.uMirrorOn.value = 0;
     if (tier < 2 || cinematic || !look) return;
     if (age-- <= 0) { scan(); age = 45; }
-    if (camera.position.y < 0.4 || !reflecting(look)) return;
+    if (camera.position.y < 0.4 || !(force || reflecting(look))) return;
     resize(tier, buf);
     aim();
 
@@ -169,6 +170,7 @@ export function createMirror(renderer, scene, camera) {
     renderer.setClearColor(0x000000, 0);
     MATTER.uMatter.value.x = 0;           // no highlights, no grain: it is a reflection of a reflection
     MATTER.uMatter.value.z = 5;
+    MATTER.uMirrored.value = 1;
     try {
       renderer.setRenderTarget(target);
       renderer.clear();
@@ -181,6 +183,7 @@ export function createMirror(renderer, scene, camera) {
     } finally {
       MATTER.uMatter.value.x = level;
       MATTER.uMatter.value.z = taps;
+      MATTER.uMirrored.value = 0;
       for (const o of hidden) o.visible = true;
       hidden.length = 0;
       for (const t of thin) t.m.geometry = t.near;

@@ -621,6 +621,16 @@ function glaze(m, kind) {
       .replace('#include <opaque_fragment>', /* glsl */`
         float rimG = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.6 ) * ( 1.0 - vHoop );
         outgoingLight += diffuseColor.rgb * rimG * 0.55;
+        #if defined( EMEEM_LIGHT ) && NUM_DIR_LIGHTS > 0
+        {
+          // Boiled sugar: sunlight goes in at one side and leaves by the other,
+          // and the more of the sweet it has crossed the deeper its colour.
+          float deep = saturate( dot( normal, normalize( vViewPosition ) ) );
+          float exitK = saturate( 0.55 - 0.55 * dot( normal, directionalLights[ 0 ].direction ) );
+          vec3 dye = pow( diffuseColor.rgb + 0.015, vec3( 0.75 + 1.1 * deep ) );
+          outgoingLight += dye * directionalLights[ 0 ].color * gCloud * RECIPROCAL_PI * ( 0.14 + 0.95 * exitK ) * ${kind.metal > 0 ? '0.0' : '( 1.0 - vHoop )'};
+        }
+        #endif
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `glaze-${kind.id}`;

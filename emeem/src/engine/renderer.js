@@ -774,7 +774,7 @@ export function createRenderer(canvasEl, quality) {
     renderer.getDrawingBufferSize(_buf);
     camera.updateMatrixWorld();
     // Before the picture itself: what the water mirrors, and how soft the shadows are.
-    mirror.render(TIERS.indexOf(tier), _buf, look ? look.out : null, !!cinePos);
+    mirror.render(TIERS.indexOf(tier), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map);
     shade.prepare(TIERS.indexOf(tier));
     aimSeeThrough(!cinePos && !deathCam && globalState.phase === 'playing', camera, globalState.player.pos, _buf);
     const finishing = post && tier.post > 0;
@@ -791,6 +791,18 @@ export function createRenderer(canvasEl, quality) {
     if (finishing) drawFinish();
     aimSeeThrough(false);
     renderPortrait();
+  }
+
+  /**
+   * Behind the loading card: two frames nobody sees and a look in the mirror.
+   * The passes that are not part of the scene build their shaders here, and the
+   * soft shadows find out whether this chip can do them - that takes a shadow
+   * map to look at and one read-back, which would be a hitch in play.
+   */
+  function warm() {
+    render();
+    mirror.render(TIERS.indexOf(tier), _buf, look ? look.out : null, false, true);
+    render();
   }
 
   // ------------------------------------------------------- the camera's part
@@ -847,7 +859,7 @@ export function createRenderer(canvasEl, quality) {
     get tier() { return tier; },
     get level() { return TIERS.indexOf(tier); },
     /** The reflection pass, and the map behind the soft shadows. Read only. */
-    mirror, shade,
+    mirror, shade, warm,
     setPortraitSubject, setPortraitRect, PORTRAIT_LAYER,
     /**
      * Abandon the fixed heading and swing round onto the kill. Armed by

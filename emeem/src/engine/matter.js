@@ -31,11 +31,12 @@ export const MATTER = {
   tMirror: { value: null },                        // what stands over the water, upside down
   uMirror: { value: new THREE.Matrix4() },         // from a point at y = 0 to its place in that picture
   uMirrorOn: { value: 0 },
+  uMirrored: { value: 0 },                            // 1 while the mirror's own picture is being drawn
   tBlock: { value: null },                         // how far above the ground whatever shades you is
   tLightA: { value: null },                        // the sky as light, brighter than white can be
   tLightB: { value: null },
   uSkyL: { value: new THREE.Vector3(1, 1, 1) },    // what the hour and the weather leave of it
-  uMatter: { value: new THREE.Vector4(0, 0, 0, 0) },  // tier, depth of cloud shadow, shadow taps, blocker map is good
+  uMatter: { value: new THREE.Vector4(0, 0, 0, 0) },  // tier, depth of cloud shadow, shadow taps, share of the sun that gets through on average
   uCloud: { value: new THREE.Vector4(0, 0, 1 / 92, 0) },  // drift x, drift z, size, depth of a wood's shade
   uWind: { value: new THREE.Vector4(0, 0, 0, 0) },    // drift x, drift z of the gusts, strength, seconds
   uSlant: { value: new THREE.Vector2(0, 0) },      // how far a shadow slides per metre of height
@@ -168,12 +169,16 @@ uniform vec4 uWind;
 uniform vec2 uSlant;
 uniform vec4 uPenumbra;
 uniform vec3 uBlockAt;
+// The sun as it would arrive here with nothing at all in the way. For flesh and
+// sugar, which a shadow map calls dark on the side the light comes OUT of.
+vec3 gSunOpen = vec3( 0.0 );
 // What is between here and the sun that is not in the picture: a cloud, and in a
 // wood the thousand crowns nobody placed. Both are looked up where the sunbeam
 // through this point meets the ground, so a pool of light on the floor climbs
 // the trunk that stands in it at the slant the sun really has.
 float cloudAt( vec3 w ) {
-	if ( uMatter.x < 0.5 ) return 1.0;
+	// Nobody looks it up on the smallest chips, but their sun has to pay for it too.
+	if ( uMatter.x < 0.5 ) return uMatter.w;
 	vec2 p = w.xz - uSlant * w.y;
 	float k = 1.0;
 	if ( uMatter.y > 0.01 ) k = 1.0 - uMatter.y * smoothstep( 0.52, 0.72, textureLod( tNoise, p * uCloud.z - uCloud.xy, 0.0 ).b );
@@ -334,7 +339,7 @@ if (rewrite('lights_pars_begin', 'uniform bool receiveShadow;', `uniform bool re
 	#else
 		float gCloud = 1.0;
 	#endif`);
-  rewrite('lights_fragment_begin', 'getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= gCloud;');
+  rewrite('lights_fragment_begin', 'directionalLight = directionalLights[ i ];', 'directionalLight = directionalLights[ i ];\n\t\tdirectionalLight.color *= gCloud;\n\t\tgSunOpen = directionalLight.color;');
 }
 
 /* ------------------------------------------------------- the sky as light */
@@ -490,6 +495,7 @@ export function tickMatter(t, L, tier) {
   M.uMatter.value.x = tier;
   M.uMatter.value.y = tier > 0 ? L.cloud : 0;
   M.uMatter.value.z = tier < 2 ? 5 : tier < 3 ? 8 : 14;
+  M.uMatter.value.w = 1 - 0.17 * (L.cloud + L.canopy);
   const c = M.uCloud.value;
   // Kept between 0 and 1: a phone that has been on for hours still has the bits.
   c.x = (WIND_DIR.x * CLOUD_SPEED * c.z * t) % 1;

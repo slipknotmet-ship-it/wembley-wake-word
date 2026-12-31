@@ -82,12 +82,12 @@ export function createWaterMaterial(assets, sunDir) {
         // their average, and drawing the waves themselves is just noise.
         // A gust puts a dark, ruffled patch on the lake and carries it across.
         float ruffle = gustAt( p );
-        vec2 sl = n * mix( 0.24, 0.055, far ) * ( 0.62 + 1.25 * ruffle ) * ( 1.0 + uWet * 0.5 ) + ( r1.xy + r2.xy ) * 0.30;
+        vec2 sl = n * mix( 0.20, 0.050, far ) * ( 0.62 + 1.25 * ruffle ) * ( 1.0 + uWet * 0.5 ) + ( r1.xy + r2.xy ) * 0.30;
         if ( uWet > 0.5 && dist < 26.0 ) sl += rainRings( p ) * 0.14 * ( 1.0 - smoothstep( 9.0, 26.0, dist ) );
         vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y ) );
         float c = max( dot( nw, v ), 0.0 );
         float fr = 0.025 + 0.975 * pow( 1.0 - c, 5.0 );
-        float fk = 0.05 + 0.95 * pow( 1.0 - c, 3.2 );
+        float fk = 0.10 + 0.90 * pow( 1.0 - c, 2.3 );
         vec3 rd = reflect( - v, nw );
         rd.y = abs( rd.y ) + 0.03;
         rd = normalize( rd );
@@ -96,7 +96,7 @@ export function createWaterMaterial(assets, sunDir) {
         // book you would hardly see your own hand from up here, and you look for it.
         // A wave that leans throws the picture sideways a little and up and down
         // a lot, which is why reflections on water are drawn out into columns.
-        vec4 stands = mirrorAt( vW, vec2( sl.x * 0.10, sl.y * 0.20 ), clamp( length( sl ) * 9.0 - 0.4, 0.0, 3.0 ) );
+        vec4 stands = mirrorAt( vW, vec2( sl.x * 0.07, sl.y * 0.13 ), clamp( length( sl ) * 6.0 - 0.4, 0.0, 2.0 ) );
         mirror = mirror * ( 1.0 - stands.a ) + stands.rgb;
         float deep = smoothstep( 0.0, 11.0, f );
         vec3 body = mix( vec3( 0.30, 0.42, 0.36 ), vec3( 0.045, 0.145, 0.165 ), deep ) * uLight * mix( vec3( 1.0 ), skyTint, 0.6 );
