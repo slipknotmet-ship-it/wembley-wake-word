@@ -60,11 +60,9 @@ uniform float uMirrorOn;
 vec4 mirrorAt( vec3 w, vec2 bend, float lod ) {
 	if ( uMirrorOn < 0.5 ) return vec4( 0.0 );
 	vec4 q = uMirror * vec4( w.x, 0.0, w.z, 1.0 );
-	vec2 uv = q.xy / q.w + bend;
-	vec4 c = textureLod( tMirror, uv, lod );
-	// Past the edge of the picture there is nothing to know.
-	vec2 e = smoothstep( vec2( 0.0 ), vec2( 0.04 ), uv ) * ( 1.0 - smoothstep( vec2( 0.96 ), vec2( 1.0 ), uv ) );
-	return c * e.x * e.y;
+	// Only a wave can bend this past the edge of the picture, and then the edge
+	// itself is a better answer than sky.
+	return textureLod( tMirror, q.xy / q.w + bend, lod );
 }
 `;
 
@@ -139,13 +137,14 @@ export function createGroundMaterial(assets) {
           vec3 c = mix( texture( tGD, vec3( u, float( l ) ) ).rgb, texture( tGD, vec3( v, float( l ) ) ).rgb, k );
           // The bumps follow whichever look is on top, or the light would fall on
           // stones that are not the ones you see. One read, not two, so the
-          // relief dips for an instant where they change over.
-          bool far = k > 0.5;
+          // relief dips for an instant where they change over. Sand is all ripples and
+          // no stones: there one look will do, and a change of size would show.
+          bool far = k > 0.5 && l != 2;
           vec2 ux = dFdx( u ), uy = dFdy( u ), vx = dFdx( v ), vy = dFdy( v );
           vec4 t = textureGrad( tGN, vec3( far ? v : u, float( l ) ), far ? vx : ux, far ? vy : uy );
           b = vec3( t.xy * 2.0 - 1.0, 0.0 );
           if ( far ) b.xy = b.xy * mat2( 0.788, - 0.616, 0.616, 0.788 );
-          b.xy *= min( abs( k - 0.5 ) * 3.4, 1.0 ) * ( l == 2 ? 1.55 : 1.25 );
+          b.xy *= l == 2 ? 1.45 : min( abs( k - 0.5 ) * 3.4, 1.0 ) * 1.25;
           b.z = sqrt( max( 1.0 - dot( b.xy, b.xy ), 0.01 ) );
           gR = t.b; gO = t.a;
           return c;

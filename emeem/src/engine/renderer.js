@@ -240,6 +240,7 @@ export function createRenderer(canvasEl, quality) {
   let dome = null;
   let envs = null;
   let lights = null;
+  let skyMean = null;
   let skies = null;
   let envName = '';
 
@@ -251,6 +252,7 @@ export function createRenderer(canvasEl, quality) {
     const lit = buildEnvironments(renderer, skies, SUN_DIR);
     envs = lit.env;
     lights = lit.light;
+    skyMean = lit.mean;
     buildNoise();
     MATTER.tLightA.value = MATTER.tLightB.value = lights.forest;
     MATTER.uSlant.value.set(SUN_DIR.x / SUN_DIR.y, SUN_DIR.z / SUN_DIR.y);
@@ -859,7 +861,9 @@ export function createRenderer(canvasEl, quality) {
     get tier() { return tier; },
     get level() { return TIERS.indexOf(tier); },
     /** The reflection pass, and the map behind the soft shadows. Read only. */
-    mirror, shade, warm,
+    mirror, shade, warm, matter: MATTER,
+    /** Average brightness of each sky's own light, against which look.js's ambient is checked. */
+    get skyMean() { return skyMean; },
     setPortraitSubject, setPortraitRect, PORTRAIT_LAYER,
     /**
      * Abandon the fixed heading and swing round onto the kill. Armed by

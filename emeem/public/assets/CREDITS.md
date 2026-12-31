@@ -8,6 +8,8 @@ credit is required; it is given gladly.
 - **Ground**: forest_leaves_02, rock_ground_02, aerial_beach_01, asphalt_02
 - **Trees**: fir and pine tree scans, photographed in slices for the crowns; their bark
 - **Rocks, logs, roots, plants, flowers, street things, crates, lifebuoy, facades, concrete and cliff**: scans, simplified for phones
+- **Light**: the same five skies' HDR originals, as small light maps (`sky/*_light.webp`)
+- **Roughness and occlusion**: the same scans' own maps, packed beside their normals (`*_nor.webp`, `*_n.webp`)
 - **Canoe**: wood_peeling_paint_weathered, wood_table_001
 
 They were resized, colour-corrected and re-packed for this game.

@@ -93,7 +93,7 @@ export function createMotes(tier = 2) {
         vec3 col = vec3( 1.0 );
         float alpha = 0.8, spin = 0.0, kind = 0.0, along = 0.0, lamp = 0.0, soft = 0.0;
         if ( place == 0 ) {
-          if ( r1 < 0.62 ) { size *= 1.3 + 1.5 * r2; col = vec3( 1.9, 1.7, 1.05 ); alpha = 1.0; lamp = 1.0; high = 3.6; }
+          if ( r1 < 0.55 ) { size *= 1.5 + 1.6 * r2; col = vec3( 1.9, 1.7, 1.05 ); alpha = 1.0; lamp = 1.0; high = 3.6; }
           else { kind = 1.0; size = vec2( 0.085, 0.130 ) * ( 0.8 + 0.6 * r2 ); go = WIND * ( 0.7 + r3 * 0.6 ); rise = - 0.55 - 0.45 * r2; high = 5.5; low = 0.03; spin = 1.0;
             col = mix( vec3( 0.74, 0.30, 0.05 ), vec3( 0.86, 0.68, 0.10 ), r3 ); alpha = 1.0; }
         } else if ( place == 1 ) {
@@ -119,7 +119,7 @@ export function createMotes(tier = 2) {
         float lake = lakeField( w0 );
         if ( r3 > 0.86 && lake > 1.5 ) {
           size = vec2( 7.0 + 4.0 * r2, 0.9 ); kind = 3.0; go = WIND * 0.35; along = 0.0; spin = 0.0; rise = 0.0; high = 0.5; low = 0.45; bunch = 1.0; lamp = 0.0; soft = 0.6;
-          col = vec3( 0.86, 0.90, 0.95 ); alpha = 0.42 * smoothstep( 1.5, 6.0, lake );
+          col = vec3( 0.86, 0.90, 0.95 ); alpha = 0.32 * smoothstep( 1.5, 6.0, lake );
           at = mod( aSeed.xz * box + go * t - uAt, box ) - box * 0.5;
         } else if ( lake > 0.0 && place != 0 && kind > 1.5 ) alpha = 0.0;
         float y = fract( aSeed.y + rise * t / high );
@@ -146,6 +146,8 @@ export function createMotes(tier = 2) {
           X = normalize( X );
         } else if ( along > 0.5 ) { X = vec3( WIND.x, 0.0, WIND.y ); Y = normalize( cross( v, X ) ); if ( Y.y < 0.0 ) Y = - Y; }
         else { X = normalize( vec3( v.z, 0.0, - v.x ) ); Y = kind > 2.5 ? vec3( 0.0, 1.0, 0.0 ) : cross( v, X ); }
+        // Pollen far off would be thinner than a pixel, and gone.
+        if ( kind < 0.5 ) size *= max( 1.0, far / 6.0 );
         vec3 p = w + X * position.x * size.x + Y * position.y * size.y;
         vY = soft > 0.0 ? p.y / soft : 9.0;
         vQ = position.xy * 2.0;

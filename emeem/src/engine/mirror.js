@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MATTER, noiseAt } from './matter.js';
+import { lakeCentreZ } from '../world/biome.js';
 
 /**
  * engine/mirror.js
@@ -22,6 +23,13 @@ import { MATTER, noiseAt } from './matter.js';
 
 /** Never mirrored: the mirror itself, what lies on it, and small stuff. */
 const LEAVE = /^(sky|ground|water|wake.*|weather|motes|puffs|grass|contact.*|pool.*|dune.*|fern.*|weed.*|flower.*|branch.*|trash.*|carton.*|roots.*)$/;
+
+/**
+ * All that the FIRST lake may show. Its far side is the lip of the falls, and
+ * what lies past that is a secret until you have gone over: the cloud that hides
+ * it reaches down to the water, but seen from under the water it does not.
+ */
+const FIRST = /^(player|monster|boats|falls.*)$/;
 
 /**
  * Where the puddles are. One read of the noise: broad shapes with ragged edges.
@@ -57,6 +65,7 @@ export function createMirror(renderer, scene, camera) {
   const _keep = new THREE.Color();
   const hidden = [];
   const thin = [];
+  const secret = [];
   let list = [];
   let age = 0;
   let water = null;
@@ -70,6 +79,8 @@ export function createMirror(renderer, scene, camera) {
       if (o.name && LEAVE.test(o.name)) list.push(o);
       else if (o.userData && o.userData.noMirror) list.push(o);
     });
+    secret.length = 0;
+    for (const o of scene.children) if (!o.isLight && !o.isCamera && !FIRST.test(o.name)) secret.push(o);
     // Near and far versions of one shape share a kind: "log1 near", "log1 far".
     thin.length = 0;
     const props = scene.getObjectByName('props');
@@ -156,7 +167,9 @@ export function createMirror(renderer, scene, camera) {
     resize(tier, buf);
     aim();
 
+    const first = water && water.visible && Math.abs(water.position.z - lakeCentreZ(0)) < 1 && camera.position.z > water.position.z - 44;
     for (const o of list) if (o.visible) { o.visible = false; hidden.push(o); }
+    if (first) for (const o of secret) if (o.visible) { o.visible = false; hidden.push(o); }
     for (const t of thin) t.m.geometry = t.far;
     const keepTarget = renderer.getRenderTarget();
     const keepAuto = renderer.shadowMap.autoUpdate;
