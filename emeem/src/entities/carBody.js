@@ -989,22 +989,23 @@ export function createCarArt(ctx, group) {
    */
   function crash(x, y, z, nx, nz, hard) {
     const k = clamp(hard / 13, 0.45, 1);
+    const day = 1 - 0.55 * dark;      // dust has no light of its own
     for (let i = 0; i < 26; i++) {
       const side = (i & 1 ? 1 : -1) * (0.6 + Math.random() * 3.4), back = 0.4 + Math.random() * 2;
       mote(x + rnd(0.5), y - 0.3 + Math.random() * 0.5, z + rnd(0.5), nx * back - nz * side, 0.5 + Math.random() * 1.9, nz * back + nx * side,
-        0.9 + Math.random() * 0.9, 0.4 + Math.random() * 0.3, 1.5, 0.50, 0.46, 0.41, 0.80 * k, false);
+        0.9 + Math.random() * 0.9, 0.4 + Math.random() * 0.3, 1.5, 0.50 * day, 0.46 * day, 0.41 * day, 0.80 * k, false);
     }
     for (let i = 0; i < 46; i++) {
       const side = rnd(6);
       mote(x + rnd(0.3), y + 0.2 + rnd(0.2), z + rnd(0.3), nx * (1 + Math.random() * 5) - nz * side, 2.4 + Math.random() * 4.6, nz * (1 + Math.random() * 5) + nx * side,
-        0.45 + Math.random() * 0.55, 0.075 + Math.random() * 0.075, 0, 2.1, 0.80, 0.14, 1, true);
+        0.45 + Math.random() * 0.55, 0.075 + Math.random() * 0.075, 0, 1.3, 0.46, 0.06, 1, true);
     }
     // The flash of it, gone in a tenth of a second.
     mote(x + nx * 0.3, y + 0.5, z + nz * 0.3, 0, 0, 0, 0.16, 1.1 * k, 1.6, 1.6, 0.95, 0.45, 0.5, false, GLOW);
   }
   function sparks(x, y, z, v, yaw) {
     for (let i = 0; i < 2; i++) {
-      mote(x + rnd(0.1), y + rnd(0.2), z + rnd(0.1), Math.sin(yaw) * v * 0.3 + rnd(1.8), 0.8 + Math.random() * 2.4, Math.cos(yaw) * v * 0.3 + rnd(1.8), 0.25 + Math.random() * 0.3, 0.045 + Math.random() * 0.03, 0, 2.1, 0.80, 0.14, 1, true);
+      mote(x + rnd(0.1), y + rnd(0.2), z + rnd(0.1), Math.sin(yaw) * v * 0.3 + rnd(1.8), 0.8 + Math.random() * 2.4, Math.cos(yaw) * v * 0.3 + rnd(1.8), 0.25 + Math.random() * 0.3, 0.045 + Math.random() * 0.03, 0, 1.3, 0.46, 0.06, 1, true);
     }
   }
   function smoke(c, amount) {
