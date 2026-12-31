@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SKY, SKY_PARS } from '../engine/atmosphere.js';
-import { FIELD, FIELD_PARS } from './ground.js';
+import { FIELD, FIELD_PARS, MIRROR_PARS, RAIN_PARS } from './ground.js';
+import { WIND_PARS } from '../engine/matter.js';
 
 /**
  * world/water.js - the lake surface.
@@ -10,8 +11,10 @@ import { FIELD, FIELD_PARS } from './ground.js';
  * is flat, so there is no lake bed to give a depth; distance from the shore
  * stands in for it, which is what a gently shelving lake looks like anyway.
  *
- * The mirror is the sky photograph itself, looked up along the reflected ray.
- * It costs one texture read and it always matches the sky, because it IS it.
+ * The mirror is two things. Whatever STANDS over the water - trees, the canoe,
+ * him, you - was drawn a moment ago from under the surface (engine/mirror.js).
+ * Where nothing stands it is the sky photograph itself, looked up along the
+ * reflected ray: one read, and it always matches the sky, because it IS it.
  */
 export function createWaterMaterial(assets, sunDir) {
   const uniforms = {
@@ -52,6 +55,9 @@ export function createWaterMaterial(assets, sunDir) {
       uniform vec4 uM;
       #include <fog_pars_fragment>
       ${FIELD_PARS}
+      ${MIRROR_PARS}
+      ${RAIN_PARS}
+      ${WIND_PARS}
       // Rings spreading from a wader. Returns a slope and a crest.
       vec3 ring( vec2 p, vec4 who, float size ) {
         vec2 d = p - who.xy;
@@ -74,19 +80,30 @@ export function createWaterMaterial(assets, sunDir) {
         vec3 r2 = ring( p, uM, 1.6 * uM.w );
         // Waves flatten into a mirror with distance: past a point you see only
         // their average, and drawing the waves themselves is just noise.
-        vec2 sl = n * mix( 0.34, 0.075, far ) * ( 1.0 + uWet * 0.8 ) + ( r1.xy + r2.xy ) * 0.30;
+        // A gust puts a dark, ruffled patch on the lake and carries it across.
+        float ruffle = gustAt( p );
+        vec2 sl = n * mix( 0.24, 0.055, far ) * ( 0.62 + 1.25 * ruffle ) * ( 1.0 + uWet * 0.5 ) + ( r1.xy + r2.xy ) * 0.30;
+        if ( uWet > 0.5 && dist < 26.0 ) sl += rainRings( p ) * 0.14 * ( 1.0 - smoothstep( 9.0, 26.0, dist ) );
         vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y ) );
         float c = max( dot( nw, v ), 0.0 );
         float fr = 0.025 + 0.975 * pow( 1.0 - c, 5.0 );
+        float fk = 0.05 + 0.95 * pow( 1.0 - c, 3.2 );
         vec3 rd = reflect( - v, nw );
         rd.y = abs( rd.y ) + 0.03;
         rd = normalize( rd );
         vec3 mirror = skyAt( rd, 1.5 );
+        // What stands there is let through a little sooner than the sky is. By the
+        // book you would hardly see your own hand from up here, and you look for it.
+        // A wave that leans throws the picture sideways a little and up and down
+        // a lot, which is why reflections on water are drawn out into columns.
+        vec4 stands = mirrorAt( vW, vec2( sl.x * 0.10, sl.y * 0.20 ), clamp( length( sl ) * 9.0 - 0.4, 0.0, 3.0 ) );
+        mirror = mirror * ( 1.0 - stands.a ) + stands.rgb;
         float deep = smoothstep( 0.0, 11.0, f );
         vec3 body = mix( vec3( 0.30, 0.42, 0.36 ), vec3( 0.045, 0.145, 0.165 ), deep ) * uLight * mix( vec3( 1.0 ), skyTint, 0.6 );
         // A touch of light coming through the backs of the waves.
         body += vec3( 0.02, 0.10, 0.09 ) * uLight * max( sl.y * 1.6, 0.0 );
-        vec3 col = mix( body, mirror, clamp( fr * 1.05, 0.0, 0.92 ) );
+        vec3 col = mix( body, mirror, clamp( mix( fr * 1.05, fk, stands.a ), 0.0, 0.92 ) );
+        col *= 1.0 - 0.10 * ruffle;
         float gl = pow( max( dot( rd, uSun ), 0.0 ), 260.0 ) * 1.6 + pow( max( dot( rd, uSun ), 0.0 ), 28.0 ) * 0.10;
         col += uSunC * gl;
 

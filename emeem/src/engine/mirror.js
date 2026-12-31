@@ -1,0 +1,194 @@
+import * as THREE from 'three';
+import { MATTER, noiseAt } from './matter.js';
+
+/**
+ * engine/mirror.js
+ *
+ * A REAL MIRROR, lying in the plane of the ground.
+ *
+ * The lake and the puddles are flat and at one height, so one picture serves
+ * them all: the world drawn again from under the surface, at half size. Trees,
+ * the canoe, the Protector and the hand stand on their heads in it, where the
+ * sky photograph alone could only ever show sky.
+ *
+ * It is a second drawing of the world, so it is kept lean. It never runs unless
+ * something on screen can show it, never below tier 2, never in a cutscene; it
+ * leaves out everything that lies flat or is too small to be missed, draws the
+ * far version of every shape, and borrows the shadows the last frame made.
+ *
+ * Where nothing is drawn the picture is EMPTY, not sky: its alpha says so, and
+ * the water looks the photograph up there itself, sharper than this could.
+ */
+
+/** Never mirrored: the mirror itself, what lies on it, and small stuff. */
+const LEAVE = /^(sky|ground|water|wake.*|weather|motes|puffs|grass|contact.*|pool.*|dune.*|fern.*|weed.*|flower.*|branch.*|trash.*|carton.*|roots.*)$/;
+
+/**
+ * Where the puddles are. One read of the noise: broad shapes with ragged edges.
+ * `open` is the share of the ground they take: see PUDDLES.
+ * Returns how deep it is, 0 dry to 1, and the damp rim round it.
+ */
+export const PUDDLE = { size: 33, broad: 0.76 };
+export const PUDDLE_PARS = /* glsl */`
+vec2 puddleAt( vec2 p, float open ) {
+	vec2 n = textureLod( tNoise, p * ${(1 / PUDDLE.size).toFixed(6)}, 0.0 ).ba;
+	float h = n.x * ${PUDDLE.broad.toFixed(2)} + n.y * ${(1 - PUDDLE.broad).toFixed(2)} - ( 1.0 - open );
+	return vec2( smoothstep( 0.0, 0.035, h ), smoothstep( - 0.10, 0.01, h ) );
+}
+`;
+/** The same for the CPU: true where the ground holds water. */
+export const puddleHere = (x, z, open) => noiseAt(x / PUDDLE.size, z / PUDDLE.size, 2) * PUDDLE.broad + noiseAt(x / PUDDLE.size, z / PUDDLE.size, 3) * (1 - PUDDLE.broad) > 1 - open;
+/** Share of a city street under water, dry weather and wet. */
+export const PUDDLES = { dry: 0.20, wet: 0.40 };
+
+export function createMirror(renderer, scene, camera) {
+  const cam = new THREE.PerspectiveCamera();
+  let target = null;
+  const gpu = { calls: 0, triangles: 0 };
+  const out = { on: false, gpu, get target() { return target; }, render };
+
+  const _plane = new THREE.Plane();
+  const _clip = new THREE.Vector4();
+  const _q = new THREE.Vector4();
+  const _up = new THREE.Vector3(0, 1, 0);
+  const _pt = new THREE.Vector3();
+  const _dir = new THREE.Vector3();
+  const _at = new THREE.Vector3();
+  const _keep = new THREE.Color();
+  const hidden = [];
+  const thin = [];
+  let list = [];
+  let age = 0;
+  let water = null;
+
+  /** What to leave out, looked up now and then: cars and walkers come and go. */
+  function scan() {
+    list.length = 0;
+    water = null;
+    scene.traverse((o) => {
+      if (o.name === 'water') water = o;
+      if (o.name && LEAVE.test(o.name)) list.push(o);
+      else if (o.userData && o.userData.noMirror) list.push(o);
+    });
+    // Near and far versions of one shape share a kind: "log1 near", "log1 far".
+    thin.length = 0;
+    const props = scene.getObjectByName('props');
+    if (props) {
+      const byName = new Map(props.children.map((m) => [m.name, m]));
+      for (const m of props.children) {
+        const far = m.name.endsWith(' near') && byName.get(m.name.replace(' near', ' far'));
+        if (far && far.geometry !== m.geometry) thin.push({ m, near: m.geometry, far: far.geometry });
+      }
+    }
+  }
+
+  /** Is any of the lake, or any puddle, in the picture? */
+  function reflecting(look) {
+    if (water && water.visible && camera.position.z > water.position.z - 60 && camera.position.z - water.position.z < 95) {
+      camera.getWorldDirection(_dir);
+      if (_dir.z < 0.2 || camera.position.z < water.position.z + 40) return true;
+    }
+    if (!look || look.gorge) return false;
+    if (look.skyA !== 'city' && look.skyB !== 'city' && look.biome !== 3) return false;
+    const open = PUDDLES.dry + (PUDDLES.wet - PUDDLES.dry) * look.wet;
+    // A fan of points over the street in front of the lens.
+    camera.getWorldDirection(_dir);
+    const a = Math.atan2(_dir.x, -_dir.z);
+    for (let i = 0; i < 48; i++) {
+      const d = 3 + (i >> 3) * 4.5;
+      const b = a + ((i & 7) - 3.5) * 0.2;
+      if (puddleHere(camera.position.x + Math.sin(b) * d, camera.position.z - Math.cos(b) * d, open)) return true;
+    }
+    return false;
+  }
+
+  function resize(tier, buf) {
+    const k = tier > 2 ? 0.6 : 0.5;
+    const cap = tier > 2 ? 1024 : 768;
+    const s = Math.min(1, cap / (buf.x * k)) * k;
+    const w = Math.max(64, Math.round(buf.x * s));
+    const h = Math.max(32, Math.round(buf.y * s));
+    if (!target) {
+      target = new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+      // Finished colours, as on the screen: that is the space the water works in.
+      target.isXRRenderTarget = true;
+      target.texture.name = 'mirror';
+      MATTER.tMirror.value = target.texture;
+    } else if (target.width !== w || target.height !== h) target.setSize(w, h);
+  }
+
+  function aim() {
+    // The eye goes as far below the surface as it was above it.
+    const e = camera.position;
+    cam.position.set(e.x, -e.y, e.z);
+    camera.getWorldDirection(_dir);
+    cam.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    cam.up.y = -cam.up.y;
+    _at.set(e.x + _dir.x, -e.y - _dir.y, e.z + _dir.z);
+    // Reflected twice over, which is a turn: the picture comes out left for
+    // right, and the matrix below, reading it from the same eye, puts it back.
+    cam.lookAt(_at);
+    cam.far = camera.far;
+    cam.near = camera.near;
+    cam.updateMatrixWorld();
+    cam.projectionMatrix.copy(camera.projectionMatrix);
+    MATTER.uMirror.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
+      .multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+    // Tip the near plane until it lies in the surface, so that nothing under
+    // the water or under the ground can hang into the picture.
+    _pt.set(0, -0.02, 0);
+    _plane.setFromNormalAndCoplanarPoint(_up, _pt).applyMatrix4(cam.matrixWorldInverse);
+    _clip.set(_plane.normal.x, _plane.normal.y, _plane.normal.z, _plane.constant);
+    const p = cam.projectionMatrix.elements;
+    _q.set((Math.sign(_clip.x) + p[8]) / p[0], (Math.sign(_clip.y) + p[9]) / p[5], -1, (1 + p[10]) / p[14]);
+    _clip.multiplyScalar(2 / _clip.dot(_q));
+    p[2] = _clip.x; p[6] = _clip.y; p[10] = _clip.z + 1; p[14] = _clip.w;
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+  }
+
+  function render(tier, buf, look, cinematic) {
+    out.on = false;
+    MATTER.uMirrorOn.value = 0;
+    if (tier < 2 || cinematic || !look) return;
+    if (age-- <= 0) { scan(); age = 45; }
+    if (camera.position.y < 0.4 || !reflecting(look)) return;
+    resize(tier, buf);
+    aim();
+
+    for (const o of list) if (o.visible) { o.visible = false; hidden.push(o); }
+    for (const t of thin) t.m.geometry = t.far;
+    const keepTarget = renderer.getRenderTarget();
+    const keepAuto = renderer.shadowMap.autoUpdate;
+    const keepBg = scene.background;
+    const keepAlpha = renderer.getClearAlpha();
+    renderer.getClearColor(_keep);
+    const level = MATTER.uMatter.value.x;
+    const taps = MATTER.uMatter.value.z;
+    renderer.shadowMap.autoUpdate = false;
+    scene.background = null;
+    renderer.setClearColor(0x000000, 0);
+    MATTER.uMatter.value.x = 0;           // no highlights, no grain: it is a reflection of a reflection
+    MATTER.uMatter.value.z = 5;
+    try {
+      renderer.setRenderTarget(target);
+      renderer.clear();
+      renderer.render(scene, cam);
+      const ri = renderer.info.render;
+      gpu.calls = ri.calls;
+      gpu.triangles = ri.triangles;
+      out.on = true;
+      MATTER.uMirrorOn.value = 1;
+    } finally {
+      MATTER.uMatter.value.x = level;
+      MATTER.uMatter.value.z = taps;
+      for (const o of hidden) o.visible = true;
+      hidden.length = 0;
+      for (const t of thin) t.m.geometry = t.near;
+      scene.background = keepBg;
+      renderer.setClearColor(_keep, keepAlpha);
+      renderer.shadowMap.autoUpdate = keepAuto;
+      renderer.setRenderTarget(keepTarget);
+    }
+  }
+  return out;
+}

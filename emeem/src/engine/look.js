@@ -13,12 +13,16 @@ import { SKY } from './atmosphere.js';
  * ambient light, so they can never disagree with each other.
  */
 
-/** Per biome. `amb` scales the ambient light measured from that sky's HDR. */
+/**
+ * Per biome. `amb` scales the ambient light measured from that sky's HDR, `cloud`
+ * is how much of the sun a passing cloud takes, `canopy` how much of it a roof of
+ * branches does, `wind` how hard the gusts lean.
+ */
 const BIOME = [
-  { sky: 'forest', sun: 0xfff0d6, sunI: 4.6, amb: 1.0, haze: 0.62, near: 16, far: 106, beams: 1.0 },
-  { sky: 'mountain', sun: 0xfff2de, sunI: 4.4, amb: 1.0, haze: 0.34, near: 26, far: 112, beams: 0.35 },
-  { sky: 'beach', sun: 0xffecc8, sunI: 4.8, amb: 1.0, haze: 0.30, near: 30, far: 112, beams: 0.15 },
-  { sky: 'city', sun: 0xe9eef6, sunI: 1.7, amb: 1.12, haze: 0.50, near: 20, far: 108, beams: 0.4 },
+  { sky: 'forest', sun: 0xfff0d6, sunI: 5.8, amb: 1.0, haze: 0.62, near: 16, far: 106, beams: 1.0, cloud: 0.35, wind: 0.75, canopy: 0.90 },
+  { sky: 'mountain', sun: 0xfff2de, sunI: 5.0, amb: 1.0, haze: 0.34, near: 26, far: 112, beams: 0.35, cloud: 0.72, wind: 1.1 },
+  { sky: 'beach', sun: 0xffecc8, sunI: 5.2, amb: 1.0, haze: 0.30, near: 30, far: 112, beams: 0.15, cloud: 0.62, wind: 1.15 },
+  { sky: 'city', sun: 0xe9eef6, sunI: 1.7, amb: 1.12, haze: 0.50, near: 20, far: 108, beams: 0.4, cloud: 0.60, wind: 0.6 },
 ];
 /** tint/sat/gamma act on the photograph; the rest on the lights. */
 const TIME = {
@@ -32,10 +36,10 @@ const DUSK_PHOTO = {
   night: { tint: [0.34, 0.36, 0.52], sat: 0.8, gamma: 1.25 },
 };
 const WEATHER = {
-  clear: { tint: 1, sat: 1, sun: 1, amb: 1, far: 1, near: 1, haze: 0, wet: 0, snow: 0 },
-  rain: { tint: 0.70, sat: 0.55, sun: 0.22, amb: 0.84, far: 0.80, near: 0.6, haze: 0.35, wet: 1, snow: 0 },
-  snow: { tint: 0.92, sat: 0.45, sun: 0.50, amb: 0.80, far: 0.72, near: 0.5, haze: 0.45, wet: 0, snow: 1 },
-  fog: { tint: 0.94, sat: 0.55, sun: 0.35, amb: 0.95, far: 0.66, near: 0.2, haze: 0.9, wet: 0.25, snow: 0 },
+  clear: { tint: 1, sat: 1, sun: 1, amb: 1, far: 1, near: 1, haze: 0, wet: 0, snow: 0, cloud: 1, wind: 1 },
+  rain: { tint: 0.70, sat: 0.55, sun: 0.22, amb: 0.84, far: 0.80, near: 0.6, haze: 0.35, wet: 1, snow: 0, cloud: 0, wind: 1.35 },
+  snow: { tint: 0.92, sat: 0.45, sun: 0.50, amb: 0.80, far: 0.72, near: 0.5, haze: 0.45, wet: 0, snow: 1, cloud: 0.3, wind: 0.7 },
+  fog: { tint: 0.94, sat: 0.55, sun: 0.35, amb: 0.95, far: 0.66, near: 0.2, haze: 0.9, wet: 0.25, snow: 0, cloud: 0, wind: 0.3 },
 };
 /** At full dread the world is lit like the inside of an ember. */
 const DREAD = { tint: [0.52, 0.27, 0.25], sat: 0.62, gamma: 1.32, sun: [0.46, 0.17, 0.10], amb: [0.58, 0.36, 0.36], far: 0.70, near: 0.42 };
@@ -60,6 +64,8 @@ export function createLook(skies) {
     sun: new THREE.Color(), sunI: 1,
     sh: Array.from({ length: 9 }, () => new THREE.Vector3()),
     near: 20, far: 110, night: 0, beams: 0, wet: 0, snow: 0, haze: new THREE.Color(), envI: 0.4,
+    cloud: 0, canopy: 0, wind: 1, skyL: new THREE.Vector3(1, 1, 1),
+    biome: 0, biomeA: 0, biomeB: 0, w01: 0,      // where you are, for whoever scatters things about
   };
   const _c = new THREE.Color();
 
@@ -160,6 +166,17 @@ export function createLook(skies) {
     out.wet = W.wet;
     out.snow = W.snow;
     out.envI = 0.42 * W.amb * T.amb[1] * mix(1, 0.55, dread);
+    // What is left of the sky as something to be mirrored: the same factors the
+    // ambient light has just had, so a wet stone and its shaded side agree.
+    const ref = mix(A.amb, B.amb, w) * W.amb;
+    out.skyL.set(ref * T.amb[0] * mix(1, DREAD.amb[0], dread), ref * T.amb[1] * mix(1, DREAD.amb[1], dread), ref * T.amb[2] * mix(1, DREAD.amb[2], dread));
+    out.cloud = gorge ? 0 : mix(A.cloud, B.cloud, w) * W.cloud * (1 - 0.7 * T.night);
+    out.canopy = gorge ? 0 : mix(A.canopy || 0, B.canopy || 0, w) * (1 - 0.5 * W.wet) * (1 - 0.4 * T.night);
+    out.wind = mix(A.wind, B.wind, w) * W.wind;
+    out.biomeA = _m.a;
+    out.biomeB = _m.b;
+    out.w01 = w;
+    out.biome = w > 0.5 ? _m.b : _m.a;
     return out;
   }
   return { out, resolve };

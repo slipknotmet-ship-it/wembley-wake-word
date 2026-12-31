@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FIELD, FIELD_PARS } from './ground.js';
+import { giveLeaf, WIND_PARS } from '../engine/matter.js';
 
 /**
  * world/grass.js - a field of real grass that travels with you.
@@ -74,6 +75,7 @@ export function createGrass(assets, count, falls) {
         varying vec3 vTone;
         varying float vUp;
         varying float vRoot;
+        ${WIND_PARS}
         const float gWide[ 6 ] = float[ 6 ]( 0.952, 0.62, 0.68, 0.99, 0.80, 0.99 );
         ${FIELD_PARS}`)
       .replace('#include <begin_vertex>', /* glsl */`
@@ -107,7 +109,11 @@ export function createGrass(assets, count, falls) {
         transformed *= vec3( size * tall * wide, size * tall, size * tall * wide );
         float bend = position.y * position.y * size;
         float gust = sin( uTime * 1.7 + at.x * 0.35 + at.y * 0.22 ) * 0.5 + sin( uTime * 3.9 + at.x * 1.1 ) * 0.22;
-        transformed.xz += vec2( 0.13, 0.05 ) * gust * bend;
+        // Now and then a gust comes over the field. You see it as a wave of light:
+        // blades it has laid over show the sky their whole length.
+        float sweep = gustAt( at );
+        transformed.xz += WIND * ( 0.14 * gust * ( 1.0 + sweep * 1.4 ) + 0.34 * sweep ) * bend;
+        transformed.y *= 1.0 - 0.10 * sweep * position.y;
         // Grass gives way to whatever runs through it.
         vec2 d1 = at - uFeet.xy; float k1 = 1.0 - smoothstep( 0.25, 1.25, length( d1 ) );
         vec2 d2 = at - uFeet.zw; float k2 = 1.0 - smoothstep( 0.5, 2.2, length( d2 ) );
@@ -119,12 +125,12 @@ export function createGrass(assets, count, falls) {
         float dry = noise2( at * 0.09 + 40.0 );
         vTone = mix( vec3( 0.66, 0.92, 0.46 ), vec3( 1.02, 0.98, 0.58 ), dry ) * ( 0.78 + 0.4 * fract( aTuft.z * 13.0 ) );
         if ( bi > 1.5 ) vTone = vec3( 1.18, 1.06, 0.82 ) * ( 0.85 + 0.3 * dry );
-        
+        vTone *= 1.0 + 0.55 * sweep * position.y;
         #ifdef USE_MAP
           vMapUv = vec2( ( uv.x * 0.984 + 0.008 + float( cell ) ) / 6.0, uv.y * 0.99 + 0.006 );
           vRoot = kind;
         #endif`);
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = giveLeaf(shader.fragmentShader)
       .replace('#include <common>', '#include <common>\nuniform float uSnow;\nvarying vec3 vTone;\nvarying float vUp;\nvarying float vRoot;')
       .replace('#include <map_fragment>', /* glsl */`#include <map_fragment>
         // Thin blades vanish in the smaller mips; win back what averaging lost.
@@ -135,6 +141,7 @@ export function createGrass(assets, count, falls) {
         float lum = dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) );
         diffuseColor.rgb = mix( diffuseColor.rgb, lum * vec3( 0.86, 1.16, 0.42 ), vRoot > 0.5 && vRoot < 1.5 ? 0.6 : 0.0 );
         diffuseColor.rgb *= vTone * mix( 0.42, 1.25, smoothstep( 0.0, 0.6, vUp ) );
+        gThin = smoothstep( 0.1, 0.9, vUp ) * 0.8;
         diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.46, 0.49, 0.50 ), uSnow * smoothstep( 0.15, 0.8, vUp ) * 0.8 );`)
       // Every blade is lit as if it faced the sky, like the ground it grows from.
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
