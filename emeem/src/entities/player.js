@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { createHand } from './hand.js';
+import { createHand, SEATED } from './hand.js';
 
 /**
  * EMEEM - the player controller.
@@ -166,7 +166,7 @@ export function createPlayer(ctx) {
   if (ctx.scene) ctx.scene.add(group);
 
   // Reused every frame - hand.update() must not keep a reference to it.
-  const handOpts = { speed: 0, grounded: false, dread: 0, time: 0, boat: 0 };
+  const handOpts = { speed: 0, grounded: false, dread: 0, time: 0, boat: 0, car: 0, wheel: 0 };
 
   // ---------------------------------------------------------------- timers
   let coyote = 0;        // >0 = a jump is still legal after walking off an edge
@@ -357,6 +357,17 @@ export function createPlayer(ctx) {
     // grounded stays TRUE deliberately: jump needs coyote time, coyote only
     // refreshes from grounded, and JUMP is how you get off the boat. Force it
     // false and disembarking becomes impossible.
+    // [cars] The same, but a car is stepped from in here: driving is physics, and
+    // physics runs at 120 Hz. The press that lets you out must not also be read
+    // as the first jump of being on foot, so the button is remembered as held.
+    const atWheel = state.player.car;
+    if ((ctx.cars && ctx.cars.step(dtFixed)) || atWheel) {
+      prevJumpHeld = state.input.jump === true;
+      coyote = 0;
+      jumpBuf = 0;
+      prevGrounded = true;
+      return;
+    }
     if (state.player.boat) {
       const p = state.player;
       p.vel.set(0, 0, 0);
@@ -549,7 +560,9 @@ export function createPlayer(ctx) {
     clock += step;
 
     const speed = Math.hypot(p.vel.x, p.vel.z);
-    if (speed > YAW_MIN_SPEED) {
+    // [cars] At the wheel it faces where the car does, and car.js says where that is.
+    const seat = p.car && ctx.cars ? ctx.cars.seat : null;
+    if (speed > YAW_MIN_SPEED && !seat) {
       // Yaw that points the model's forward axis along the velocity. Damp
       // along the SHORTEST path or it unwinds the long way at the +/-PI seam.
       const target = HAND_FACES_NEG_Z
@@ -580,6 +593,7 @@ export function createPlayer(ctx) {
       const span = Math.max(0.001, EM.reachRadius - fullAt);
       reachTarget = clamp01((EM.reachRadius - p.nearestEmeemDist) / span);
     }
+    if (seat) reachTarget = 0;             // both hands on the wheel, so to speak
     p.reach = dampTo(p.reach, reachTarget, P.reachOpenRate, step);
     if (p.reach < 0.001) p.reach = 0;
 
@@ -625,7 +639,14 @@ export function createPlayer(ctx) {
     // [hazards] Quicksand sinks the PICTURE of the hand, never its position:
     // the ground is flat for every system in the game and stays that way.
     group.position.y -= state.hazards.sink * CONFIG.hazards.quicksand.depth;
-    group.rotation.y = faceYaw;
+    group.rotation.set(0, faceYaw, 0);
+    group.scale.setScalar(seat ? SEATED : 1);
+    if (seat) {
+      group.position.copy(seat.position);
+      group.quaternion.copy(seat.quaternion);
+      // Sweets are drawn in over the screen, to where the fingers are.
+      p.grabPoint.set(p.pos.x - Math.sin(p.yaw) * 0.5, p.pos.y + 0.95, p.pos.z - Math.cos(p.yaw) * 0.5);
+    }
 
     // Neutral relaxes toward wide open as the reach builds; the grab overrides
     // it outright, so a catch always closes no matter where the reach was.
@@ -640,11 +661,13 @@ export function createPlayer(ctx) {
       // whatever it was - 7.2 m/s for a running death - and the hand sprinted
       // on the spot under the game-over card while the Protector standing over
       // it correctly settled into an idle.
-      handOpts.speed = state.phase === 'playing' ? speed : 0;
+      handOpts.speed = state.phase === 'playing' && !seat ? speed : 0;
       handOpts.grounded = p.grounded;
       handOpts.dread = state.dread;
       handOpts.time = clock;
       handOpts.boat = state.player.boat;
+      handOpts.car = seat ? 1 : 0;
+      handOpts.wheel = seat ? seat.wheel : 0;
       hand.update(step, handOpts);
       wearLook();
     }

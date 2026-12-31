@@ -181,6 +181,49 @@ const CSS = `
 .emhud-hull.emhud-sinking .emhud-hullfill{ background:linear-gradient(90deg,#ff9a6a,#ff3b30); }
 .emhud-hull.emhud-sinking .emhud-hullname{ color:#ffc0b0; animation:emhud-slowblink .32s steps(2,end) infinite; }
 
+/* ----------------------------------------------------------- [cars] car -- */
+/* The hull's neighbour in the column and never up at the same time. Cool white
+   where the hull is green, and notched in three, because a crash takes a third:
+   you can count what you have left. */
+.emhud-car{ display:none; width:100%; flex-direction:column; align-items:center; gap:3px; }
+.emhud-car.emhud-on{ display:flex; }
+.emhud-carname{
+  font-size:clamp(9px,2.3vh,12px); font-weight:800;
+  letter-spacing:.24em; text-transform:uppercase; white-space:nowrap;
+  color:#d6ecff; text-shadow:0 1px 3px rgba(0,0,0,.8);
+}
+.emhud-carbar{
+  position:relative; width:78%; height:clamp(6px,1.5vh,9px);
+  border-radius:99px; overflow:hidden;
+  background:rgba(6,10,16,.6);
+  box-shadow:inset 0 0 0 1px rgba(180,220,255,.34);
+}
+.emhud-carfill{
+  position:absolute; inset:0; transform-origin:left center;
+  background:linear-gradient(90deg,#9fd4ff,#eaf6ff);
+}
+.emhud-carbar::before,.emhud-carbar::after{
+  content:''; position:absolute; top:0; bottom:0; width:2px; background:rgba(6,10,16,.85); z-index:1;
+}
+.emhud-carbar::before{ left:33.33%; } .emhud-carbar::after{ left:66.66%; }
+.emhud-car.emhud-low .emhud-carfill{ background:linear-gradient(90deg,#ff9a6a,#ff3b30); }
+.emhud-car.emhud-low .emhud-carname{ color:#ffc0b0; animation:emhud-slowblink .32s steps(2,end) infinite; }
+.emhud-car.emhud-hit .emhud-carbar{ animation:emhud-carhit .42s ease-out; }
+@keyframes emhud-carhit{
+  0%{ transform:translateX(0) scaleY(2.2); box-shadow:0 0 0 2px #ff5a3c; }
+  25%{ transform:translateX(-7px) scaleY(1.8); } 50%{ transform:translateX(5px) scaleY(1.4); }
+  100%{ transform:none; }
+}
+/* Said once, low down between the two thumbs, where the road is. */
+.emhud-cartip{
+  position:absolute; left:55%; transform:translateX(-50%); bottom:calc(var(--safe-b,0px) + 20px);
+  max-width:min(400px,38vw); padding:9px 16px; border-radius:12px; text-align:center;
+  background:rgba(8,10,14,.66); color:#f3f7fb; opacity:0; visibility:hidden;
+  font-size:clamp(13px,3.5vh,16px); font-weight:650; line-height:1.32; text-wrap:balance;
+  text-shadow:0 1px 2px rgba(0,0,0,.6); transition:opacity .3s ease, visibility 0s linear .3s;
+}
+.emhud-cartip.emhud-on{ opacity:1; visibility:visible; transition:opacity .3s ease; }
+
 /* --------------------------------------------------------- threat meter -- */
 .emhud-threat{
   position:absolute;
@@ -513,6 +556,18 @@ export function createHUD(uiRootEl, ctx) {
   const hullBar = el('div', 'emhud-hullbar', hullBox);
   const hullFill = el('div', 'emhud-hullfill', hullBar);
   let hullShown = false;
+  // [cars]
+  const carBox = el('div', 'emhud-car', threat);
+  el('div', 'emhud-carname', carBox, 'CAR');
+  const carBar = el('div', 'emhud-carbar', carBox);
+  const carFill = el('div', 'emhud-carfill', carBar);
+  const carTip = el('div', 'emhud-cartip', root, 'Fast, but it cannot jump. Steer round things! Pull back to brake.');
+  carTip.setAttribute('role', 'status');
+  let carShown = false;
+  let carLow = false;
+  let carHitT = 0;
+  let carTipT = 0;
+  let carTold = false;
   let hullSinking = false;
 
   // levelup banner
@@ -695,6 +750,21 @@ export function createHUD(uiRootEl, ctx) {
       } catch { /* no Web Animations: the score still updates, just plainly */ }
     });
 
+    // [cars] What a car is for and what is wrong with it, the first time you are
+    // in one and never again; and a jolt of the gauge when you hit something.
+    bus.on('drive', () => {
+      if (carTold) return;
+      carTold = true;
+      carTipT = 5.5;
+      carTip.classList.add('emhud-on');
+    });
+    bus.on('crash', () => {
+      carBox.classList.remove('emhud-hit');
+      void carBox.offsetWidth;          // so that a second one starts it again
+      carBox.classList.add('emhud-hit');
+      carHitT = 0.45;
+    });
+
     bus.on('levelup', (e) => {
       const lvl = (e && e.level) || (stateRef && stateRef.level) || null;
       const idx = (e && typeof e.index === 'number')
@@ -859,6 +929,18 @@ export function createHUD(uiRootEl, ctx) {
       hullSinking = false;
       hullBox.classList.remove('emhud-sinking');
     }
+
+    // --- [cars] what the car has left ---------------------------------------
+    const driving = playing && s.player.car > 0;
+    if (driving !== carShown) {
+      carShown = driving;
+      carBox.classList.toggle('emhud-on', driving);
+    }
+    if (driving) carFill.style.transform = `scaleX(${Math.max(0, Math.min(1, s.player.fuel || 0)).toFixed(3)})`;
+    const low = driving && s.player.fuel <= 1 / 3;
+    if (low !== carLow) { carLow = low; carBox.classList.toggle('emhud-low', low); }
+    if (carHitT > 0) { carHitT -= step; if (carHitT <= 0) carBox.classList.remove('emhud-hit'); }
+    if (carTipT > 0) { carTipT = driving ? carTipT - step : 0; if (carTipT <= 0) carTip.classList.remove('emhud-on'); }
 
     // --- golden slow readout ---------------------------------------------
     // scaleX rather than width: a transform stays on the compositor, where a

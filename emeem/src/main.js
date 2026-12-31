@@ -11,6 +11,7 @@ import { createPlayer } from './entities/player.js';
 import { createEmeems } from './entities/emeem.js';
 import { createMonster } from './entities/monster.js';
 import { createBoats } from './entities/boat.js';
+import { createCars } from './entities/car.js';           // [cars]
 import { createFalls } from './entities/falls.js';
 import { createFriends } from './entities/friends.js';
 import { createPickups, loadPickupAssets } from './entities/pickups.js';   // [pickups/hazards]
@@ -110,6 +111,10 @@ ctx.friends = friends;
 const boats = createBoats(ctx);
 ctx.world.group.add(boats.group);
 ctx.boats = boats;
+// [cars] Parked down every city street. Driven from inside player.fixedUpdate.
+const cars = createCars(ctx);
+ctx.world.group.add(cars.group);
+ctx.cars = cars;
 // The waterfall's diorama sits in the SCENE, not in the world group - the world
 // group is what gets hidden while the cutscene is running.
 const falls = createFalls(ctx);
@@ -215,6 +220,7 @@ function startRun() {
   ctx.world.reset();
   boats.reset();
   falls.reset();
+  cars.reset();        // [cars] after the falls, which decide whether you may see the city
   player.reset();
   // monster.reset() BEFORE emeems.reset(). resetState() parks the monster at
   // -spawnDistance, but reset() is what actually puts it BEHIND the player at
@@ -381,6 +387,7 @@ function frame(now) {
   }
 
   ctx.world.animate(dt, state);
+  cars.update(dt);     // [cars] before the hand, which sits in one
   player.update(dt, ctx);
   monster.update(dt, ctx);
   friends.update(dt, ctx);
@@ -418,5 +425,5 @@ requestAnimationFrame(frame);
 // Expose a tiny handle for the automated smoke test / manual debugging.
 window.__EMEEM__ = {
   ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, friends, touch, CONFIG,
-  campaign: ctx.campaign, levels, pickups, hazards, pause,
+  campaign: ctx.campaign, levels, pickups, hazards, pause, cars,
 };
