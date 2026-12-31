@@ -7,24 +7,49 @@
  * the frame timer steps quality down when the game is genuinely slow. It never
  * steps back up mid-run, because a game that keeps changing its mind flickers.
  *
- * `?q=0..3` in the address pins a level and switches the timer off.
+ * In the address, for looking at one thing at a time:
+ *   ?q=0..3      pins a level and switches the timer off
+ *   ?post=0/1    lens effects off or on, whatever the device
+ *   ?up=0/1      drawing small and rebuilding sharp, off or on
+ *
+ * WHAT A LEVEL COSTS. `dpr` is the picture on screen without the upscaler. With
+ * it, `up.dpr` is the picture on screen and `up.phone` / `up.pc` how much of each
+ * side is really drawn: the first number is where it starts, the rest are the
+ * steps the governor may take before it gives up a whole level. `taps` and
+ * `steps` are the samples spent on contact shade and on the air, phone then
+ * computer; the upscaler averages them over frames, so they look like many more.
  */
 export const TIERS = [
-  { name: 'low', dpr: 1.0, shadow: 512, grass: 1100, maxTexture: 512, maxProp: 256, msaa: false, near: 11, water: 0, post: 0 },
-  { name: 'medium', dpr: 1.25, shadow: 1024, grass: 2600, maxTexture: 1024, maxProp: 512, msaa: true, near: 15, water: 1, post: 0 },
-  { name: 'high', dpr: 1.6, shadow: 1024, grass: 4600, maxTexture: 2048, maxProp: 1024, msaa: true, near: 19, water: 1, post: 2 },
-  { name: 'ultra', dpr: 2.0, shadow: 2048, grass: 6500, maxTexture: 2048, maxProp: 1024, msaa: true, near: 24, water: 1, post: 3 },
+  { name: 'low', dpr: 1.0, shadow: 512, grass: 1100, maxTexture: 512, maxProp: 256, near: 11, water: 0, post: 0, taps: [0, 0], steps: [0, 0], up: { dpr: 1.0, phone: [0.75, 0.62], pc: [0.75, 0.62] } },
+  { name: 'medium', dpr: 1.25, shadow: 1024, grass: 2600, maxTexture: 1024, maxProp: 512, near: 15, water: 1, post: 1, taps: [0, 6], steps: [0, 0], up: { dpr: 1.5, phone: [0.62, 0.54], pc: [0.72, 0.60] } },
+  { name: 'high', dpr: 1.6, shadow: 1024, grass: 4600, maxTexture: 2048, maxProp: 1024, near: 19, water: 1, post: 2, taps: [6, 10], steps: [8, 14], up: { dpr: 2.0, phone: [0.62, 0.55, 0.50], pc: [0.77, 0.67, 0.58] } },
+  { name: 'ultra', dpr: 2.0, shadow: 2048, grass: 6500, maxTexture: 2048, maxProp: 1024, near: 24, water: 1, post: 3, taps: [8, 12], steps: [12, 20], up: { dpr: 2.0, phone: [0.67, 0.60, 0.53], pc: [0.87, 0.77, 0.67, 0.58] } },
 ];
 
 /** A mouse and no touch screen: a computer, with power to spare for the lens. */
-const isComputer = () => typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+export const isComputer = () => typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-export function wantsPost() {
-  try {
-    const p = new URLSearchParams(location.search).get('post');
-    if (p !== null) return p === '1';
-  } catch { /* no address bar */ }
-  return isComputer();
+const asked = (name) => {
+  try { return new URLSearchParams(location.search).get(name); } catch { return null; }   // no address bar
+};
+
+/**
+ * What the picture goes through on its way to the screen. Everything from the
+ * third level up gets all of it, phones included: drawn small, the scene costs
+ * so much less that the lens is paid for. A device that starts lower draws
+ * straight to the screen, which is what it can do fastest.
+ * @returns {{up:boolean, lens:boolean, forced:boolean}}
+ */
+export function pickLens(level) {
+  const post = asked('post');
+  const up = asked('up');
+  const able = level >= 2 && post !== '0';
+  return {
+    lens: post !== null ? post === '1' : able,
+    up: up !== null ? up === '1' : able || (post === '1' && level >= 2),
+    /** Asked for by name, so it runs on levels that would not have it. */
+    forced: post === '1',
+  };
 }
 
 export function pickTier() {
@@ -44,19 +69,32 @@ export function pickTier() {
   return { level: 2, pinned: false };
 }
 
-/** Feed it real frame times; it calls `down(level)` with the level to draw at. */
-export function createGovernor(start, down) {
+/**
+ * Feed it real frame times.
+ *
+ * Slow frames first cost resolution, in small steps nobody notices while the
+ * upscaler is running, and only when those are used up a whole level.
+ *
+ * @param {(level:number) => void} down   draw at this level, from its first step
+ * @param {{count:() => number, set:(i:number) => void}} [scale]  the steps inside a level
+ */
+export function createGovernor(start, down, scale) {
   let level = start.level;
+  let step = 0;
   let n = 0;
   let slow = 0;
   let rest = 90;                 // frames to ignore after start-up or a change
   let sum = 0;
   let before = 0;                // average frame time that caused the last step down
+  let was = '';                  // what that step was: 'scale' or 'level'
+  let deaf = false;              // drawing fewer pixels did not help, so stop trying that
   let settled = false;
+  const steps = () => (scale && !deaf ? scale.count() : 1);
   return {
     get level() { return level; },
+    get step() { return step; },
     sample(ms) {
-      if (start.pinned || settled || ms > 250 || (level === 0 && !before)) return;
+      if (start.pinned || settled || ms > 250 || (level === 0 && step + 1 >= steps() && !before)) return;
       if (rest > 0) { rest--; return; }
       n++;
       sum += ms;
@@ -66,12 +104,32 @@ export function createGovernor(start, down) {
       if (before && mean > before * 0.93) {
         // Less to draw and no faster: something else sets the pace, such as an
         // iPhone saving its battery at 30 frames a second. Give the picture back.
-        level++;
-        settled = true;
-        down(level);
+        if (was === 'scale') {
+          // It may still be the amount of world and not of pixels. A level down
+          // will tell; if that does not help either, everything is given back.
+          step = 0;
+          deaf = true;
+          scale.set(0);
+          before = 0;
+          rest = 30;
+          if (level === 0) settled = true;
+          else { was = 'level'; before = mean; level--; rest = 90; down(level); }
+        } else {
+          level++;
+          settled = true;
+          down(level);
+        }
+      } else if (slow > 66 && step + 1 < steps()) {
+        before = mean;
+        was = 'scale';
+        step++;
+        rest = 45;
+        scale.set(step);
       } else if (slow > 66 && level > 0) {
         before = mean;
+        was = 'level';
         level--;
+        step = 0;
         rest = 90;
         down(level);
       } else before = 0;

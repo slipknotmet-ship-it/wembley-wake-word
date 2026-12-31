@@ -262,7 +262,7 @@ const governor = createGovernor(quality, (level) => {
   engine.setTier(level);
   ctx.world.setGrass(TIERS[level].grass);
   ctx.world.refreshProps();
-});
+}, { count: () => engine.scaleSteps, set: (i) => engine.setScaleStep(i) });
 let last = performance.now();
 let acc = 0;
 let wasCinema = false;
@@ -410,6 +410,7 @@ engine.resize();
 // each one the first time it is needed, which on a phone is a visible hitch the
 // first time you meet a log, a barrier or the lake.
 try { await engine.renderer.compileAsync(engine.scene, engine.camera); } catch { /* it will compile as it goes */ }
+await engine.warm();   // and the lens's own, which are not in the scene
 last = performance.now();
 hud.showStart();
 if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 700); }
