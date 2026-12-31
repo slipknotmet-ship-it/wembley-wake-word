@@ -173,7 +173,7 @@ export function createUpscaler(fx, camera) {
     // sample's own footprint is, how far a sample may count, how much a pixel
     // may remember, and how far from its neighbours it may stray at rest and
     // on the move.
-    uTune: { value: new THREE.Vector4(5.0, 0.8, 1.6, 1.0) },
+    uTune: { value: new THREE.Vector4(1.2, 0.8, 1.6, 1.0) },
     uLong: { value: 20 }, uHide: { value: 0.15 }, uShort: { value: 4 }, uQuick: { value: 2 }, uPick: { value: new THREE.Vector2(2.5, 0.5) }, uClip: { value: 0.45 }, uSoft: { value: 0.6 },
   };
 
@@ -191,7 +191,8 @@ export function createUpscaler(fx, camera) {
 
     // A cubic through the old picture: linear filtering would blur it a little
     // more on every frame it is carried forward, and it is carried for many.
-    vec3 old( vec2 uv ) {
+    // Alpha is how sure the picture was there, out of the middle read.
+    vec4 old( vec2 uv ) {
       vec2 p = uv * uOut.xy;
       vec2 c = floor( p - 0.5 ) + 0.5;
       vec2 f = p - c;
@@ -202,10 +203,11 @@ export function createUpscaler(fx, camera) {
       vec2 m = ( c + w2 / wm ) * uOut.zw, a = ( c - 1.0 ) * uOut.zw, b = ( c + 2.0 ) * uOut.zw;
       vec4 k = vec4( wm.x * w0.y, w0.x * wm.y, w3.x * wm.y, wm.x * w3.y );
       float km = wm.x * wm.y;
-      vec3 s = textureLod( tPast, m, 0.0 ).rgb * km
+      vec4 mid = textureLod( tPast, m, 0.0 );
+      vec3 s = mid.rgb * km
         + textureLod( tPast, vec2( m.x, a.y ), 0.0 ).rgb * k.x + textureLod( tPast, vec2( a.x, m.y ), 0.0 ).rgb * k.y
         + textureLod( tPast, vec2( b.x, m.y ), 0.0 ).rgb * k.z + textureLod( tPast, vec2( m.x, b.y ), 0.0 ).rgb * k.w;
-      return max( s / ( km + k.x + k.y + k.z + k.w ), 0.0 );
+      return vec4( max( s / ( km + k.x + k.y + k.z + k.w ), 0.0 ), mid.a );
     }
 
     void main() {
@@ -222,7 +224,9 @@ export function createUpscaler(fx, camera) {
         vec3 c = ycc( s.rgb );
         vec2 d = d0 + vec2( x, y );
         float r = dot( d, d );
-        float a = exp( - 1.7 * r ), b = exp( - uTune.x * r );
+        // Two bell curves, a broad and a narrow, without the exponentials.
+        float a = max( 0.0, 1.0 - r * 0.385 ), b = max( 0.0, 1.0 - r * uTune.x );
+        a *= a; a *= a; b *= b; b *= b;
         m1 += c; m2 += c * c;
         wide += c * a; ww += a;
         tight += c * b; wt += b;
@@ -268,7 +272,8 @@ export function createUpscaler(fx, camera) {
       bool lost = uFresh > 0.5 || was.w <= 0.0 || any( lessThan( uv, vec2( 0.0 ) ) ) || any( greaterThan( uv, vec2( 1.0 ) ) );
       if ( lost ) { gl_FragColor = vec4( clamp( rgb( wide ), 0.0, 1.0 ), 0.25 * near + 0.05 ); return; }
 
-      float sure = textureLod( tPast, uv, 0.0 ).a * uLong;
+      vec4 then = old( uv );
+      float sure = then.a * uLong;
       // Was something in front of it last frame? Then what is remembered there
       // is a picture of that something, and hardly worth keeping.
       if ( uHadZ > 0.5 && ! sky ) {
@@ -282,7 +287,7 @@ export function createUpscaler(fx, camera) {
       // its outline. A softer look at the neighbours there takes them out.
       if ( quick || shade ) tight = mix( tight, wide, uSoft );
       vec3 box = dev * mix( uTune.z, uTune.w, smoothstep( 0.05, 0.8, speed ) );
-      vec3 o = ycc( old( uv ) ) - mean;
+      vec3 o = ycc( then.rgb ) - mean;
       vec3 k = abs( o ) / box;
       float far = max( k.x, max( k.y, k.z ) );
       if ( far > 1.0 ) { o /= far; sure *= mix( 1.0, uClip, min( far - 1.0, 1.0 ) ); }

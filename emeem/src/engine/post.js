@@ -41,10 +41,10 @@ void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }`;
 /** Interleaved gradient noise: the cheapest dither that blurs away cleanly. */
 const DITHER = /* glsl */`float ign( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }`;
 
-/** Screen colour to light and back. Close enough, and cheaper than the real curve. */
+/** Screen colour to light and back. A square and a root: near enough, exact there and back, and a tenth of the price. */
 const SPACES = /* glsl */`
-vec3 lin( vec3 c ) { return c * ( c * ( c * 0.305306011 + 0.682171111 ) + 0.012522878 ); }
-vec3 dis( vec3 c ) { return max( 1.055 * pow( max( c, 0.0 ), vec3( 0.41666 ) ) - 0.055, 0.0 ); }`;
+vec3 lin( vec3 c ) { return c * c; }
+vec3 dis( vec3 c ) { return sqrt( max( c, 0.0 ) ); }`;
 
 const GLOWS = 5;
 /** Metres the air is walked. Past this the fog in atmosphere.js has taken over. */
@@ -185,7 +185,8 @@ export function createPost(renderer, camera, sun, want) {
 
     void main() {
       float raw = textureLod( tDepth, vUv, 0.0 ).r;
-      vec3 p = viewAt( vUv );
+      float z = linZ( raw );
+      vec3 p = vec3( ( vUv * 2.0 - 1.0 ) * uProj.xy * z, - z );
       // A different pattern every frame, and one that fills in evenly over them.
       float dither = ign( gl_FragCoord.xy + 5.588238 * uFrame );
       float ao = 1.0;
@@ -200,13 +201,17 @@ export function createPost(renderer, camera, sun, want) {
         // counts is what is over a blade: dark at the root, bright at the tip.
         vec3 n = normalize( normalize( cross( dx, dy ) ) + uUp.xyz * 0.9 );
         float occ = 0.0, taps = float( uTaps );
+        // Each tap a golden angle on from the last, turned rather than worked out.
+        vec2 aim = vec2( cos( dither * 8.68318 ), sin( dither * 8.68318 ) );
+        const mat2 golden = mat2( - 0.737369, 0.675490, - 0.675490, - 0.737369 );
+        vec2 lens = 0.5 / ( uProj.xy * - p.z );
         // A tight ring for creases and a wide one for "under the log".
         for ( int i = 0; i < 16; i ++ ) {
           if ( i >= uTaps ) break;
           float f = ( float( i ) + dither ) / taps;
           float rad = mix( 0.10, 2.1, f * sqrt( f ) );
-          float a = ( float( i ) + dither ) * 2.39996 + dither * 6.2832;
-          vec2 o = vec2( cos( a ), sin( a ) ) * rad / ( - p.z * uProj.xy * 2.0 );
+          vec2 o = aim * rad * lens;
+          aim = golden * aim;
           vec3 s = viewAt( vUv + clamp( o, -0.25, 0.25 ) ) - p;
           float d = length( s );
           float c = max( 0.0, dot( s, n ) / ( d + 1e-4 ) - 0.10 );
@@ -241,10 +246,12 @@ export function createPost(renderer, camera, sun, want) {
           if ( in1 > 0.0 && s.z < 1.0 ) v = open( vec3( s.xy, s.z - 0.0012 ) );
           // Trees higher and farther than the shadow map holds. Looked up along
           // the sun's own direction, so every gap in the leaves is a shaft.
-          vec2 c = vec2( dot( q, uAcross ), dot( q, uAlong ) );
-          float leaf = textureLod( tSmoke, vec3( c * 0.052, 0.37 + uTime * 0.004 ), 0.0 ).r;
-          v = mix( 1.0, v, in1 ) * mix( 1.0, smoothstep( 0.46, 0.60, leaf ), uMist.w );
-          float t = exp( - dens * size );
+          v = mix( 1.0, v, in1 );
+          if ( uMist.w > 0.0 && v > 0.0 ) {
+            float leaf = textureLod( tSmoke, vec3( vec2( dot( q, uAcross ), dot( q, uAlong ) ) * 0.052, 0.37 + uTime * 0.004 ), 0.0 ).r;
+            v *= mix( 1.0, smoothstep( 0.46, 0.60, leaf ), uMist.w );
+          }
+          float x = dens * size, t = 1.0 / ( 1.0 + x + 0.5 * x * x );
           lit += thru * ( 1.0 - t ) * v;
           thru *= t;
         }
@@ -359,7 +366,6 @@ export function createPost(renderer, camera, sun, want) {
     float coc( float z ) { return clamp( abs( z - uFocus.x ) / ( z + 0.5 ) - 0.10, 0.0, 1.0 ) * uFocus.y; }
     void main() {
       vec3 c = textureLod( tA, vUv, 0.0 ).rgb;
-      float z = textureLod( tZ, vUv, 0.0 ).a;
       // Sharpen by as much as the four neighbours allow and no more: never past
       // the brightest or darkest of them, so an edge gets crisp and grows no halo.
       vec3 r = textureLod( tA, vUv + vec2( uOut.x, 0.0 ), 0.0 ).rgb, l = textureLod( tA, vUv - vec2( uOut.x, 0.0 ), 0.0 ).rgb;
@@ -369,7 +375,7 @@ export function createPost(renderer, camera, sun, want) {
       float k = clamp( max( room.r, max( room.g, room.b ) ), - 0.1875, 0.0 ) * uSharp;
       c = clamp( ( c + k * ( r + l + t + b ) ) / ( 1.0 + 4.0 * k ), 0.0, 1.0 );
       if ( uFocus.y > 0.001 ) {
-        float rr = coc( z );
+        float rr = coc( textureLod( tZ, vUv, 0.0 ).a );
         if ( rr > 0.02 ) {
           vec3 s = c; float w = 1.0;
           float j = ign( gl_FragCoord.xy ) * 6.283;
@@ -386,15 +392,15 @@ export function createPost(renderer, camera, sun, want) {
       }
       c = dis( lin( c ) + texture2D( tGlow, vUv ).rgb * uGlow );
       // Skin inside the two balls keeps its own colour: the hand's, and his.
-      float own = 0.0;
-      if ( uTone.z > 0.0 ) {
-        vec3 p = vec3( ( vUv * 2.0 - 1.0 ) * uProj.xy, - 1.0 ) * z;
+      float own = smoothstep( 0.02, 0.08, c.r - c.g ) * smoothstep( - 0.02, 0.03, c.g - c.b ) * 0.8 * uTone.z, near = 0.0;
+      if ( own > 0.0 ) {
+        vec3 p = vec3( ( vUv * 2.0 - 1.0 ) * uProj.xy, - 1.0 ) * textureLod( tZ, vUv, 0.0 ).a;
         for ( int i = 0; i < 2; i ++ ) if ( uKeep[ i ].w > 0.0 ) {
-          // Not the ground they stand on: sand is the colour of skin.
+          // Not the ground they stand on: sand is the colour of skin too.
           float y = dot( uUp, vec4( p, 1.0 ) ) - uFloor[ i ];
-          own = max( own, ( 1.0 - smoothstep( 0.8, 1.0, distance( p, uKeep[ i ].xyz ) / uKeep[ i ].w ) ) * smoothstep( 0.03, 0.2, y ) );
+          near = max( near, ( 1.0 - smoothstep( 0.8, 1.0, distance( p, uKeep[ i ].xyz ) / uKeep[ i ].w ) ) * smoothstep( 0.03, 0.2, y ) );
         }
-        own *= 0.8 * smoothstep( 0.02, 0.08, c.r - c.g ) * smoothstep( - 0.02, 0.03, c.g - c.b );
+        own *= near;
       }
       c = grade( c, own );
       vec2 d = ( vUv - 0.5 ) * vec2( min( uAspect, 1.9 ) * 0.62, 1.0 );
@@ -494,7 +500,8 @@ export function createPost(renderer, camera, sun, want) {
         u.uAlong.value.copy(_dir).cross(u.uAcross.value).normalize();
       }
       pass(m, airA);
-      blur.uniforms.uWide.value = level.post >= 3 ? 4 : 3;
+      // The upscaler's memory does most of the smoothing, where there is one.
+      blur.uniforms.uWide.value = upscaler ? 2 : 4;
       blur.uniforms.tA.value = airA.texture;
       blur.uniforms.uDir.value.set(1 / airA.width, 0);
       pass(blur, airB);

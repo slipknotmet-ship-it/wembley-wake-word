@@ -56,6 +56,8 @@ const AIR = [
 
 /** Where the sky blends, so the two change together. See SKY_LOOKAHEAD in look.js. */
 const LOOKAHEAD = 12;
+/** How far to bow a straight line to pass through where pow() puts the middle grey. */
+const BOW = 1.34;
 const mix = (a, b, t) => a + (b - a) * t;
 
 export const GRADE_PARS = /* glsl */`
@@ -63,7 +65,8 @@ uniform vec3 uLift; uniform vec3 uGamma; uniform vec3 uGain; uniform vec3 uShade
 const vec3 LUMA = vec3( 0.299, 0.587, 0.114 );
 // Works on what the eye will see, not on light: lift and gamma are judged by eye.
 vec3 grade( vec3 c, float own ) {
-	vec3 g = pow( max( c * uGain + uLift * ( 1.0 - c ), 0.0 ), uGamma );
+	vec3 g = max( c * uGain + uLift * ( 1.0 - c ), 0.0 );
+	g += ( g * g - g ) * uGamma;                 // a gamma this close to 1 is a gentle bow, and this is one
 	float y = dot( g, LUMA );
 	g *= mix( uShade, vec3( 1.0 ), smoothstep( 0.0, 0.55, y ) ) * mix( vec3( 1.0 ), uShine, smoothstep( 0.45, 1.0, y ) );
 	y = dot( g, LUMA );
@@ -80,7 +83,7 @@ vec3 grade( vec3 c, float own ) {
 export function createGrade() {
   const uniforms = {
     uLift: { value: new THREE.Vector3() },
-    uGamma: { value: new THREE.Vector3(1, 1, 1) },
+    uGamma: { value: new THREE.Vector3() },
     uGain: { value: new THREE.Vector3(1, 1, 1) },
     uShade: { value: new THREE.Vector3(1, 1, 1) },
     uShine: { value: new THREE.Vector3(1, 1, 1) },
@@ -101,7 +104,7 @@ export function createGrade() {
     for (let i = 0; i < 3; i++) {
       const cool = 1 + S.cool * (i === 2 ? 0.05 : i === 0 ? -0.05 : 0);
       uniforms.uLift.value.setComponent(i, mix(A.lift[i], B.lift[i], w));
-      uniforms.uGamma.value.setComponent(i, mix(A.gamma[i], B.gamma[i], w) * H.gamma);
+      uniforms.uGamma.value.setComponent(i, (mix(A.gamma[i], B.gamma[i], w) * H.gamma - 1) * BOW);
       uniforms.uGain.value.setComponent(i, mix(A.gain[i], B.gain[i], w));
       uniforms.uShade.value.setComponent(i, mix(A.shade[i], B.shade[i], w) * H.shade[i] * cool);
       // As he gets angrier the highlights go to ember and the greens drain out.
