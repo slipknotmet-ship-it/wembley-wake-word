@@ -58,7 +58,7 @@ uniform float uMirrorOn;
 // What stands over this point, seen along the ray that leaves it. rgb is already
 // multiplied by a: what is missing is sky, for the caller to fill in.
 vec4 mirrorAt( vec3 w, vec2 bend, float lod ) {
-	if ( uMirrorOn < 0.5 ) return vec4( 0.0 );
+	if ( ! MIRROR_ON ) return vec4( 0.0 );
 	vec4 q = uMirror * vec4( w.x, 0.0, w.z, 1.0 );
 	// Only a wave can bend this past the edge of the picture, and then the edge
 	// itself is a better answer than sky.
@@ -135,6 +135,10 @@ export function createGroundMaterial(assets) {
           vec2 v = mat2( 0.788, 0.616, - 0.616, 0.788 ) * p * s * 0.43 + 0.37;
           float k = smoothstep( 0.34, 0.66, n );
           vec3 c = mix( texture( tGD, vec3( u, float( l ) ) ).rgb, texture( tGD, vec3( v, float( l ) ) ).rgb, k );
+          #ifdef LEAN
+            b = texture( tGN, vec3( u, float( l ) ) ).xyz * 2.0 - 1.0;
+            b.z = 1.0; gR = 1.0; gO = 1.0;
+          #else
           // The bumps follow whichever look is on top, or the light would fall on
           // stones that are not the ones you see. One read, not two, so the
           // relief dips for an instant where they change over. Sand is all ripples and
@@ -147,6 +151,7 @@ export function createGroundMaterial(assets) {
           b.xy *= l == 2 ? 1.45 : min( abs( k - 0.5 ) * 3.4, 1.0 ) * 1.25;
           b.z = sqrt( max( 1.0 - dot( b.xy, b.xy ), 0.01 ) );
           gR = t.b; gO = t.a;
+          #endif
           return c;
         }`)
       .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${PUDDLE_PARS}\n${MIRROR_PARS}\n${RAIN_PARS}`)
@@ -192,7 +197,7 @@ export function createGroundMaterial(assets) {
 
           // Stains and sun-bleaching, tens of metres across. No tile survives it.
           float broad = 0.5;
-          if ( uMatter.x > 0.5 ) {
+          if ( MATTER_ON ) {
             vec2 st = textureLod( tNoise, p * 0.0131 + 0.21, 0.0 ).ba;
             broad = st.x;
             c *= mix( vec3( 0.84, 0.85, 0.87 ), vec3( 1.18, 1.13, 1.03 ), st.x * 0.7 + st.y * 0.3 );
@@ -201,7 +206,7 @@ export function createGroundMaterial(assets) {
           // The street holds water: a little when it is dry, a lot in the rain.
           float street = ( bf.x > 2.5 ? 1.0 - w : 0.0 ) + ( bf.y > 2.5 ? w : 0.0 );
           gPool = vec2( 0.0 );
-          if ( uMatter.x > 0.5 && street > 0.3 && vWPos.y < 0.01 ) {
+          if ( MATTER_ON && street > 0.3 && vWPos.y < 0.01 ) {
             gPool = puddleAt( p, mix( ${PUDDLES.dry.toFixed(2)}, ${PUDDLES.wet.toFixed(2)}, uWet ) ) * smoothstep( 0.3, 0.9, street ) * ( 1.0 - uSnow );
             c *= mix( 1.0, 0.50, gPool.y ) * mix( 1.0, 0.55, gPool.x );
           }
@@ -224,7 +229,7 @@ export function createGroundMaterial(assets) {
           gBump.xy *= near;
           gOcc = mix( 1.0, gOcc, near );
           // Close to, the photograph runs out of detail and this takes over.
-          if ( uMatter.x > 0.5 && eye < 12.0 ) {
+          if ( MATTER_ON && eye < 12.0 ) {
             vec2 gr = textureLod( tNoise, p * 1.9, max( 0.0, log2( eye * 0.62 ) ) ).rg - 0.5;
             gBump.xy += gr * mix( 1.1, 0.55, sand ) * ( 1.0 - smoothstep( 6.0, 12.0, eye ) ) * ( 1.0 - gPool.x ) * ( 1.0 - sn );
             gRough = clamp( gRough + ( gr.x + gr.y ) * 0.4 * ( 1.0 - gPool.x ), 0.05, 1.0 );
@@ -243,7 +248,7 @@ export function createGroundMaterial(assets) {
         #ifdef USE_FOG
         {
           float hold = max( gPool.x, uWet * 0.75 * step( vWPos.y, 0.01 ) * ( 1.0 - uSnow ) );
-          if ( hold > 0.01 && uMatter.x > 0.5 ) {
+          if ( MATTER_ON && hold > 0.01 ) {
             vec3 wn = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
             vec3 pv = normalize( cameraPosition - vWPos );
             float deep = gPool.x;

@@ -206,6 +206,33 @@ const falls = await page.evaluate(() => {
 });
 ok('nothing of it goes over the falls with you', falls.phase === 'falling' && !falls.mirror && !falls.motes, JSON.stringify(falls));
 
+// WebGL2 promises sixteen pictures to a shader and many phones stop exactly there.
+const units = await page.evaluate(() => {
+  const R = window.__EMEEM__.engine.renderer, gl = R.getContext(); let most = 0, who = '';
+  const S = [gl.SAMPLER_2D, gl.SAMPLER_CUBE, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_3D];
+  for (const p of R.info.programs) {
+    let n = 0; const c = gl.getProgramParameter(p.program, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < c; i++) { const u = gl.getActiveUniform(p.program, i); if (S.includes(u.type)) n += u.size; }
+    if (n > most) { most = n; who = p.name || p.type; }
+  }
+  return { most, who };
+});
+ok('no shader reads more than sixteen pictures', units.most > 4 && units.most <= 16, `${units.most} in ${units.who}`);
+await page.close();
+
+const small = await open(0);
+const low = await small.evaluate(() => {
+  const E = window.__EMEEM__, T = window.__T; T.stand(6, -345, 'rain'); const gl = E.engine.renderer.getContext();
+  // Whatever the shaders were built with, the driver can be asked for it.
+  let extra = 0; for (const p of E.engine.renderer.info.programs) if (gl.getUniformLocation(p.program, 'tMirror') || gl.getUniformLocation(p.program, 'tBlock') || gl.getUniformLocation(p.program, 'tLightA')) extra++;
+  E.engine.setTier(2); E.world.refreshProps(); T.step(1 / 30, true);
+  const px = T.shot(); let sum = 0; for (let i = 0; i < px.length; i += 4) sum += px[i + 1];
+  return { extra, level: E.engine.level, mean: sum / (px.length / 4) };
+});
+ok('a phone that starts at the bottom gets shaders with none of it in them', low.extra === 0 && low.level === 0, `${low.extra} with, level ${low.level}`);
+ok('and a picture, not a black one', low.mean > 25, `average ${low.mean.toFixed(0)} of 255`);
+await small.close();
+
 ok('no errors in the console', errors.length === 0, errors.slice(0, 3).join(' | '));
 
 await browser.close();

@@ -58,7 +58,7 @@ float softShadow( sampler2DShadow map, vec2 size, vec3 at ) {
 // 1 where the only thing in the sun's way is the body itself: whatever shades
 // this point is less than a metre up the beam from it.
 float ownShade( vec3 at ) {
-	if ( uPenumbra.w < 0.5 ) return 0.0;
+	if ( ! SOFT_ON ) return 0.0;
 	vec4 b = textureLod( tBlock, at.xy + uBlockAt.xy, 0.0 );
 	return 1.0 - smoothstep( 0.6, 1.5, b.r * b.r * ${REACH.toFixed(1)} - max( dot( uGroundRow, vec4( at, 1.0 ) ), 0.0 ) );
 }
@@ -81,7 +81,7 @@ float ownShade( vec3 at ) {
     THREE.ShaderChunk[name] = `${s.slice(0, at)}${SOFT}
 ${s.slice(at, i + open.length)}
 #ifdef EMEEM_LIGHT
-if ( uPenumbra.w > 0.5 ) shadow = softShadow( shadowMap, shadowMapSize, shadowCoord.xyz ); else
+if ( SOFT_ON ) shadow = softShadow( shadowMap, shadowMapSize, shadowCoord.xyz ); else
 #endif
 {${s.slice(i + open.length, j)}}
 ${s.slice(j)}`;

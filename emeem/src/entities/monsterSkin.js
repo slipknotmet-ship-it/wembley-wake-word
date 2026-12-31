@@ -465,7 +465,7 @@ void RE_Direct_Skin( const in IncidentLight directLight, const in vec3 geometryP
   vec3 irr = saturate( ndl ) * directLight.color;
   reflectedLight.directDiffuse += soft * directLight.color * BRDF_Lambert( material.diffuseContribution );
   #ifdef EMEEM_LIGHT
-  {
+  if ( MATTER_ON ) {
     // His own body in the way does not count: that is where the light has been.
     vec3 sun = mix( directLight.color, max( gSunOpen, directLight.color ), gOwn );
     float seam = exp( - ndl * ndl * 22.0 ) * 0.17;

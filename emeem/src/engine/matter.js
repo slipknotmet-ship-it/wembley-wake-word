@@ -25,6 +25,18 @@ import * as THREE from 'three';
  * alpha its ambient occlusion: two more maps for no more reads.
  */
 
+/**
+ * Set once, before the first shader is built: true on a phone that starts on the
+ * lowest tier. It will never climb off it, so instead of a switch that is always
+ * off it gets shaders without any of this in them, exactly as long as they were.
+ * Everyone else gets switches, because they may have to step down in mid-run and
+ * building shaders then would be the hitch they are stepping down to escape.
+ */
+export const BUILD = { lean: false };
+export const switches = () => (BUILD.lean
+  ? '#define LEAN\n#define MATTER_ON false\n#define SOFT_ON false\n#define MIRROR_ON false\n#define GUSTS_ON false\n'
+  : '#define MATTER_ON ( uMatter.x > 0.5 )\n#define SOFT_ON ( uPenumbra.w > 0.5 )\n#define MIRROR_ON ( uMirrorOn > 0.5 )\n#define GUSTS_ON ( uWind.z > 0.001 )\n');
+
 /** Live uniforms, shared by every material (atmosphere.js hands them out). */
 export const MATTER = {
   tNoise: { value: null },
@@ -154,6 +166,7 @@ uniform sampler2D tNoise;
 uniform vec4 uWind;
 const vec2 WIND = vec2( ${WIND_DIR.x.toFixed(4)}, ${WIND_DIR.y.toFixed(4)} );
 float gustAt( vec2 p ) {
+	if ( ! GUSTS_ON ) return 0.0;
 	float g = textureLod( tNoise, p * ${(1 / GUST_SIZE).toFixed(6)} - uWind.xy, 0.0 ).a;
 	return smoothstep( 0.42, 0.95, g ) * uWind.z;
 }
@@ -178,7 +191,7 @@ vec3 gSunOpen = vec3( 0.0 );
 // the trunk that stands in it at the slant the sun really has.
 float cloudAt( vec3 w ) {
 	// Nobody looks it up on the smallest chips, but their sun has to pay for it too.
-	if ( uMatter.x < 0.5 ) return uMatter.w;
+	if ( ! MATTER_ON ) return uMatter.w;
 	vec2 p = w.xz - uSlant * w.y;
 	float k = 1.0;
 	if ( uMatter.y > 0.01 ) k = 1.0 - uMatter.y * smoothstep( 0.52, 0.72, textureLod( tNoise, p * uCloud.z - uCloud.xy, 0.0 ).b );
@@ -211,7 +224,7 @@ void RE_Direct_Lambert( const in IncidentLight directLight, const in vec3 geomet
 	float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
 	vec3 irradiance = dotNL * directLight.color;
 	reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
-	if ( uMatter.x > 0.5 && dotNL > 0.0 ) {
+	if ( MATTER_ON && dotNL > 0.0 ) {
 		// GGX with the geometry and Fresnel terms folded into one divide.
 		vec3 h = normalize( directLight.direction + geometryViewDir );
 		float nh = saturate( dot( geometryNormal, h ) ), lh = saturate( dot( directLight.direction, h ) );
@@ -246,7 +259,7 @@ vec3 skyLight( vec3 d, float rough ) {
 
 const MATTER_SKY = /* glsl */`
 	reflectedLight.indirectDiffuse *= gOcc;
-	if ( uMatter.x > 0.5 ) {
+	if ( MATTER_ON ) {
 		vec3 mr = ( vec4( reflect( - geometryViewDir, geometryNormal ), 0.0 ) * viewMatrix ).xyz;
 		// A mirror tipped toward the ground sees the ground, which is darker than any sky.
 		float up = smoothstep( - 0.45, 0.12, mr.y );
@@ -279,7 +292,7 @@ struct LambertMaterial {
 void RE_Direct_Lambert( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
 	float nl = dot( geometryNormal, directLight.direction );
 	reflectedLight.directDiffuse += saturate( nl * 0.62 + 0.38 ) * directLight.color * BRDF_Lambert( material.diffuseColor );
-	if ( uMatter.x > 0.5 ) {
+	if ( MATTER_ON ) {
 		float into = pow( saturate( - dot( geometryViewDir, directLight.direction ) ), 4.0 );
 		float thru = saturate( 0.50 - nl * 0.62 ) * 0.62 + into * 1.5;
 		vec3 dye = sqrt( material.diffuseColor ) * vec3( 0.42, 0.50, 0.10 );
@@ -299,7 +312,7 @@ export const giveLeaf = (frag) => frag.replace('#include <lights_lambert_pars_fr
  * Bends the view-space `normal`; w is the world position, n the world normal.
  */
 export const grain = (w, n, size, much) => /* glsl */`
-	if ( uMatter.x > 0.5 ) {
+	if ( MATTER_ON ) {
 		float gd = length( ${w} - cameraPosition );
 		if ( gd < 11.0 ) {
 			vec3 an = abs( ${n} );

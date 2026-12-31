@@ -205,7 +205,7 @@ ${SKY_PARS}
         vec3 vd = normalize( vPW - cameraPosition );
         // Old glass is never flat, and no two panes hang quite alike.
         vec2 pane = floor( vMapUv * vec2( 16.0, 8.0 ) ) + floor( vHash * 90.0 );
-        vec3 tip = vec3( fract( sin( dot( pane, vec2( 12.7, 78.2 ) ) ) * 4375.5 ), fract( sin( dot( pane, vec2( 63.7, 10.9 ) ) ) * 2345.7 ), 0.0 ) - vec3( 0.5, 0.5, 0.0 );
+        vec3 tip = ! MATTER_ON ? vec3( 0.0 ) : vec3( fract( sin( dot( pane, vec2( 12.7, 78.2 ) ) ) * 4375.5 ), fract( sin( dot( pane, vec2( 63.7, 10.9 ) ) ) * 2345.7 ), 0.0 ) - vec3( 0.5, 0.5, 0.0 );
         vec3 rf = reflect( vd, normalize( normalize( vPN ) + tip.xyx * 0.14 ) );
         vec3 sk = skyAt( normalize( vec3( rf.x, abs( rf.y ) + 0.05, rf.z ) ), 2.0 );
         float fr = 0.22 + 0.6 * pow( 1.0 - abs( dot( vd, normalize( vPN ) ) ), 3.0 );

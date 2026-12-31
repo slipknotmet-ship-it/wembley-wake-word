@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MATTER, buildSkyLight } from './matter.js';
+import { MATTER, buildSkyLight, switches } from './matter.js';
 
 /**
  * engine/atmosphere.js
@@ -108,6 +108,8 @@ Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
       const outer = function onBeforeCompile(shader, renderer) {
         Object.assign(shader.uniforms, SKY);
         (mat[INNER] || none).call(mat, shader, renderer);
+        shader.vertexShader = switches() + shader.vertexShader;
+        shader.fragmentShader = switches() + shader.fragmentShader;
       };
       // three keys its program cache on this function's SOURCE. Two materials
       // with different patches must not look alike because both are wrapped.

@@ -622,7 +622,7 @@ function glaze(m, kind) {
         float rimG = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.6 ) * ( 1.0 - vHoop );
         outgoingLight += diffuseColor.rgb * rimG * 0.55;
         #if defined( EMEEM_LIGHT ) && NUM_DIR_LIGHTS > 0
-        {
+        if ( MATTER_ON ) {
           // Boiled sugar: sunlight goes in at one side and leaves by the other,
           // and the more of the sweet it has crossed the deeper its colour.
           float deep = saturate( dot( normal, normalize( vViewPosition ) ) );

@@ -83,7 +83,7 @@ export function createWaterMaterial(assets, sunDir) {
         // A gust puts a dark, ruffled patch on the lake and carries it across.
         float ruffle = gustAt( p );
         vec2 sl = n * mix( 0.20, 0.050, far ) * ( 0.62 + 1.25 * ruffle ) * ( 1.0 + uWet * 0.5 ) + ( r1.xy + r2.xy ) * 0.30;
-        if ( uWet > 0.5 && dist < 26.0 ) sl += rainRings( p ) * 0.14 * ( 1.0 - smoothstep( 9.0, 26.0, dist ) );
+        if ( GUSTS_ON && uWet > 0.5 && dist < 26.0 ) sl += rainRings( p ) * 0.14 * ( 1.0 - smoothstep( 9.0, 26.0, dist ) );
         vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y ) );
         float c = max( dot( nw, v ), 0.0 );
         float fr = 0.025 + 0.975 * pow( 1.0 - c, 5.0 );

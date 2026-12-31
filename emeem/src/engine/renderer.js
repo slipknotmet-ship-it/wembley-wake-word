@@ -6,7 +6,7 @@ import { SKY, createSkyDome, buildEnvironments } from './atmosphere.js';
 import { createLook } from './look.js';
 import { createPost } from './post.js';
 import { TIERS, wantsPost } from './quality.js';
-import { buildNoise, tickMatter, MATTER } from './matter.js';
+import { buildNoise, tickMatter, MATTER, BUILD } from './matter.js';
 import { createSoftShadows } from './shadows.js';
 import { createMirror } from './mirror.js';
 
@@ -106,6 +106,9 @@ function noise(t, seed) {
  */
 export function createRenderer(canvasEl, quality) {
   let tier = TIERS[(quality && quality.level) ?? 2];
+  // A phone that starts at the bottom stays there, and gets shaders to match.
+  BUILD.lean = tier === TIERS[0];
+  const level = () => (BUILD.lean ? 0 : TIERS.indexOf(tier));
 
   // ------------------------------------------------------------- renderer
   const renderer = new THREE.WebGLRenderer({
@@ -274,7 +277,7 @@ export function createRenderer(canvasEl, quality) {
     SKY.skyPB.value = B.pano;
     MATTER.tLightA.value = lights[L.skyA];
     MATTER.tLightB.value = lights[L.skyB];
-    tickMatter(elapsed, L, TIERS.indexOf(tier));
+    tickMatter(elapsed, L, level());
     dome.uniforms.skyFA.value = A.front;
     dome.uniforms.skyFB.value = B.front;
     dome.uniforms.uNight.value = L.night;
@@ -776,8 +779,8 @@ export function createRenderer(canvasEl, quality) {
     renderer.getDrawingBufferSize(_buf);
     camera.updateMatrixWorld();
     // Before the picture itself: what the water mirrors, and how soft the shadows are.
-    mirror.render(TIERS.indexOf(tier), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map);
-    shade.prepare(TIERS.indexOf(tier));
+    mirror.render(level(), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map);
+    shade.prepare(level());
     aimSeeThrough(!cinePos && !deathCam && globalState.phase === 'playing', camera, globalState.player.pos, _buf);
     const finishing = post && tier.post > 0;
     if (finishing) {
@@ -803,7 +806,7 @@ export function createRenderer(canvasEl, quality) {
    */
   function warm() {
     render();
-    mirror.render(TIERS.indexOf(tier), _buf, look ? look.out : null, false, true);
+    mirror.render(level(), _buf, look ? look.out : null, false, true);
     render();
   }
 
@@ -859,7 +862,7 @@ export function createRenderer(canvasEl, quality) {
     /** The resolved light: wetness, snow, night, fog range. Read only. */
     get look() { return look ? look.out : null; },
     get tier() { return tier; },
-    get level() { return TIERS.indexOf(tier); },
+    get level() { return level(); },
     /** The reflection pass, and the map behind the soft shadows. Read only. */
     mirror, shade, warm, matter: MATTER,
     /** Average brightness of each sky's own light, against which look.js's ambient is checked. */
