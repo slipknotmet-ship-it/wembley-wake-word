@@ -48,7 +48,7 @@ const SKY = {
  * cannot see breaks the sun into separate shafts.
  */
 const AIR = [
-  /* forest   */ { mist: 0.020, fall: 0.11, bank: 0.85, leaf: 1.0, sun: 1.5 },
+  /* forest   */ { mist: 0.020, fall: 0.11, bank: 0.85, leaf: 1.0, sun: 1.9 },
   /* mountain */ { mist: 0.007, fall: 0.22, bank: 0.95, leaf: 0.0, sun: 0.7 },
   /* beach    */ { mist: 0.003, fall: 0.25, bank: 0.80, leaf: 0.0, sun: 0.6 },
   /* city     */ { mist: 0.036, fall: 0.30, bank: 1.00, leaf: 0.0, sun: 0.8 },

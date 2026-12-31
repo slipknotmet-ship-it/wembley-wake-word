@@ -186,7 +186,7 @@ for (const [name, at] of Object.entries(places)) {
       return { speed, up: T.like(up, best), plain: T.like(plain, best), handUp: T.like(up, best, hand), handPlain: T.like(plain, best, hand) };
     }, [at, mode]);
     ok(`${name}, ${mode}: closer to the truth than stretching`, r.up.db > r.plain.db + 0.3, `${r.up.db.toFixed(2)} dB against ${r.plain.db.toFixed(2)}, at ${r.speed.toFixed(1)} m/s`);
-    ok(`${name}, ${mode}: no bright trail behind the hand`, r.handUp.over < r.handPlain.over + 12 && r.up.over <= r.plain.over, `brightest error ${r.handUp.over.toFixed(0)} against ${r.handPlain.over.toFixed(0)} round the hand, ${r.up.over.toFixed(0)} against ${r.plain.over.toFixed(0)} overall`);
+    ok(`${name}, ${mode}: no bright trail behind the hand`, r.handUp.over < r.handPlain.over + 6 && r.up.over <= r.plain.over, `brightest error ${r.handUp.over.toFixed(0)} against ${r.handPlain.over.toFixed(0)} round the hand, ${r.up.over.toFixed(0)} against ${r.plain.over.toFixed(0)} overall`);
   }
 }
 

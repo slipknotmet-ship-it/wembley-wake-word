@@ -249,7 +249,7 @@ export function createPost(renderer, camera, sun, want) {
           v = mix( 1.0, v, in1 );
           if ( uMist.w > 0.0 && v > 0.0 ) {
             float leaf = textureLod( tSmoke, vec3( vec2( dot( q, uAcross ), dot( q, uAlong ) ) * 0.052, 0.37 + uTime * 0.004 ), 0.0 ).r;
-            v *= mix( 1.0, smoothstep( 0.46, 0.60, leaf ), uMist.w );
+            v *= mix( 1.0, smoothstep( 0.47, 0.58, leaf ), uMist.w );
           }
           float x = dens * size, t = 1.0 / ( 1.0 + x + 0.5 * x * x );
           lit += thru * ( 1.0 - t ) * v;
@@ -312,7 +312,7 @@ export function createPost(renderer, camera, sun, want) {
           // Mist throws light onward far more than sideways, so it is brightest in
           // the part of the picture that faces the sun.
           float toward = clamp( dot( normalize( vec3( ( vUv * 2.0 - 1.0 ) * uProj.xy, - 1.0 ) ), uSunV ) * 0.5 + 0.5, 0.0, 1.0 );
-          l = l * q.b + uHaze * ( 1.0 - q.b ) + uSunC * q.g * ( 0.55 + 1.8 * toward * toward * toward );
+          l = l * q.b + uHaze * ( 1.0 - q.b ) + uSunC * q.g * ( 0.6 + 1.35 * toward * toward * toward );
         }
         c = dis( l );
       }
@@ -405,7 +405,11 @@ export function createPost(renderer, camera, sun, want) {
       c = grade( c, own );
       vec2 d = ( vUv - 0.5 ) * vec2( min( uAspect, 1.9 ) * 0.62, 1.0 );
       c *= 1.0 - 0.34 * uFilm * smoothstep( 0.30, 0.95, length( d ) );
-      float g = ign( gl_FragCoord.xy + fract( uTime * 7.13 ) * 611.0 ) - 0.5;
+      // Not the dither above: that one is orderly on purpose, and on a plain wall
+      // the order shows as a weave.
+      vec3 n = fract( vec3( gl_FragCoord.xyx + fract( uTime * 7.13 ) * 611.0 ) * 0.1031 );
+      n += dot( n, n.yzx + 33.33 );
+      float g = fract( ( n.x + n.y ) * n.z ) - 0.5;
       float y = dot( c, LUMA );
       c += g * 0.020 * uFilm * ( 1.0 - abs( y * 2.0 - 1.0 ) * 0.6 );
       gl_FragColor = vec4( c, 1.0 );
