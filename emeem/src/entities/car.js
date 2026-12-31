@@ -185,7 +185,7 @@ export function createCars(ctx) {
       if (!c.key || c === cur) continue;
       if (off || Math.hypot(c.x - p.x, c.z - p.z) > DROP) empty(c);
     }
-    if (off) return;
+    if (off || api.still) return;
     const n = cityIndex(p.z);
     if (n < 0) return;
     const at = Math.round((p.x - 6) / CAR_PITCH);
@@ -685,8 +685,10 @@ export function createCars(ctx) {
 
   // ----------------------------------------------------------- the Protector
 
-  const _aim = { x: 0, z: 0, k: 1, extra: 0, ambush: false };
+  const _aim = { x: 0, z: 0, least: 0, extra: 0, ambush: false };
   let aimT = 0;
+  /** Seconds you have been driving about under his nose. See chase(). */
+  let nerve = 0;
   /**
    * WHERE HE GOES WHILE YOU DRIVE. monster.js asks every step; null on foot.
    *
@@ -696,14 +698,28 @@ export function createCars(ctx) {
    * the first point on it he can get to before you do. Drive straight away from
    * him and there is no such point, and he follows. Turn back past him, or go
    * round him, and he is standing in the way.
+   *
+   * That beats a driver who drives. It does not beat one who watches him and
+   * keeps a careful twenty metres off, round and round, for as long as the tank
+   * lasts: nothing slower than a car can. So being teased makes him run. It takes
+   * a few seconds to start and it is gone as soon as you really leave. Only speed
+   * counts as teasing: stuck, backing out of an alley or wallowing over grass you
+   * are slower than you would be on foot, and that is trouble enough.
    */
   function chase(m, dt) {
-    if (!cur) return null;
     const p = state.player.pos;
     const gap = Math.hypot(p.x - m.pos.x, p.z - m.pos.z);
+    nerve = cur && gap < C.tease
+      ? Math.min(20, nerve + dt * clamp((Math.abs(cur.v) - 6) / 4, 0, 1))
+      : Math.max(0, nerve - dt * 2);
+    if (!cur) return null;
     const t = clamp((gap - 24) / (C.leash - 24), 0, 1);
-    const pace = state.level.speed || CONFIG.monster.baseSpeed;
-    _aim.k = 1 + t * t * (3 - 2 * t) * Math.max(0, (C.speed * 1.02) / pace - 1);
+    // The slowest he will go: his own pace while he is near you, and yours by the
+    // end of the leash.
+    _aim.least = Math.max(
+      t * t * (3 - 2 * t) * C.speed * 1.02,
+      Math.min(C.speed * 0.95, (state.level.speed || CONFIG.monster.baseSpeed) + (nerve - C.teaseAfter) * C.teaseRate),
+    );
     _aim.extra = C.grabExtra;
     aimT -= dt;
     if (aimT <= 0) {
@@ -812,6 +828,7 @@ export function createCars(ctx) {
   // ------------------------------------------------------------------- reset
 
   function reset() {
+    const was = cur;
     cur = null;
     aboardT = stun = crashCool = scrapeT = steamT = 0;
     backing = false;
@@ -820,20 +837,22 @@ export function createCars(ctx) {
     ctx.world.extras.length = 0;
     taken.clear();
     scanT = 0;
+    nerve = aimT = 0;
     seat.on = false;
     state.player.car = 0;
     state.player.fuel = 0;
     state.player.carSpeed = 0;
     state.camera.pull = 0;
-    art.reset();
-    scan();
+    art.reset();      // the first step puts the cars out: you are not standing there yet
+    // The button by your thumb still says GET OUT.
+    if (was) bus.emit('undrive', { finished: false, why: 'over' });
   }
 
   // Before main.js builds the shot of him standing over you: he has lifted you
   // out, so there is a hand on the ground for the camera to look at.
   bus.on('caught', () => { if (cur) leave('caught'); });
 
-  return {
+  const api = {
     group, step, update, reset, chase, struck, steam, seat,
     /** Puts out the cars round the player now, not in a quarter of a second. */
     scan,
@@ -843,7 +862,7 @@ export function createCars(ctx) {
     /** Everything the suite reads. */
     debug: () => ({
       driving: cur ? pool.indexOf(cur) : -1, stun, crashCool, gas, braking, backing, scrapeT, softMul, slowMul,
-      ambush: _aim.ambush, stats: { ...stats }, triangles: art.triangles,
+      ambush: _aim.ambush, nerve, stats: { ...stats }, triangles: art.triangles,
       cars: pool.filter((c) => c.key).map((c) => ({
         i: pool.indexOf(c), x: c.x, z: c.z, yaw: c.yaw, v: c.v, s: c.s, steer: c.steer, omega: c.omega, mode: c.mode,
         gauge: c.gauge, hold: c.hold, solid: c.solid, paint: c.paint, dent: c.dent.slice(), spin: c.spin,
@@ -861,5 +880,8 @@ export function createCars(ctx) {
     setSpeed(v) { if (cur) cur.v = v; },
     pool,
     art,
+    /** Set by the suite: no more cars are put out. */
+    still: false,
   };
+  return api;
 }

@@ -600,7 +600,7 @@ export function createMonster(ctx) {
     if (dist > RUBBER_START) {
       target *= 1 + Math.min(1, (dist - RUBBER_START) / RUBBER_RANGE) * (RUBBER_MAX - 1);
     }
-    if (hunt) target *= hunt.k;   // [cars] left behind by a car, but never for good
+    if (hunt) target = Math.max(target, hunt.least);   // [cars] left behind by a car, but never for good
 
     // --- water: it swims, and slower.
     //

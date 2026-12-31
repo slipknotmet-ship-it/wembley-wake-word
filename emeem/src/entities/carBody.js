@@ -959,7 +959,7 @@ export function createCarArt(ctx, group) {
   under.mesh.receiveShadow = false;
   layers.push(under);
 
-  const soft = createBillboards(group, 170, 'car-soft');
+  const soft = createBillboards(group, 240, 'car-soft');
 
   const triangles = {
     paint: tris(bodyGeo), trim: tris(trimGeo), lens: tris(lensGeo), helm: tris(helmGeo), wheels: tris(wheelGeo) * 4, glass: tris(glassGeo), far: tris(farGeo),
@@ -968,32 +968,43 @@ export function createCarArt(ctx, group) {
 
   // ------------------------------------------------------------- dust, sparks
   const motes = [];
-  for (let i = 0; i < 90; i++) motes.push({ life: 0, span: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 0, grow: 0, r: 1, g: 1, b: 1, a: 1, spark: false, rot: 0, sprite: PUFF });
+  for (let i = 0; i < 130; i++) motes.push({ life: 0, span: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 0, grow: 0, r: 1, g: 1, b: 1, a: 1, spark: false, rot: 0, sprite: PUFF });
   let next = 0;
-  function mote(x, y, z, vx, vy, vz, span, size, grow, r, g, b, a, spark) {
+  function mote(x, y, z, vx, vy, vz, span, size, grow, r, g, b, a, spark, sprite) {
     const m = motes[next];
     next = (next + 1) % motes.length;
     m.life = m.span = span;
     m.x = x; m.y = y; m.z = z; m.vx = vx; m.vy = vy; m.vz = vz;
     m.size = size; m.grow = grow; m.r = r; m.g = g; m.b = b; m.a = a;
-    m.spark = spark; m.rot = Math.random() * TAU; m.sprite = spark ? SPARK : Math.random() < 0.5 ? PUFF : PUFF2;
+    m.spark = spark; m.rot = Math.random() * TAU; m.sprite = sprite ?? (spark ? SPARK : Math.random() < 0.5 ? PUFF : PUFF2);
   }
   const rnd = (k) => (Math.random() * 2 - 1) * k;
 
-  /** Dust off the ground and sparks off the metal, thrown back along (nx, nz). */
+  /**
+   * Dust off the ground and sparks off the metal, thrown back along (nx, nz).
+   *
+   * You see a crash from behind, with the whole car between you and what it hit.
+   * So the dust goes out sideways along the wall, where it shows past both wings,
+   * and the sparks go up over the bonnet. Straight back they would be hidden.
+   */
   function crash(x, y, z, nx, nz, hard) {
-    const k = clamp(hard / 13, 0.4, 1);
-    for (let i = 0; i < 18; i++) {
-      mote(x + rnd(0.6), y - 0.25 + Math.random() * 0.5, z + rnd(0.6), nx * (0.6 + Math.random() * 1.8) + rnd(1.5), 0.5 + Math.random() * 1.5, nz * (0.6 + Math.random() * 1.8) + rnd(1.5),
-        0.9 + Math.random() * 0.8, 0.35 + Math.random() * 0.25, 1.1, 0.30, 0.28, 0.25, 0.50 * k, false);
+    const k = clamp(hard / 13, 0.45, 1);
+    for (let i = 0; i < 26; i++) {
+      const side = (i & 1 ? 1 : -1) * (0.6 + Math.random() * 3.4), back = 0.4 + Math.random() * 2;
+      mote(x + rnd(0.5), y - 0.3 + Math.random() * 0.5, z + rnd(0.5), nx * back - nz * side, 0.5 + Math.random() * 1.9, nz * back + nx * side,
+        0.9 + Math.random() * 0.9, 0.4 + Math.random() * 0.3, 1.5, 0.50, 0.46, 0.41, 0.80 * k, false);
     }
-    for (let i = 0; i < 30; i++) {
-      mote(x + rnd(0.25), y + rnd(0.2), z + rnd(0.25), nx * 3.5 + rnd(4.5), 1.4 + Math.random() * 4, nz * 3.5 + rnd(4.5), 0.35 + Math.random() * 0.45, 0.055 + Math.random() * 0.05, 0, 3.4, 1.7, 0.5, 1, true);
+    for (let i = 0; i < 46; i++) {
+      const side = rnd(6);
+      mote(x + rnd(0.3), y + 0.2 + rnd(0.2), z + rnd(0.3), nx * (1 + Math.random() * 5) - nz * side, 2.4 + Math.random() * 4.6, nz * (1 + Math.random() * 5) + nx * side,
+        0.45 + Math.random() * 0.55, 0.075 + Math.random() * 0.075, 0, 2.1, 0.80, 0.14, 1, true);
     }
+    // The flash of it, gone in a tenth of a second.
+    mote(x + nx * 0.3, y + 0.5, z + nz * 0.3, 0, 0, 0, 0.16, 1.1 * k, 1.6, 1.6, 0.95, 0.45, 0.5, false, GLOW);
   }
   function sparks(x, y, z, v, yaw) {
     for (let i = 0; i < 2; i++) {
-      mote(x + rnd(0.1), y + rnd(0.2), z + rnd(0.1), Math.sin(yaw) * v * 0.3 + rnd(1.8), 0.8 + Math.random() * 2.4, Math.cos(yaw) * v * 0.3 + rnd(1.8), 0.25 + Math.random() * 0.3, 0.045 + Math.random() * 0.03, 0, 3.4, 1.7, 0.5, 1, true);
+      mote(x + rnd(0.1), y + rnd(0.2), z + rnd(0.1), Math.sin(yaw) * v * 0.3 + rnd(1.8), 0.8 + Math.random() * 2.4, Math.cos(yaw) * v * 0.3 + rnd(1.8), 0.25 + Math.random() * 0.3, 0.045 + Math.random() * 0.03, 0, 2.1, 0.80, 0.14, 1, true);
     }
   }
   function smoke(c, amount) {
@@ -1105,11 +1116,14 @@ export function createCarArt(ctx, group) {
         else if (l.id === 1) soft.push(_v.x, _v.y, _v.z, 0.20 + 0.22 * c.brake, 1.8, 0.10, 0.06, Math.min(0.9, (night > 0.05 ? 0.35 : 0.06) * c.lamps + 0.65 * c.brake), GLOW, 1, 0, false);
       }
       if (night > 0.05) {
-        // Two beams on the road, each a string of pools growing with distance.
+        // Two beams on the road, each a string of pools growing with distance and
+        // spreading, because from behind the car hides whatever is dead ahead.
         const s = Math.sin(c.yaw + c.steer * 0.12), k = Math.cos(c.yaw + c.steer * 0.12);
-        for (let i = 0; i < 5; i++) {
-          const d = 3.2 + i * 2.7;
-          soft.push(c.x - s * d, c.y + 0.05, c.z - k * d, 1.5 + i * 0.75, 1.25, 1.15, 0.88, 0.30 * night * h * (1 - i * 0.14), GLOW, 1, 0, true);
+        const lit = 0.46 * night * h;
+        for (let i = 0; i < 18; i++) {
+          const far = i >> 1, d = 3.4 + far * 1.7;
+          const x = (i & 1 ? 1 : -1) * (0.6 + d * 0.12);
+          soft.push(c.x + k * x - s * d, c.y + 0.05, c.z - s * x - k * d, 1.6 + far * 0.36, 1.30, 1.02, 0.60, lit * (1 - far * 0.09), GLOW, 1, 0, true);
         }
       }
     }
@@ -1147,7 +1161,7 @@ export function createCarArt(ctx, group) {
       } else {
         const drag = Math.exp(-2.2 * dt);
         m.vx *= drag; m.vz *= drag; m.vy *= Math.exp(-0.9 * dt);
-        soft.push(m.x, m.y, m.z, m.size + m.grow * (1 - u), m.r, m.g, m.b, m.a * u * Math.min(1, (1 - u) * 9), m.sprite, 0, m.rot, false);
+        soft.push(m.x, m.y, m.z, m.size + m.grow * (1 - u), m.r, m.g, m.b, m.a * u * Math.min(1, (1 - u) * 9), m.sprite, m.sprite === GLOW ? 1 : 0, m.rot, false);
       }
     }
     soft.end();

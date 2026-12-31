@@ -346,7 +346,7 @@ export const CONFIG = {
        * little; going round and round costs nearly everything, and that is on
        * purpose: a car that holds 13 m/s in a circle is a car nothing can catch.
        */
-      scrub: 0.42,
+      scrub: 0.34,
       length: 3.9, width: 1.62, height: 1.25,
       reach: 0.55,        // m from the bodywork at which the hand gets in
       drain: 0.030,       // gauge per second behind the wheel: 33 s, never more
@@ -354,13 +354,16 @@ export const CONFIG = {
       crashSpeed: 4.6,    // m/s INTO a thing. Under that it scrapes, over it crashes.
       crashStun: 0.75,    // s before the engine answers again
       settle: 0.5,        // s after getting in during which JUMP is ignored
-      soft: 0.45,         // top speed on ground that is not a street, as a fraction
+      soft: 0.55,         // top speed on ground that is not a street, as a fraction
       bump: 0.35,         // m. Lower things than this are driven over.
       /** Gap at which the Protector runs as fast as the car does: he is left
        *  behind, but never for good. See chase() in entities/car.js. */
       leash: 42,
       /** How far round a bend he looks when he cuts you off, seconds. */
-      foresight: 3.6,
+      foresight: 6,
+      /** Drive about within this many metres of him for longer than this many
+       *  seconds, at speed, and he starts to run, this much faster every second. */
+      tease: 32, teaseAfter: 6, teaseRate: 0.7,
       /** How much longer his arms are against something you are sitting IN. */
       grabExtra: 0.55,
     },
