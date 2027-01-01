@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONFIG } from '../core/config.js';
 import { waterNear, inFallsVoid, fallsLipZ, biomeAt, BEACH, LAKE_Z0, LAKE_HALF_Z } from '../world/biome.js';
 import { createFriendsMaterial } from './friendsSkin.js';
 import { createFriend, wrapPi } from './friendsRig.js';
@@ -681,13 +682,24 @@ export function createFriends(ctx) {
 
   // -------------------------------------------------------------- your own legs
   /** Are you, or what you are driving, about to run into this one? Then which way is out. */
+  /** A car that stands still is as long as a car, not a point: in it or up against it? Then off by the nearest side. */
+  function besideCar(w, dx, dz) {
+    const s = Math.sin(state.player.yaw), k = Math.cos(state.player.yaw), C = CONFIG.world.car;
+    const ahead = dx * s + dz * k, side = dz * s - dx * k;
+    const fore = C.length / 2 + 0.45 - Math.abs(ahead), out = C.width / 2 + 0.45 - Math.abs(side);
+    if (fore <= 0 || out <= 0) return false;
+    const a = out <= fore ? 0 : ahead < 0 ? -1 : 1, b = out <= fore ? (side < 0 ? -1 : 1) : 0;
+    w.way = Math.atan2(k * b - s * a, -s * b - k * a);
+    return true;
+  }
   function dodge(w, p) {
     const m = w.m, P = state.player, vx = P.vel.x, vz = P.vel.z, v = Math.hypot(vx, vz), car = v > 8.6 || P.car ? 1 : 0;
     const dx = P.pos.x - m.x, dz = P.pos.z - m.z, d = Math.hypot(dx, dz), wide = car ? 2.7 : 1.55;
     if (P.boat) return;
     let close = d, at = 0;
     if (v > 0.6) { at = clamp(-(dx * vx + dz * vz) / (v * v), 0, car ? 1.9 : 1.3); close = Math.hypot(dx + vx * at, dz + vz * at); }
-    if (close >= wide || (d > 1.35 && v <= 0.6)) return;
+    const still = P.car && v <= 0.6;
+    if (still ? !besideCar(w, dx, dz) : close >= wide || (d > 1.35 && v <= 0.6)) return;
     let speed = 3.6;
     if (v > 0.6) {
       // Left or right, by how clear of the way he could really be in the time;
@@ -710,7 +722,7 @@ export function createFriends(ctx) {
         const score = Math.min(clear, wide + 0.3) + (n < 2 ? 0.08 : 0) + stay;
         if (score > best) { best = score; w.way = Math.atan2(x, z); speed = (wide + 0.3 - s * side) / sin / Math.max(at - 0.28, 0.12); }
       }
-    } else w.way = Math.atan2(-dx, -dz);
+    } else if (!still) w.way = Math.atan2(-dx, -dz);
     if (w.mode !== 'aside') { w.mode = 'aside'; w.t = 0; w.act = ''; w.waveT = 0; }
     // As quick as it has to be, with a moment to turn and get going in.
     w.dodgeFor = 0.30; w.dodgeV = clamp(speed, car ? 7.5 : 3.6, 8.5);
