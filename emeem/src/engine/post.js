@@ -310,7 +310,10 @@ export function createPost(renderer, camera, sun, want) {
         q /= w;
         vec3 l = lin( c );
         float solid = raw < 0.99999 ? 1.0 - smoothstep( uFog.x, uFog.y, z ) : 0.0;
-        l *= mix( 1.0, pow( q.r, 1.15 ), uAO * solid );
+        // Light that gets into a corner has come off its sides, and brings their
+        // colour. Plain grey there put a bruise in the crook of his arm.
+        float x = mix( 1.0, pow( q.r, 1.15 ), uAO * solid );
+        l *= max( vec3( x ), ( ( x * ( 2.0404 * l - 0.3324 ) - 4.7951 * l + 0.6417 ) * x + 2.7552 * l + 0.6903 ) * x );
         if ( uAir > 0.0 ) {
           // Mist throws light onward far more than sideways, so it is brightest in
           // the part of the picture that faces the sun.
@@ -456,13 +459,52 @@ export function createPost(renderer, camera, sun, want) {
     common.uTexel.value.set(1 / iw, 1 / ih);
   }
 
+  /* A raindrop is somewhere else entirely on the next frame. Anything that builds
+   * a picture out of several frames takes it for a mistake and paints it out, so
+   * the shower is left out of the small picture and drawn over the finished one,
+   * which also leaves it as fine as the screen can show. */
+  let shower = null;
+  let falling = false;
+  const veil = new THREE.Scene();
+  const streaks = new THREE.Mesh();
+  streaks.matrixAutoUpdate = streaks.frustumCulled = false;
+  veil.add(streaks);
+  /** @returns {boolean} is there weather at all? Found late, because the world is built after this is. */
+  function findShower() {
+    const m = shower && shower();
+    if (!m || !m.material.uniforms || !m.material.uniforms.uFar) return false;
+    streaks.geometry = m.geometry;
+    streaks.material = m.material;
+    return true;
+  }
+  function drawShower(far) {
+    const m = streaks.material;
+    const u = m.uniforms;
+    u.tFar.value = far;
+    u.uFar.value.set(1 / outW, 1 / outH, 1);
+    const clear = renderer.autoClear;
+    renderer.autoClear = m.depthTest = false;
+    renderer.setRenderTarget(null);
+    renderer.render(veil, camera);
+    renderer.autoClear = clear;
+    m.depthTest = true;
+    u.uFar.value.z = 0;
+    u.tFar.value = null;
+  }
+
   /** Points three at the small picture. The scene is drawn between this and finish(). */
   function begin() {
+    const m = shower && shower();
+    falling = !!m && m.visible && findShower();
+    if (falling) m.visible = false;
     if (upscaler && !on.stretch) upscaler.nudge(inW, inH);
     renderer.setRenderTarget(main);
   }
   /** The scene is drawn. Gives the camera back exactly as it was. */
-  function end() { if (upscaler && !on.stretch) upscaler.release(); }
+  function end() {
+    if (upscaler && !on.stretch) upscaler.release();
+    if (falling) shower().visible = true;
+  }
 
   const _dir = new THREE.Vector3();
   const _up = new THREE.Vector3(0, 1, 0);
@@ -570,6 +612,7 @@ export function createPost(renderer, camera, sun, want) {
     f.uFocus.value.set(o.focus || 6, lens ? o.blur || 0 : 0);
     if (o.keep) { f.uKeep.value[0].copy(o.keep[0]); f.uKeep.value[1].copy(o.keep[1]); f.uFloor.value.copy(o.floor); }
     pass(finish, null);
+    if (falling) drawShower(now.texture);
     renderer.shadowMap.autoUpdate = auto;
   }
 
@@ -585,11 +628,12 @@ export function createPost(renderer, camera, sun, want) {
     const m = upscaler ? renderer.compileAsync(upscaler.motion.ready(), camera) : null;
     renderer.setRenderTarget(null);
     const b = renderer.compileAsync(set([finish]), cam);
-    await Promise.all([a, b, m]);
+    const s = findShower() ? renderer.compileAsync(veil, camera) : null;
+    await Promise.all([a, b, m, s]);
     // three only looks at whether a program was any good the first time it is used.
     // Some of these wait for a dry day or a low sun, and a phone that chokes on one
     // must be found out now and not halfway through a run.
-    const all = [airPlain, airBeams, blur, join, first, downM, upM, finish, ...(upscaler ? upscaler.materials : [])];
+    const all = [...(findShower() ? [streaks.material] : []), airPlain, airBeams, blur, join, first, downM, upM, finish, ...(upscaler ? upscaler.materials : [])];
     if (upscaler) for (const o of upscaler.motion.ready().children) all.push(o.material);
     for (const q of all) { const p = renderer.properties.get(q).currentProgram; if (p) p.getUniforms(); }
   }
@@ -614,6 +658,8 @@ export function createPost(renderer, camera, sun, want) {
   return {
     resize, begin, end, finish: finishFrame, warm, sound, dispose, on, upscaler, film,
     targets: { main, whole, airA },
+    /** @param {() => (THREE.Mesh|null)} get  rain or snow, world/weather.js's */
+    over(get) { shower = get; },
     cut: () => { if (upscaler) upscaler.cut(); },
     get width() { return inW; },
     get height() { return inH; },

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SKY } from './atmosphere.js';
 import { createMotion } from './motion.js';
+import { SEE, KNEE } from './see.js';
 
 /**
  * engine/upscale.js - a big sharp picture out of a small cheap one.
@@ -181,7 +182,7 @@ export function createUpscaler(fx, camera) {
     uTune: { value: new THREE.Vector4(1.2, 0.8, 1.9, 1.1) },
     // Frames a pixel may remember: standing still, moving across the picture,
     // on something followed point by point, and on something followed as a lump.
-    uLead: { value: 0.8 },
+    uLead: { value: 0.8 }, uSee: SEE, uKnee: KNEE, uGlass: { value: 6 },
     uLong: { value: 20 }, uShort: { value: 4 }, uBody: { value: 2.5 }, uQuick: { value: 2 },
     // What is left of that memory where something else stood in front a frame
     // ago, and where the remembered colour had to be pulled back.
@@ -198,7 +199,7 @@ export function createUpscaler(fx, camera) {
     varying vec2 vUv;
     uniform sampler2D tNow; uniform sampler2D tWas; uniform sampler2D tPast;
     uniform vec4 uIn; uniform vec4 uOut; uniform vec4 uJit; uniform vec4 uProj; uniform vec4 uUp; uniform vec4 uTune; uniform vec2 uPick; uniform vec2 uHue;
-    uniform float uLong; uniform float uShort; uniform float uBody; uniform float uLead; uniform float uQuick; uniform float uHide; uniform float uClip;
+    uniform float uLong; uniform float uShort; uniform float uBody; uniform vec4 uSee; uniform float uKnee; uniform float uGlass; uniform float uLead; uniform float uQuick; uniform float uHide; uniform float uClip;
     uniform mat4 uBack; uniform float uFresh; uniform float uHadZ;
     uniform int uCount; uniform vec4 uMover[ ${MOVERS} ]; uniform mat4 uMoved[ ${MOVERS} ]; uniform float uFloor[ ${MOVERS} ]; uniform sampler2D tMove;
 
@@ -267,6 +268,36 @@ export function createUpscaler(fx, camera) {
       // tenth of a pixel wrong, always the same way, and that adds up to a smear.
       if ( own < z * 1.06 + 0.02 ) { z = own; dz = d0; who = at; }
 
+      // Full of holes so that the hand shows through it (see.js)? How full is known,
+      // so what is near and what is behind are each averaged by themselves and laid
+      // over one another by that much: glass, where there were dots. It moves the
+      // way the thing behind it does, which is the thing you are trying to see.
+      float gone = uSee.w <= 0.0 ? 0.0 : ( 1.0 - smoothstep( 0.45, 1.0, distance( q, uSee.xy ) / uSee.w ) ) * ( 1.0 - smoothstep( uSee.z - 1.5, uSee.z - 0.7, z ) );
+      // Grass and sweets are never opened up, and stay below the knee.
+      if ( gone > 0.0 ) gone *= step( uKnee, dot( uUp, vec4( vec3( ( ( vUv + dz * uIn.zw ) * 2.0 - 1.0 ) * uProj.xy, - 1.0 ) * z, 1.0 ) ) );
+      bool glass = false;
+      if ( gone > 0.01 ) {
+        vec4 front = vec4( 0.0 ), back = vec4( 0.0 );
+        float most = 0.0, edge = z * 1.15;
+        for ( int y = - 1; y <= 1; y ++ ) for ( int x = - 1; x <= 1; x ++ ) {
+          vec4 s = texelFetch( tNow, clamp( at + ivec2( x, y ), ivec2( 0 ), top ), 0 );
+          vec2 d = d0 + vec2( x, y );
+          float a = max( 0.0, 1.0 - dot( d, d ) * uTune.x * 0.5 ) + 0.01;
+          a *= a;
+          if ( s.a < edge ) front += vec4( ycc( s.rgb ), 1.0 ) * a;
+          else {
+            back += vec4( ycc( s.rgb ), 1.0 ) * a;
+            if ( a > most ) { most = a; z = s.a; dz = d; who = at + ivec2( x, y ); }
+          }
+        }
+        glass = back.a > 0.0;
+        if ( glass ) {
+          // Far less of him here than the holes leave? Then this is his outline.
+          float cov = front.a / ( front.a + back.a );
+          wide = tight = mean = mix( front.rgb / max( front.a, 1e-5 ), back.rgb / back.a, mix( gone, 1.0 - cov, smoothstep( 0.1, 0.4, 1.0 - gone - cov ) ) );
+        } else near *= 1.0 - 0.6 * min( gone * 5.0, 1.0 );
+      }
+
       vec2 here = vUv + dz * uIn.zw;
       vec3 p = vec3( ( here * 2.0 - 1.0 ) * uProj.xy, - 1.0 );
       bool sky = z > ${(SKY_Z * 0.8).toFixed(1)};
@@ -299,18 +330,21 @@ export function createUpscaler(fx, camera) {
       float sure = then.a * uLong;
       // Was something in front of it last frame? Then what is remembered there
       // is a picture of that something, and hardly worth keeping.
-      if ( uHadZ > 0.5 && ! sky ) {
+      if ( uHadZ > 0.5 && ! sky && ! glass ) {
         float before = texelFetch( tWas, clamp( ivec2( floor( uv * uIn.xy + uJit.zw ) ), ivec2( 0 ), top ), 0 ).a;
         if ( before < was.w * 0.93 - 0.05 ) sure *= uHide;
       }
       float speed = length( ( uv - vUv ) * uOut.xy );
-      sure = min( sure, quick ? uQuick : mix( body ? uLong * 0.5 : uLong, body ? uBody : uShort, smoothstep( 0.1, 2.0, speed ) ) );
+      sure = gone > 0.01 ? min( sure, uGlass ) : min( sure, quick ? uQuick : mix( body ? uLong * 0.5 : uLong, body ? uBody : uShort, smoothstep( 0.1, 2.0, speed ) ) );
+      // Where the holes are few, most pixels have none in reach. They take the word
+      // of the ones that do.
+      dev += 0.3 * gone * ( 1.0 - gone );
       vec3 box = dev * mix( uTune.z, body ? uLead : uTune.w, smoothstep( 0.05, 0.8, speed ) );
       vec3 o = ycc( then.rgb );
       // Sweets bob and spin, dozens at a time, and only the nearest are followed.
       // But they are the brightest colours in the world, and a red stripe remembered
       // where a white one is now is not something a leaf or a stone ever does.
-      sure *= 1.0 - uHue.x * smoothstep( uHue.y, uHue.y * 3.0, length( o.yz - wide.yz ) );
+      if ( ! glass ) sure *= 1.0 - uHue.x * smoothstep( uHue.y, uHue.y * 3.0, length( o.yz - wide.yz ) );
       o -= mean;
       vec3 k = abs( o ) / box;
       float far = max( k.x, max( k.y, k.z ) );

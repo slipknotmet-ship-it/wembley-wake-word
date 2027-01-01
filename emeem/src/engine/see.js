@@ -13,17 +13,21 @@ import { patchOf } from './atmosphere.js';
  * early depth test on everything drawn with them: buildings and the Protector,
  * not trees or rocks, which are never wide enough to hide you for long.
  */
-const SEE = { value: new Vector4(0, 0, 0, 0) };   // hand x, y in pixels, its distance, radius in pixels
+export const SEE = { value: new Vector4(0, 0, 0, 0) };   // hand x, y in pixels, its distance, radius in pixels
+/** Nothing lower than this opens up, in metres above the world's nought. */
+export const KNEE = { value: 0 };
+/** Moves the pattern of holes on, frame by frame, where frames are added together. */
+const TURN = { value: 0 };
 const _v = new Vector3();
 
 const PARS = /* glsl */`
-  uniform vec4 uSee;
+  uniform vec4 uSee; uniform float uSeeTurn;
 `;
 const MAIN = /* glsl */`
   if ( uSee.w > 0.0 ) {
     float seeK = 1.0 - smoothstep( 0.45, 1.0, distance( gl_FragCoord.xy, uSee.xy ) / uSee.w );
     seeK *= 1.0 - smoothstep( uSee.z - 1.5, uSee.z - 0.7, 1.0 / gl_FragCoord.w );
-    if ( seeK * 0.92 > fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
+    if ( seeK * 0.92 > fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * uSeeTurn, vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
   }
 `;
 
@@ -37,18 +41,26 @@ export function seeThrough(mat) {
   mat.onBeforeCompile = (shader, renderer) => {
     patch.call(mat, shader, renderer);
     shader.uniforms.uSee = SEE;
+    shader.uniforms.uSeeTurn = TURN;
     shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${PARS}void main() {${MAIN}`);
   };
   mat.customProgramCacheKey = () => `${was}|see`;
   return mat;
 }
 
-/** Aims it at the hand for the frame about to be drawn; `on` false closes it. */
-export function aimSeeThrough(on, camera, at, buffer) {
+/**
+ * Aims it at the hand for the frame about to be drawn; `on` false closes it.
+ * `melt` says the upscaler is adding frames up: then the holes change places on
+ * every one of them and come out as glass. Otherwise they stay put, because dots
+ * that swarm are worse than dots that do not.
+ */
+export function aimSeeThrough(on, camera, at, buffer, melt = false) {
   if (!on) { SEE.value.w = 0; return; }
   _v.set(at.x, at.y + 0.6, at.z).applyMatrix4(camera.matrixWorldInverse);
   const depth = -_v.z;
   if (!(depth > 0.5)) { SEE.value.w = 0; return; }
   _v.applyMatrix4(camera.projectionMatrix);
+  KNEE.value = at.y + 0.5;
+  TURN.value = melt ? (TURN.value + 1) & 63 : 0;
   SEE.value.set((_v.x * 0.5 + 0.5) * buffer.x, (_v.y * 0.5 + 0.5) * buffer.y, depth, buffer.y * 0.36);
 }
