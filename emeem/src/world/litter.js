@@ -534,12 +534,12 @@ export function createLitter(ctx, assets, world) {
         if (q < 0.30) grass(x, y, z, between(0.06, 0.16), 0.55, 14);
         else if (q < 0.45) pebble(x, y, z, between(0.015, 0.04), 0.7);
         else if (q < 0.55) leaves(x, y, z, between(0.2, 0.4));
-      } else if (q < 0.24) {
+      } else if (q < 0.30) {
         // The wind has swept them together: some of the street is thick with them and most has none.
-        const n = Math.round(smooth(0.46, 0.64, lieAt(x * 4.3 + 7, z * 4.3)) * 5 + rng() * 0.6);
+        const n = Math.round(smooth(0.46, 0.62, lieAt(x * 4.3 + 7, z * 4.3)) * 9 + rng() * 0.6);
         for (let i = 0; i < n; i++) leaves(x + between(-0.5, 0.5), y, z + between(-0.4, 0.4), between(0.25, 0.55), rng()); }
-      else if (q < 0.34) pebble(x, y, z, between(0.012, 0.035), 0.9);
-      else if (q < 0.375) rubbish(x, y, z);
+      else if (q < 0.38) pebble(x, y, z, between(0.012, 0.035), 0.9);
+      else if (q < 0.41) rubbish(x, y, z);
     },
   ];
   function shell(x, y, z) {
