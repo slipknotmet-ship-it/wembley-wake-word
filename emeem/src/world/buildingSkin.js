@@ -102,9 +102,9 @@ const LIVERIES = {
   ],
   plaster: [
     { wall: [5, 0xd99a58], base: [6, 0xa9764a], trim: [5, 0xeadfc8], frame: 0xe8e0cf, door: 0x31503f, accent: 0x36614e, roof: 0xb4643f, party: [6, 0xc99060] },
-    { wall: [5, 0xc96f57], base: [6, 0x8f5446], trim: [5, 0xe4d6bd], frame: 0xddd4c0, door: 0x2f4660, accent: 0x40647e, roof: 0xa85c3c, party: [6, 0xb86c56] },
-    { wall: [5, 0xe3cf9c], base: [6, 0xb59c70], trim: [5, 0xf0e7d2], frame: 0x5e4534, door: 0x5c2f22, accent: 0x7a3a2c, roof: 0xb06a45, party: [6, 0xd0b986] },
-    { wall: [5, 0x8fb0b4], base: [6, 0x6f8688], trim: [5, 0xe6e2d4], frame: 0xe6e0d0, door: 0x7a2f2a, accent: 0xc9c2ae, roof: 0xa9603f, party: [6, 0x86a0a2] },
+    { wall: [5, 0xc96f57], base: [6, 0x8f5446], trim: [5, 0xe4d6bd], frame: 0xddd4c0, door: 0x2f4660, accent: 0x40647e, roof: 0xa85c3c, party: [5, 0xb86c56] },
+    { wall: [5, 0xe3cf9c], base: [6, 0xb59c70], trim: [5, 0xf0e7d2], frame: 0x5e4534, door: 0x5c2f22, accent: 0x7a3a2c, roof: 0xb06a45, party: [5, 0xd0b986] },
+    { wall: [5, 0x8fb0b4], base: [6, 0x6f8688], trim: [5, 0xe6e2d4], frame: 0xe6e0d0, door: 0x7a2f2a, accent: 0xc9c2ae, roof: 0xa9603f, party: [5, 0x86a0a2] },
     { wall: [6, 0xd7a39a], base: [6, 0x9c6f68], trim: [5, 0xe9dccd], frame: 0xe2d8c6, door: 0x264238, accent: 0x2f5a4e, roof: 0xae6544, party: [6, 0xc0948a] },
   ],
   warehouse: [
@@ -280,9 +280,9 @@ const FRAG_PARS = /* glsl */`
 		float t = min( t3.x, min( t3.y, t3.z ) );
 		vec3 p = a + d * t;
 		float k0 = h1( die * 0.37 + 1.7 ), k1 = h1( die * 0.71 + 4.1 ), k2 = h1( die * 0.13 + 9.2 );
-		vec3 lampC = k2 < 0.72 ? vec3( 1.0, 0.60, 0.27 ) : k2 < 0.9 ? vec3( 1.0, 0.82, 0.60 ) : vec3( 0.50, 0.68, 1.0 );
-		lampC *= 0.35 + 0.85 * fract( k1 * 17.0 );      // a reading lamp here, a chandelier there
-		if ( shop ) lampC = k2 < 0.6 ? vec3( 1.0, 0.80, 0.54 ) : vec3( 0.94, 0.97, 1.0 );
+		vec3 lampC = k2 < 0.72 ? vec3( 1.25, 0.60, 0.21 ) : k2 < 0.9 ? vec3( 1.1, 0.78, 0.48 ) : vec3( 0.50, 0.68, 1.0 );
+		lampC *= 0.45 + 1.05 * fract( k1 * 17.0 );      // a reading lamp here, a chandelier there
+		if ( shop ) lampC = k2 < 0.7 ? vec3( 1.0, 0.76, 0.46 ) : vec3( 0.94, 0.97, 1.0 );
 		if ( life > 0.5 ) lampC = mix( vec3( 1.0, 0.86, 0.66 ), vec3( 0.86, 0.95, 1.0 ), k2 );
 		vec3 wall = mix( vec3( 0.62, 0.56, 0.46 ), k0 < 0.3 ? vec3( 0.34, 0.44, 0.42 ) : k0 < 0.6 ? vec3( 0.62, 0.42, 0.30 ) : vec3( 0.66, 0.63, 0.57 ), 0.8 );
 		if ( shop ) wall *= 0.72;
@@ -469,7 +469,7 @@ const MAP = /* glsl */`
 				} else {
 					vec2 s = d.xy / d.z * 0.10;
 					dr = drapes( at + s, clamp( vU + s / max( span, 0.3 ), 0.0, 1.0 ), die, life );
-					dr.rgb *= uSkyL * 0.30 + on * vec3( 0.95, 0.55, 0.25 ) * ( 0.25 + 0.65 * fract( h1( die * 0.71 + 4.1 ) * 17.0 ) );
+					dr.rgb *= uSkyL * 0.30 + on * vec3( 1.25, 0.58, 0.18 ) * ( 0.30 + 0.90 * fract( h1( die * 0.71 + 4.1 ) * 17.0 ) );
 				}
 				room = dr.a < 0.995 ? roomAt( at, d, wh, die, shop, life, on ) : vec3( 0.0 );
 				room = mix( room, dr.rgb, dr.a );
