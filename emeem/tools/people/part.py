@@ -7,7 +7,7 @@ spot of the sheet, so nothing has to be searched for when one is baked into the
 other: a texel is the same place on both.
 """
 import numpy as np
-from .mesh import unit, tris_of, normals, raster, blur, sample
+from .mesh import unit, tris_of, normals, raster, blur
 
 W, H = 2048, 1024
 

@@ -2,9 +2,9 @@
 tools/people/dress.py  -  what each of the three puts on, in the order it goes on.
 """
 import numpy as np
-from .mesh import unit, ss, tris_of, normals, nearest, scatter, edges_of, raster
+from .mesh import unit, ss, tris_of, normals, nearest, scatter, edges_of
 from .human import B, BONES
-from .wardrobe import Dresser, LAYER, BOX, into, piece, cut
+from .wardrobe import LAYER, BOX, into, piece, cut
 from .cloth import relax
 from . import hair as H
 
@@ -133,8 +133,8 @@ def short_hair(D, dark):
     else:
         # It all runs away from the crown, a little behind the top and to one side; what starts nearer the crown lies over what starts further down, like tiles.
         P, N, h = scalp(D, line, .0076, rng); swirl = np.array([.012, e[1] + .108, D.J['head'][2] - .050]); r = P - swirl; far = np.linalg.norm(r, axis=1); flow = unit(r - N * (r * N).sum(1)[:, None]) * ss(.0, .03, far)[:, None] + np.array([.5, 0, .6]) * ss(.03, 0, far)[:, None]; fr = ss(-.01, .06, P[:, 2] - c[2]) * ss(.0, .05, P[:, 1] - e[1])
-        side = np.tile([.42, -.35, .84], (len(P), 1)); comb = unit(flow * (1 - fr * .55)[:, None] + side * (fr * .55)[:, None] + np.array([0, -.25, 0]) + rng.normal(0, .07, (len(P), 3)))
-        top = ss(.02, .07, P[:, 1] - e[1]); ln = (.030 + .026 * top + .008 * fr) * rng.uniform(.75, 1.2, len(P)) * np.clip(.45 + h / .03, .45, 1); over = ss(.16, .03, far); L, O, s = H.grow(solid, P, N, comb, ln, rng, step=.007, gap=.0030 + .0085 * over + .0035 * rng.random(len(P)), fall=.60, stiff=.82, lift=.0, pull=lambda X, d: .16 * solid.down(X)); wd = rng.uniform(.009, .016, len(P)); segs = np.full(len(P), 3)
+        side = np.tile([.42, -.35, .84], (len(P), 1)); comb = unit(flow * (1 - fr * .55)[:, None] + side * (fr * .55)[:, None] + np.array([0, -.25, 0]) + rng.normal(0, .15, (len(P), 3)))
+        top = ss(.02, .07, P[:, 1] - e[1]); ln = (.028 + .026 * top + .006 * fr) * rng.uniform(.60, 1.32, len(P)) * np.clip(.45 + h / .03, .45, 1); over = ss(.16, .03, far); L, O, s = H.grow(solid, P, N, comb, ln, rng, step=.007, gap=.0025 + .0065 * over + .0035 * rng.random(len(P)) + .010 * np.maximum(rng.random(len(P)) - .80, 0) / .2, fall=.60, stiff=.82, lift=.0, pull=lambda X, d: .16 * solid.down(X)); wd = rng.uniform(.009, .016, len(P)); segs = np.full(len(P), 3)
     lanes = rng.integers(0, 4, len(P)); order = rng.permutation(len(P)); hair_part(D, 'hair', L, O, s, ln, wd, segs, lanes, order, [(2600, 1), (620, 2), (240, 2), (0, 1)] if dark else [(5600, 1), (1250, 2), (420, 3), (60, 3)], lambda P, S: head_only(len(P)), centre=c, twist=.5 if dark else .2, taper=(.75, 1.0, .45) if dark else (.9, 1.0, .8), edge=.45 if dark else .12)
 
 

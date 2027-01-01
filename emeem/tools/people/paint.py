@@ -8,7 +8,7 @@ body a texel lies. Colours are sRGB, 0 to 1, as the sheet stores them.
 """
 import numpy as np
 from PIL import Image
-from .mesh import unit, ss, blur, nearest, sample, tris_of, raster
+from .mesh import unit, ss, blur, nearest, sample, raster
 from .wardrobe import LAYER, BOX
 from . import hair as H
 
@@ -150,7 +150,7 @@ class Painter:
         x, y, w, h = BOX['lash']; im = np.asarray(Image.open(self.lib.data + 'proxies/eyelashes/Eyelashes01/textures/eyelashes01.png').convert('RGBA').resize((w, h), Image.LANCZOS), np.float32) / 255; a = np.clip(im[..., 3] * {'grownup': .55, 'redhead': .85, 'kid': .55}[self.D.kind], 0, 1); S = self.S; S.a[y:y + h, x:x + w] = a; S.rgb[y:y + h, x:x + w] = {'grownup': hexc(0x1d1410), 'redhead': hexc(0x3a1c10), 'kid': hexc(0x3c2a1c)}[self.D.kind]; S.full[y:y + h, x:x + w] = True; S.ao[y:y + h, x:x + w] = 1; S.slope[y:y + h, x:x + w] = 0
 
     def hair(self):
-        x, y, w, h = BOX['hair']; rng = np.random.default_rng(4); lw = w // 4; S = self.S; a, b, c = {'grownup': (0x1c1410, 0x3b2b20, 0x5d4836), 'redhead': (0x3a1a10, 0x572819, 0x764029), 'kid': (0x4c3826, 0x6f5439, 0x937352)}[self.D.kind]
+        x, y, w, h = BOX['hair']; rng = np.random.default_rng(4); lw = w // 4; S = self.S; a, b, c = {'grownup': (0x1c1410, 0x3b2b20, 0x5d4836), 'redhead': (0x3a1a10, 0x572819, 0x764029), 'kid': (0x443122, 0x6a4f36, 0x957655)}[self.D.kind]
         for l in range(4):
             # Four kinds of lock, from thick and dark, which belongs underneath, to thin and light.
             tone, cov = H.strands(lw, h, rng, (150, 110, 75, 42)[l] if self.D.kind == 'redhead' else (120, 90, 62, 40)[l], (.99, .96, .92, .87)[l], 1 if self.D.kind == 'redhead' else .85, (-.05, -.02, .01, .04)[l], .30 if self.D.kind == 'redhead' else .06, .13 if self.D.kind == 'redhead' else .18, .040 if self.D.kind == 'redhead' else .13); t = tone.ravel(); col = np.where(t[:, None] < .5, mix(np.broadcast_to(hexc(a), (len(t), 3)), hexc(b), t * 2), mix(np.broadcast_to(hexc(b), (len(t), 3)), hexc(c), t * 2 - 1)).reshape(h, lw, 3); empty = cov < .05; col[empty] = hexc(b) * .8; sl = (slice(y, y + h), slice(x + l * lw, x + (l + 1) * lw)); S.rgb[sl] = col; S.a[sl] = cov; S.full[sl] = True; S.ao[sl] = 1; gx = np.zeros_like(tone); gx[:, 1:-1] = (tone[:, :-2] - tone[:, 2:]) * .5; S.slope[sl] = np.stack([np.clip(gx * 1.2, -.7, .7), gx * 0], -1)

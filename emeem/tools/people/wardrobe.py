@@ -8,8 +8,8 @@ skin that the clothes cover is taken out before anything is looked at or saved.
 import hashlib
 import os
 import numpy as np
-from .mesh import unit, ss, tris_of, normals, subdivide, nearest, scatter, occlusion, axis_angle, edges_of
-from .human import Human, B, BONES, halves
+from .mesh import unit, ss, tris_of, normals, subdivide, nearest, scatter, occlusion
+from .human import Human, B, BONES
 from .cloth import drape, relax
 from .part import Part
 

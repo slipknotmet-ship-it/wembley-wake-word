@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np                                                       # noqa: E402
 from PIL import Image                                                    # noqa: E402
 from people.mesh import unit, ss, normals, scatter, occlusion, simplify, nearest   # noqa: E402
-from people.human import Library, BONES, B, four                          # noqa: E402
+from people.human import Library, BONES, four                          # noqa: E402
 from people.wardrobe import Dresser, LAYER, BOX                           # noqa: E402
 from people.dress import MAKE                                            # noqa: E402
 from people.part import Sheet, W, H                                       # noqa: E402
@@ -110,7 +110,7 @@ def shade(D):
         Q.append(p.P); N.append(p.N); at.append((p, 'ao'))
         if p.fine: Q.append(p.fine[0]); N.append(p.fine[2]); at.append((p, 'fine_ao'))
     a = occlusion(np.concatenate(Q), np.concatenate(N), cloud, dirs=88, cell=.0052, bias=.0075); o = 0
-    for (p, k), q in zip(at, Q): v = a[o:o + len(q)]; o += len(q); v = .28 + .72 * v if p.name == 'head' else v if p.layer not in (LAYER['HAIR'], LAYER['MOUTH']) else .42 + .58 * v if p.layer == LAYER['HAIR'] else np.maximum(v, .74 if p.name.startswith('teeth') else .55); setattr(p, k, np.clip(v * 1.08, 0, 1))
+    for (p, k), q in zip(at, Q): v = a[o:o + len(q)]; o += len(q); v = .28 + .72 * v if p.name in ('head', 'neck') else v if p.layer not in (LAYER['HAIR'], LAYER['MOUTH']) else .42 + .58 * v if p.layer == LAYER['HAIR'] else np.maximum(v, .74 if p.name.startswith('teeth') else .55); setattr(p, k, np.clip(v * 1.08, 0, 1))
 
 
 def build(D, kind):

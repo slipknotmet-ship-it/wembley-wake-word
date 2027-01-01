@@ -11,7 +11,7 @@ Nothing in this file is ever drawn or written out: it is what clothes are put on
 """
 import json
 import numpy as np
-from .mesh import unit, frame, axis_angle, half, tris_of
+from .mesh import frame, axis_angle, half
 
 ARM_OUT = 0.50        # the arms' angle off vertical in the bind pose, radians
 FLEX = 0.34           # how much the elbows are bent in it
@@ -144,7 +144,7 @@ class Human:
         return d
 
     def J(self, n, end='head'):
-        return self.V[self.lib.joint[f'{n}____{end}']].mean(0) if False else self._joint(n, end)
+        return self._joint(n, end)
 
     def _joint(self, n, end):
         R, o = self.G[n]; return R @ self.J0(n, end) + o

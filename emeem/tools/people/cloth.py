@@ -8,7 +8,7 @@ sleeve, a little wider round the leg - and gravity and the threads do the rest,
 which is what happens in a shop as well.
 """
 import numpy as np
-from .mesh import unit, normals, tris_of, nearest
+from .mesh import unit, tris_of, nearest
 
 
 def colour(E, n):

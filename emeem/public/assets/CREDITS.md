@@ -11,3 +11,13 @@ credit is required; it is given gladly.
 - **Canoe**: wood_peeling_paint_weathered, wood_table_001
 
 They were resized, colour-corrected and re-packed for this game.
+
+The three people in `people/` are made from the core assets of
+[MakeHuman](http://www.makehumancommunity.org), which its team shares under
+**CC0** (public domain): the base mesh and its shapes and expressions; the team's
+own clothes male_casualsuit02, male_casualsuit05, shoes03 and shoes06; Eyelashes01,
+eyebrow001 and Teeth_Base; and the heads and hands of three of the team's
+skins. Nobody's contributed clothes or hair are in them. `tools/bake-people.py`
+gave them faces of their own - nobody in particular - cut their clothes again and
+let them hang, and made everything else: hair, caps, collars, the belt, knitting
+and quilting.

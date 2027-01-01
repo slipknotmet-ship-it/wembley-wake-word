@@ -83,16 +83,19 @@ export function createFriend(kind, material, ground = () => 0) {
 
   // ---------------------------------------------------------------- the mesh
   // Somebody whose body never arrived still walks: there is just nobody to see.
-  const geo = body ? body.geometry : new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3)).setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(4), 4)).setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(4), 4, true));
+  // (One point of nothing, with a normal: without one three would build another program.)
+  const geo = body ? body.geometry : new THREE.BufferGeometry(), none = (name, A, n) => geo.setAttribute(name, new THREE.BufferAttribute(new A(n), n));
+  if (!body) { none('position', Float32Array, 3); none('normal', Float32Array, 3); none('skinIndex', Uint8Array, 4); none('skinWeight', Uint8Array, 4); }
   const LEVELS = body ? body.levels : [0, 1, 2, 3].map(() => ({ start: 0, count: 0 }));
   // Several versions of the same body in one index. Which one depends on how many
   // real pixels tall he is, and the plainest is also what throws his shadow: at
   // five centimetres to a shadow texel nobody can count the fingers.
   let far = false, tall = 400, level = 1;
+  const plain = body && body.detail > 0 ? 54 : 74;                 // the oldest phones go over to it sooner
   const usual = () => { geo.setDrawRange(LEVELS[level].start, LEVELS[level].count); };
   function choose() {
     const was = level;
-    if (far) level = tall < (level === 3 ? 62 : 54) ? 3 : 2; else level = tall > (level === 0 ? 190 : 210) ? 0 : 1;
+    if (far) level = tall < (level === 3 ? plain + 8 : plain) ? 3 : 2; else level = tall > (level === 0 ? 190 : 210) ? 0 : 1;
     if (level !== was) usual();
   }
   usual();
@@ -339,7 +342,7 @@ export function createFriend(kind, material, ground = () => 0) {
     frame(_q, _d, _b);
     flex = G.bend + 0.26 * Math.max(0, swing) * (stepAmp + 0.2) + (1.20 + 0.35 * swing) * m.jog + 0.30 * m.skip + breathe * 0.015;
     // A hand with nothing to do is never flat: each finger a little more than the last.
-    bendHand = 0.05 - 0.10 * swing * stepAmp; curl = 0.34 + 0.75 * m.jog; tipCurl = 0.42 + 0.7 * m.jog; finger = 0.20 + 0.75 * m.jog; twistHand = 0; turnHand = 0.10;
+    bendHand = 0.05 - 0.10 * swing * stepAmp; curl = 0.46 + 0.63 * m.jog; tipCurl = 0.54 + 0.58 * m.jog; finger = 0.32 + 0.63 * m.jog; twistHand = 0; turnHand = 0.10;
     let shrug = 0;
     if (balNow > 0.01) {
       // Along an edge only the kid can see, arms out like wings.
@@ -408,7 +411,7 @@ export function createFriend(kind, material, ground = () => 0) {
     o.hand.quaternion.copy(o.twist.quaternion).multiply(_q2.setFromAxisAngle(o.across, twistHand)).multiply(_q2.setFromAxisAngle(o.curl, bendHand));
     o.fing.quaternion.setFromAxisAngle(o.curl, curl); o.tip.quaternion.setFromAxisAngle(o.curl, tipCurl);
     o.idx.quaternion.setFromAxisAngle(o.curl, finger); o.idy.quaternion.setFromAxisAngle(o.curl, finger * 1.2);
-    o.thumb.quaternion.setFromAxisAngle(o.thumbTurn, 0.10 + 0.30 * curl);
+    o.thumb.quaternion.setFromAxisAngle(o.thumbTurn, 0.18 + 0.28 * curl);
     // The shoulder shrugs up to let the arm over.
     o.clav.quaternion.setFromAxisAngle(Z, s * (0.012 * breathe + Math.min(0.42, shrug)));
   }
