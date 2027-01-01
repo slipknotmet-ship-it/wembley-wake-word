@@ -61,22 +61,29 @@ def fq(fine): T = fine[1]; n = len(T) // 2; return np.stack([T[:n, 0], T[:n, 1],
 def fine_quads(X, fine): return fq(fine)
 
 
+BRIM = .092                        # how far it reaches out, metres: a real one is .07, and nobody sees a real one at ten metres
+
+
 def cap(D):
-    """A plain baseball cap: six panels, a button, a curved brim. Nothing on the front of it."""
-    b = D.body[D.chart_points('head')]; e = D.face.eye; top = b[:, 1].max(); cz = D.J['head'][2] + .010; c = np.array([0, 0, cz]); n = 30; az = np.linspace(0, 2 * np.pi, n + 1); f = np.cos(az)
+    """A baseball cap: six panels, a button, and a brim long enough to say so from across a street. Nothing on the front of it.
+
+    What tells it from a knitted hat at ten metres is two things, and both are here on purpose: the front panels
+    are stiff and stand straight up before they turn over, and the brim reaches well out over the brow, so that
+    from in front there is a dark arc under it and from the side a beak."""
+    b = D.body[D.chart_points('head')]; e = D.face.eye; top = b[:, 1].max(); cz = D.J['head'][2] + .010; c = np.array([0, 0, cz]); n = 30; az = np.linspace(0, 2 * np.pi, n + 1); f = np.cos(az); front = ss(.10, .85, f)
     rim = e[1] + .040 + .018 * f - .016 * (1 - np.abs(f)); R = ring_radius(b, c, 1, az, e[1] + .03, top, .5) + .0085; R = (R + np.roll(R[:-1], 1)[np.r_[0:n, 0]] + np.roll(R[:-1], -1)[np.r_[0:n, 0]]) / 3 + .002
-    rows = []; ts = np.linspace(0, 1, 8)
+    rows = []; ts = np.linspace(0, 1, 9)
     for t in ts:
-        a = t * np.pi / 2; r = np.cos(a) ** .78; y = np.sin(a) ** 1.04; rows.append(np.stack([R * r * np.sin(az), rim + (top + .024 - rim) * y, cz + R * r * np.cos(az) - .006 * t], 1))
+        a = t * np.pi / 2; r = np.cos(a) ** (.78 - .30 * front); y = np.sin(a) ** (1.04 - .08 * front); rows.append(np.stack([R * r * np.sin(az), rim + (top + .026 - rim) * y + .010 * front * np.sin(2 * a) ** 2, cz + R * r * np.cos(az) - .006 * t], 1))
     G = np.array(rows).transpose(1, 0, 2); W1 = np.zeros((G.shape[0] * G.shape[1], len(BONES))); W1[:, B['head']] = 1; x, y, w, h = BOX['extra']
-    D.strap('cap', G, (x, y, 180, 92), LAYER['CANVAS'], Wo=W1, rough=.86, count=(480, 330, 96, 48))
-    a = np.linspace(-1.12, 1.12, 15); base = np.stack([np.interp(a % (2 * np.pi), az, R) * np.sin(a), np.interp(a % (2 * np.pi), az, rim) + .002, cz + np.interp(a % (2 * np.pi), az, R) * np.cos(a)], 1); prof = []
-    for o, lift in ((-.06, .004), (.25, .001), (.55, 0), (.85, 0), (1, -.0015), (.985, -.0042), (.55, -.0038), (-.06, .0005)):
-        # It leaves the cap nearly level in the middle, turns down at the sides, and drops as it goes out.
-        L = .076 * np.maximum(np.cos(a * 1.30), 0) ** .60; out = np.stack([np.sin(a) * .22, a * 0, np.ones(len(a))], 1); X = base + out * (L * o)[:, None]; X[:, 1] += lift - .30 * L * max(o, 0) - 1.6 * L * max(o, 0) * np.abs(a) ** 2 * .55; prof.append(X)
+    D.strap('cap', G, (x, y, 180, 92), LAYER['CANVAS'], Wo=W1, rough=.86, count=(520, 350, 104, 52))
+    a = np.linspace(-1.16, 1.16, 17); base = np.stack([np.interp(a % (2 * np.pi), az, R) * np.sin(a), np.interp(a % (2 * np.pi), az, rim) + .002, cz + np.interp(a % (2 * np.pi), az, R) * np.cos(a)], 1); prof = []
+    for o, lift in ((-.06, .004), (.25, .001), (.55, 0), (.85, 0), (1, -.0015), (.985, -.0045), (.55, -.0040), (-.06, .0005)):
+        # It leaves the cap nearly level in the middle, turns down at the sides, and drops a little as it goes out.
+        L = BRIM * np.maximum(np.cos(a * 1.27), 0) ** .50; out = np.stack([np.sin(a) * .30, a * 0, np.ones(len(a))], 1); X = base + out * (L * o)[:, None]; X[:, 1] += lift - .20 * L * max(o, 0) - .80 * L * max(o, 0) * np.abs(a) ** 2; prof.append(X)
     G = np.array(prof).transpose(1, 0, 2); W1 = np.zeros((G.shape[0] * G.shape[1], len(BONES))); W1[:, B['head']] = 1
     # Four millimetres thick and bent: thinned out, its underside comes through the top. So close to it is left whole.
-    D.strap('brim', G, (x, y + 96, 180, 68), LAYER['CANVAS'], Wo=W1, rough=.86, closed=True, count=(400, 400, 60, 20))
+    D.strap('brim', G, (x, y + 96, 180, 68), LAYER['CANVAS'], Wo=W1, rough=.86, closed=True, count=(460, 460, 72, 28))
 
 
 # -------------------------------------------------------------------- redhead

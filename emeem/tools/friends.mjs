@@ -223,8 +223,8 @@ if (doing('feet')) {
           // In a real shoe that joint is in the middle of the foot and not on the
           // sole, so how high it stands is measured off the body: toeY.
           who.forEach((f, w) => {
-            // Nobody's legs do half a metre in a frame: he has been given a new place, unseen.
-            const moved = Math.hypot(i.folk[w].x - was[w].x, i.folk[w].z - was[w].z) > 0.5;
+            // Nobody's legs do twelve metres a second: he has been given a new place, unseen.
+            const moved = Math.hypot(i.folk[w].x - was[w].x, i.folk[w].z - was[w].z) > 0.2;
             if (i.folk[w].mode !== 'calm' || moved) { planted[w * 2] = planted[w * 2 + 1] = null; return; }
             f.mesh.updateMatrixWorld(true);
             f.foot.forEach((q, side) => {

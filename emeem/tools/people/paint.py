@@ -208,10 +208,15 @@ class Painter:
         v = (g['uv'][:, 1] - p.uv[:, 1].min()) / np.ptp(p.uv[:, 1]); k = 7 if p.name != 'belt' else 14; rows = np.abs(v * k - np.round(v * k)); st = np.exp(-(rows / .10) ** 2); col = hexc(0xb8141c) * (.88 + .2 * noise(g['P'], 90, 4) - .20 * st)[:, None]; return col, -.0005 * st, None
 
     def do_cap(self, g, p):
-        x, y, w, h = BOX['extra']; u = (g['uv'][:, 0] - x) / 180; v = (g['uv'][:, 1] - y) / 92; s = np.abs(u * 6 - np.round(u * 6)) / 6 * .58 * np.cos(v * 1.45); seam = np.exp(-(s / .0011) ** 2); st = np.exp(-((s - .0042) / .0008) ** 2); col = hexc(0x5e1826) * (.90 + .22 * fbm(g['P'], 60, 3, 3))[:, None] * (1 - .35 * seam - .12 * st)[:, None]; col = tint(col, 1 - .15 * ss(.10, .03, v)); eye = np.hypot((np.abs(u * 6 - np.floor(u * 6) - .5)) * .095, (v - .60) * .14); col = tint(col, 1 - .5 * ss(.0034, .0022, eye)); return col, -.0011 * seam - .0005 * st - .0006 * np.exp(-((v - .13) / .012) ** 2), None
+        x, y, w, h = BOX['extra']; u = (g['uv'][:, 0] - x) / 180; v = (g['uv'][:, 1] - y) / 92; s = np.abs(u * 6 - np.round(u * 6)) / 6 * .58 * np.cos(v * 1.45); seam = np.exp(-(s / .0013) ** 2); st = np.exp(-((s - .0044) / .0009) ** 2); col = hexc(0x641b2a) * (.90 + .22 * fbm(g['P'], 60, 3, 3))[:, None] * (1 - .45 * seam + .30 * st)[:, None]; col = tint(col, 1 - .15 * ss(.10, .03, v)); eye = np.hypot((np.abs(u * 6 - np.floor(u * 6) - .5)) * .095, (v - .60) * .14); col = tint(col, 1 - .5 * ss(.0034, .0022, eye))
+        # Behind: the arch they all have, with the strap across the bottom of it and his hair in it.
+        du = (u - .5) * .58 / .034; dv = (v - .055) * .20 / .040; arch = np.hypot(du, np.maximum(dv, 0)); hole = ss(1.02, .94, arch) * (v > .075); edge = np.exp(-((arch - 1.10) / .06) ** 2) * (v > .04); col = tint(col, 1 + .28 * edge); col = col * (1 - hole)[:, None] + hexc(0x1a120d) * (.7 + .6 * noise(g['P'], 500, 5))[:, None] * hole[:, None]
+        return col, -.0012 * seam - .0005 * st - .0006 * np.exp(-((v - .13) / .012) ** 2) - .0030 * hole, None
 
     def do_brim(self, g, p):
-        x, y, w, h = BOX['extra']; v = (g['uv'][:, 1] - y - 96) / 68; under = v > .62; rows = np.abs(v * 14 - np.round(v * 14)); st = np.exp(-(rows / .10) ** 2); col = np.where(under[:, None], hexc(0x3a1119), hexc(0x5e1826)) * (.92 + .16 * noise(g['P'], 120, 4) - .14 * st)[:, None]; return col, -.0005 * st, None
+        # Dark underneath, so that there is a shadow over his brow in any light; stitched round in rows on top, and a pale thread along the edge.
+        x, y, w, h = BOX['extra']; v = (g['uv'][:, 1] - y - 96) / 68; under = ss(.585, .625, v); rows = np.abs(v * 14 - np.round(v * 14)); st = np.exp(-(rows / .12) ** 2) * (v < .50); edge = np.exp(-((v - .535) / .020) ** 2); up = hexc(0x641b2a) * (.90 + .18 * noise(g['P'], 120, 4) + .16 * st)[:, None]; up = up * (1 - .55 * edge)[:, None] + hexc(0xb98a86) * (.55 * edge)[:, None]
+        return up * (1 - under)[:, None] + hexc(0x1d0a0e) * under[:, None], -.0005 * st, None
 
     def do_shoe(self, g, p):
         D = self.D; P, N = g['P'], g['N']; J = D.J; low = D.floor; f = J['toeL'] - J['footL']; f = unit(np.array([f[0], 0, f[2]])); r = P - J['footL']; z = r @ f; y = P[:, 1] - low; k = D.w['height'] / 1.75; n = fbm(P, 200, 5, 2)
