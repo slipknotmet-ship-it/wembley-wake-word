@@ -213,10 +213,6 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         float ruffle = vG;
         // Two noises that lie on this lake: where things happen on it, and where they do not.
         float nb = textureLod( tNoise, q / 11.0, 0.0 ).b, na = textureLod( tNoise, q / 4.7 + 0.3, 0.0 ).a;
-        // ---- how rough it is here. It decides how sharp the sky is in it, and how wide the sun lies.
-        // Glass in the troughs and in the lee; ruffled by a gust, by rain, where it has been
-        // churned; and far away the waves too small to be seen have turned into roughness.
-
         // ---- the small waves, on the backs of the big ones
         float far = smoothstep( 10.0, 70.0, dist );
         vec2 r1 = rip( vec2( 0.956 * p.x - 0.292 * p.y, 0.292 * p.x + 0.956 * p.y ) * 0.25, uRip );
@@ -229,7 +225,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
           // And under your nose smaller ones still, which is where the sun catches.
           float close = 1.0 - smoothstep( 7.0, 20.0, dist );
           if ( close > 0.0 ) {
-// (One picture of it, not two blended: nothing this small lasts long enough to be seen to step.)
+            // (One picture of it, not two blended: nothing this small lasts long enough to be seen to step.)
             vec2 r3 = ( film( vec3( vec2( 0.64 * p.x + 0.768 * p.y, - 0.768 * p.x + 0.64 * p.y ) * 0.83, uRip.y ) ).xy - 0.5 ) * 8.0;
             r3 = vec2( 0.64 * r3.x - 0.768 * r3.y, 0.768 * r3.x + 0.64 * r3.y ) * chop * close;
             small += r3 * 0.60;
@@ -269,6 +265,9 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         vec2 sl = vS.xy + small + wake;
         vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y ) );
 
+        // ---- how rough it is here. It decides how sharp the sky is in it, and how wide the sun lies.
+        // Glass in the troughs and in the lee; ruffled by a gust, by rain, where it has been
+        // churned; and far away the waves too small to be seen have turned into roughness.
         float rough = clamp( ( 0.08 + 0.50 * ruffle + 0.42 * uWet + 0.5 * mark.a ) * mix( 0.55, 1.0, smoothstep( 0.02, 0.26, vS.z ) ) + 0.30 * far, 0.0, 1.0 );
         vec2 stir = vec2( 0.0 );
         for ( int i = 0; i < 2; i ++ ) {
