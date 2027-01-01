@@ -10,7 +10,7 @@ import { FIELD, FIELD_PARS } from './ground.js';
  *
  *   forest    pollen, bright only where a sunbeam finds it, and falling leaves
  *   mountain  nothing, and the beach neither: out there the air is clear
- *   city      ash and scraps of paper; smoke and steam come out of the houses (buildingBreath.js)
+ *   city      ash, falling leaves and scraps of paper; smoke and steam come out of the houses (buildingBreath.js)
  *   the lake  mist lying on the water
  *
  * Two draw calls in all. Like the rain, every mote owns a place in a box that
@@ -100,9 +100,12 @@ export function createMotes(tier = 2) {
           // here, and to whoever played it they were lights crossing the floor.
           alpha = 0.0;
         } else {
-          if ( r1 < 0.70 ) { size = vec2( 0.028 + 0.030 * r2 ); kind = 1.0; go = WIND * ( 0.5 + r3 * 0.5 ); rise = - 0.22 - 0.16 * r2; high = 6.0; low = 0.02; spin = 1.0; col = vec3( 0.40 + 0.25 * r3 ); alpha = 0.9; }
-          else if ( r1 < 0.76 ) { size = vec2( 0.11, 0.16 ) * ( 0.7 + 0.8 * r3 ); kind = 4.0; go = WIND * ( 1.1 + 0.9 * r2 ); rise = 0.0; high = 0.5; bunch = 2.0; low = 0.09; spin = 1.0; col = mix( vec3( 0.30, 0.27, 0.22 ), vec3( 0.60, 0.58, 0.52 ), r2 ); alpha = 1.0; }
-          else alpha = 0.0;      // steam with no grating under it was a white ghost crossing the road
+          // No steam: with no grating under it, it was a white ghost crossing the road.
+          if ( r1 < 0.56 ) { size = vec2( 0.028 + 0.030 * r2 ); kind = 1.0; go = WIND * ( 0.5 + r3 * 0.5 ); rise = - 0.22 - 0.16 * r2; high = 6.0; low = 0.02; spin = 1.0; col = vec3( 0.40 + 0.25 * r3 ); alpha = 0.9; }
+          // The leaves that lie in the street come down from somewhere: dull, and never up off the ground again.
+          else if ( r1 < 0.92 ) { kind = 1.0; size = vec2( 0.100, 0.150 ) * ( 0.8 + 0.6 * r2 ); go = WIND * ( 0.7 + r3 * 0.6 ); rise = - 0.50 - 0.40 * r2; high = 6.5; low = 0.03; spin = 1.0;
+            col = mix( vec3( 0.30, 0.15, 0.05 ), vec3( 0.43, 0.30, 0.10 ), r3 ); alpha = 1.0; }
+          else { size = vec2( 0.11, 0.16 ) * ( 0.7 + 0.8 * r3 ); kind = 4.0; go = WIND * ( 1.1 + 0.9 * r2 ); rise = 0.0; high = 0.5; bunch = 2.0; low = 0.09; spin = 1.0; col = mix( vec3( 0.30, 0.27, 0.22 ), vec3( 0.60, 0.58, 0.52 ), r2 ); alpha = 1.0; }
         }
         vec2 box = vec2( ${BOX}.0 );
         vec2 at = mod( aSeed.xz * box + go * t - uAt, box ) - box * 0.5;
