@@ -253,10 +253,13 @@ if (part('levels')) {
     const E = window.__EMEEM__, S = E.state, T = window.__T, out = {};
     E.campaign.start('peaks-4'); for (let i = 0; i < 4; i++) { T.him(); T.step(); } out.level = [S.env.weather, S.env.time, E.engine.look.snow, E.engine.look.flakes, E.engine.look.skyA];
     E.bus.emit('start'); for (let i = 0; i < 4; i++) { T.him(); T.step(); } out.endless = [S.env.weather, S.env.time, E.engine.look.flakes, S.spawn.x, S.spawn.z];
+    // However the run before it left the sky, and whichever kind of run that was.
+    S.env.weather = 'clear'; S.env.time = 'night'; E.bus.emit('start'); T.him(); T.step(); out.after = [S.env.weather, S.env.time];
     return out;
   });
   ok('the snow level snows', r.level[0] === 'snow' && r.level[2] === 1 && r.level[3] === 1 && r.level[4] === 'mountain', JSON.stringify(r.level));
   ok('and endless after it starts at home on a fine day, with the road ahead', r.endless[0] === 'seasons' && r.endless[2] === 0 && r.endless[4] === 0, JSON.stringify(r.endless));
+  ok('      and has its own weather whatever was there before', r.after[0] === 'seasons' && r.after[1] === 'day', JSON.stringify(r.after));
 }
 
 /* ---------------------------------------------------------------------- the cost */

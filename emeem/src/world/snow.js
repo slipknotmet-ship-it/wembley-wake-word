@@ -22,7 +22,7 @@ import { LYING_PARS } from '../engine/field.js';
  * those stand still.
  */
 /** What fresh snow sends back of the light. Blue, because a day's snow is lit by the sky. */
-export const SNOW = [0.60, 0.635, 0.695];
+export const SNOW = [0.582, 0.617, 0.677];
 const v3 = (c) => `vec3( ${c.map((v) => v.toFixed(3)).join(', ')} )`;
 
 /** For the pixel stage of the ground, before the lights... */
@@ -69,7 +69,7 @@ void snowLie( float sn, float much, vec2 p, vec4 st, float n2, float foot, float
 	vec3 b = vec3( tip * vec2( - 1.0, 1.0 ), 1.0 );
 	bump = mix( bump, b, clamp( sn * ( 0.35 + 0.65 * much ), 0.0, 1.0 ) );
 	float hollow = clamp( ( 0.52 - big.z ) * 1.3 + ( 0.5 - rip.z ) * 0.9 * combed, 0.0, 1.0 );
-	vec3 s = ${v3(SNOW)} * ( 0.93 + 0.12 * n2 ) * mix( vec3( 1.04 ), vec3( 0.72, 0.85, 1.0 ), hollow );
+	vec3 s = ${v3(SNOW)} * ( 0.93 + 0.12 * n2 ) * mix( vec3( 1.01 ), vec3( 0.72, 0.85, 1.0 ), hollow );
 	// Falling snow hides the sun, and a white field in that light has no shape at all. But
 	// even then it is a little brighter on the one side: where the sun would stand.
 	s *= 1.0 - clamp( dot( tip, vec2( -0.766, 0.643 ) ), - 0.5, 0.5 ) * 0.34;
