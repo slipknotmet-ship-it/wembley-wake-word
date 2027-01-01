@@ -286,9 +286,13 @@ export function createGroundMaterial(assets) {
         // upscale.js has every photograph read a good deal sharper than the small picture
         // can show, and sixteen frames put it together. Gravel is nothing but detail of
         // that size, and came out woven like cloth. It gets less than half of that.
+        #ifdef texture                       // only where there is an upscaler: see upscale.js
         #undef texture
         vec4 gRead( highp sampler2DArray s, vec3 p ) { return texture( s, p, uMip * 0.6 ); }
         #define texture mipRead
+        #else
+        vec4 gRead( highp sampler2DArray s, vec3 p ) { return texture( s, p ); }
+        #endif
         vec4 gOff; float gTurn;
         // The tile is slid somewhere else every few metres. There are two slots, and
         // a slot only ever moves while the other one is showing, so there is no seam.
