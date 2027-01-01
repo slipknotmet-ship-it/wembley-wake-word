@@ -234,12 +234,15 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   }
   /** The same, in a window narrower than a phone on its side. */
   const sides = [0, 0];
+  let room = 0.185;
   function picture(n) {
     const half = 1 / ctx.camera.projectionMatrix.elements[0] - 0.14, p = state.player.pos;
     sides[0] = Math.max(SIDE[0], -half); sides[1] = Math.min(SIDE[1], half);
     // And no wider than the glade, past which there are trees and houses, as long as there is room for all of them.
     const mid = (laneX(p.z - 12) - p.x) / 17.5, wide = (lane.w - 1) / 17.5, a = Math.max(sides[0], mid - wide), b = Math.min(sides[1], mid + wide);
-    if (b - a > 0.185 * n) { sides[0] = a; sides[1] = b; }
+    // When there is not, a little past it, and two figures on a stone need more than one.
+    const need = Math.min(sides[1] - sides[0], room * n), more = Math.max(0, need - (b - a)) / 2, left = Math.max(sides[0], Math.min(a - more, sides[1] - need));
+    sides[1] = Math.min(sides[1], Math.max(b + more, left + need)); sides[0] = left;
   }
   /**
    * A place ahead of you for one more: in the picture, clear of your thumbs and
@@ -256,7 +259,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     let best = -1;
     for (let i = 0; i < 120; i++) {
       const w = (sides[1] - sides[0]) / of, loose = i > 50;
-      const side = slot < 0 || loose ? sides[0] + (sides[1] - sides[0]) * rnd() : sides[0] + w * (slot + 0.40 + 0.20 * rnd());
+      const side = slot < 0 || loose ? sides[0] + (sides[1] - sides[0]) * rnd() : sides[0] + w * (slot + 0.45 + 0.10 * rnd());
       // Neighbours are not the same distance away, so there is a way between any two of them.
       const dz = (slot < 0 || loose ? 8.5 + rnd() * 7 : (slot % 2 ? 8.5 : 11) + rnd() * 2.5) + lead;
       const cx = p.x + Math.max(-2, Math.min(2, v.x * 0.3)), x = cx + side * (dz + CONFIG.camera.distance), z = p.z - dz;
@@ -266,7 +269,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
         const s2 = (o.x - cx) / Math.max(4, camZ() - o.z);
         apart = Math.min(apart, Math.abs(s2 - side)); by = Math.min(by, Math.hypot(o.x - x, o.z - z));
       }
-      let score = 1 + Math.min(1, by / 4.2) * 5 + Math.min(1, apart / (slot < 0 ? 0.19 : Math.min(0.17, w * 0.6))) * 4;
+      let score = 1 + Math.min(1, by / 4.2) * 5 + Math.min(1, apart / (slot < 0 ? 0.19 : Math.min(room, w * 0.85))) * 4;
       if (inSight(x, z)) score += 3;
       const off = Math.abs(x - laneX(z)) - (lane.w - 1); if (off > 0) score -= Math.min(2, off * 0.3);
       if (score > best) { best = score; out.x = x; out.z = z; }
@@ -290,6 +293,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   }
   function layAll() {
     lying = [];
+    room = view.q.field.some((s) => s.length === 2) ? 0.21 : 0.185;
     // Two or three stay near the middle, seven take the whole picture.
     const f = view.q.field, n = Math.max(4, f.length), a = Math.floor((n - f.length) / 2);
     f.forEach((s, i) => lay(s, i * 0.09, null, lead(), a + i, n));

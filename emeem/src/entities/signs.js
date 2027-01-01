@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FIELD } from '../world/ground.js';
 import { giveMatter, grain } from '../engine/matter.js';
 import { patchOf } from '../engine/atmosphere.js';
-import { lay, inkAt } from '../learn/glyphs.js';
+import { lay, inkAt, turns } from '../learn/glyphs.js';
 
 /**
  * entities/signs.js - the stones of Learn mode.
@@ -36,7 +36,9 @@ const ROUND = 2.5;                  // between a circle and a square with soft c
 const DISH = 0.84;                  // how much of the face the enamel takes
 /** Half the width and height of a stone by how many signs are on it. */
 const SIZE = [[1.08, 1.10], [1.56, 1.10], [1.66, 1.16]];
-const TALL = 1.43;                  // metres of writing, if it fits
+/** A 6 and a 9 stand higher: the line under them is half of what they say, and must clear the grass. */
+const LINED = [[1.16, 1.24], [1.62, 1.24]];
+const TALL = 1.47;                  // metres of writing, if it fits
 const UP_TIME = 0.55, DOWN_TIME = 0.28, JUMP_TIME = 0.16;
 const SWEET = 1.75;                 // the emeem on top, against one that lies in the grass
 const BACK = -0.19;                 // radians it leans away from you
@@ -265,7 +267,10 @@ export function createSigns(ctx, sweets) {
     const o = all.find((a) => a.mode === 'off' && a.sweet === 'off') || all.find((a) => a.mode === 'down') || all[0];
     const g = lay(text), wide = g.x1 - g.x0;
     o.key = ++keys; o.text = text; o.x = x; o.z = z; o.y = ctx.world.sampleGroundY(x, z); o.mode = 'up'; o.dusty = false; o.t = 0; o.wait = wait; o.layer = -1;
-    o.half = SIZE[wide > 1.75 ? 2 : wide > 0.8 ? 1 : 0]; o.em = fit(g, o.half); o.tall = o.em * (g.hi - g.lo); o.nudge = 0; o.up = 0; o.size = 0;
+    const base = turns(text) ? LINED[wide > 0.8 ? 1 : 0] : SIZE[wide > 1.75 ? 2 : wide > 0.8 ? 1 : 0];
+    // A 44 is broader than an 11. Its stone is that much larger, so that it is no harder to read.
+    const grow = text.length > 2 ? 1 : Math.max(1, Math.min(1.12, TALL / Math.min(g.hi - g.lo, 1.02) / fit(g, base)));
+    o.half = [base[0] * grow, base[1] * grow]; o.em = fit(g, o.half); o.tall = o.em * (g.hi - g.lo); o.nudge = 0; o.up = 0; o.size = 0;
     o.yaw = Math.atan2(ctx.camera.position.x - x, ctx.camera.position.z - z);
     if (hop) { o.from.set(hop.x, hop.y, hop.z); if (hop.tone !== undefined) o.tone = hop.tone; } else o.tone = next++ % tones.length;
     o.sweet = hop ? 'over' : 'wait'; o.st = 0;
@@ -306,7 +311,7 @@ export function createSigns(ctx, sweets) {
         const rock = o.nudge ? Math.sin(clock * 5.2) * 0.075 * Math.max(0, Math.sin(clock * 1.3)) : 0;
         _q.setFromEuler(_e.set(BACK, o.yaw, rock));
         const deep = (1 - o.up) * h * 2.12;
-        _p.set(o.x, o.y + h * 0.93 - deep, o.z); _s.set(o.half[0] * size, h, h);
+        _p.set(o.x, o.y + h * 0.95 - deep, o.z); _s.set(o.half[0] * size, h, h);
         _m.compose(_p, _q, _s);
         stones.setMatrixAt(n, _m);
         aSign.setXYZW(n, o.layer, o.em, o.y, 0); aHalf.setXY(n, o.half[0], o.half[1]);

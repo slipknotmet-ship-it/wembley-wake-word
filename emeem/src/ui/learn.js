@@ -66,7 +66,7 @@ body.${PRE}-open #edition{ visibility:hidden; }
 .${PRE}-veil{ position:absolute; inset:0; background:#14181b; opacity:0; }
 
 /* ---- pages */
-.${PRE}-page{ position:absolute; inset:0; pointer-events:auto; display:grid; background:rgba(13,16,18,.965); transition:opacity .2s ease; }
+.${PRE}-page{ position:absolute; inset:0; pointer-events:auto; display:grid; background:#0d1012; transition:opacity .2s ease; }
 .${PRE}-page[hidden]{ display:none; }
 .${PRE}-btn{ -webkit-appearance:none; appearance:none; cursor:pointer; touch-action:manipulation; display:flex; align-items:center; justify-content:center; gap:10px; min-height:52px; padding:0 22px; border-radius:14px; border:1px solid rgba(255,255,255,.2); background:rgba(255,255,255,.09); color:var(--bone); font-family:inherit; font-size:18px; line-height:1.1; font-weight:600; }
 .${PRE}-btn:active{ transform:scale(.97); background:rgba(255,255,255,.17); }
