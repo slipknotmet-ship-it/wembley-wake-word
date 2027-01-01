@@ -47,17 +47,18 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
   const mesh = (name, order, g, m) => { const o = new THREE.Mesh(g, m); o.name = name; o.renderOrder = order; o.frustumCulled = false; return o; };
 
   /* ------------------------------------------------------- off the foot of the fall */
-  const BURSTS = lean ? 34 : 78;
+  // Most of them at the foot. The last few are higher, at the sides, where a strand of it strikes a ledge.
+  const BURSTS = lean ? 34 : 84, LEDGE = lean ? 5 : 14, LEDGES = [[-1, 31], [1, 25], [-1, 17], [1, 36], [1, 13]];
   const bursts = mesh('falls-burst', 5, many(BURSTS, {
     // across, out from the fall, when, and how hard
-    aAt: [4, (i) => { const u = (i + rnd()) / BURSTS * 2 - 1; return [u * (FALL_HALF + 0.9), -1.2 - rnd() * 2.6 - (1 - Math.abs(u)) * 0.5, rnd(), 0.45 + rnd() * rnd() * 0.75]; }],
-    aLook: [3, (i) => [[0, 3, 4, 2, 6, 1, 3, 7][i % 8], rnd() * 2 - 1, 0.55 + rnd() * 0.5]],
+    aAt: [4, (i) => { if (i >= BURSTS - LEDGE) { const l = LEDGES[i % LEDGES.length]; return [l[0] * (FALL_HALF - 0.9 + rnd() * 1.2), -0.9 - rnd() * 0.9, rnd(), 0.16 + rnd() * 0.2]; } const u = (i + rnd()) / (BURSTS - LEDGE) * 2 - 1; return [u * (FALL_HALF + 0.9), -1.2 - rnd() * 2.6 - (1 - Math.abs(u)) * 0.5, rnd(), 0.45 + rnd() * rnd() * 0.75]; }],
+    aLook: [3, (i) => [[0, 3, 4, 2, 6, 1, 3, 7][i % 8], i >= BURSTS - LEDGE ? LEDGES[i % LEDGES.length][1] : 0, 0.55 + rnd() * 0.5]],
   }), new THREE.ShaderMaterial({
     name: 'falls-burst',
     uniforms: { ...fog(), ...SKY, ...light, ...basin, uMist, tSpray: { value: maps.tex.spray } },
     vertexShader: /* glsl */`
       attribute vec4 aAt; attribute vec3 aLook; uniform float uT; uniform sampler2D tSwell; uniform vec4 uPool;
-      varying vec2 vC; varying vec3 vP; varying float vAge; varying float vKind; varying vec3 vRight; varying vec3 vUp; varying vec3 vTo; varying float vHigh;
+      varying vec2 vC; varying vec3 vP; varying float vAge; varying float vKind; varying vec3 vRight; varying vec3 vUp; varying vec3 vTo; varying float vHigh; varying float vLow;
       #include <fog_pars_vertex>
       ${BEAT}
       void main() {
@@ -65,7 +66,8 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
         // Never the same one twice in the same place.
         float r1 = h1( k + aAt.z * 77.0 ), r2 = h1( k * 1.7 + aAt.x * 13.0 ), r3 = h1( k * 2.3 + aAt.y * 29.0 );
         float hard = aAt.w * ( 0.55 + 0.9 * r1 );
-        vec3 c = vec3( aAt.x + ( r2 - 0.5 ) * 2.4, ${POOL_Y}, aAt.y - r3 * 1.3 );
+        float low = step( aLook.y, 0.5 );
+        vec3 c = vec3( aAt.x + ( r2 - 0.5 ) * mix( 0.8, 2.4, low ), ${POOL_Y} + aLook.y, aAt.y - r3 * 1.3 * low );
         float t = a * ( 1.05 + aLook.z * 0.75 );
         // Up it goes, and slower and slower, and outward; then it hangs, and comes to bits.
         float size = ( 2.2 + 6.4 * hard ) * ( 1.0 - exp( - t * 3.4 ) ) * 1.15;
@@ -76,13 +78,13 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
         vUp = normalize( vec3( 0.0, 1.0, 0.0 ) + vRight * tip );
         vec2 q = vec2( position.x * ( r1 > 0.5 ? 1.0 : - 1.0 ), position.y + 0.5 );
         vec3 p = c + vRight * q.x * size * 1.15 + vUp * ( q.y - 0.07 ) * size + vTo * 0.25;
-        vKind = mod( aLook.x + k * 3.0, 8.0 );
+        vKind = mod( aLook.x + k * 3.0, 8.0 ); vLow = low;
         vC = vec2( position.x + 0.5, position.y + 0.5 ); vP = p; vAge = a; vHigh = q.y;
         vec4 mvPosition = viewMatrix * ( modelMatrix * vec4( p, 1.0 ) ); gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
     fragmentShader: /* glsl */`
-      varying vec2 vC; varying vec3 vP; varying float vAge; varying float vKind; varying vec3 vRight; varying vec3 vUp; varying vec3 vTo; varying float vHigh;
+      varying vec2 vC; varying vec3 vP; varying float vAge; varying float vKind; varying vec3 vRight; varying vec3 vUp; varying vec3 vTo; varying float vHigh; varying float vLow;
       uniform sampler2D tSpray; uniform float uMist;
       #include <fog_pars_fragment>
       ${WET_LIGHT}
@@ -93,7 +95,7 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
         // It does not fade like a picture, it thins like spray: the thin of it goes first.
         float gone = mix( - 0.05, 0.62, smoothstep( 0.30, 1.0, vAge ) );
         float a = smoothstep( gone, gone + 0.42, mix( t.r, t.a, 0.25 + 0.45 * vAge ) ) * ( 1.0 - smoothstep( 0.78, 1.0, vAge ) ) * smoothstep( 0.0, 0.06, vAge );
-        a *= smoothstep( 0.0, 0.9, vP.y - ${POOL_Y} + 0.1 ) * 0.92;
+        a *= mix( smoothstep( 0.0, 0.25, vHigh ) * 0.42, smoothstep( 0.0, 0.9, vP.y - ${POOL_Y} + 0.1 ) * 0.92, vLow );
         if ( a < 0.01 ) discard;
         gl_FragColor = vec4( sprayAt( vP, t, vRight, vUp, vTo, 1.0 - smoothstep( 0.0, 0.5, vHigh ) ), a );
         #include <fog_fragment>
@@ -135,8 +137,11 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
         float rho = exp( - r * 0.125 ) * exp( - max( h, 0.0 ) / tall ) * smoothstep( 0.22, 0.72, n + 0.20 * exp( - r * 0.3 ) );
         // And what is left hanging of something that went in.
         if ( uHit.w > 0.0 ) { vec3 q = vP - uHit.xyz - vec3( 0.0, 1.4 + uHit.w * 1.1, 0.0 ); rho += 2.6 * smoothstep( 0.05, 0.9, uHit.w ) * exp( - dot( q, q ) / ( 2.0 + uHit.w * 5.0 ) ) * smoothstep( 0.20, 0.75, n ); }
-        float rock = h < 2.5 ? smoothstep( - 0.6, 1.6, texture2D( tRock, ( vP.xz - uPool.xy ) * uPool.zw ).r * 8.0 - 2.0 + h * 0.8 ) : 1.0;
-        float a = 1.0 - exp( - rho * vStep * 0.36 * uMist * vNear * mix( 0.45, 1.0, rock ) );
+        // A slice ends in a line where it meets something. So there is none of it left where it does:
+        // the water is known, and the picture of where the rock stands says the rest.
+        float rock = smoothstep( - 0.6, 1.8, texture2D( tRock, ( vP.xz - uPool.xy ) * uPool.zw ).r * 8.0 - 2.0 + h * 0.3 );
+        rho *= smoothstep( 0.0, 1.3, h );
+        float a = 1.0 - exp( - rho * vStep * 0.36 * uMist * vNear * mix( 0.25, 1.0, rock ) );
         if ( a < 0.004 ) discard;
         gl_FragColor = vec4( whiteAt( vP, normalize( vec3( ( n - 0.5 ) * 2.0, 0.75, - 0.5 ) ), 0.80 + 0.35 * ( n - 0.4 ), 0.35 ), a * 0.94 );
       }`,
@@ -220,7 +225,7 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
       const out = drop ? 0.6 + 5.2 * Math.sqrt(rnd()) : mid ? rnd() * 1.0 : 1.2 + rnd() * 2.2, up = drop ? 3.5 + rnd() * 7.5 * (1 - out / 9) : mid ? 4.5 + rnd() * 4.6 : 3.4 + rnd() * 3.0;
       return [Math.cos(a) * out - 0.5, up, Math.sin(a) * out - 0.8, drop ? 0.012 + 0.05 * Math.pow(rnd(), 4) : 0.8 + rnd() * 1.3];
     }],
-    aK: [4, (i) => [rnd() * (i < CLOTS ? 0.46 : 0.30), [4, 6, 5, 7, 4, 3, 6, 5, 0][i % 9], i >= CLOTS ? 1 : 0, rnd()]],
+    aK: [4, (i) => [rnd() * (i < CLOTS ? 0.46 : 0.30), [4, 6, 5, 7, 4, 6, 7, 5][i % 8], i >= CLOTS ? 1 : 0, rnd()]],
   }), new THREE.ShaderMaterial({
     name: 'falls-splash',
     uniforms: { ...fog(), ...SKY, ...light, uHit, uBig, tSpray: { value: maps.tex.spray } },

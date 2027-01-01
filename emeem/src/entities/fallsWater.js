@@ -183,7 +183,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
             float nv = max( dot( n, - e ), 0.0 ), fr = 0.03 + 0.97 * pow( 1.0 - nv, 5.0 );
             float thin = smoothstep( 0.15, 0.85, a.a );
             // Sun from in front goes in, and comes back green from the bubbles in it.
-            vec3 body = mix( vec3( 0.050, 0.090, 0.083 ), vec3( 0.24, 0.37, 0.335 ), ( 1.0 - thin ) * 0.55 + 0.35 * smoothstep( 0.0, 3.0, d ) ) * uLight * ( 0.55 + 0.75 * sunAt( vP ) * max( dot( n, uSunD ) * 0.5 + 0.5, 0.0 ) );
+            vec3 body = mix( vec3( 0.050, 0.090, 0.083 ), vec3( 0.24, 0.37, 0.335 ), ( 1.0 - thin ) * 0.55 + 0.35 * smoothstep( 0.0, 3.0, d ) ) * uShadeC * ( 0.55 + 0.75 * sunAt( vP ) * max( dot( n, uSunD ) * 0.5 + 0.5, 0.0 ) );
             vec3 r = reflect( e, n );
             vec3 g = mix( body, skyAt( normalize( vec3( r.x, abs( r.y ) + 0.05, r.z ) ), 3.0 ), clamp( fr, 0.0, 0.8 ) );
             g += uSunC * sunAt( vP ) * pow( max( dot( r, uSunD ), 0.0 ), 90.0 ) * 0.9;
@@ -264,7 +264,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           float up = ( q.y + ${DROP.toFixed(1)} ) / ${DROP.toFixed(1)}, back = step( tz, tx );
           vec2 w = back > 0.5 ? q.xy : q.zy;
           float n = texture2D( tNoise, w * vec2( 0.021, 0.055 ) ).a, m = texture2D( tNoise, w * vec2( 0.11, 0.19 ) ).a;
-          vec3 rock = mix( vec3( 0.050, 0.046, 0.040 ), vec3( 0.25, 0.21, 0.17 ), smoothstep( 0.25, 0.85, n * 0.65 + m * 0.35 ) ) * uLight * ( 0.45 + 0.35 * up + 0.9 * sunAt( q ) );
+          vec3 rock = mix( vec3( 0.050, 0.046, 0.040 ), vec3( 0.25, 0.21, 0.17 ), smoothstep( 0.25, 0.85, n * 0.65 + m * 0.35 ) ) * uShadeC * ( 0.45 + 0.35 * up + 0.9 * sunAt( q ) );
           float white = back * ( 1.0 - smoothstep( 5.2, 8.2, abs( q.x ) + ( n - 0.5 ) * 2.0 ) );
           rock = mix( rock, uShadeC * 0.86 + uSunC * 0.25 * sunAt( q ), white * 0.92 );
           // Spray in the way of it.
@@ -292,6 +292,9 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           float net = f.g * 0.58 + f2.g * 0.42 + ( f.r - 0.5 ) * 0.35;
           float foam = smoothstep( 1.02 - much * 1.02, 1.32 - much * 0.86, net + 0.10 );
           float patchy = mix( texture2D( tFoam, t.xy / 17.0 + 0.4 ).r, texture2D( tFoam, t.zw / 17.0 + 0.1 ).r, w );
+          float near = 1.0 - smoothstep( 4.0, 16.0, far );
+          float fizz = near > 0.0 ? ( mix( texture2D( tFoam, t.xy / 0.83 ).r, texture2D( tFoam, t.zw / 0.83 + 0.2 ).r, w ) - 0.45 ) * near : 0.0;
+          f.r = clamp( f.r + fizz * 0.55, 0.0, 1.0 );
           float thick = smoothstep( 0.62, 1.12, much + ( f2.r - 0.5 ) * 0.55 + ( patchy - 0.45 ) * 0.9 );
           // Even there it is not all white: between the heaps you see down into the green.
           foam = max( foam * ( 0.72 + 0.28 * thick ), thick * ( 0.50 + 0.62 * smoothstep( 0.12, 0.50, f.r * 0.7 + f2.r * 0.35 ) ) );
@@ -309,16 +312,16 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           float through = down / max( - look.y, 0.25 );
           vec2 floorAt = vP.xz + look.xz * through;
           float st = texture2D( tNoise, floorAt * 0.31 ).a * 0.6 + texture2D( tNoise, floorAt * 1.05 ).a * 0.4;
-          vec3 bed = mix( vec3( 0.055, 0.050, 0.040 ), vec3( 0.27, 0.24, 0.18 ), smoothstep( 0.30, 0.75, st ) ) * uLight;
+          vec3 bed = mix( vec3( 0.055, 0.050, 0.040 ), vec3( 0.27, 0.24, 0.18 ), smoothstep( 0.30, 0.75, st ) ) * uShadeC;
           vec3 pass = exp( - through * vec3( 1.25, 0.36, 0.48 ) );
-          vec3 dark = vec3( 0.026, 0.088, 0.074 ), jade = vec3( 0.27, 0.47, 0.43 );
+          vec3 dark = vec3( 0.032, 0.100, 0.086 ), jade = vec3( 0.27, 0.47, 0.43 );
           float milk = clamp( air * 1.05 + much * 0.25, 0.0, 1.0 );
-          vec3 body = mix( dark, jade, milk * ( 0.75 + 0.5 * ( f2.r - 0.4 ) ) ) * uLight;
+          vec3 body = mix( dark, jade, milk * ( 0.75 + 0.5 * ( f2.r - 0.4 ) ) ) * uShadeC;
           bed *= pass;
           vec3 wet = bed * ( 1.0 - milk * 0.8 ) + body * ( 1.0 - pass * ( 1.0 - milk * 0.8 ) );
           // Light gets in at the back of a wave and comes out green at the front of it.
           float crest = clamp( vP.y + ${DROP.toFixed(1)} - 0.10, 0.0, 0.8 );
-          wet += vec3( 0.05, 0.19, 0.145 ) * uLight * crest * ( 0.35 + 0.65 * pow( 1.0 - nv, 2.0 ) ) * 1.5;
+          wet += vec3( 0.05, 0.19, 0.145 ) * uShadeC * crest * ( 0.35 + 0.65 * pow( 1.0 - nv, 2.0 ) ) * 1.5;
           vec3 rr = reflect( e, n ); rr.y = abs( rr.y ) + 0.01;
           vec3 col = mix( wet, gorgeAt( vP, rr ), clamp( fr, 0.0, 0.92 ) );
           // And the white. The creases between the heaps are deep, and as blue as the light down here.
@@ -413,9 +416,12 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
       spray.run(dt);
     },
     light(L) {
-      const k = uLight.value, t = SKY.skyTint.value;
+      // What is not in the sun has only the sky over the gorge, and that is the blue end of whatever the
+      // sky is doing: an evening's red is all in the sun, and white water painted with it is mud.
+      const t = SKY.skyTint.value, g = 0.21 * t.x + 0.72 * t.y + 0.07 * t.z, c = 0.68 * Math.min(1, 6 * Math.abs(t.x - t.z)), k = uLight.value * (1 + 0.28 * c);
+      const even = (v, to) => v + (g * to - v) * c;
       light.uSunC.value.set(L.sun.r, L.sun.g, L.sun.b).multiplyScalar(0.80);
-      light.uShadeC.value.set(1.00 * t.x, 1.035 * t.y, 1.05 * t.z).multiplyScalar(k);
+      light.uShadeC.value.set(even(t.x, 0.96), 1.035 * even(t.y, 1.0), 1.05 * even(t.z, 1.10)).multiplyScalar(k);
     },
     splash: {
       hit(x, y, z, big) { flow.hit(x, z, big); spray.hit(x, y, z, big); },
