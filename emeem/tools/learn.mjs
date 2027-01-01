@@ -10,7 +10,7 @@
  * here: every frame is the real frame, and only the ones something is measured in
  * are drawn. All times are GAME time.
  *
- * Usage: node tools/learn.mjs [--url http://127.0.0.1:4199/] [--q 1] [--only door,rounds,over,caught,break,signs,stuck,same,cost]
+ * Usage: node tools/learn.mjs [--url http://127.0.0.1:4199/] [--q 1] [--only door,rounds,over,caught,break,signs,stuck,same,cost,thirteen]
  */
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
@@ -18,7 +18,8 @@ import { existsSync } from 'node:fs';
 const arg = (name) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : ''; };
 const URL = arg('--url') || 'http://127.0.0.1:4199/', Q = arg('--q') || '1';
 const ONLY = arg('--only') ? arg('--only').split(',') : null;
-const doing = (name) => !ONLY || ONLY.includes(name);
+/** `thirteen` draws the whole picture many times over and takes minutes here, so it is asked for by name. */
+const doing = (name) => (ONLY ? ONLY.includes(name) : name !== 'thirteen');
 const PINNED = '/opt/pw-browsers/chromium';
 const fails = [];
 const ok = (label, cond, detail = '') => {
@@ -295,6 +296,75 @@ if (doing('same')) {
   ok('straight from Learn into Endless too', straight.join() === 'endless,false,99,0', straight.join());
   const keys = await T(() => Object.keys(localStorage));
   ok('one key of its own is all it keeps', keys.filter((k) => /learn/i.test(k)).join() === 'emeem.learn', keys.join(' '));
+}
+/* -------------------------------------------- the owner's list of thirteen */
+if (doing('thirteen')) {
+  console.log('== what the signs are made of: one thing off, the same moment again ==');
+  await page.close();
+  const two = await browser.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  two.on('pageerror', (e) => errors.push(e.message)); two.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
+  await two.addInitScript(() => { let q = []; window.__held = null; window.requestAnimationFrame = (f) => { q.push(f); window.__held = (t) => { const r = q; q = []; for (const g of r) g(t); }; return 0; }; });
+  await two.goto(`${URL}${URL.includes('?') ? '&' : '?'}q=2`, { waitUntil: 'load', timeout: 120000 });
+  await two.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 120000, polling: 100 });
+  const r = await two.evaluate(async () => {
+    const E = window.__EMEEM__, S = E.state, L = E.learn, En = E.engine, R = En.renderer, gl = R.getContext(), M = En.matter, THREE = E.ctx.THREE, draw = En.render, out = {};
+    let now = performance.now();
+    const step = (n, k = 0) => { for (let i = 0; i < n; i++) { En.render = i >= n - k ? draw : () => {}; now += 1000 / 30; window.__held(now); } En.render = draw; };
+    const until = (f) => { for (let i = 0; i < 400 && !f(); i++) step(1); };
+    const grab = () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, b = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b); return { w, h, b }; };
+    const shot = () => { const a = R.shadowMap.autoUpdate; R.shadowMap.autoUpdate = false; R.setRenderTarget(null); R.render(En.scene, En.camera); R.shadowMap.autoUpdate = a; return grab(); };
+    let boxes = [];
+    const around = (more = 1.1, down = 1) => { const V = THREE.Vector3; boxes = L.signs.all.filter((o) => o.mode === 'there').map((o) => { const y = o.y + o.half[1] * o.size, a = new V(o.x, y, o.z).project(En.camera), h = o.half[1] * o.size * more / (En.camera.position.distanceTo(new V(o.x, y, o.z))) * 289 * (gl.drawingBufferHeight / 390), w = h * o.half[0] / o.half[1], x = (a.x + 1) / 2 * gl.drawingBufferWidth, z = (a.y + 1) / 2 * gl.drawingBufferHeight; return [x - w, z - h * down, x + w, z + h].map(Math.round); }).filter((b) => b[0] > 0 && b[2] < gl.drawingBufferWidth && b[1] > 0); };
+    /** In hundredths: how much of what is in the boxes is not the same. */
+    const apart = (a, b, least = 9) => { let n = 0, all = 0; for (const [x0, y0, x1, y1] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * a.w + x) * 4; all++; if (Math.abs(a.b[i] - b.b[i]) + Math.abs(a.b[i + 1] - b.b[i + 1]) + Math.abs(a.b[i + 2] - b.b[i + 2]) > least) n++; } return +(n / all * 100).toFixed(1); };
+    const without = (off, back, least) => { const a = shot(); off(); const b = shot(); back(); return apart(a, b, least); };
+    const near = (kind, place, at = 3) => { L.core.data.step[kind] = at; L.core.data.placed[kind] = true; L.start(kind, place); until(() => L.stage === 'play'); step(26); const o = L.lying.slice().sort((a, b) => b.z - a.z)[0], p = S.player.pos; p.x = o.x + 1.9; p.z = o.z + 2.6; S.player.vel.set(0, 0, 0); S.monster.pos.set(p.x, 0, p.z + 30); En.snapCamera && En.snapCamera(); step(12, 3); };
+    L.prepare(); until(() => false || L.view.ready); await new Promise((f) => setTimeout(f, 1500)); step(6, 6);
+    near('numbers', 'forest'); around();
+    const stone = L.signs.group.children.find((o) => o.isInstancedMesh && o.geometry.attributes.aSign), sweets = L.signs.group.children.find((o) => o.isInstancedMesh && o.geometry.attributes.aHoop), foot = L.signs.group.children.find((o) => o !== stone && o !== sweets);
+    out.again = without(() => {}, () => {});
+    // A surface with one thing taken out of its shader, by name.
+    const cut = (mesh, pairs, least) => { const old = mesh.material, m = old.clone(); m.onBeforeCompile = (sh, r2) => { old.onBeforeCompile(sh, r2); for (const [a, b] of pairs) { if (!sh.fragmentShader.includes(a)) throw new Error(`no ${a}`); sh.fragmentShader = sh.fragmentShader.split(a).join(b); } }; m.customProgramCacheKey = () => pairs.map((x) => x.join()).join('|'); const v = without(() => { mesh.material = m; }, () => { mesh.material = old; m.dispose(); }, least); return v; };
+    out.noise = cut(stone, [['textureLod( tNoise,', 'quiet('], ['uniform highp sampler2DArray tSign;', 'uniform highp sampler2DArray tSign; vec4 quiet( vec2 p, float l ) { return vec4( 0.5 ); }'], ['0.55 * smoothstep( 0.965', '0.0 * smoothstep( 0.965']], 5);
+    out.normal = cut(stone, [['ln + bend * 0.55', 'ln + bend * 0.0'], ['ln.xy -= g * 55.0', 'ln.xy -= g * 0.0']]);
+    out.rough = cut(stone, [['mix( 0.34 + 0.42 * ro.x, 0.17, enamel )', '0.62'], ['gRough = mix( gRough, 0.28, ink );', '']], 6);
+    out.occ = cut(stone, [['mix( ro.y, 1.0, max( enamel, 0.4 ) )', '1.0'], ['gOcc *= mix( 0.45, 1.0', 'gOcc *= mix( 1.0, 1.0']], 5);
+    around(1.25); out.foot = without(() => { foot.visible = false; }, () => { foot.visible = true; }); around();
+    const k = M.uSkyL.value.clone(); out.sky = without(() => M.uSkyL.value.set(0, 0, 0), () => M.uSkyL.value.copy(k));
+    { const a = (step(1, 1), shot()); stone.castShadow = false; step(1, 1); const b = shot(); stone.castShadow = true; around(1.5); out.cast = apart(a, b); around(); }
+    // He stands in its light for a moment.
+    { const o = L.signs.all.find((x) => x.mode === 'there'), q = S.monster.pos.clone(), sun = En.sunDir; S.monster.pos.set(o.x + sun.x * 1.9, 0, o.z + sun.z * 1.9); step(2, 2); const a = shot(); stone.receiveShadow = false; stone.material.needsUpdate = true; const b = shot(); stone.receiveShadow = true; stone.material.needsUpdate = true; out.takes = apart(a, b, 4); S.monster.pos.copy(q); step(2, 1); }
+    boxes = L.signs.all.filter((o) => o.sweet === 'sit' && o.mode === 'there').map((o) => { const a = o.at.clone().project(En.camera), q = 13 * gl.drawingBufferHeight / 390, x = (a.x + 1) / 2 * gl.drawingBufferWidth, y = (a.y + 1) / 2 * gl.drawingBufferHeight; return [x - q, y - q * 0.8, x + q, y + q * 0.8].map(Math.round); }).filter((b) => b[0] > 0 && b[2] < gl.drawingBufferWidth);
+    out.sugar = cut(sweets, [['( 0.14 + 0.95 * exitK )', '0.0']]);
+    // Through the lens, which has a memory: what it does by itself is the yardstick.
+    around(); const P = En.lens.post, settle = () => { for (let i = 0; i < 6; i++) En.render(0); return grab(); };
+    if (P) { for (let i = 0; i < 10; i++) En.render(0); const a = settle(); out.still = apart(a, settle(), 12); for (const w of ['ao', 'air', 'grade']) { P.on[w] = false; out[w] = apart(a, settle(), 12); P.on[w] = true; } }
+    // Who moves: the signs are known to the picture that is kept from frame to frame.
+    const U = P && P.upscaler; if (U && U.motion) {
+      near('numbers', 'beach'); around(0.7); S.player.vel.set(0, 0, 0); const o = L.lying[0]; L.signs.sink(o.key); step(3, 3);
+      const t = U.motion.target, px = new Uint16Array(t.width * t.height * 4); R.readRenderTargetPixels(t, 0, 0, t.width, t.height, px); R.setRenderTarget(null); let n = 0, all = 0; const f = t.width / gl.drawingBufferWidth;
+      for (const [x0, y0, x1, y1] of boxes) for (let y = Math.round(y0 * f); y < y1 * f; y++) for (let x = Math.round(x0 * f); x < x1 * f; x++) { all++; if (THREE.DataUtils.fromHalfFloat(px[(y * t.width + x) * 4 + 3]) > 0.5) n++; } out.moved = Math.round(n / all * 100);
+      // And running past them: nearer to the best the scene can look than the small picture stretched, or not?
+      near('numbers', 'city'); for (const w of ['ao', 'air', 'glow', 'grade', 'film']) P.on[w] = false; const key = (d) => window.dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: 'KeyS', key: 'KeyS', bubbles: true })); S.player.pos.z += 1; key(true); step(20, 12); const up = grab(); key(false); P.on.stretch = true; P.on.sharpen = false; En.render(0); const plain = grab(); const W = up.w, H = up.h, tt = new THREE.WebGLRenderTarget(W * 3, H * 3, { colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8' }); tt.isXRRenderTarget = true; R.setRenderTarget(tt); R.render(En.scene, En.camera); const big = new Uint8Array(W * H * 36); R.readRenderTargetPixels(tt, 0, 0, W * 3, H * 3, big); R.setRenderTarget(null); tt.dispose();
+      around(0.95); const like = (a) => { let e = 0, c = 0; for (const [x0, y0, x1, y1] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) for (let q = 0; q < 3; q++) { let v = 0; for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) v += big[((y * 3 + j) * W * 3 + x * 3 + i) * 4 + q]; const d = a.b[(y * W + x) * 4 + q] - v / 9; e += d * d; c++; } return 10 * Math.log10(65025 / (e / c)); };
+      out.up = like(up); out.plain = like(plain); Object.assign(P.on, { ao: true, air: true, glow: true, grade: true, film: true, stretch: false, sharpen: true });
+    }
+    // A puddle in the street, with a sign on the far side of it.
+    L.start('numbers', 'city'); until(() => L.stage === 'play'); step(4); const at = S.player.pos; let best = null;
+    for (let i = 0; i < 4000 && !best; i++) { const x = at.x + ((i * 37) % 400) / 10 - 20, z = at.z - 30 + ((i * 53) % 600) / 10; if (E.world.puddleAt ? E.world.puddleAt(x, z) : false) best = [x, z]; }
+    out.mirror = 0; for (let g = 0; g < 6; g++) { step(20, 2); for (let i = 0; i < 4; i++) { around(1, 2.6); } const v = without(() => { M.uMirrorOn.value = 0; }, () => { M.uMirrorOn.value = 1; }); out.mirror = Math.max(out.mirror, v); if (v > 1) { const a = shot(); L.signs.group.visible = false; En.render(0); L.signs.group.visible = true; const b = shot(); out.inMirror = apart(a, b); break; } S.player.pos.x += 9; step(2); L.start('numbers', 'city'); until(() => L.stage === 'play'); }
+    // The ground that comes up with it.
+    near('numbers', 'beach'); around(1.4); { const o = L.lying[0]; L.signs.sink(o.key); step(5, 1); const puffs = En.scene.getObjectByName('puffs'); out.dust = puffs.visible ? without(() => { puffs.visible = false; }, () => { puffs.visible = true; }, 4) : 0; }
+    return out;
+  });
+  const has = (label, v, least, of = '% of it changes') => ok(label, v >= least, `${v}${of}`);
+  ok('the same twice is the same', r.again === 0, `${r.again}%`);
+  has(' 1 procedural noise: veins and grain', r.noise, 2); has(' 2 normal map: the stone and the cut', r.normal, 8); has(' 3 roughness map', r.rough, 5);
+  has(' 4 occlusion: in the stone', r.occ, 2); has('   and where it stands', r.foot, 1); has(' 5 the sky of the place, as light and mirrored', r.sky, 20);
+  has(' 6 shadows: it throws one', r.cast, 1); has('   and takes them', r.takes, 1); has(' 7 it stands upside down in the puddles', r.inMirror || 0, 0.5);
+  has(' 8 light goes through the sugar', r.sugar, 8); has(' 9 a little of the ground comes up with it', r.dust, 1); has('10 misty light', r.air, Math.max(3, r.still * 1.5)); has('   contact shade', r.ao, Math.max(1, r.still)); has('11 the grade', r.grade, Math.max(10, r.still * 2));
+  ok('12 and 13: the signs are followed from frame to frame', r.moved > 60, `${r.moved}% of them`);
+  ok('   and while you run past they are truer than the small picture stretched', r.up > r.plain, `${r.up && r.up.toFixed(2)} dB against ${r.plain && r.plain.toFixed(2)}`);
 }
 ok('nothing was asked of anybody else', asked.length === 0, asked.slice(0, 3).join(' '));
 ok('console clean', errors.length === 0, errors.slice(0, 3).join(' | '));

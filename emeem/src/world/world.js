@@ -1808,6 +1808,7 @@ export function createWorld(ctx) {
     group, colliders, perches, pickPerch, queryAABB, sampleGroundY, update, reset,
     /** Wind, water and weather. Runs every frame, whatever the phase. */
     animate,
+    stir: motes.stir,                                          // [learn]
     refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); },
     setGrass: grass.setCount,
     props,

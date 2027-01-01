@@ -56,7 +56,7 @@ function pebble() {
       const a = (i / N) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
       const round = (v) => Math.sign(v) * Math.abs(v) ** (2 / ROUND);
       // Water never made anything quite even, but the enamel was poured in later.
-      const rough = k > 2 ? 1 + 0.018 * Math.sin(a * 2 + 0.7) + 0.012 * Math.sin(a * 5 + 2.1) : 1;
+      const rough = k > 2 ? 1 + 0.022 * Math.sin(a * 2 + 0.7) + 0.020 * Math.sin(a * 3 + 1.9) + 0.014 * Math.sin(a * 5 + 2.1) : 1;
       pos.push(round(c) * r * rough, round(s) * r * rough, z + (k > 4 ? 0.02 * Math.sin(a * 3 + k) : 0));
       dish.push(k < 3 ? r / DISH : 2 + k);
       if (k && i) { const b = k * (N + 1) + i, t = b - N - 1; if (k > 1) idx.push(t - 1, b - 1, t); if (k < ring.length - 1) idx.push(t, b - 1, b); }
@@ -109,14 +109,16 @@ function stoneMaterial(assets, tSign) {
         // Worn smooth and bleached: most of what colour it had has been rubbed off,
         // and there is a pale vein or two running through it.
         float grey = dot( rock, vec3( 0.3, 0.6, 0.1 ) );
-        rock = mix( vec3( grey ), rock, 0.45 ) * 1.15 + vec3( 0.030, 0.032, 0.036 );
+        rock = mix( vec3( grey ), rock, 0.55 ) * ( 0.55 + 1.9 * grey ) + vec3( 0.020, 0.021, 0.023 );
         float vein = vL.y * 0.9 + vL.x * 0.5 + vL.z * 1.3 + vSign.x * 1.7 + grey * 1.1;
         rock = mix( rock, vec3( 0.52, 0.50, 0.46 ), 0.55 * smoothstep( 0.965, 0.995, sin( vein * 4.3 ) ) );
         enamel = vSign.z < 1.5 ? 1.0 - smoothstep( 0.985, 1.0, vSign.z ) : 0.0;
         dIn = vSign.z < 1.0 ? cutAt( vL.xy ) : ${FAR_OFF.toFixed(1)};
         float aa = max( fwidth( dIn ), 0.004 ) * 0.75;
         ink = ( 1.0 - smoothstep( - aa, aa, dIn ) ) * enamel;
-        float rim = smoothstep( 0.925, 0.935, vSign.z ) * ( 1.0 - smoothstep( 0.965, 0.975, vSign.z ) ) * enamel;
+        // A painted line round the edge, never thinner than a dot of the screen.
+        float fw = max( fwidth( vSign.z ), 0.004 );
+        float rim = ( 1.0 - smoothstep( 0.022, 0.022 + fw, abs( vSign.z - 0.935 ) ) ) * enamel;
         vec3 white = vec3( 0.86, 0.835, 0.765 );
         // Deeper in the glaze where it ran together, at the foot of the cut and along the edge.
         white *= mix( 1.0, 0.86, smoothstep( 0.86, 1.0, vSign.z ) );
@@ -262,7 +264,7 @@ export function createSigns(ctx, sweets) {
   function put(text, x, z, wait = 0, hop = null) {
     const o = all.find((a) => a.mode === 'off' && a.sweet === 'off') || all.find((a) => a.mode === 'down') || all[0];
     const g = lay(text), wide = g.x1 - g.x0;
-    o.key = ++keys; o.text = text; o.x = x; o.z = z; o.y = ctx.world.sampleGroundY(x, z); o.mode = 'up'; o.t = 0; o.wait = wait; o.layer = -1;
+    o.key = ++keys; o.text = text; o.x = x; o.z = z; o.y = ctx.world.sampleGroundY(x, z); o.mode = 'up'; o.dusty = false; o.t = 0; o.wait = wait; o.layer = -1;
     o.half = SIZE[wide > 1.75 ? 2 : wide > 0.8 ? 1 : 0]; o.em = fit(g, o.half); o.tall = o.em * (g.hi - g.lo); o.nudge = 0; o.up = 0; o.size = 0;
     o.yaw = Math.atan2(ctx.camera.position.x - x, ctx.camera.position.z - z);
     if (hop) { o.from.set(hop.x, hop.y, hop.z); if (hop.tone !== undefined) o.tone = hop.tone; } else o.tone = next++ % tones.length;
@@ -271,9 +273,9 @@ export function createSigns(ctx, sweets) {
   }
   const find = (key) => all.find((a) => a.key === key && a.mode !== 'off');
   /** The emeem jumps into the hand and the stone goes under. */
-  function give(key) { const o = find(key); if (!o) return; o.mode = 'down'; o.t = 0; o.sweet = 'hand'; o.st = 0; o.from.copy(o.at); }
+  function give(key) { const o = find(key); if (!o) return; o.mode = 'down'; o.dusty = false; o.t = 0; o.sweet = 'hand'; o.st = 0; o.from.copy(o.at); }
   /** The stone and its emeem go under, with nobody having touched them. */
-  function sink(key) { const o = find(key); if (!o || o.mode === 'down') return; o.mode = 'down'; o.t = 0; }
+  function sink(key) { const o = find(key); if (!o || o.mode === 'down') return; o.mode = 'down'; o.dusty = false; o.t = 0; }
   function clear(now) { for (const o of all) { if (now) { o.mode = o.sweet = 'off'; o.key = 0; o.ball.visible = o.copy.visible = false; } else if (o.mode !== 'off') sink(o.key); } }
 
   function update(dt, hand) {
@@ -288,6 +290,8 @@ export function createSigns(ctx, sweets) {
         if (o.layer < 0 || drawn[o.layer].text !== o.text) { o.layer = picture(o.text, spare); if (o.layer < 0) continue; spare = false; }
         drawn[o.layer].used = clock;
         o.t += dt;
+        // Out of the ground or into it, and a little of the ground comes along.
+        if (!o.dusty && o.mode !== 'there') { o.dusty = true; ctx.world.stir(o.x - o.half[0] * 0.5, o.z + 0.25, 0.9, 1.3); ctx.world.stir(o.x + o.half[0] * 0.5, o.z + 0.25, 0.9, 1.3); }
         if (o.mode === 'up') { o.up = spring(clamp01(o.t / UP_TIME)); if (o.t >= UP_TIME) { o.mode = 'there'; o.up = 1; } }
         if (o.mode === 'down') { o.up = 1 - ease(clamp01(o.t / DOWN_TIME)); if (o.t >= DOWN_TIME) { o.mode = 'off'; if (o.sweet === 'sit' || o.sweet === 'wait') o.sweet = 'off'; } }
       }

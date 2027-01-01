@@ -258,7 +258,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       const w = (sides[1] - sides[0]) / of, loose = i > 50;
       const side = slot < 0 || loose ? sides[0] + (sides[1] - sides[0]) * rnd() : sides[0] + w * (slot + 0.40 + 0.20 * rnd());
       // Neighbours are not the same distance away, so there is a way between any two of them.
-      const dz = (slot < 0 || loose ? 8.5 + rnd() * 8 : (slot % 2 ? 9 : 12) + rnd() * 3) + lead;
+      const dz = (slot < 0 || loose ? 8.5 + rnd() * 7 : (slot % 2 ? 8.5 : 11) + rnd() * 2.5) + lead;
       const cx = p.x + Math.max(-2, Math.min(2, v.x * 0.3)), x = cx + side * (dz + CONFIG.camera.distance), z = p.z - dz;
       if (!spotClear(ctx.world, x, z, 1.15)) continue;
       let apart = 9, by = 99;
