@@ -4,7 +4,7 @@ import { state, resetState, addScore } from './core/state.js';
 import { createBus } from './core/bus.js';
 import { createRenderer } from './engine/renderer.js';
 import { loadAssets } from './engine/assets.js';
-import { TIERS, STUDIO, grade, pickTier, createGovernor } from './engine/quality.js';
+import { TIERS, STUDIO, chip, grade, isComputer, pickTier, createGovernor } from './engine/quality.js';
 import { loadHandModel } from './engine/handAsset.js';
 import { createWorld } from './world/world.js';
 import { createPlayer } from './entities/player.js';
@@ -430,6 +430,17 @@ function frame(now) {
   ctx.audio.update(dt, ctx);
 
   engine.render();
+}
+
+// Two keys for looking at the picture, on computers: F is a counter, G saves what
+// is on screen. What is behind them is only fetched when one of them is pressed.
+if (isComputer()) {
+  let meter = null;
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.code !== 'KeyF' && e.code !== 'KeyG')) return;
+    meter = meter || import('./engine/studio/meter.js').then((m) => m.createMeter(ctx, { quality, governor, names: TIERS.map((t) => t.name), chip: chip() }));
+    meter.then((m) => (e.code === 'KeyF' ? m.toggle() : m.picture())).catch((err) => { meter = null; console.warn('meter:', err && err.message); });
+  });
 }
 
 // Phones take the graphics chip away from pages in the background, and give it
