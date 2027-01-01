@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fresh } from './fresh.js';
 
 /**
  * engine/assets.js
@@ -43,7 +44,7 @@ function loadImage(url) {
     img.decoding = 'async';
     img.onload = () => { clearTimeout(t); resolve(img); };
     img.onerror = () => { clearTimeout(t); reject(new Error(`could not load ${url}`)); };
-    img.src = url;
+    img.src = fresh(url);
   });
 }
 
@@ -51,7 +52,7 @@ async function load(path, as) {
   const stop = new AbortController();
   const t = setTimeout(() => stop.abort(), STALLED);
   try {
-    const r = await fetch(BASE + path, { signal: stop.signal });
+    const r = await fetch(fresh(BASE + path), { signal: stop.signal });
     if (!r.ok && r.status !== 0) throw new Error(`${path}: ${r.status}`);
     return await r[as]();
   } finally { clearTimeout(t); }

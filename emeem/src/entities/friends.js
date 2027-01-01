@@ -1025,7 +1025,8 @@ export function createFriends(ctx) {
   }
 
   function update(dt) {
-    const on = state.phase === 'playing' || ((state.phase === 'won' || (state.phase === 'dead' && !ctx.engine.isDeathCamera())) && wasOn);
+    // Coming round on the beach counts: they are about before you are on your feet.
+    const on = state.phase === 'playing' || (ctx.falls && ctx.falls.ashore()) || ((state.phase === 'won' || (state.phase === 'dead' && !ctx.engine.isDeathCamera())) && wasOn);
     if (!on) {
       group.visible = false;
       // Behind the start card and behind the camera, once, so the shadow shader

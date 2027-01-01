@@ -1575,12 +1575,21 @@ export function createWorld(ctx) {
   let fillZ = 1e9;
   let fillFree = false;
   let fillTan = 0;
+  const _facing = new THREE.Vector3();
   const _view = { near: 20, far: 130, tan: 1.5, free: false, cutZ: -Infinity };
   function drawProps() {
     const e = ctx.engine;
-    const free = !!(e && (e.isDeathCamera() || e.isCinematic()));
+    // Waking up on the beach is a staged shot too, but one that always looks up
+    // the beach: drawing what lies behind it cost a third as much again. It does
+    // start a little turned, so it gets that much more to either side.
+    const up = !!(ctx.falls && ctx.falls.ashore());
+    const free = !!(e && (e.isDeathCamera() || (e.isCinematic() && !up)));
     const cam = ctx.camera;
-    const tan = cam ? Math.tan((cam.fov * Math.PI) / 360) * Math.max(0.4, cam.aspect) : 1.5;
+    let tan = cam ? Math.tan((cam.fov * Math.PI) / 360) * Math.max(0.4, cam.aspect) : 1.5;
+    if (up && cam) {
+      cam.getWorldDirection(_facing);
+      tan = Math.tan(Math.min(1.35, Math.atan(tan) + Math.abs(Math.atan2(_facing.x, -_facing.z))));
+    }
     const dx = centreX - fillX;
     const dz = centreZ - fillZ;
     if (!propsDirty && free === fillFree && Math.abs(tan - fillTan) < 0.12 && dx * dx + dz * dz < 6) return;
@@ -1620,7 +1629,6 @@ export function createWorld(ctx) {
     mesh.scale.set(r * k, 1, r * k);
   }
 
-  const _facing = new THREE.Vector3();
   let clock = 0;
   /** Feeds the wind, the water and the weather. Cosmetic, so it runs always. */
   function animate(dt, s) {

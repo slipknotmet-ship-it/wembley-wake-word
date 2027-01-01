@@ -230,7 +230,10 @@ if (part('where they stand')) {
     P.pos.set(8, 0, lip - 0.5); T.step(1 / 60);
     out.fell = S.phase === 'falling';
     for (let i = 0; i < 1500 && S.phase === 'falling'; i++) T.step(1 / 30);
-    out.landed = E.cars.debug().cars.length; out.under = T.buried(); out.on = S.phase;
+    // You come round on a beach. Walk up it to the first street with cars in it.
+    out.on = S.phase; out.sand = P.pos.z;
+    for (let i = 0; i < 400 && !E.cars.debug().cars.length && S.phase === 'playing'; i++) { P.pos.z -= 0.5; S.monster.pos.set(P.pos.x, S.monster.pos.y, P.pos.z + 45); T.step(1 / 30); }
+    out.landed = E.cars.debug().cars.length; out.under = T.buried();
     // He is standing in a space when its car is put out.
     T.fresh(6, -752);
     const c = E.cars.pool.find((q) => q.key && q.mode === 'parked');
@@ -245,7 +248,7 @@ if (part('where they stand')) {
     return out;
   });
   ok('no sweet is ever inside one when a run begins', laid.buried === 0 && laid.cars > 40, `${laid.buried} in ${laid.cars} cars, ${laid.starts} starts`);
-  ok('nor when you come down from the falls', laid.fell && laid.on === 'playing' && laid.landed > 0 && laid.under === 0, `${laid.landed} cars, ${laid.under} sweets in them`);
+  ok('nor when you come down from the falls', laid.fell && laid.on === 'playing' && laid.landed > 0 && laid.under === 0, `${laid.landed} cars in the street behind the beach (z ${laid.sand.toFixed(0)}), ${laid.under} sweets in them`);
   ok('one put out where he is standing is solid once he has gone', !laid.ghost[0] && laid.ghost[1], laid.ghost.join(', then '));
 }
 

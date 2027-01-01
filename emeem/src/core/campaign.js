@@ -1012,7 +1012,8 @@ export function createCampaign(ctx) {
     const p = state.player;
     view.time = state.time;
     view.score = state.score | 0;   // as the HUD does: a broken number must not win a level
-    view.ahead = state.spawn.z - p.pos.z;
+    // The falls set you down a long way on. That was falling, not running.
+    view.ahead = state.spawn.z - p.pos.z - (ctx.falls && ctx.falls.carried ? ctx.falls.carried() : 0);
     view.dist = state.monster.distanceToPlayer;
     view.swim = p.boat ? 0 : waterAt(p.pos.x, p.pos.z);
     view.noPickups = !ctx.pickups;

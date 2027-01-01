@@ -647,6 +647,10 @@ export function createPlayer(ctx) {
       // Sweets are drawn in over the screen, to where the fingers are.
       p.grabPoint.set(p.pos.x - Math.sin(p.yaw) * 0.5, p.pos.y + 0.95, p.pos.z - Math.cos(p.yaw) * 0.5);
     }
+    // [falls] Tipping over the edge, thrown out, and lying on the sand: for as
+    // long as that lasts the scene says which way up it is.
+    const tossed = ctx.falls ? ctx.falls.pose() : null;
+    if (tossed) { group.position.copy(tossed.position); group.quaternion.copy(tossed.quaternion); }
     if (!!seat !== aboard) hopFrom(!!seat);
     hop(step);
 

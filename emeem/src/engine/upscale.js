@@ -48,9 +48,17 @@ export const SKY_Z = 6e4;
  * every read in every material goes through one of these, by way of a chunk three
  * puts at the top of all of them. uMip is 0 whenever the scene is drawn at the
  * size it is shown, and then this changes nothing at all.
+ *
+ * Nothing but the picture, that is: the argument costs something on every read
+ * even when it is nought, a quarter of a frame on the lowest level. So the chunks
+ * are only touched where there is going to be an upscaler.
  */
 SKY.uMip = { value: 0 };             // shared with every material, the way the sky is
-THREE.ShaderChunk.common += /* glsl */`
+let sharp = false;
+function readSharp() {
+  if (sharp) return;
+  sharp = true;
+  THREE.ShaderChunk.common += /* glsl */`
 #ifndef attribute
 // Only the fragment half: a vertex has no neighbours to judge a size from, and
 // three defines the word above in vertex programs alone.
@@ -68,14 +76,15 @@ float mipRead( samplerCubeShadow s, vec4 p ) { return texture( s, p ); }
 #endif
 `;
 
-// A leaf cut out by coverage leaves a broken number in alpha at its rim, meant for
-// a multisampled picture. The small one is not, and keeps word of its own there:
-// see.js marks what opens up. So a leaf is either there or it is not.
-THREE.ShaderChunk.alphatest_fragment += /* glsl */`
+  // A leaf cut out by coverage leaves a broken number in alpha at its rim, meant
+  // for a multisampled picture. The small one is not, and keeps word of its own
+  // there: see.js marks what opens up. So a leaf is either there or it is not.
+  THREE.ShaderChunk.alphatest_fragment += /* glsl */`
 #ifdef ALPHA_TO_COVERAGE
   if ( uMip != 0.0 ) diffuseColor.a = 1.0;
 #endif
 `;
+}
 
 /** A low-discrepancy sequence: every new point lands in the biggest gap left. */
 function halton(i, base) {
@@ -124,6 +133,7 @@ export function canDrawHalfFloat() {
  * @param {THREE.PerspectiveCamera} camera
  */
 export function createUpscaler(fx, camera) {
+  readSharp();          // before anything in the world is built
   const past = [fx.half(), fx.half()];
   let turn = 0;
   let w = 0;

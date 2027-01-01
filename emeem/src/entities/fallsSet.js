@@ -47,6 +47,8 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
   const group = new THREE.Group();
   const uT = { value: 0 };
   const uLight = { value: 1 };
+  /** How thick the spray hangs. Standing in it, as the camera does at the end, it is a white wall. */
+  const uMist = { value: 1 };
 
   /* ------------------------------------------------------------ the gorge */
   // The wall in plan: down one side, round the back behind the water, and up the
@@ -146,7 +148,7 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
   const stones = { rockB08: [], rockB12: [], rockA4: [], rockA1: [] };
   const names = Object.keys(stones);
   // Clustered where the water would have put them, and along both banks.
-  const drop = [[-6.2, -5.5, 2.3], [4.4, -9.5, 2.9], [8.8, -4.2, 2.0], [-2.4, -15.5, 1.9], [-10.5, -11, 2.6], [11.8, -14, 3.1], [-13.5, -21, 3.4], [6.5, -21, 1.5], [14.5, -27, 3.8], [-9, -31, 2.0], [-15.5, -39, 3.0], [15, -44, 2.7]];
+  const drop = [[-6.2, -5.5, 2.3], [4.4, -9.5, 2.9], [8.8, -4.2, 2.0], [-8.6, -17.5, 1.9], [-10.5, -11, 2.6], [11.8, -14, 3.1], [-13.5, -21, 3.4], [6.5, -21, 1.5], [14.5, -27, 3.8], [-9, -31, 2.0], [-15.5, -39, 3.0], [15, -44, 2.7]];
   for (let i = 0; i < 16; i++) drop.push([(i % 2 ? 1 : -1) * (13 + rnd() * 5), -6 - rnd() * 60, 1.0 + rnd() * 2.6]);
   drop.forEach(([x, z, r], i) => stones[names[i % 4]].push([x, -DROP - r * 0.32, z, r, r * (1.0 + rnd() * 0.5), r * (0.75 + rnd() * 0.4), 0, rnd() * 6.3, 0]));
   for (const n of names) scatter(props.info[n].lods[0], n.startsWith('rockB') ? scanB : scanA, stones[n]);
@@ -201,7 +203,7 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
     }`;
   const fallFS = /* glsl */`
     varying vec2 vUv2; varying float vDown; varying vec3 vW2;
-    uniform float uT; uniform float uLight; uniform float uSeed; uniform float uThin; uniform float uHalf;
+    uniform float uT; uniform float uLight; uniform float uSeed; uniform float uThin; uniform float uHalf; uniform float uBack;
     #include <fog_pars_fragment>
     ${NOISE}
     void main() {
@@ -223,7 +225,9 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
       vec3 col = mix( mix( deep, vec3( 0.50, 0.62, 0.66 ), torn ), vec3( 0.93, 0.965, 0.98 ), white * mix( 0.35, 1.0, torn ) );
       col *= 0.80 + 0.34 * b;
       col *= uLight;
-      gl_FragColor = vec4( col, edge * body * mix( 0.92, 0.80, torn ) );
+      float alpha = edge * body * mix( 0.92, 0.80, torn );
+      if ( uBack > 0.5 && alpha < 0.30 ) discard;
+      gl_FragColor = vec4( col, alpha );
       #include <fog_fragment>
     }`;
   for (const [half, z, seedN, thin] of [[FALL_HALF, 0.95, 1.7, 0.20], [FALL_HALF - 1.0, 0.45, 5.3, 0.36], [FALL_HALF - 2.4, 0.05, 11.9, 0.47]]) {
@@ -252,8 +256,10 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
     g.setIndex(VI);
     const m = new THREE.ShaderMaterial({
       name: 'falls-water',
-      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...SKY, uT, uLight, uSeed: { value: seedN }, uThin: { value: thin }, uHalf: { value: half } },
-      vertexShader: fallVS, fragmentShader: fallFS, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true, toneMapped: false,
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...SKY, uT, uLight, uSeed: { value: seedN }, uThin: { value: thin }, uHalf: { value: half }, uBack: { value: sheets.length ? 0 : 1 } },
+      // The one at the back is in the depth picture. Otherwise the lens takes the
+      // ledges behind the water for what is there, and shades them onto it in bars.
+      vertexShader: fallVS, fragmentShader: fallFS, transparent: true, depthWrite: !sheets.length, side: THREE.DoubleSide, fog: true, toneMapped: false,
     });
     const mesh = new THREE.Mesh(g, m);
     mesh.renderOrder = 2 + sheets.length;
@@ -331,9 +337,9 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
   sprayGeo.instanceCount = N;
   const mist = new THREE.Mesh(sprayGeo, new THREE.ShaderMaterial({
     name: 'falls-mist',
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...SKY, uT, uLight },
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...SKY, uT, uLight, uMist },
     vertexShader: /* glsl */`
-      attribute vec4 aAt; attribute vec2 aEx; uniform float uT;
+      attribute vec4 aAt; attribute vec2 aEx; uniform float uT; uniform float uMist;
       varying vec2 vC; varying float vA; varying float vS;
       #include <fog_pars_vertex>
       void main() {
@@ -342,7 +348,7 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
         vec4 mvPosition = viewMatrix * ( modelMatrix * vec4( c, 1.0 ) );
         mvPosition.xy += position.xy * aAt.w * ( 0.7 + life * 0.9 );
         vC = position.xy * 2.0; vS = aEx.x * 40.0;
-        vA = aEx.y * smoothstep( 0.0, 0.2, life ) * ( 1.0 - smoothstep( 0.55, 1.0, life ) );
+        vA = uMist * aEx.y * smoothstep( 0.0, 0.2, life ) * ( 1.0 - smoothstep( 0.55, 1.0, life ) );
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
@@ -361,8 +367,167 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
   mist.frustumCulled = false;
   group.add(mist);
 
+  const splash = createSplash(uLight);
+  group.add(splash.mesh);
+
   group.traverse((x) => { if (x.isMesh) { x.castShadow = false; x.receiveShadow = false; } });
-  return { group, uT, uLight };
+  return { group, uT, uLight, uMist, splash };
+}
+
+/**
+ * Somebody hitting the pool: a crown thrown outward, a column up the middle, and
+ * drops that go higher than either. Cards, like the spray, each on a throw of its
+ * own, so the whole of it is one draw and a clock.
+ */
+function createSplash(uLight) {
+  const N = 190;
+  let seed = 4021;
+  const rnd = () => { seed = (Math.imul(seed, 48271) >>> 0) % 2147483647; return seed / 2147483647; };
+  const g = new THREE.InstancedBufferGeometry();
+  const card = new THREE.PlaneGeometry(1, 1);
+  g.index = card.index;
+  g.setAttribute('position', card.attributes.position);
+  const v = new Float32Array(N * 4);
+  const k = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const a = rnd() * Math.PI * 2;
+    const sort = i < 84 ? 0 : i < 130 ? 1 : 2;            // crown, column, drops
+    const out = sort === 0 ? 3.4 + rnd() * 2.4 : sort === 1 ? rnd() * 1.1 : 1.5 + rnd() * 5.0;
+    v[i * 4] = Math.cos(a) * out;
+    v[i * 4 + 1] = sort === 0 ? 3.4 + rnd() * 3.4 : sort === 1 ? 5.0 + rnd() * 6.5 : 5.5 + rnd() * 7.5;
+    v[i * 4 + 2] = Math.sin(a) * out;
+    v[i * 4 + 3] = sort === 0 ? 1.2 + rnd() * 1.5 : sort === 1 ? 1.1 + rnd() * 1.4 : 0.05 + rnd() * 0.10;
+    k[i * 3] = rnd();
+    k[i * 3 + 1] = sort === 2 ? 1 : 0;
+    k[i * 3 + 2] = sort === 1 ? rnd() * 0.22 : rnd() * 0.05;
+  }
+  g.setAttribute('aV', new THREE.InstancedBufferAttribute(v, 4));
+  g.setAttribute('aK', new THREE.InstancedBufferAttribute(k, 3));
+  g.instanceCount = N;
+  const uHit = { value: new THREE.Vector4(0, 0, 0, -1) };  // where, and seconds since
+  const uBig = { value: 1 };
+  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    name: 'falls-splash',
+    uniforms: { uHit, uBig, uLight },
+    vertexShader: /* glsl */`
+      attribute vec4 aV; attribute vec3 aK; uniform vec4 uHit; uniform float uBig;
+      varying vec2 vC; varying float vA; varying float vS; varying float vD; varying vec2 vGo;
+      void main() {
+        float t = uHit.w - aK.z;
+        float life = clamp( t / ( 1.1 + aK.x * 0.9 ), 0.0, 1.0 );
+        vec3 c = uHit.xyz + aV.xyz * uBig * t + vec3( 0.0, - 5.2 * t * t, 0.0 );
+        c.y = max( c.y, uHit.y + 0.05 );
+        vec4 mv = viewMatrix * ( modelMatrix * vec4( c, 1.0 ) );
+        float s = aV.w * uBig * ( aK.y > 0.5 ? 1.0 : 0.45 + life * 1.5 );
+        // Which way it is going across the picture: thrown water is drawn out along its path.
+        vec2 go = ( viewMatrix * vec4( aV.xyz * uBig + vec3( 0.0, - 10.4 * t, 0.0 ), 0.0 ) ).xy;
+        vGo = go / max( length( go ), 0.001 );
+        // And a single drop, at this speed, is a short bright line.
+        vec2 streak = vec2( - vGo.y, vGo.x ) * position.x * 0.55 + vGo * position.y * 2.1;
+        mv.xy += mix( position.xy, streak, aK.y ) * s;
+        vC = position.xy * 2.0; vS = aK.x * 37.0; vD = aK.y;
+        vA = t <= 0.0 ? 0.0 : ( 1.0 - smoothstep( 0.45, 1.0, life ) ) * smoothstep( 0.0, 0.04, t );
+        gl_Position = vA <= 0.0 ? vec4( 2.0, 2.0, 2.0, 1.0 ) : projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec2 vC; varying float vA; varying float vS; varying float vD; varying vec2 vGo; uniform float uLight; uniform vec4 uHit;
+      ${NOISE}
+      void main() {
+        float r = 1.0 - length( vC ); if ( r <= 0.0 ) discard;
+        vec2 q = vec2( dot( vC, vGo ) * 1.5, dot( vC, vec2( - vGo.y, vGo.x ) ) * 4.2 );
+        float n = vn( vec3( q * 1.5 + vS, uHit.w * 1.6 + vS ) ) * 0.40 + vn( vec3( q * 4.2 - vS, uHit.w * 2.2 ) ) * 0.34 + vn( vec3( q * 11.0 + vS, 3.0 ) ) * 0.26;
+        float soft = smoothstep( 0.0, 0.55, r ) * smoothstep( 0.42, 0.72, n + r * 0.30 ) * 0.88;
+        float a = vA * mix( soft, smoothstep( 0.0, 0.5, r ) * 0.7, vD );
+        n = mix( n, 0.55 + 0.3 * vC.y, vD );                // a drop is clear: lit from above, and no more to it
+        gl_FragColor = vec4( mix( vec3( 0.80, 0.86, 0.88 ), vec3( 1.0, 1.0, 1.0 ), smoothstep( 0.35, 0.62, n ) ) * uLight, a );
+      }`,
+    transparent: true, depthWrite: false, toneMapped: false,
+  }));
+  mesh.name = 'falls-splash';
+  mesh.renderOrder = 9;
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  return {
+    mesh,
+    /** In the set's own space. `big` is 1 for a boat. */
+    hit(x, y, z, big) { uHit.value.set(x, y, z, 0); uBig.value = big; mesh.visible = true; },
+    run(dt) { if (mesh.visible) { uHit.value.w += dt; if (uHit.value.w > 2.4) mesh.visible = false; } },
+    off() { mesh.visible = false; uHit.value.w = -1; },
+  };
+}
+
+/**
+ * THE WAVE THAT LEFT YOU HERE, going out again. A sheet of water and lace sliding
+ * back past you toward the sea, which is behind the camera, and the dark wet sand
+ * it uncovers, which takes its time drying.
+ */
+export function createWash(tex) {
+  const W = 30, L = 17;
+  const u = { uT: { value: 0 }, tN: { value: tex.waterN }, uLight: { value: 1 } };
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, L).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    name: 'falls-wash',
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...SKY, ...u },
+    vertexShader: /* glsl */`
+      varying vec2 vP; varying vec3 vW2;
+      #include <fog_pars_vertex>
+      void main() { vP = position.xz; vec4 w = modelMatrix * vec4( position, 1.0 ); vW2 = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec2 vP; varying vec3 vW2; uniform float uT; uniform float uLight; uniform sampler2D tN;
+      #include <fog_pars_fragment>
+      ${NOISE}
+      void main() {
+        // How far up the beach it reached, and where its edge has got back to.
+        float line = - 6.6 + sin( vP.x * 0.31 + 1.0 ) * 0.7 + ( vn( vec3( vP.x * 0.42, 1.0, 3.0 ) ) - 0.5 ) * 2.6;
+        float side = 1.0 - smoothstep( 9.0, 14.5, abs( vP.x ) + ( vn( vec3( vP * 0.5, 8.0 ) ) - 0.5 ) * 3.0 );
+        float wet = smoothstep( line - 0.10, line + 0.55, vP.y ) * side;
+        float back = line + 0.25 + uT * uT * 2.6 + uT * 1.2;
+        float in2 = smoothstep( back - 0.05, back + 0.25, vP.y ) * side;
+        vec3 v = normalize( cameraPosition - vW2 );
+        vec2 n = texture2D( tN, vP * 0.14 + vec2( 0.0, uT * 0.22 ) ).xy + texture2D( tN, vP.yx * 0.31 - vec2( uT * 0.16, 0.0 ) ).xy - 1.0;
+        vec3 nw = normalize( vec3( n.x * 0.22, 1.0, n.y * 0.22 ) );
+        float fr = 0.03 + 0.97 * pow( 1.0 - max( dot( nw, v ), 0.0 ), 5.0 );
+        vec3 sky = skyAt( reflect( - v, nw ), 2.0 );
+        vec2 q = vec2( vP.x, vP.y - uT * uT * 2.0 );
+        // Foam goes out as threads round the holes where bubbles were, and closes up
+        // into a white line only along the edge of the water.
+        vec2 warp = vec2( vn( vec3( q * 0.9, 2.0 ) ), vn( vec3( q * 0.9, 7.0 ) ) ) * 1.6;
+        float c1 = abs( vn( vec3( q * 2.3 + warp, 2.0 + uT * 0.2 ) ) * 2.0 - 1.0 );
+        float c2 = abs( vn( vec3( q * 5.6 + warp * 2.0, 5.0 ) ) * 2.0 - 1.0 );
+        float patchy = smoothstep( 0.30, 0.68, vn( vec3( q * 0.55, 9.0 ) ) );
+        float foam = max( 1.0 - smoothstep( 0.03, 0.17, c1 ), ( 1.0 - smoothstep( 0.03, 0.20, c2 ) ) * 0.7 ) * patchy * 0.85;
+        float rim = vP.y - back;
+        foam = max( foam, ( 1.0 - smoothstep( 0.0, 0.55, rim ) ) * ( 1.0 - 0.6 * smoothstep( 0.35, 0.8, c2 ) ) );
+        vec3 sea = mix( vec3( 0.16, 0.25, 0.24 ) * uLight, sky, clamp( fr + 0.10, 0.0, 0.85 ) );
+        sea = mix( sea, vec3( 0.90, 0.94, 0.94 ) * uLight, foam );
+        // Wet sand is darker sand with a shine on it, and it dries from the top down.
+        float dry = smoothstep( 3.0, 15.0, uT + ( vP.y - line ) * - 0.35 );
+        vec3 damp = mix( vec3( 0.16, 0.125, 0.085 ) * uLight, sky, clamp( fr * 0.8, 0.0, 0.6 ) );
+        float a = wet * 0.50 * ( 1.0 - dry );
+        vec3 col = mix( damp, sea, in2 );
+        a = mix( a, mix( 0.62, 0.95, foam ), in2 );
+        if ( a < 0.004 ) discard;
+        gl_FragColor = vec4( col, a );
+        #include <fog_fragment>
+      }`,
+    transparent: true, depthWrite: false, toneMapped: false, fog: true,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  }));
+  mesh.name = 'falls-wash';
+  mesh.visible = false;
+  mesh.renderOrder = 1;
+  return {
+    mesh,
+    come(x, y, z, light) { u.uT.value = 0; u.uLight.value = light; mesh.position.set(x, y + 0.045, z); mesh.visible = true; },
+    run(dt, L) {
+      if (!mesh.visible) return;
+      u.uT.value += dt;
+      if (L) u.uLight.value = Math.min(1.05, 0.26 + (0.2126 * L.sun.r + 0.7152 * L.sun.g + 0.0722 * L.sun.b) * 0.70);
+      if (u.uT.value > 21) mesh.visible = false;
+    },
+    off() { mesh.visible = false; },
+  };
 }
 
 /* ================================================================== clouds */

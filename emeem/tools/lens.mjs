@@ -400,6 +400,23 @@ const look = () => { const E = window.__EMEEM__, L = E.engine.lens; __T.fresh(0,
   ok('Nor one that says who moves: straight to the screen', !r.on && r.black < 0.2, JSON.stringify(r));
   await p.page.close();
 }
+{
+  // The lowest level is for the phones that have nothing to spare. It is smoothed
+  // now, and that is all: no dearer texture reads, no second picture of him.
+  const p = await open('q=0');
+  const r = await p.page.evaluate(look);
+  const e = await p.page.evaluate(() => {
+    const E = window.__EMEEM__, T = window.__T, R = E.engine.renderer, gl = R.getContext();
+    T.fresh(0, -640); T.run(30, 2);
+    const hole = document.querySelector('.emhud-porthole').getBoundingClientRect(), g = T.grab();
+    const px = (x, y) => { const i = ((g.h - 1 - Math.round(y)) * g.w + Math.round(x)) * 4; return g.b[i] + g.b[i + 1] + g.b[i + 2]; };
+    const dear = R.info.programs.filter((q) => (gl.getAttachedShaders(q.program) || []).some((s) => /mipRead/.test(gl.getShaderSource(s)))).length;
+    return { dear, of: R.info.programs.length, corner: px(hole.left + 1, hole.top + 1), top: px(hole.left + hole.width / 2, hole.top + 2), gl: gl.getError() };
+  });
+  ok('The lowest level is smoothed, and pays for nothing else', !r.on && r.aa && r.black < 0.2 && e.dear === 0 && e.gl === 0 && p.errors.length === 0, `${e.dear} of ${e.of} shaders read the dear way` + p.errors.slice(0, 1));
+  ok('And his portrait has round corners there too', e.corner > e.top + 60, `${e.corner} outside the curve, ${e.top} inside the frame`);
+  await p.page.close();
+}
 for (const q of ['q=0&up=1', 'q=1&post=1', 'q=2&post=0&up=1']) {
   const p = await open(q);
   const r = await p.page.evaluate(look);
