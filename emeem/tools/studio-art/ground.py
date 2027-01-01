@@ -49,7 +49,7 @@ TABLE = {
     'mountain': ('rock_ground_02', 3.2, .060, .25, 1.6, 1.0, 1.14, (1.08, 1.0, .90)),
     'beach': ('aerial_beach_01', 3.4, .034, 1.0, 1.5, 1.0, 1.00, (1.12, 1.0, .80)),
     'city': ('asphalt_02', 3.6, .018, .10, 1.6, .80, 1.12, (1.0, 1.0, 1.0)),
-    'moss': ('forrest_ground_01', 3.2, .070, 1.0, 1.3, 1.10, 1.10, (1.0, 1.0, 1.0)),
+    'moss': ('forrest_ground_01', 3.2, .085, 1.0, 1.3, 1.10, 1.10, (1.0, 1.0, 1.0)),
     'mud': ('mud_forest', 2.6, .050, .6, 1.4, .85, 1.05, (1.0, .97, .95)),
     'scree': ('gray_rocks', 2.8, .100, .6, 1.1, 1.0, 1.18, (1.07, 1.0, .92)),
     'shingle': ('ganges_river_pebbles', 2.6, .100, .7, 1.1, 1.0, 1.10, (1.05, 1.0, .93)),
@@ -57,6 +57,8 @@ TABLE = {
 }
 # How deep the shader thinks these are. They were twelve and thirteen centimetres when they showed something larger.
 DEEP = {'moss': .120, 'scree': .130}
+# The one that may come in with another colour: half of the phones' moss is bare rock, and all of ours grows.
+LEAN = {'moss': np.array([.88, 1.08, .88])}
 # How the sewn ones are sewn: how much what stands higher wins, and how wide a seam is.
 SEWN = {'moss': (.9, .10), 'scree': (1.1, .06)}
 
@@ -234,32 +236,43 @@ def beach(tile):
 
 
 def cushions(a):
-    """Moss grows in cushions, a hand across, green on top and brown with old leaves between them."""
+    """
+    Moss grows in cushions, a hand across, each in a green of its own, and between them it
+    is dark and brown with old leaves. Seen from where you run, that is all there is of it:
+    without the gaps and the two greens it was a lawn.
+    """
     rng = np.random.default_rng(8)
     y, x = np.mgrid[0:N, 0:N].astype(np.float32)
-    wob = [blur(rng.normal(0, 1, (N, N)).astype(np.float32), 14 * K) for _ in range(2)]
-    x, y = (q + w / w.std() * 9 * K for q, w in zip((x, y), wob))
+    wob = [blur(rng.normal(0, 1, (N, N)).astype(np.float32), 9 * K) for _ in range(2)]
+    x, y = (q + w / w.std() * 12 * K for q, w in zip((x, y), wob))
     top = np.zeros((N, N), np.float32)
+    kind = np.zeros((N, N), np.float32)
     n = 17
     for j in range(n):
         for i in range(n):
-            if rng.random() < .16:
+            if rng.random() < .10:
                 continue
-            r = N / n * rng.uniform(.50, .92)
+            r = N / n * rng.uniform(.45, 1.0)
             dx = (x - (i + rng.uniform(0, 1)) * N / n + N / 2) % N - N / 2
             dy = (y - (j + rng.uniform(0, 1)) * N / n + N / 2) % N - N / 2
-            top = np.maximum(top, np.sqrt(np.clip(1 - (dx * dx + dy * dy) / (r * r), 0, 1)) * rng.uniform(.6, 1))
+            t = np.sqrt(np.clip(1 - (dx * dx + dy * dy) / (r * r), 0, 1)) * rng.uniform(.6, 1)
+            kind = np.where(t > top, rng.uniform(0, 1), kind)
+            top = np.maximum(top, t)
     top = .5 * blur(top, 4 * K) + .5 * blur(top, 9 * K)
-    k = np.clip((top - .25) * 2.0, 0, 1)
+    kind = blur(kind, 6 * K)[..., None]
+    k = np.clip((top - .16) * 1.7, 0, 1)
     c = a[..., :3]
     l = c @ GREY
-    # Only what is green gets greener: the twigs and old leaves on it stay what they are.
-    green = blur(np.clip((c[..., 1] - c[..., 0]) / np.maximum(l, 1e-4) * 3 + .35, 0, 1), .8)
-    on = (k * green)[..., None]
-    c = c * (1 - on) + (l[..., None] * .3 + c * .7) * np.array([.84, 1.08, .50], np.float32) * on
-    a[..., :3] = c * (.72 + .38 * k)[..., None]
-    a[..., 7] = a[..., 7] * .46 + top * .54
-    a[..., 5] *= .6 + .4 * np.clip(top * 1.6, 0, 1)
+    # What is green already is moss, and it grows over most of what is not. But what lies on
+    # it, a pale twig or a leaf, lies on it: that is where the picture is much lighter than round it.
+    green = np.clip((c[..., 1] - c[..., 0]) / np.maximum(l, 1e-4) * 3 + .35, 0, 1)
+    lies = np.clip(l / blur(l, 10 * K) - 1.25, 0, .5) * 2
+    on = (k * blur(np.maximum(green, .60) * (1 - lies), .8))[..., None]
+    deep, pale = np.array([.60, 1.20, .30], np.float32), np.array([.92, 1.10, .28], np.float32)
+    c = c * (1 - on) + l[..., None] * (deep * (1 - kind) + pale * kind) * (.86 + .28 * kind) * on
+    a[..., :3] = c * (.46 + .66 * k)[..., None]
+    a[..., 7] = a[..., 7] * .42 + top * .58
+    a[..., 5] *= .45 + .55 * np.clip(top * 1.5, 0, 1)
     return a
 
 
@@ -290,7 +303,9 @@ def bake(name):
     c = c * (.35 + .65 * np.clip(sky, 0, 1))[..., None]
     # As light and as warm as what it takes the place of, channel by channel.
     was = lin(np.asarray(Image.open(f'{SHIPPED}/{name}_diff.webp').convert('RGB'), np.float32) / 255)
-    c *= was.mean((0, 1)) / c.mean((0, 1))
+    want = was.mean((0, 1)) * LEAN.get(name, 1.0)
+    want *= (was.mean((0, 1)) @ GREY) / (want @ GREY)
+    c *= want / c.mean((0, 1))
     dx = blur((np.roll(h, 1, 1) - np.roll(h, -1, 1)) * px * .5, .7)
     dy = blur((np.roll(h, -1, 0) - np.roll(h, 1, 0)) * px * .5, .7)
     nx = np.clip(nx * .85 + dx * .45, -.94, .94)
