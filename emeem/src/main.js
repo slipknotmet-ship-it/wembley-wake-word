@@ -8,6 +8,7 @@ import { TIERS, STUDIO, chip, grade, isComputer, pickTier, createGovernor } from
 import { loadHandModel } from './engine/handAsset.js';
 import { createWorld } from './world/world.js';
 import { FIELD, FIELD_PARS, LIE } from './world/ground.js';
+import { LYING_PARS } from './engine/field.js';
 import { biomeMix, inFallsVoid } from './world/biome.js';
 import { BUILD, WIND_PARS, giveLeaf } from './engine/matter.js';
 import { createPlayer } from './entities/player.js';
@@ -136,7 +137,7 @@ if (engine.studio) {
     strew = () => { if (engine.studio) ctx.world.litter.setDetail(engine.level, TIERS[STUDIO].strewn); };
     strew();
   } catch (e) { console.warn('undergrowth:', e && e.message); }
-  try { ctx.meadow = (await import('./engine/studio/meadow.js')).createMeadow(ctx, { THREE, FIELD, FIELD_PARS, LIE, WIND_PARS, giveLeaf, biomeMix, inFallsVoid }); } catch (e) { console.warn('meadow:', e && e.message); }
+  try { ctx.meadow = (await import('./engine/studio/meadow.js')).createMeadow(ctx, { THREE, FIELD, FIELD_PARS, LYING_PARS, LIE, WIND_PARS, giveLeaf, biomeMix, inFallsVoid }); } catch (e) { console.warn('meadow:', e && e.message); }
 }
 const player = createPlayer(ctx);
 const emeems = createEmeems(ctx);

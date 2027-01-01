@@ -254,6 +254,7 @@ export function createLook(skies) {
     LYING.uLieFrom.value = knots(env, x, z, S, LYING.uSnowK.value, LYING.uWetK.value);
     out.wet = S.road ? wetLies(roadAt(x, z)) : S.wet;
     out.snow = S.road ? snowLies(roadAt(x, z)) : S.cover;
+    out.road = S.road;
     out.rain = S.rain;
     out.flakes = S.flakes;
     out.envI = 0.42 * dim * sum3(T4, H, 'amb', 1) * mix(1, 0.55, dread);

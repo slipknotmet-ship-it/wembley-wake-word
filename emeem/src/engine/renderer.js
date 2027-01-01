@@ -4,6 +4,7 @@ import { CONFIG } from '../core/config.js';
 import { state as globalState } from '../core/state.js';
 import { SKY, createSkyDome, buildEnvironments } from './atmosphere.js';
 import { createLook } from './look.js';
+import { LYING, KNOT, KNOT0 } from './field.js';
 import { createPost } from './post.js';
 import { canDrawHalfFloat } from './upscale.js';
 import { TIERS, STUDIO, budgetSteps, grade, pickLens, isComputer } from './quality.js';
@@ -296,7 +297,7 @@ export function createRenderer(canvasEl, quality) {
   function setDread(t, x, z) {
     if (!look) return;
     const L = look.resolve(clamp01(t), Number.isFinite(x) ? x : 0, Number.isFinite(z) ? z : 0, globalState.env);
-    if (relit) relit.light(L, SKY);
+    if (relit) relit.light(L, SKY, LYING, L.road ? Math.round((LYING.uLieFrom.value - KNOT0) / KNOT) : -1);
     const A = skies[L.skyA];
     const B = skies[L.skyB];
     SKY.skyPA.value = A.pano;
