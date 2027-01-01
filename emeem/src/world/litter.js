@@ -520,9 +520,12 @@ export function createLitter(ctx, assets, world) {
         const n = 2 + ((rng() * 6) | 0);
         for (let i = 0; i < n; i++) pebble(x + (rng() + rng() - 1) * 0.7, y, z + (rng() + rng() - 1) * 0.5, between(0.012, 0.05), 2.1);
       } else if (q < 0.44) { shell(x, y, z); if (rng() < 0.5) shell(x + between(-0.4, 0.4), y, z + between(-0.4, 0.4)); }
-      else if (q < 0.455) { const k = between(1.3, 1.9); add(K[rng() < 0.5 ? 'drift_a' : 'drift_b'], x, y - 0.03, z, between(0.30, 0.80), rng() * TAU, 24, k, k * 0.99, k * 0.96, between(0.5, 0.8), 0.06, between(-0.1, 0.1), rng() * TAU); }
-      else if (q < 0.50) twig(x, y, z, between(0.25, 0.8), 2.6);
-      else if (q < 0.507) { const k = between(1.6, 2.6); add(K.kelp, x, y, z, between(0.2, 0.4), rng() * TAU, 20, k, k * 0.95, k * 0.8, 1, 0.02); }
+      else if (q < 0.4425) {
+        // One big grey limb, sunk in. Small and pale and many, they were bones.
+        const k = between(0.95, 1.25); const big = between(0.7, 1.3);
+        add(K[rng() < 0.5 ? 'drift_a' : 'drift_b'], x, y - 0.03 - big * 0.06, z, big, rng() * TAU, 28, k * 0.94, k * 0.97, k, between(0.45, 0.65), 0.06, between(-0.08, 0.08), rng() * TAU);
+      } else if (q < 0.49) twig(x, y, z, between(0.25, 0.8), 2.6);
+      // No seaweed up here: dry and by itself it is a spider. It lies along the water.
     },
     /* CITY: drift > 0 is the old paving, with green in its joints. */
     (x, y, z, d) => {
