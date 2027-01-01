@@ -255,5 +255,10 @@ export async function loadAssets(o) {
   // One missing picture is a plain rock. A dozen is not the game: say so instead.
   if (lost > 2) throw new Error(`${lost} pictures never arrived`);
 
-  return { skies, skyInfo: await skyP, tex, litter, trees, props: decodeProps(meta, await binP), extras };
+  const all = { skies, skyInfo: await skyP, tex, litter, trees, props: decodeProps(meta, await binP), extras };
+  // [studio] The large pictures, which take the place of these one by one while the game
+  // runs. Never wait for them here: see there. ?pack=0 and ?pack=1 are for looking.
+  const ask = new URLSearchParams(window.location.search).get('pack');
+  if (ask ? ask !== '0' : o.studio) import('./studio/pack.js').then((m) => { all.pack = m.createPack({ renderer, tex, skies }); }).catch((e) => console.warn('studio pack:', e && e.message));
+  return all;
 }
