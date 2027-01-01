@@ -269,8 +269,10 @@ if (doing('break')) {
   const s = await T(() => { const L = __EMEEM__.learn; const on = __T.until(() => L.stage === 'play', 200); const p = __T.play(); __T.until(() => L.stage === 'card', 500); __T.step(2); return [on, p.stage, L.view.card, !__EMEEM__.engine.isCinematic()]; });
   const night = (await page.innerText('.emln-rest')).replace(/\s+/g, ' ');
   ok('one more round, and then good night', s[0] && s[1] === 'cheer' && s[2] === 'night' && /Good night!/.test(night) && !/One more/.test(night), night);
-  await page.click('.emln-rest >> text=Home'); await T(() => __T.step(3));
+  await T(() => { const g = __EMEEM__.engine, set = g.setPortraitRect; g.setPortraitRect = (r) => { window.__face = r; set(r); }; window.__face = 'not asked'; });
+  await page.click('.emln-rest >> text=Home'); await T(() => __T.step(12));
   ok('and then the ordinary start card, with no lock on anything', await T(() => !__EMEEM__.learn.on && __EMEEM__.state.phase === 'menu' && !__EMEEM__.learn.core.breakDue()));
+  ok('his picture does not stay on it', (await T(() => window.__face)) === null, String(await T(() => window.__face)));
 }
 
 /* ---------------------------------------------------------------- the cost */
@@ -279,7 +281,7 @@ if (doing('cost')) {
   for (const place of ['forest', 'beach', 'city']) {
     const r = await T((place) => { const E = __EMEEM__, L = E.learn, g = E.engine.gpu; __T.at('numbers', 9); L.start('numbers', place); __T.until(() => L.stage === 'play'); __T.step(25); __T.step(1, true); const a = [g.calls, g.triangles]; L.signs.group.visible = false; __T.step(1, true); const b = [g.calls, g.triangles]; L.signs.group.visible = true; return { n: L.lying.length, calls: a[0], tris: a[1], more: a[0] - b[0], extra: a[1] - b[1] }; }, place);
     ok(`${place}: inside the budget`, r.calls < 320 && r.tris < 400000, `${r.calls} draws, ${r.tris} triangles; ${r.n} signs are ${r.more} draws and ${r.extra} triangles of it`);
-    ok(`${place}: the signs themselves`, r.extra < 12000);
+    ok(`${place}: the signs themselves`, r.extra < 12000 && r.more < 6, `${r.more} draws, ${r.extra} triangles`);
   }
   ok('no shader is left to be built when the first signs come up', (await T(() => window.__new)) === 0, String(await T(() => window.__names.join(' | '))));
   const t = await T(() => { const L = __EMEEM__.learn; L.start('numbers', 'forest'); __T.until(() => L.stage === 'play'); __T.step(30); const t0 = performance.now(); for (let i = 0; i < 600; i++) L.update(1 / 600); return (performance.now() - t0) / 600; });

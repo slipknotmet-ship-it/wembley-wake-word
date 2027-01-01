@@ -258,10 +258,10 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     picture(Math.max(4, of));
     let best = -1;
     for (let i = 0; i < 120; i++) {
-      const w = (sides[1] - sides[0]) / of, loose = i > 50;
-      const side = slot < 0 || loose ? sides[0] + (sides[1] - sides[0]) * rnd() : sides[0] + w * (slot + 0.45 + 0.10 * rnd());
+      const w = (sides[1] - sides[0]) / of, loose = i > 80, near = i > 40 ? 0.25 : 0.45;
+      const side = slot < 0 || loose ? sides[0] + (sides[1] - sides[0]) * rnd() : sides[0] + w * (slot + near + (1 - 2 * near) * rnd());
       // Neighbours are not the same distance away, so there is a way between any two of them.
-      const dz = (slot < 0 || loose ? 8.5 + rnd() * 7 : (slot % 2 ? 8.5 : 11) + rnd() * 2.5) + lead;
+      const dz = (slot < 0 || i > 40 ? 8.5 + rnd() * 7 : (slot % 2 ? 8.5 : 11) + rnd() * 2.5) + lead;
       const cx = p.x + Math.max(-2, Math.min(2, v.x * 0.3)), x = cx + side * (dz + CONFIG.camera.distance), z = p.z - dz;
       if (!spotClear(ctx.world, x, z, 1.15)) continue;
       let apart = 9, by = 99;
@@ -269,6 +269,8 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
         const s2 = (o.x - cx) / Math.max(4, camZ() - o.z);
         apart = Math.min(apart, Math.abs(s2 - side)); by = Math.min(by, Math.hypot(o.x - x, o.z - z));
       }
+      // Those still to come have their strips too.
+      for (let k = slot + 1; slot >= 0 && k < of; k++) apart = Math.min(apart, Math.abs(sides[0] + w * (k + 0.5) - side));
       let score = 1 + Math.min(1, by / 4.2) * 5 + Math.min(1, apart / (slot < 0 ? 0.19 : Math.min(room, w * 0.85))) * 4;
       if (inSight(x, z)) score += 3;
       const off = Math.abs(x - laneX(z)) - (lane.w - 1); if (off > 0) score -= Math.min(2, off * 0.3);
