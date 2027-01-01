@@ -125,6 +125,8 @@ const VERT = /* glsl */`
 		if ( aKind.y < 9.5 ) tint.rgb *= ( 0.90 + 0.20 * fract( hSeed * 7.31 ) ) * ( 1.0 + ( vec3( fract( hSeed * 3.7 ), 0.5, fract( hSeed * 5.9 ) ) - 0.5 ) * 0.10 );
 		vTint = vec4( tint.rgb, m );
 		vWho = vec4( hSeed, aKind.z, aKind.y, aKind.w );
+		// PAINTED: something was painted onto this brick once, in the colour of that slot; 2 is the picture.
+		if ( m < 15.5 ) vWin = aKind.w < 7.5 ? vec4( 0.0 ) : vec4( texelFetch( tLook, ivec2( int( mod( aKind.w, 16.0 ) + 0.5 ), int( hRow + 0.5 ) ), 0 ).rgb, aKind.w > 31.5 ? 2.0 : 1.0 );
 		// Brick is as long as it is, however far the wall is stretched, and runs on where storeys were left out.
 		if ( m < 15.5 ) vU = vec2( uv.x, uv.y - hDown ) * vec2( length( batchingMatrix[ 0 ].xyz ), length( batchingMatrix[ 1 ].xyz ) );
 		else if ( m > 32.5 && m < 34.5 && determinant( mat3( batchingMatrix ) ) < 0.0 ) {
@@ -170,7 +172,7 @@ const FRAG_PARS = /* glsl */`
 #endif
 
 	/** What is sold here. 0 bread, 1 books, 2 hats, 3 flowers, 4 iron, 5 a shave, 6 fish, 7 tea; 10 is a pub. */
-	float trade( float seed, float life ) { return life > 4.5 ? 10.0 : floor( h1( seed * 57.0 + 3.0 ) * 7.999 ); }
+	float trade( float seed, float life ) { return life > 4.5 ? 10.0 : floor( seed * 8.0 ); }
 	/** The back wall of such a shop, six metres of it. */
 	vec4 wares( float what, vec2 q ) {
 		float i = what > 7.5 ? 7.0 : what;
@@ -219,10 +221,10 @@ const FRAG_PARS = /* glsl */`
 		float k0 = h1( die * 0.37 + 1.7 ), k1 = h1( die * 0.71 + 4.1 ), k2 = h1( die * 0.13 + 9.2 );
 		vec3 lampC = k2 < 0.72 ? vec3( 1.25, 0.60, 0.21 ) : k2 < 0.9 ? vec3( 1.1, 0.78, 0.48 ) : vec3( 0.50, 0.68, 1.0 );
 		lampC *= 0.45 + 1.05 * fract( k1 * 17.0 );      // a reading lamp here, a chandelier there
-		if ( shop ) lampC = pub ? vec3( 1.0, 0.56, 0.22 ) : what == 6.0 ? vec3( 0.92, 0.96, 1.0 ) : vec3( 1.0, 0.76, 0.46 );
+		if ( shop ) lampC = pub ? vec3( 1.0, 0.56, 0.22 ) : what == 6.0 ? vec3( 0.95, 0.90, 0.78 ) : vec3( 1.0, 0.76, 0.46 );
 		if ( life > 0.5 && ! pub ) lampC = mix( vec3( 1.0, 0.86, 0.66 ), vec3( 0.86, 0.95, 1.0 ), k2 );
 		vec3 wall = mix( vec3( 0.62, 0.56, 0.46 ), k0 < 0.3 ? vec3( 0.34, 0.44, 0.42 ) : k0 < 0.6 ? vec3( 0.62, 0.42, 0.30 ) : vec3( 0.66, 0.63, 0.57 ), 0.8 );
-		if ( shop ) wall = pub ? vec3( 0.20, 0.11, 0.06 ) : what == 6.0 ? vec3( 0.55, 0.60, 0.60 ) : wall * 0.72;
+		if ( shop ) wall = pub ? vec3( 0.20, 0.11, 0.06 ) : what == 6.0 ? vec3( 0.36, 0.41, 0.42 ) : wall * 0.72;
 		if ( life > 0.5 && life < 2.5 ) wall = mix( vec3( 0.42, 0.42, 0.40 ), vec3( 0.30, 0.22, 0.17 ), step( 1.5, life ) * k0 );
 		vec3 c = wall;
 		vec3 lamp = vec3( wh.x * ( 0.35 + 0.3 * k0 ), wh.y - ( shop ? 0.25 : 0.55 ), deep * 0.5 );
@@ -231,7 +233,7 @@ const FRAG_PARS = /* glsl */`
 			vec2 q = p.xy;
 			if ( shop ) {
 				vec4 s = wares( what, q );
-				if ( q.y < 2.6 && ( life < 0.5 || life > 1.5 ) ) c = mix( c, s.rgb, smoothstep( 0.12, 0.26, s.a ) );
+				if ( q.y < 2.6 && ( life < 0.5 || life > 1.5 ) ) c = mix( c, s.rgb * ( what == 6.0 ? 0.55 : 0.9 ), smoothstep( 0.12, 0.26, s.a ) );
 			} else {
 				vec4 s = bitAt( vec4( 2.0 + floor( k2 * 7.99 ) * 256.0, 386.0, 252.0, 188.0 ), vec2( fract( q.x / 4.0 + k0 ), q.y / 3.0 ) );
 				if ( q.y < 3.0 ) c = mix( c, s.rgb, smoothstep( 0.3, 0.6, s.a ) );
@@ -253,7 +255,7 @@ const FRAG_PARS = /* glsl */`
 		vec3 day = uSkyL * ( 0.44 * exp( - p.z * 0.8 ) + 0.04 ) * ( 0.5 + 0.5 * ao );
 		vec3 L = lamp - p;
 		float near = 1.0 / ( 0.55 + dot( L, L ) * 0.42 );
-		vec3 lit = lampC * on * ( near * ( shop ? 2.0 : 1.9 ) + ( shop ? 0.22 : 0.16 ) ) * ( shop ? 0.72 + 1.15 * uNightP : 1.0 ) * ( 0.4 + 0.6 * ao );
+		vec3 lit = lampC * on * ( near * ( shop ? 2.0 : 1.9 ) + ( shop ? 0.22 : 0.16 ) ) * ( shop ? 0.50 + 1.37 * uNightP : 1.0 ) * ( 0.4 + 0.6 * ao );
 		c *= day + lit;
 		// The lamp itself: a shade hanging from the ceiling.
 		if ( ! shop && ( life < 0.5 || life > 2.5 ) ) {
@@ -331,8 +333,41 @@ const MAP = /* glsl */`
 			vec4 f = vec4( 0.5 ), g = vec4( 0.5 );
 			#endif
 			c *= vTint.rgb;
+			#ifndef LEAN
+			if ( L < 4 || L == 10 || L == 13 ) {
+				// The bond: every sixth course lies with its heads out, and draws a line along the wall.
+				float cy = w.y / 0.405, cp = fwidth( cy ), cq = abs( fract( cy ) - 0.5 );
+				c *= 1.0 - 0.17 * mix( smoothstep( 0.415 - cp, 0.425 + cp, cq ), 0.16, smoothstep( 0.25, 0.7, cp ) );
+				if ( vWho.z > 7.5 && vWho.z < 8.5 ) {
+					// Nobody paid for this side, and everybody has been at it: whole pieces built up anew,
+					// toothed into the old wall course by course, in whatever brick was going.
+					vec2 cell = vec2( 3.3, 2.9 ), id = floor( ( w + seed * 40.0 ) / cell ), q = ( w + seed * 40.0 ) - id * cell;
+					float r0 = h2( id + seed ), r1 = h2( id + 5.3 ), r2 = h2( id + 9.1 );
+					vec2 sz = vec2( 0.5 + 1.1 * r1, 0.4 + 0.9 * r2 ), e = abs( q - cell * 0.5 - vec2( ( r2 - 0.5 ) * 0.8, 0.0 ) ) - sz;
+					e.x += step( 0.5, fract( w.y / 0.135 ) ) * 0.11;
+					float in_ = step( r0, 0.42 ) * ( 1.0 - smoothstep( 0.0, 0.02 + fwidth( w.x ), max( e.x, e.y ) ) );
+					vec3 other = r1 < 0.35 ? vec3( 1.30, 1.22, 1.14 ) : r1 < 0.7 ? vec3( 0.70, 0.72, 0.76 ) : vec3( 1.16, 1.00, 0.88 );
+					c *= mix( vec3( 1.0 ), other, in_ );
+					// And it was built in lifts, each from another load.
+					c *= 0.90 + 0.20 * h1( floor( w.y / 1.62 + 0.3 * f.b ) + seed * 31.0 );
+					// Lime that the rain has washed out of the joints.
+					float lime = smoothstep( 0.60, 0.86, texture( tNoise, vec2( w.x * 0.33 + seed, w.y * 0.06 ) ).a ) * smoothstep( 0.35, 0.7, g.b );
+					c = mix( c, vec3( 0.42, 0.40, 0.37 ), lime * 0.13 );
+				}
+			}
+			#endif
+			if ( vWin.w > 0.5 ) {
+				// Paint goes first where the brick is hardest, and the joints keep it longest.
+				float cover = smoothstep( 0.18, 0.66, f.a * 0.55 + g.a * 0.35 + ( 1.0 - n.a ) * 0.5 );
+				if ( vWin.w > 1.5 ) {
+					vec2 q = clamp( ( w - vec2( floor( seed * 97.0 ) * 0.31, 0.0 ) - vec2( 2.0, 3.55 ) ) / 2.6, 0.0, 1.0 );
+					vec3 pic = textureGrad( tBitsD, vec2( ( 942.0 + 6.0 + 84.0 * q.x + trade( seed, 0.0 ) * 96.0 ) / 2048.0, 1.0 - ( 768.0 + 90.0 - 84.0 * q.y ) / 1024.0 ), vec2( 0.0005, 0.0 ), vec2( 0.0, 0.001 ) ).rgb;
+					cover *= smoothstep( 0.05, 0.16, max( pic.r, max( pic.g, pic.b ) ) );
+				}
+				c = mix( c, vWin.rgb * ( 0.45 + 0.55 * dot( t.rgb, vec3( 1.33 ) ) ), cover * 0.66 );
+			}
 			// By lamplight and in the rain brick is brown. Left alone it goes red as a toy.
-			c = mix( c, vec3( dot( c, vec3( 0.34, 0.50, 0.16 ) ) ) * vec3( 1.04, 1.0, 0.95 ), 0.30 * uNightP + 0.22 * uWet * ( 1.0 - uNightP ) );
+			c = mix( c, vec3( dot( c, vec3( 0.34, 0.50, 0.16 ) ) ) * vec3( 1.04, 1.0, 0.95 ), 0.14 + 0.22 * uNightP + 0.16 * uWet * ( 1.0 - uNightP ) );
 			gN = n.rgb; gR = clamp( n.b * 1.05, 0.25, 1.0 ); gO *= mix( 1.0, n.a, 0.85 );
 			// Rain carries the soot off a ledge down the wall, in streaks.
 			#ifndef LEAN
@@ -528,7 +563,7 @@ const DISPLAY = /* glsl */`
 		#endif
 		float fr = 0.22 + 0.76 * pow( 1.0 - min( 1.0, abs( dot( vd, wn ) ) ), 4.0 );
 		// Some of the oldest panes in town have turned violet in the sun, and nobody would change them.
-		if ( ! all && vWho.w > 2.5 && vWho.w < 3.5 && h2( pane + 1.3 ) < 0.24 ) { sk *= vec3( 0.86, 0.68, 1.0 ); gl_FragColor.rgb *= vec3( 0.80, 0.58, 0.92 ); }
+		if ( ! all && vWho.w > 2.5 && vWho.w < 3.5 && h1( floor( vWho.x * 89.0 ) ) < 0.55 && h2( pane + 1.3 ) < 0.07 ) { sk *= vec3( 0.92, 0.80, 1.0 ); gl_FragColor.rgb *= vec3( 0.86, 0.70, 0.94 ); }
 		if ( all ) gl_FragColor.rgb = vTint.a > 39.5 ? gl_FragColor.rgb * 0.75 + sk * vec3( 1.0, 0.70, 0.24 ) * gSheen : mix( gl_FragColor.rgb, sk * vec3( 0.74, 0.86, 0.94 ), gSheen * ( 0.72 + 0.28 * fr ) );
 		else gl_FragColor.rgb = mix( gl_FragColor.rgb, sk, gGlass * fr );
 	}

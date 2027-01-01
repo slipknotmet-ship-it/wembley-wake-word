@@ -191,11 +191,12 @@ export function createBuildings({ kinds, tex, night, group }) {
   /**
    * @param {number} seed
    * @param {{width?:number, depth?:number, floors?:number, kind?:string, kinds?:string[], front?:string, not?:string, row?:number,
-   *   serial?:number, unlike?:string[], left?:string, right?:string, back?:string, corner?:number}} [o]
+   *   serial?:number, unlike?:string[], trade?:number, left?:string, right?:string, back?:string, corner?:number}} [o]
    *   kinds   any of these; front: this very one (buildingParts.js)
    *   row     this livery, counted within the kind
    *   serial  see NO TWO ALIKE above; left out, it is made from the seed
    *   unlike  shapes that stand next to it
+   *   trade   what it sells if it has a shop, 0..7; see trade() in buildingSkin.js
    *   left, right, back   'blind' where a neighbour stands, or the name of a flank (buildingSides.js)
    *   corner  which corner of a large one is round: -1 its left, 1 its right
    */
@@ -213,7 +214,7 @@ export function createBuildings({ kinds, tex, night, group }) {
   }
 
   const base = (seed, K, q, o, w, d, h, n) => ({
-    kind: K.name, seed, w, d, h, floors: n, die: hash(seed, 53), on: 0, doors: [], solid: [], pieces: [], glow: [], front: 0, over: 1.2, flip: false, shape: '', row: 0, r: Math.hypot(w, d) / 2 + 1,
+    kind: K.name, seed, w, d, h, floors: n, die: ((o.trade ?? Math.floor(hash(seed, 59) * 8)) + 0.04 + 0.9 * hash(seed, 53)) / 8, on: 0, doors: [], solid: [], pieces: [], glow: [], front: 0, over: 1.2, flip: false, shape: '', row: 0, r: Math.hypot(w, d) / 2 + 1,
   });
 
   /** One more piece. x, z, turn: where its own left corner goes, in quarter turns; F: the storeys it is made of. */
@@ -412,7 +413,7 @@ export function createBuildings({ kinds, tex, night, group }) {
     let at = 0, before = null;
     return ks.map((k, i) => {
       const last = i === ks.length - 1;
-      const p = plan(Math.floor(hash(seed, i * 7 + 3) * 1e9), { ...o, kinds: undefined, front: k.front, width: k.W * f, unlike: before ? [before] : undefined,
+      const p = plan(Math.floor(hash(seed, i * 7 + 3) * 1e9), { ...o, kinds: undefined, front: k.front, width: k.W * f, unlike: before ? [before] : undefined, trade: (Math.floor(hash(seed, 5) * 8) + i * 3) % 8,
         serial: o.serials ? o.serials(k.kind) : undefined, left: i === 0 ? o.ends && o.ends[0] : 'blind', right: last ? o.ends && o.ends[1] : 'blind' });
       before = p.shape;
       p.at = at + p.w / 2;

@@ -10,6 +10,7 @@ import { bayPlan, bay, column, grid, plain, star, shut, cooler, area, TWO, ONE, 
  * left to the height of the house in front of them. Everything wears PARTY, the brick of
  * the walls that were never meant to be looked at.
  */
+const PAINT = 16, PICTURE = 32;
 const skin = () => [S.LOOK, C.PARTY];
 const side = (o) => grid({ W: 6.6, up: 0.7, g: 3.3, f: 3.2, n: 7, min: 2, cut: 2, skin, ...o });
 
@@ -41,15 +42,27 @@ function scar(M, L, y0, h) {
   M.use(...was);
 }
 
-/** Ivy: sheets of leaves that overlap, thinner the higher they climb. */
+/**
+ * Ivy climbs: a few stems from the ground, each leaning its own way, with a sheet of leaves
+ * hung on it every step, smaller the higher it gets and turned any way at all, so that no
+ * edge of a sheet runs along another.
+ */
 function ivy(M, L, y, seed) {
-  const r = dice(seed);
-  const n = M.lod === 2 ? 4 : M.lod ? 7 : 16;
+  const r = dice(seed), stems = 4, step = M.lod === 2 ? 2.1 : M.lod ? 1.35 : 0.95;
   M.as('ivy', () => {
-    for (let i = 0; i < n; i++) {
-      const k = i / n, w = 2.6 - k * 0.9 + r() * 0.5, s = r() * (L - w * 0.8) - w * 0.1, q = y * Math.pow(r(), 0.8) * (0.25 + k * 0.6);
-      M.floor = Math.min(3, Math.max(0, Math.floor((q - 0.6) / 3.2)));
-      M.bit('ivy', s, q - 0.2, s + w, q + w, 0.05 + 0.03 * (i % 4), { ao: 0.78 + 0.2 * r(), flip: r() < 0.5, tilt: M.lod ? 0 : 0.05 * r() });
+    let k = 0;
+    for (let i = 0; i < stems; i++) {
+      let s = L * (0.10 + 0.27 * i) + r() * 0.5, lean = (r() - 0.5) * 0.5;
+      const top = y * (i % 2 ? 1 : 0.62) * (0.8 + 0.3 * r());
+      for (let q = 0.5; q < top; q += step * (0.8 + 0.4 * r())) {
+        const t = q / top, h = (1.30 - 0.72 * t) * (0.85 + 0.35 * r()) * (M.lod === 2 ? 1.3 : 1), a = r() * 6.28, c = Math.cos(a) * h, e = Math.sin(a) * h, o = 0.05 + 0.025 * (k++ % 5);
+        lean = Math.max(-0.45, Math.min(0.45, lean + (r() - 0.5) * 0.5)); s = Math.max(0.7, Math.min(L - 0.7, s + lean * step));
+        M.floor = Math.min(3, Math.max(0, Math.floor((q - 0.6) / 3.2)));
+        const was = [M.mat, M.slot];
+        const at = (u, v) => [Math.max(0.02, Math.min(L - 0.02, s + u)), Math.max(0.02, q + v), o + (M.lod ? 0 : 0.03 * r())];
+        M.use(S.BITS, C.WHITE).quad(at(-c + e, -e - c), at(c + e, e - c), at(c - e, e + c), at(-c - e, -e + c), M.cut('ivy', null, r() < 0.5), 0.72 + 0.26 * r(), null, [0, 0, 1]);
+        M.use(...was);
+      }
     }
   });
 }
@@ -105,16 +118,15 @@ export const FLANKS = {
     make(M) {
       const F = side();
       column(M, F, 6.6, () => null);
-      const y0 = F.y(1) + 0.5, lay = (k) => (M.lod === 2 ? 0.02 : 0.005) * (k + 1), T = F.y(3) - 0.4;
+      const y0 = 1.45, lay = (k) => (M.lod === 2 ? 0.02 : 0.005) * (k + 1), T = F.y(2) - 0.3;
       M.floor = 1;
-      // It stands on the two lowest floors, which no house is without.
-      const p = (a, b, c, d, slot, k, ao = 0.9) => M.use(S.WORN, slot).face(a, b, c, d, lay(k), ao);
-      p(0.5, y0, 6.1, T, C.STONE, 0); p(0.75, y0 + 0.25, 5.85, T - 0.25, C.ACCENT, 1); p(0.85, y0 + 0.35, 5.75, T - 0.35, C.STONE, 2);
-      p(0.85, y0 + 1.15, 5.75, y0 + 2.0, C.DOOR, 3); p(0.85, y0 + 2.12, 5.75, y0 + 2.2, C.ACCENT, 3);
-      // A boot, as far as anyone can tell.
-      M.use(S.WORN, C.BLACK); const m = 3.1, z = y0 + 2.75, o = lay(3);
-      M.quad([m, z, o], [m + 0.75, z, o], [m + 0.7, z + 1.55, o], [m + 0.05, z + 1.55, o], 0, 0.9); M.quad([m, z - 0.45, o], [m + 1.5, z - 0.45, o], [m + 1.45, z - 0.12, o], [m, z + 0.05, o], 0, 0.9); M.quad([m + 0.72, z + 0.02, o], [m + 1.45, z - 0.12, o], [m + 1.2, z + 0.12, o], [m + 0.74, z + 0.35, o], 0, 0.9);
-      for (let f = 3; f < F.n; f++) { M.floor = f; if (f % 2) { filled(M, 1.0, F.y(f) + 0.8, 0.9, 1.5); filled(M, 4.4, F.y(f) + 0.8, 0.9, 1.5); } if (M.lod < 2) for (const s of [2.6, 3.6]) star(M, s, F.y(f) + 0.15, 0.19, f); }
+      // It stands on the two lowest floors, which no house is without. PAINT + a colour slot is
+      // paint on the wall's own brick, PICTURE + a slot the sign of the trade that was here (buildingSkin.js).
+      const p = (a, b, c, d, paint, slot, k) => { M.life = paint + slot; M.use(S.LOOK, C.PARTY).face(a, b, c, d, lay(k), 0.95); M.life = 0; };
+      p(0.5, y0, 6.1, T, PAINT, C.STONE, 0); p(0.68, y0 + 0.18, 5.92, y0 + 0.3, PAINT, C.ACCENT, 1); p(0.68, T - 0.3, 5.92, T - 0.18, PAINT, C.ACCENT, 1);
+      p(0.68, y0 + 0.3, 0.8, T - 0.3, PAINT, C.ACCENT, 1); p(5.8, y0 + 0.3, 5.92, T - 0.3, PAINT, C.ACCENT, 1);
+      p(0.8, y0 + 0.62, 5.8, y0 + 1.5, PAINT, C.ACCENT, 1); p(2.0, 3.55, 4.6, 6.15, PICTURE, C.BLACK, 1);
+      for (let f = 2; f < F.n; f++) { M.floor = f; if (f % 2) { filled(M, 1.0, F.y(f) + 0.8, 0.9, 1.5); filled(M, 4.4, F.y(f) + 0.8, 0.9, 1.5); } if (M.lod < 2) for (const s of [2.6, 3.6]) star(M, s, F.y(f) + 0.15, 0.19, f); }
       M.floor = 1; if (M.lod < 2) for (const s of [1.8, 4.8]) gooseneck(M, s, T + 0.12, 0.7);
       M.floor = 0; filled(M, 0.8, 0.08, 0.9, 0.5);
     },

@@ -26,6 +26,8 @@ const B = {
 const BROWN = [[S.ASHLAR, 0x6f584b], [S.PLASTER, 0x77604f], [S.ASHLAR, 0x604c42], [S.PLASTER, 0x856e5f], [S.ASHLAR, 0x7c6656]];
 const SAND = [[S.ASHLAR, 0xb3a58d], [S.ASHLAR, 0xa4988a], [S.PLASTER, 0xbdb19c], [S.ASHLAR, 0x9a8c78]];
 const GRANITE = [[S.BLOCK, 0x8a8984], [S.ASHLAR, 0x94928c], [S.BLOCK, 0x777672], [S.ASHLAR, 0xa09c95]];
+/** What the sides and backs are of: whatever was cheapest that year, and sometimes whitewashed or tarred. */
+const PLAIN = [B.red2, B.dark2, B.buff2, B.rose2, B.clink2, B.brown, B.grey, B.plum, B.orange, B.cream, B.dark];
 const SLATE = [[S.SLATE, 0x565b61], [S.SLATE, 0x4c5450], [S.SLATE, 0x605862], [S.SLATE, 0x6d6058], [S.SLATE, 0x474b52]];
 const SHINGLE = [[S.SHINGLE, 0x5d5a55], [S.SHINGLE, 0x6c5f52], [S.SHINGLE, 0x4b4d50]];
 const GREEN = [0x6d9484, 0x7ea08f, 0x587a6c, 0x86a79c];                                   // copper that has seen a hundred winters
@@ -51,25 +53,25 @@ export const FAMILIES = {
   brownstone: {
     share: 16, fronts: ['back1', 'back2', 'back3', 'back4'], doors: ['stone', 'portal', 'iron'], heads: ['three', 'barrel', 'broad', 'tall', 'rail', 'press', 'gable'], looks: 30,
     ends: ['party', 'oriel', 'windows', 'ivy'], backs: ['brick', 'rows', 'porches'], odds: { boxes: 5, garden: 8, coolers: 2, ivy: 5 },
-    colours: { wall: [BROWN[0], B.red, BROWN[1], B.dark, BROWN[2], B.orange, B.rose, BROWN[4], B.buff, B.red2, SAND[1], B.plum], base: [BROWN[0], BROWN[2], BROWN[1], BROWN[4]], trim: [BROWN[1], BROWN[3], SAND[0], BROWN[4], SAND[1]], roof: SLATE, copper: [...GREEN, PAINTED[0], PAINTED[1]], party: [B.red2, B.brown, B.rose2, B.dark2], frame: FRAMES, door: DOORS, accent: SHOPS },
+    colours: { wall: [BROWN[0], B.red, BROWN[1], B.dark, BROWN[2], B.orange, B.rose, BROWN[4], B.buff, B.red2, SAND[1], B.plum], base: [BROWN[0], BROWN[2], BROWN[1], BROWN[4]], trim: [BROWN[1], BROWN[3], SAND[0], BROWN[4], SAND[1]], roof: SLATE, copper: [...GREEN, PAINTED[0], PAINTED[1]], party: PLAIN, frame: FRAMES, door: DOORS, accent: SHOPS },
   },
   /** Beacon Hill. Flat, red and plain, white wood round the door, black shutters, violet panes. */
   federal: {
     share: 13, fronts: ['fed1', 'fed2', 'fed3'], doors: ['fan', 'plain', 'porch'], heads: ['ridge', 'corbel', 'tall', 'rail'], looks: 24,
     ends: ['windows', 'ivy', 'party'], backs: ['rows', 'brick'], odds: { shutters: 8, boxes: 7, balcony: 7, ivy: 7, garden: 6 },
-    colours: { wall: [B.red, B.rose2, B.orange, B.red2, B.rose, B.clink2, B.brown, B.cream], base: [B.red2, B.brown, GRANITE[1]], trim: [SAND[2], GRANITE[3], SAND[1], [S.PAINT, 0xdcd8cc]], roof: [SLATE[0], SLATE[4], SHINGLE[0], SLATE[2]], copper: [GREEN[2], PAINTED[1], PAINTED[2], GREEN[0]], party: [B.red2, B.brown, B.rose2], frame: [0xe6e2d8, 0xddd7c9, 0xe6e2d8, 0xcfc8b6], door: DOORS, accent: SHUTTERS },
+    colours: { wall: [B.red, B.rose2, B.orange, B.red2, B.rose, B.clink2, B.brown, B.cream], base: [B.red2, B.brown, GRANITE[1]], trim: [SAND[2], GRANITE[3], SAND[1], [S.PAINT, 0xdcd8cc]], roof: [SLATE[0], SLATE[4], SHINGLE[0], SLATE[2]], copper: [GREEN[2], PAINTED[1], PAINTED[2], GREEN[0]], party: [...PLAIN.slice(2), ...PLAIN.slice(0, 2)], frame: [0xe6e2d8, 0xddd7c9, 0xe6e2d8, 0xcfc8b6], door: DOORS, accent: SHUTTERS },
   },
   /** South End. One round bow after another down the whole street, iron like black lace beside the steps. */
   bowfront: {
     share: 15, fronts: ['south1', 'south2', 'south3'], doors: ['iron', 'stone', 'iron', 'portal'], heads: ['three', 'barrel', 'tall', 'broad', 'corbel'], looks: 28,
     ends: ['party', 'windows', 'oriel', 'ghost'], backs: ['porches', 'brick', 'rows'], odds: { boxes: 5, garden: 9, coolers: 4, ivy: 4 },
-    colours: { wall: [B.red, B.red2, B.rose, B.orange, B.rose2, B.dark2, B.clink, B.brown, B.cream, B.ox], base: [BROWN[0], BROWN[2], BROWN[3]], trim: [BROWN[1], BROWN[3], BROWN[4], SAND[1]], roof: SLATE, copper: [PAINTED[0], PAINTED[1], GREEN[2], PAINTED[4], PAINTED[3]], party: [B.red2, B.brown, B.rose2, B.red], frame: FRAMES, door: DOORS, accent: SHOPS },
+    colours: { wall: [B.red, B.red2, B.rose, B.orange, B.rose2, B.dark2, B.clink, B.brown, B.cream, B.ox], base: [BROWN[0], BROWN[2], BROWN[3]], trim: [BROWN[1], BROWN[3], BROWN[4], SAND[1]], roof: SLATE, copper: [PAINTED[0], PAINTED[1], GREEN[2], PAINTED[4], PAINTED[3]], party: [...PLAIN.slice(4), ...PLAIN.slice(0, 4)], frame: FRAMES, door: DOORS, accent: SHOPS },
   },
   /** North End. Brick, narrow and high, an iron stair down the front, somebody's bakery below. */
   tenement: {
     share: 13, fronts: ['north1', 'north2', 'north3'], doors: null, heads: ['corbel', 'press', 'corbel', 'rail'], looks: 26,
     ends: ['escape', 'ghost', 'party', 'windows'], backs: ['porches', 'brick'], odds: { boxes: 5, coolers: 6, awning: 7, sign: 8, garden: 5, ivy: 2 },
-    colours: { wall: [B.buff, B.red, B.dark2, B.straw, B.rose2, B.orange, B.clink, B.buff2, B.red2, B.grey], base: [SAND[3], [S.PLASTER, 0x8a8177], B.brown, BROWN[3], GRANITE[1]], trim: [SAND[0], SAND[2], BROWN[3], [S.CONCRETE, 0xb5afa3]], roof: SLATE, copper: [GREEN[0], PAINTED[0], GREEN[2], PAINTED[3], PAINTED[1], 0x5b4a3a], party: [B.red2, B.brown, B.buff2, B.ox], frame: FRAMES, door: SHOPS, accent: SHOPS },
+    colours: { wall: [B.buff, B.red, B.dark2, B.straw, B.rose2, B.orange, B.clink, B.buff2, B.red2, B.grey], base: [SAND[3], [S.PLASTER, 0x8a8177], B.brown, BROWN[3], GRANITE[1]], trim: [SAND[0], SAND[2], BROWN[3], [S.CONCRETE, 0xb5afa3]], roof: SLATE, copper: [GREEN[0], PAINTED[0], GREEN[2], PAINTED[3], PAINTED[1], 0x5b4a3a], party: [...PLAIN.slice(6), ...PLAIN.slice(0, 6)], frame: FRAMES, door: SHOPS, accent: SHOPS },
   },
   /** Three flats one over the other, all of wood, each with its own porch. */
   decker: {
@@ -81,7 +83,7 @@ export const FAMILIES = {
   shophouse: {
     share: 11, fronts: ['new1', 'new2'], doors: ['stone', 'iron', 'portal', 'fan', 'plain'], heads: ['three', 'tall', 'press', 'rail', 'broad', 'gable'], looks: 26,
     ends: ['party', 'ghost', 'oriel'], backs: ['brick', 'rows'], odds: { boxes: 6, sign: 9, garden: 7, ivy: 3 },
-    colours: { wall: [B.red, BROWN[0], B.orange, SAND[1], B.rose, B.dark, BROWN[1], B.buff, B.red2, B.cream], base: [BROWN[0], SAND[1], BROWN[2], GRANITE[1]], trim: [BROWN[3], SAND[0], SAND[2], BROWN[1]], roof: SLATE, copper: [...GREEN, PAINTED[1], PAINTED[2]], party: [B.red2, B.brown, B.dark2], frame: FRAMES, door: DOORS, accent: SHOPS },
+    colours: { wall: [B.red, BROWN[0], B.orange, SAND[1], B.rose, B.dark, BROWN[1], B.buff, B.red2, B.cream], base: [BROWN[0], SAND[1], BROWN[2], GRANITE[1]], trim: [BROWN[3], SAND[0], SAND[2], BROWN[1]], roof: SLATE, copper: [...GREEN, PAINTED[1], PAINTED[2]], party: [...PLAIN.slice(8), ...PLAIN.slice(0, 8)], frame: FRAMES, door: DOORS, accent: SHOPS },
   },
   /** Ten years old, where something burned down: brick, tall glass, zinc, and a terrace on top. */
   infill: {
