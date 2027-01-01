@@ -521,7 +521,7 @@ const MAP = /* glsl */`
 			gGlow = diffuseColor.rgb * uSkyL * ( wn.y < 0.0 ? 0.35 : 0.0 );     // the sun through the cloth
 		} else {
 			diffuseColor.rgb = vTint.rgb * 0.7;
-			gGlow = mix( vTint.rgb, vec3( 1.0, 0.78, 0.46 ), 0.55 ) * vDirt.w * ( 0.35 + 2.6 * uNightP );
+			gGlow = mix( vTint.rgb, vec3( 1.0, 0.78, 0.46 ), 0.55 ) * vDirt.w * ( 0.35 + 1.7 * uNightP );
 			gR = 0.4;
 		}
 		#ifdef USE_FOG

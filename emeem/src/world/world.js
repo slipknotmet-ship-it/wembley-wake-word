@@ -1373,6 +1373,12 @@ export function createWorld(ctx) {
       else if (roll < c[4]) placeDune(rng, originX, originZ, bucket, B);
       // The city's share of houses is not rolled: placeBlock() has built them already.
     }
+    // Houses leave less room for what fell down, and some missions are about standing on it.
+    if (bi === 3) {
+      const spare = mulberry32(hashChunk(cx, cz) ^ 0x2f6b1c3d);
+      const low = bucket.filter((c) => c.max.y >= PERCH_TOP_MIN && c.max.y <= PERCH_TOP_MAX && c.max.x - c.min.x >= PERCH_HALF_MIN * 2 && c.max.z - c.min.z >= PERCH_HALF_MIN * 2).length;
+      for (let i = low; i < 2; i++) placeStreetSlab(spare, originX, originZ, bucket);
+    }
 
     // SCATTER. A second, unconditional pass of collider-free clutter: pebbles
     // and ferns, no findSpot, no footprint, no collider, no bucket entry. It

@@ -132,8 +132,8 @@ export function createBuildings({ batch, kinds, tex, night }) {
       far: batch(far, skin.material, 48, false),
       max: 160,
       // Measured from the wall and not from the middle of the house, in `near`s of the tier.
-      lod: detail > 0.8 ? 2.6 : detail > 0 ? 1.15 : 0.8,
-      midLod: detail > 0.8 ? 5 : 2.6,
+      lod: detail > 0.8 ? 2.6 : detail > 0 ? 1 : 0.8,
+      midLod: detail > 0.8 ? 5 : 2.4,
       name,
       K,
       W: K.bay * K.nb,
