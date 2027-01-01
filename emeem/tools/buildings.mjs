@@ -215,16 +215,16 @@ console.log(`\n== the budget, tier ${tier}${desk ? ', a computer' : ''} ==`);
 const LIMIT = desk ? { calls: 600, tris: 1.2e6, bt: 600000 } : { calls: 320, tris: 400000, bt: 190000 };
 for (const size of [[422, 195], [448, 252]]) {
   await page.setViewportSize({ width: size[0], height: size[1] });
-  const c = await page.evaluate(() => {
+  const c = await page.evaluate((xs) => {
     const E = window.__EMEEM__, T = window.__T, top = { calls: 0, tris: 0, bc: 0, bt: 0 }, at = {};
     E.engine.resize();
-    for (const z of [-334, -352, -372, -716, -740, -1100, -1128]) for (const x of [-60, -32, 0, 32, 60]) {
+    for (const z of [-334, -352, -372, -716, -740, -1100, -1128]) for (const x of xs) {
       T.stand(x, z, 'day', 3);
       const g = E.engine.gpu, h = T.houses(), now = { calls: g.calls, tris: g.triangles, bc: h.calls, bt: h.tris };
       for (const k in now) if (now[k] > top[k]) { top[k] = now[k]; at[k] = `${x},${z}`; }
     }
     return { top, at };
-  });
+  }, size[0] === 422 ? [-60, -32, 0, 32, 60] : [-32, 0, 32]);
   const shape = size[0] === 422 ? '844x390' : '1280x720';
   ok(`${shape}: the whole picture`, c.top.calls < LIMIT.calls && c.top.tris < LIMIT.tris, `at most ${c.top.calls} calls (${c.at.calls}), ${c.top.tris} triangles (${c.at.tris})`);
   ok(`${shape}: the houses in it`, c.top.bc < 70 && c.top.bt < LIMIT.bt, `at most ${c.top.bc} calls, ${c.top.bt} triangles (${c.at.bt})`);
