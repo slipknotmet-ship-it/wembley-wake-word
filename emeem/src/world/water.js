@@ -119,8 +119,9 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
     depthWrite: true,
     toneMapped: false,
     // Where frames are added together the surface leaves nought in the alpha nobody
-    // uses, and upscale.js knows it for water. Anywhere else it is the usual blend.
-    ...(THREE.ShaderChunk.common.includes('mipRead') ? { blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor } : {}),
+    // uses, and upscale.js knows it for water. As near to nought as the water is thick: the
+    // sand under a hand's breadth of it lies still. Anywhere else it is the usual blend.
+    ...(THREE.ShaderChunk.common.includes('mipRead') ? { blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor } : {}),
     vertexShader: /* glsl */`
       varying vec3 vW;
       varying vec4 vS;      // slope x and z, height, how finely it is cut here
@@ -175,7 +176,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         // the memory has not seen sixteen times it cannot smooth.
         #undef texture
         vec4 film( vec3 p ) { return texture( tRip, p, uMip * 0.35 ); }
-        vec4 lace( vec2 p ) { return texture( tFoam, p, uMip * 0.5 ); }
+        vec4 lace( vec2 p ) { return texture( tFoam, p ); }         // (no sharper than it is: bubbles twinkle)
         #define texture mipRead
       #else
         vec4 film( vec3 p ) { return texture( tRip, p ); }
@@ -399,9 +400,9 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
           // It breaks when it is as tall as the water under it, the tall ones farther out.
           vec2 w = brokeAt( q, max( f, 0.0 ) );
           float out_ = mix( 1.4, 5.2, smoothstep( 0.40, 0.95, w.y ) );
-          float kb = step( 0.0, f ) * smoothstep( out_ + 1.6, out_ - 0.6, f ) * smoothstep( 0.0, 0.12, w.x ) * exp( - w.x * mix( 0.95, 0.55, smoothstep( 3.0, 0.0, f ) ) ) * ( 0.55 + 0.5 * w.y );
+          float kb = smoothstep( 0.0, 0.8, f ) * smoothstep( out_ + 1.6, out_ - 0.6, f ) * smoothstep( 0.0, 0.12, w.x ) * exp( - w.x * mix( 0.95, 0.55, smoothstep( 3.0, 0.0, f ) ) ) * ( 0.55 + 0.5 * w.y );
           // and what is left of it runs up the sand, thin, with a torn edge
-          vec2 r = f > 0.4 ? vec2( 9.0, 0.5 ) : brokeAt( q, 0.0 );
+          vec2 r = f > 0.8 ? vec2( 9.0, 0.5 ) : brokeAt( q, 0.0 );
           float reach = ( 0.35 + 2.45 * smoothstep( 0.36, 1.0, r.y ) ) * ( 0.78 + 0.16 * sin( q.x * 0.83 + r.y * 23.0 ) + 0.10 * sin( q.x * 2.1 + r.y * 41.0 ) + 0.05 * sin( q.x * 5.3 + r.y * 67.0 ) );
           float e = pow( clamp( r.x / ${(SHORE.T * 0.97).toFixed(3)}, 0.0, 1.0 ), 0.72 );
           float run = reach * 4.0 * e * ( 1.0 - e );
@@ -410,15 +411,19 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
           deepness += torn;
           float sheet = smoothstep( 0.0, 0.05, deepness );
           float turned = clamp( ( e - 0.5 ) * 2.0, 0.0, 1.0 );
-          float kr = f > 0.4 ? 0.0 : sheet * rollAt( deepness, na, nb, smoothstep( 0.55, 0.12, e ), turned ) * ( 1.0 - smoothstep( 0.0, 0.4, f ) );
+          float kr = f > 0.8 ? 0.0 : sheet * rollAt( deepness, na, nb, smoothstep( 0.55, 0.12, e ), turned ) * ( 1.0 - smoothstep( 0.1, 0.8, f ) );
           vec2 at_ = vec2( ( abs( q.x ) > ${(LAKE_HALF_X - 5).toFixed(1)} ? q.y : q.x ) + 0.5 * na, drawnOut( deepness, turned ) + r.y * 9.0 );
-          if ( f < 0.0 ) {
+          // The lake's own edge is a ruled line on the map. So the wash does not begin there: over
+          // the last steps the one turns into the other, or you would see where they are sewn up.
+          if ( f < 0.8 ) {
+            float up = max( - f, 0.0 ), into = smoothstep( 0.0, 0.8, f ), still = a;
+            vec3 lake = col;
             // Where it has been is dark and shines, and dries slowly.
-            float back = pow( 0.5 + 0.5 * sqrt( max( 0.0, 1.0 - min( - f / max( reach, 0.01 ), 1.0 ) ) ), 1.39 ) * ${(SHORE.T * 0.97).toFixed(3)};
+            float back = pow( 0.5 + 0.5 * sqrt( max( 0.0, 1.0 - min( up / max( reach, 0.01 ), 1.0 ) ) ), 1.39 ) * ${(SHORE.T * 0.97).toFixed(3)};
             float dry = r.x - back;
-            float wet = step( - f, reach ) * step( 0.0, dry ) * exp( - dry * 0.25 );
+            float wet = step( up, reach ) * step( 0.0, dry ) * exp( - dry * 0.25 );
             float was = ( 0.35 + 2.45 * smoothstep( 0.36, 1.0, 0.68 + 0.32 * sin( asin( clamp( ( r.y - 0.68 ) / 0.32, - 1.0, 1.0 ) ) - 2.32 ) ) ) * 0.85;
-            wet = max( wet, 0.75 * smoothstep( was + 0.35, was - 0.35, - f ) );
+            wet = max( wet, 0.75 * smoothstep( was + 0.35, was - 0.35, up ) );
             wet *= 1.0 - sheet;
             vec3 sand = mix( vec3( 0.16, 0.135, 0.105 ) * uLight, mirror, clamp( fr * 0.8 + 0.06, 0.0, 0.7 ) );
             // A hand's breadth of clear water: the sand, a little darker, a little green, and the sky on it.
@@ -430,7 +435,8 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
             a = max( a, 0.42 * ahead ); col *= 1.0 - 0.5 * ahead;
             // The line of bubbles it leaves at the top of its reach.
             kr = max( kr, 0.50 * ( 0.4 + 0.8 * na ) * smoothstep( 0.09, 0.0, abs( - f - reach - torn + 0.06 ) ) * step( 0.5, e ) * ( 1.0 - 0.6 * smoothstep( 0.5, 1.0, e ) ) );
-          } else a = max( a, sheet * 0.30 * ( 1.0 - smoothstep( 0.0, 0.5, f ) ) );
+            a = mix( a, still, into ); col = mix( col, lake, into );
+          }
           kb = clamp( kb * ( 0.55 + 0.75 * na ), 0.0, 0.95 );
           if ( kb > w3.x ) w3 = vec3( kb, q.x + 0.5 * na, f * 0.8 + r.y * 5.0 );
           if ( kr > w3.x ) w3 = vec3( kr, at_ );

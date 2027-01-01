@@ -110,7 +110,7 @@ export function createSurf(ctx) {
       #ifdef texture
         #undef texture
         vec4 film( vec3 p ) { return texture( tRip, p, uMip * 0.35 ); }
-        vec4 lace( vec2 p ) { return texture( tFoam, p, uMip * 0.5 ); }
+        vec4 lace( vec2 p ) { return texture( tFoam, p ); }
         #define texture mipRead
       #else
         vec4 film( vec3 p ) { return texture( tRip, p ); }
@@ -218,8 +218,9 @@ export function createSurf(ctx) {
       }`,
     fog: true, toneMapped: false, transparent: true, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-    // Nought in the alpha nobody uses tells upscale.js that this moves like water.
-    ...(upscaled ? { blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor } : {}),
+    // Nought in the alpha nobody uses tells upscale.js that this moves like water. It is as
+    // near to nought as the water is thick: sand under a hand's breadth of it lies still.
+    ...(upscaled ? { blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor } : {}),
   }));
   mesh.name = 'surf';
   mesh.visible = false;
