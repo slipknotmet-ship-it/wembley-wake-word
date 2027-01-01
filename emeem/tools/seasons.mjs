@@ -83,17 +83,20 @@ if (part('there')) {
   const r = await page.evaluate(() => {
     const T = window.__T, E = window.__EMEEM__, out = {};
     const see = (px, y0, y1) => { let r = 0, g = 0, b = 0, n = 0; for (let y = Math.floor(T.h * y0); y < T.h * y1; y += 2) for (let x = 0; x < T.w; x += 2) { if (x > T.w * 0.4 && x < T.w * 0.6) continue; const i = (y * T.w + x) * 4; r += px[i]; g += px[i + 1]; b += px[i + 2]; n++; } return [r / n, g / n, b / n]; };
-    for (const [n, z] of [['first round', -168], ['first snow', -952], ['storm', -1048], ['deep winter', -1336], ['thaw', -1624], ['night', -1912], ['spring', -2392]]) {
+    for (const [n, z] of [['first round', -168], ['first snow', -952], ['storm', -1048], ['winter wood', -1240], ['deep winter', -1336], ['snowy city', -1528], ['thaw', -1624], ['night', -1912], ['spring', -2392]]) {
       T.stand(0, z); const px = T.shot(); const L = E.engine.look;
-      out[n] = { floor: see(px, 0.03, 0.3), sky: see(px, 0.75, 0.98), falls: T.named('weather').visible, flakes: L.flakes, rain: L.rain, night: L.night, lamps: L.night };
+      let burnt = 0, all = 0; for (let i = 0; i < px.length * 0.5; i += 16) { all++; if (px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 > 245) burnt++; }
+      out[n] = { burnt: burnt / all * 100, floor: see(px, 0.03, 0.3), sky: see(px, 0.75, 0.98), falls: T.named('weather').visible, flakes: L.flakes, rain: L.rain, night: L.night, lamps: L.night };
     }
     return out;
   });
   const lum = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
-  for (const n in r) console.log(`        ${n}: floor ${r[n].floor.map(Math.round)}, sky ${r[n].sky.map(Math.round)}, flakes ${r[n].flakes.toFixed(2)}, rain ${r[n].rain.toFixed(2)}`);
+  for (const n in r) console.log(`        ${n}: floor ${r[n].floor.map(Math.round)}, sky ${r[n].sky.map(Math.round)}, flakes ${r[n].flakes.toFixed(2)}, rain ${r[n].rain.toFixed(2)}, burnt ${r[n].burnt.toFixed(1)}%`);
   ok('a fine day in round one, and nothing falls', !r['first round'].falls && r['first round'].flakes === 0);
   ok('snow falls on the mountain behind the first city, and lies there', r['first snow'].falls && lum(r['first snow'].floor) > 120);
   ok('deep winter is white, and not burnt out', lum(r['deep winter'].floor) > 140 && lum(r['deep winter'].floor) < 232, `${lum(r['deep winter'].floor).toFixed(0)} of 255`);
+  const white = Object.keys(r).reduce((a, b) => (r[b].burnt > r[a].burnt ? b : a));
+  ok('snow in the sun keeps its shape: next to nothing is plain white', r[white].burnt < 4, `${r[white].burnt.toFixed(1)}% of the ground, in the ${white}`);
   ok('the storm has a dark sky over it', r.storm.falls && lum(r.storm.sky) < 110, `${lum(r.storm.sky).toFixed(0)}`);
   ok('night comes, and it is dark but not black', r.night.night > 0.9 && lum(r.night.floor) > 12 && lum(r.night.floor) < 90, `${lum(r.night.floor).toFixed(0)}`);
   ok('and after it another fine day', !r.spring.falls && r.spring.night === 0);

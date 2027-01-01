@@ -132,6 +132,9 @@ export function createGrade() {
     air.bank = mix(P.bank, Q.bank, w);
     air.leaf = mix(P.leaf, Q.leaf, w);
     air.sun = mix(P.sun, Q.sun, w);
+    // Sun in the mist is lovely over dark needles. Over snow, which is as bright as the
+    // mist already, all it does is rub the ground out.
+    if (T.road) { const k = Math.min(1, T.cover * 1.25); air.mist *= 1 - 0.45 * k; air.sun *= 1 - 0.62 * k; }
     if (env && env.scene === 'falls') air.mist = 0;  // the set brings its own spray
     return air;
   }
