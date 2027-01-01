@@ -975,7 +975,7 @@ void main(){
 
   function stepQuest(dt) {
     const p = state.player.pos;
-    const onFoot = !state.player.boat;
+    const onFoot = !state.player.boat && !state.player.car;   // [cars] a car hits the pillars by itself
     for (let i = 0; i < quests.length; i++) {
       const q = quests[i];
       const dx = p.x - q.x, dz = p.z - q.z;

@@ -461,7 +461,7 @@ export function createBoats(ctx) {
 
     if (s.phase !== 'playing') { if (riding >= 0) leave(false); return; }
 
-    if (riding < 0) {
+    if (riding < 0 && !s.player.car) {        // [cars] not through the door of one
       // Board on proximity. One button in this game and it stays JUMP.
       const r2 = B.boardRadius * B.boardRadius;
       for (let i = 0; i < boats.length; i++) {

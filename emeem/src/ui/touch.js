@@ -168,6 +168,13 @@ const DIAG_SVG =
   '<svg class="' + PRE + '-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
   '<path d="M12 3 L20.5 11.5 L17.9 14.1 L13.8 10 L13.8 21 L10.2 21 L10.2 10 L6.1 14.1 L3.5 11.5 Z"/></svg>';
 
+/** [cars] Out through a door. */
+const OUT_SVG =
+  '<svg class="' + PRE + '-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+  '<path d="M3 3 H13 V7.5 H10.4 V5.6 H5.6 V18.4 H10.4 V16.5 H13 V21 H3 Z M15.6 6.4 L22 12 L15.6 17.6 V13.8 H8.4 V10.2 H15.6 Z"/></svg>';
+const JUMP_HTML = ARROW_SVG + `<span class="${PRE}-lbl">JUMP</span>`;
+const OUT_HTML = OUT_SVG + `<span class="${PRE}-lbl">GET OUT</span>`;
+
 /**
  * NOTE ON MOBILE COST: no backdrop-filter and no box-shadow animation here.
  * Blurring a translucent panel over a live WebGL canvas forces the compositor
@@ -313,6 +320,7 @@ ${ARROW_CSS}
 }
 .${PRE}-jump .${PRE}-ico{ width:30%; height:30%; fill:#ffd88a; }
 .${PRE}-jump .${PRE}-lbl{ font-weight:800; font-size:14px; letter-spacing:.14em; }
+.${PRE}-out .${PRE}-lbl{ letter-spacing:.05em; text-align:center; white-space:nowrap; }
 .${PRE}-jump.${PRE}-down{
   background:rgba(255,205,90,.95);
   border-color:#fff3d0;
@@ -588,7 +596,7 @@ export function createTouchControls(uiRootEl, ctx) {
     jump.className = `${PRE}-btn ${PRE}-jump`;
     jump.setAttribute('role', 'button');
     jump.setAttribute('aria-label', 'Jump');
-    jump.innerHTML = ARROW_SVG + `<span class="${PRE}-lbl">JUMP</span>`;
+    jump.innerHTML = JUMP_HTML;
     els.jump = jump;
 
     layer.appendChild(pad);
@@ -802,6 +810,17 @@ export function createTouchControls(uiRootEl, ctx) {
   }
 
   setVisible(state.phase === 'playing');
+
+  // [cars] A car cannot jump, so while you are in one the button says what it
+  // does instead. Only its face changes: it is the same press either way.
+  function faceJump(inCar) {
+    if (!els.jump) return;
+    els.jump.innerHTML = inCar ? OUT_HTML : JUMP_HTML;
+    els.jump.setAttribute('aria-label', inCar ? 'Get out of the car' : 'Jump');
+    els.jump.classList.toggle(`${PRE}-out`, inCar);
+  }
+  cleanups.push(bus.on('drive', () => faceJump(true)));
+  cleanups.push(bus.on('undrive', () => faceJump(false)));
 
   cleanups.push(bus.on('start', onRunStart));
   cleanups.push(bus.on('restart', onRunStart));

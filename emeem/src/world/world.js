@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   waterAt, waterNear, lakeIndex, lakeCentreX, lakeCentreZ,
   LAKE_HALF_X, LAKE_HALF_Z, LAKE_Z0, LAKE_PERIOD, shoreWarp, SHORE_WARP_MAX,
-  inFallsVoid,
+  inFallsVoid, carKeep,
   BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_COUNT, BIOME_WARP_A, BIOME_WARP_K,
   biomeAt, biomeMix, BIOME_NAMES,
 } from './biome.js';
@@ -619,6 +619,15 @@ export function createWorld(ctx) {
   let lastGroundX = NaN;
   let lastGroundZ = NaN;
 
+  /**
+   * [cars] SOLID THINGS THAT ARE NOT SCENERY. A parked car can be driven off, so
+   * it cannot live in a chunk's list; entities/car.js keeps this one, a handful
+   * of boxes long, and queryAABB looks through it after the chunks. That is all
+   * it takes for a sweet, a hazard, the Protector and a landing hand to treat a
+   * parked car the way they treat a crate.
+   */
+  const extras = [];
+
   // The streaming centre. Follows the player, but only ever through
   // recentre(), so one bad frame of physics cannot wedge the world.
   let centreX = 0;
@@ -695,6 +704,7 @@ export function createWorld(ctx) {
     if (px < originX + inset || px > originX + CS - inset) return false;
     if (pz < originZ + inset || pz > originZ + CS - inset) return false;
     if (nearSpawn(px, pz, W.spawnClearRadius + inset)) return false;
+    if (carKeep(px, pz, inset)) return false;
     return !overlapsPlaced(px, pz, spacing);
   }
 
@@ -728,6 +738,8 @@ export function createWorld(ctx) {
       // beyond it. Anything standing there is a thing you can see across the
       // drop, and seeing across the drop is what stops it reading as a drop.
       if (inFallsVoid(px, pz, visualR)) continue;
+      // [cars] Nor where a car is parked, nor in its way out of there.
+      if (carKeep(px, pz, visualR)) continue;
       if (overlapsPlaced(px, pz, spacing)) continue;
       spotX = px;
       spotZ = pz;
@@ -1352,6 +1364,7 @@ export function createWorld(ctx) {
       // anywhere, because pebbles and ferns are exactly what makes a strip of
       // ground read as ground.
       if (inFallsVoid(px, pz, 0.8)) continue;
+      if (carKeep(px, pz, 0.2, false)) continue;   // no fern grows through a floor pan
       const roll = rng();
       if (wet > 0 || roll < B.pebbleShare) {
         const r = range(rng, 0.10, 0.40);
@@ -1708,6 +1721,13 @@ export function createWorld(ctx) {
         }
       }
     }
+    for (let i = 0; i < extras.length; i++) {
+      const c = extras[i];
+      if (c.max.x < min.x || c.min.x > max.x) continue;
+      if (c.max.y < min.y || c.min.y > max.y) continue;
+      if (c.max.z < min.z || c.min.z > max.z) continue;
+      out.push(c);
+    }
     return out;
   }
 
@@ -1787,6 +1807,8 @@ export function createWorld(ctx) {
     stoneMaterial,
     foliageMaterial,
     primeAround,
+    /** [cars] Boxes entities/car.js keeps for the cars that are standing still. */
+    extras,
     /** 0 on land, 1 in open water. The single source of truth for wetness. */
     waterAt,
     /** Diagnostics for the suites. */

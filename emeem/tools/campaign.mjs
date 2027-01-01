@@ -70,6 +70,21 @@ function attempt([id, seed, greedy]) {
     };
     const DIRS = [];
     for (let i = 0; i < 8; i++) DIRS.push([Math.sin(i * Math.PI / 4), -Math.cos(i * Math.PI / 4)]);
+    // [cars] One player in three takes a car whenever there is one on the way. It
+    // is quick, and it is no way to pick eighteen sweets off a pavement.
+    const pool = g.cars ? g.cars.pool : [];
+    const drives = seed % 3 === 0;
+    let left = 0;
+    const wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
+    /** Near enough to a parked car to find yourself in it. */
+    const byCar = (x, z) => {
+      for (const q of pool) {
+        if (!q.key || q.mode !== 'parked' || q.gauge <= 0) continue;
+        const dx = x - q.x, dz = z - q.z, sn = Math.sin(q.yaw), cs = Math.cos(q.yaw);
+        if (Math.abs(-dx * sn - dz * cs) < 3.1 && Math.abs(dx * cs - dz * sn) < 1.95) return true;
+      }
+      return false;
+    };
     const kids = [], bad = [];
     emeems.group.traverse((o) => { if (o.userData && o.userData.kind) kids.push(o); });
 
@@ -120,6 +135,16 @@ function attempt([id, seed, greedy]) {
         }
       }
       if (wander > 0) wander--;
+      if (s.player.car) { steer(gx, gz, m); return; }
+      // [cars] A car nearer than he is, and somewhere to go: take it.
+      let ride = false;
+      if (drives && s.time > left && dm < 22 && !want('nearmiss')) {
+        for (const q of pool) {
+          if (!q.key || q.mode !== 'parked' || q.gauge < 0.3) continue;
+          const d = Math.hypot(q.x - p.x, q.z - p.z);
+          if (d < 14 && d * 1.2 < Math.hypot(q.x - m.x, q.z - m.z)) { gx = q.x; gz = q.z; ride = true; }
+        }
+      }
       // --- which of eight ways gets there without meeting a trunk or him.
       // Each is played out for a second and a bit, with him running straight at
       // you and losing time in whatever is in his way: what anyone does by eye.
@@ -142,7 +167,7 @@ function attempt([id, seed, greedy]) {
             const [dx, dz] = DIRS[k > 5 ? (i + turn + 8) % 8 : i];
             const nx = x + dx * 7.2 * STEP, nz = z + dz * 7.2 * STEP;
             // Up on something already, only what is taller than it is in the way.
-            const b = boat ? 0 : blocked(nx, nz);
+            const b = boat ? 0 : ride && byCar(nx, nz) ? 0 : byCar(nx, nz) && !byCar(p.x, p.z) ? 2 : blocked(nx, nz);
             if (b === 2 || (b === 1 && p.y < 0.3 && !hops)) wall += k === 1 ? 2 : 1; else { x = nx; z = nz; }
             if (ctx.world.waterAt && ctx.world.waterAt(x, z) > 0.5) wet++;
             const md = Math.hypot(x - mx, z - mz) || 1;
@@ -181,7 +206,45 @@ function attempt([id, seed, greedy]) {
       }
     };
 
-    let minDist = 99;
+    /**
+     * [cars] The same eight ways, but it is a car that has to go there: it has a
+     * nose to bring round and a speed to lose, so each is driven on paper first.
+     */
+    const steer = (gx, gz, m) => {
+      const v0 = s.player.carSpeed, gd = Math.hypot(gx - p.x, gz - p.z);
+      let bi = -1, bv = -Infinity;
+      for (let i = 0; i < 8; i++) {
+        const stick = Math.atan2(-DIRS[i][0], -DIRS[i][1]);
+        let x = p.x, z = p.z, yaw = s.player.yaw, v = v0, mx = m.x, mz = m.z, hit = 0, near = 99, best = gd;
+        const back = Math.abs(wrap(stick - yaw)) > 2.0;
+        for (let k = 0; k < 18; k++) {
+          const T = 0.12;
+          v = back ? Math.max(-4, v - (v > 0 ? 15 : 5.6) * T) : Math.min(13, v + 6 * (1 - 0.8 * (v / 13) ** 2) * T);
+          const d = wrap(stick + (back ? Math.PI : 0) - yaw);
+          yaw += Math.max(-1, Math.min(1, d / 0.42)) * Math.min(1.55, Math.abs(v) / 5) * T;
+          x -= Math.sin(yaw) * v * T; z -= Math.cos(yaw) * v * T;
+          for (const e of [-1.5, 0, 1.5]) if (blocked(x - Math.sin(yaw) * e, z - Math.cos(yaw) * e)) { hit = 1 - k / 20; break; }
+          if (hit) break;
+          const md = Math.hypot(x - mx, z - mz) || 1;
+          mx += (x - mx) / md * s.monster.speed * T; mz += (z - mz) / md * s.monster.speed * T;
+          near = Math.min(near, md);
+          best = Math.min(best, Math.hypot(gx - x, gz - z));
+        }
+        let w = (gd - best) / 12 - hit * (Math.abs(v0) > 5 ? 4 : 2);
+        if (near < 7) w -= (7 - near) * 0.8;
+        if (i === lastDir) w += 0.1;
+        if (w > bv) { bv = w; bi = i; }
+      }
+      lastDir = bi;
+      s.input.x = Math.sign(Math.round(DIRS[bi][0] * 10));
+      s.input.z = -Math.sign(Math.round(DIRS[bi][1] * 10));
+      // Far enough from him, and what you came for is on foot: get out.
+      const dm = Math.hypot(m.x - p.x, m.z - p.z);
+      if (!drives || (dm > 26 && gd < 9) || (Math.abs(v0) < 0.5 && s.player.fuel < 0.2 && dm > 12)) { s.input.jumpPressed = true; left = s.time + 6; }
+    };
+
+    let minDist = 99, wheel = 0, bangs = 0;
+    const off = g.bus.on('crash', () => { bangs++; });
     while ((s.phase === 'playing' || s.phase === 'falling') && frames < 60 * 200) {
       let dt = DT * falls.update(DT, ctx);
       s.dt = dt;
@@ -194,11 +257,14 @@ function attempt([id, seed, greedy]) {
         if (ctx.hazards) ctx.hazards.update(dt, ctx);
         emeems.update(dt, ctx);
         c.update(dt);
+        if (s.player.car) wheel += dt;
         minDist = Math.min(minDist, s.monster.distanceToPlayer);
       }
       frames++;
     }
+    if (typeof off === 'function') off();
     return {
+      wheel, bangs,
       won: c.status === 'won', stars: c.result ? c.result.mask : 0, time: s.time, reason: c.reason || s.phase, score: s.score,
       got: c.objectives.map((o) => `${o.type} ${Math.floor(o.value)}/${o.target}${o.failed ? 'x' : ''}`).join(', '),
       ahead: c.level.spawn.z - p.z, minDist,
@@ -223,7 +289,7 @@ if (BOT) {
       // Every other try goes for the bonuses too.
       const r = await page.evaluate(attempt, [id, t + 1, t % 2 === 0]);
       if (r.won) { won++; best = Math.min(best, r.time); seen |= r.stars; }
-      log.push(`${r.won ? 'won' : r.reason} ${r.time.toFixed(0)}s [${r.got}] ahead ${r.ahead.toFixed(0)} nearest ${r.minDist.toFixed(1)}`);
+      log.push(`${r.won ? 'won' : r.reason} ${r.time.toFixed(0)}s [${r.got}] ahead ${r.ahead.toFixed(0)} nearest ${r.minDist.toFixed(1)}${r.wheel > 0 ? `, ${r.wheel.toFixed(0)} s at the wheel, ${r.bangs} crashes` : ''}`);
     }
     ok(`${id} can be won`, won > 0, `${won} of ${tries}, best ${Number.isFinite(best) ? best.toFixed(0) + ' s' : '-'}, missions seen done ${[1, 2, 4].map((b) => (seen & b ? '*' : '.')).join('')}`);
     if (process.argv.includes('-v')) for (const l of log) console.log('          ' + l);
