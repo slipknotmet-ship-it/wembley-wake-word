@@ -159,8 +159,8 @@ vec3 noiseD( vec2 p ) {
 }
 void streetMarks( vec2 p, float px, inout vec3 c, inout float high ) {
 	// Where this noise passes one value is a line that wanders: a sealed crack.
-	vec3 w1 = noiseD( p * 0.31 ), w2 = noiseD( p * 1.17 + 5.0 ), w3 = noiseD( p * 4.9 );
-	float off = abs( w1.x + 0.34 * w2.x + 0.05 * w3.x - 0.70 ) / max( length( w1.yz * 0.31 + w2.yz * 0.398 + w3.yz * 0.245 ), 0.14 );
+	vec3 w1 = noiseD( p * vec2( 0.21, 0.12 ) ), w2 = noiseD( p * 0.83 + 5.0 ), w3 = noiseD( p * 4.1 );
+	float off = abs( w1.x + 0.16 * w2.x + 0.03 * w3.x - 0.60 ) / max( length( w1.yz * vec2( 0.21, 0.12 ) + w2.yz * 0.133 + w3.yz * 0.123 ), 0.08 );
 	float some = smoothstep( 0.46, 0.58, noise2( p * 0.09 + 3.0 ) );
 	float tar = ( 1.0 - smoothstep( 0.024, 0.032 + px, off ) ) * 0.05 / ( 0.05 + px ) * some;
 	// And one that nobody has sealed yet: thin, deep, and with its edge broken away.

@@ -283,11 +283,6 @@ export function createWorld(ctx) {
   const STACK_GAP = 2.15;
   const STACK_RISE_MAX = 1.35;
   const SCATTER_PER_CHUNK = Math.max(0, Math.round(num(W.scatterPerChunk, 36)));
-  /**
-   * Deepest water that still gets scattered gravel, as a waterAt value. The
-   * shore feather is 10m wide, so 0.35 is the outer 3.5m of it - a shoreline
-   * band, not a lake bed. See the keep-out in the SCATTER pass.
-   */
 
   /**
    * Collider tops an emeem may sit on, rebuilt beside the flat collider list.

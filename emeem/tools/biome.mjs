@@ -161,13 +161,13 @@ console.log('\n== the boundary is a fade, not a step ==');
 // that wander. Instead: what fraction of the way from forest to mountain is each
 // sample, taking each biome's colour from two samples well inside it?
 const zb = geom.lead + geom.band;
-const sampleGround = async (z) => {
-  await page.evaluate((d) => {
+const sampleLane = async (z, x) => {
+  await page.evaluate(([d, x]) => {
     const E = window.__EMEEM__;
-    E.state.player.pos.set(0, 0, -d);
-    E.state.monster.pos.set(40, 0, -d + 60);
+    E.state.player.pos.set(x, 0, -d);
+    E.state.monster.pos.set(x + 40, 0, -d + 60);
     E.state.dread = 0;
-  }, z);
+  }, [z, x]);
   await mark(); await gameWait(0.9);
   await isolateGround(true);
   await page.evaluate(() => { document.getElementById('ui-root').style.visibility = 'hidden'; });
@@ -177,6 +177,11 @@ const sampleGround = async (z) => {
   return c;
 };
 const mean = (list) => [0, 1, 2].map((c) => list.reduce((t, v) => t + v[c], 0) / list.length);
+// Scree and turf lie across the mountain in drifts ten metres wide and further
+// apart in colour than the two biomes are. One lane reads whichever drift it is
+// standing on, so every sample is the average of four lanes side by side.
+const LANES = [-36, -12, 12, 36];
+const sampleGround = async (z) => { const all = []; for (const x of LANES) all.push(await sampleLane(z, x)); return mean(all); };
 const from = mean([await sampleGround(zb - 48), await sampleGround(zb - 32)]);
 const to = mean([await sampleGround(zb + 32), await sampleGround(zb + 48)]);
 const total = dist(from, to);

@@ -176,7 +176,7 @@ export async function loadAssets(o) {
     skies[n] = { front, pano, light, ...info.skies[n] };
   });
 
-  /** Four grounds in one array texture, so a boundary is a blend and not a second draw. */
+  /** All the grounds in one array texture, so a boundary is a blend and not a second draw. */
   const groundArray = async (suffix, srgb) => {
     const size = max <= 1024 ? Math.min(768, max) : 1024;
     const imgs = await Promise.all(GROUND.slice(0, max <= 512 ? 5 : 9).map((n) => image(`ground/${n}_${suffix}.webp`, srgb ? [110, 105, 90] : NORMAL)));

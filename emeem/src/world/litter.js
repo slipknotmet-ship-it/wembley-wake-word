@@ -368,7 +368,7 @@ export function createLitter(ctx, assets, world) {
 
   /* ------------------------------------------------ laying out one patch */
 
-  const MOST = 900;
+  const MOST = 1500;
   const draft = new Float32Array(MOST * N);
   const reach = new Uint8Array(MOST);
   let drafted = 0;
@@ -531,9 +531,12 @@ export function createLitter(ctx, assets, world) {
         if (q < 0.30) grass(x, y, z, between(0.06, 0.16), 0.55, 14);
         else if (q < 0.45) pebble(x, y, z, between(0.015, 0.04), 0.7);
         else if (q < 0.55) leaves(x, y, z, between(0.2, 0.4));
-      } else if (q < 0.20) { const n = 1 + ((rng() * 3) | 0); for (let i = 0; i < n; i++) leaves(x + between(-0.5, 0.5), y, z + between(-0.4, 0.4), between(0.25, 0.55), rng()); }
+      } else if (q < 0.24) {
+        // The wind has swept them together: some of the street is thick with them and most has none.
+        const n = Math.round(smooth(0.46, 0.64, lieAt(x * 4.3 + 7, z * 4.3)) * 5 + rng() * 0.6);
+        for (let i = 0; i < n; i++) leaves(x + between(-0.5, 0.5), y, z + between(-0.4, 0.4), between(0.25, 0.55), rng()); }
       else if (q < 0.34) pebble(x, y, z, between(0.012, 0.035), 0.9);
-      else if (q < 0.39) rubbish(x, y, z);
+      else if (q < 0.375) rubbish(x, y, z);
     },
   ];
   function shell(x, y, z) {
@@ -602,7 +605,8 @@ export function createLitter(ctx, assets, world) {
     return Math.min(LAKE_HALF_Z + shoreWarp(ox) - Math.abs(z - lakeCentreZ(i)), LAKE_HALF_X - Math.abs(ox));
   }
 
-  const TRIES = [78, 72, 64, 44];
+  /** Spots tried in one patch, place by place. A computer tries `level.more` times as many. */
+  const TRIES = [92, 72, 64, 48];
   function lay(px, pz) {
     drafted = 0;
     const x0 = px * PATCH; const z0 = pz * PATCH;
@@ -627,7 +631,8 @@ export function createLitter(ctx, assets, world) {
       }
       if (lake < -1.5) {
         const tries = TRIES[B];
-        for (let i = 0; i < tries; i++) {
+        // What only a computer has comes after the rest, so the rest lies the same everywhere.
+        for (let i = 0; i < tries * level.more; i++) {
           rank = (i + 0.5) / tries;
           const x = x0 + rng() * PATCH; const z = z0 + rng() * PATCH;
           const go = rng();
@@ -673,9 +678,12 @@ export function createLitter(ctx, assets, world) {
   /* ----------------------------------------------- what is drawn just now */
 
   /** One number for how much there is: 0 the smallest phone, 1 a desktop computer. */
-  const level = { share: 1, far: 1, near: 8, reach: 30, shade: true };
+  const level = { share: 1, far: 1, near: 8, reach: 30, shade: true, more: 1 };
   function setDetail(tier, detail) {
-    level.share = [0.22, 0.55, 0.85, 1][tier] ?? 1;
+    const more = 1 + detail * 0.9;
+    if (more > level.more) again = true;      // what is laid already has not got the rest
+    level.more = more;
+    level.share = [0.22, 0.55, 0.9, 1][tier] * more;
     level.far = [0.55, 0.75, 0.9, 1][tier] + detail * 0.5;
     level.near = [0, 5.5, 7.6, 9][tier] + detail * 6;
     uniforms.uSwap.value = Math.max(0.01, level.near);
@@ -683,6 +691,7 @@ export function createLitter(ctx, assets, world) {
     level.reach = 34 * level.far;
     filled.x = 1e9;
   }
+  let again = false;
   const filled = { x: 1e9, z: 1e9, yaw: 0, tan: 0, holes: false };
   const stats = { triangles: 0, things: 0, patches: 0 };
 
@@ -707,7 +716,7 @@ export function createLitter(ctx, assets, world) {
       const mx = p.px * PATCH + 2 - ex; const mz = p.pz * PATCH + 2 - ez;
       // Ahead of the lens is -z when yaw is 0. How far along the view, and how far across it?
       const along = -mz * cs - mx * sn; const across = mx * cs - mz * sn;
-      if (along < -4.5 || Math.abs(across) > Math.max(along, 0) * tan + 4.8) continue;
+      if (tan < 50 && (along < -4.5 || Math.abs(across) > Math.max(along, 0) * tan + 4.8)) continue;
       const pd = Math.hypot(mx, mz);
       if (pd > R + 3) continue;
       const risky = hz && hz.near(p.px * PATCH + 2, p.pz * PATCH + 2, 3);
@@ -811,8 +820,10 @@ export function createLitter(ctx, assets, world) {
     if (level.shade) tracks.update(dt, s, L);
     cam.getWorldDirection(_f);
     const yaw = Math.atan2(-_f.x, -_f.z);
-    const tan = Math.tan((cam.fov * Math.PI) / 360) * Math.max(0.4, cam.aspect) * 1.12 * (1 + Math.max(0, -_f.y) * 0.5);
-    const whole = stream(e.x, e.z, 2);
+    // Looking straight down there is no "behind": then all of it is drawn.
+    const tan = _f.y < -0.7 ? 99 : Math.tan((cam.fov * Math.PI) / 360) * Math.max(0.4, cam.aspect) * 1.12 * (1 + Math.max(0, -_f.y) * 0.5);
+    if (again) { for (const p of live.values()) spare.push(p); live.clear(); again = false; }
+    const whole = stream(e.x, e.z, live.size ? 2 : 1e9);
     let dy = Math.abs(yaw - filled.yaw); if (dy > Math.PI) dy = TAU - dy;
     const gone = Math.hypot(e.x - filled.x, e.z - filled.z);
     if (gone < 1.1 && dy < 0.07 && Math.abs(tan - filled.tan) < 0.1 && whole === !filled.holes && cutZ === filled.cutZ) return;
