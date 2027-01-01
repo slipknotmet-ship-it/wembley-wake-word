@@ -469,14 +469,17 @@ export function createGorge(ctx, { DROP, old }) {
         }
       });
     }
-    await step('pieces', () => {
+    let shared;
+    const list = Array.from(size, (n) => new Uint32Array(n));
+    const box = Array.from(size, () => new THREE.Box3());
+    await step('points', () => {
       const n8 = new Int8Array(pos.length / 3 * 4);
       for (let i = 0, k = 0; i < pos.length; i += 3, k += 4) { const l = 127 / (Math.hypot(facing[i], facing[i + 1], facing[i + 2]) || 1); n8[k] = facing[i] * l; n8[k + 1] = facing[i + 1] * l; n8[k + 2] = facing[i + 2] * l; }
       for (let i = 0, usual = Math.sqrt(all[0] / all[1]); i < rock.length; i++) at.out[i * 3 + 2] = Math.min(1, Math.max(0, (pulled[i] / (rock[i] * usual + 1e-9) - 1.3) / 1.2));
-      const shared = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(n8, 4, true), aAt: new THREE.BufferAttribute(at.uv, 2), aOut: new THREE.BufferAttribute(at.out, 3) };
-      const list = Array.from(size, (n) => new Uint32Array(n));
+      shared = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(n8, 4, true), aAt: new THREE.BufferAttribute(at.uv, 2), aOut: new THREE.BufferAttribute(at.out, 3) };
+    });
+    await step('order', () => {
       const fill = new Uint32Array(PIECES);
-      const box = Array.from(size, () => new THREE.Box3());
       // What is near the lens first, in strips two metres deep: it looks up the gorge all the way through, and stone
       // that is hidden by a rib in front of it is not worked out at all when the rib is there already.
       const STRIPS = 36;
@@ -490,6 +493,8 @@ export function createGorge(ctx, { DROP, old }) {
         const k = which[i / 3];
         for (let q = 0; q < 3; q++) { const v = index[i + q]; list[k][fill[k]++] = v; box[k].expandByPoint(_p.fromArray(pos, v * 3)); }
       }
+    });
+    await step('pieces', () => {
       list.forEach((ix, k) => {
         if (!ix.length) return;
         const g = new THREE.BufferGeometry();

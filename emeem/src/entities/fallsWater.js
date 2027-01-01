@@ -237,6 +237,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     for (let i = 0; i <= nx; i++) X.push(POOL.x0 + (i / nx) * wide);
     for (let j = 0; j <= nz; j++) Z.push(POOL.z0 + (j / nz) * deep);
     X.push(46); Z.push(12);
+    const blunt = Math.max(2, 0.4 + Math.log2(maps.tex.foam.image.width * (wide / nx) / 3.1)).toFixed(2);
     const P = new Float32Array(X.length * Z.length * 3), I = new Uint32Array((X.length - 1) * (Z.length - 1) * 6);
     Z.forEach((z, j) => X.forEach((x, i) => { const k = (j * X.length + i) * 3; P[k] = x; P[k + 1] = -DROP; P[k + 2] = z; }));
     let q = 0;
@@ -262,9 +263,10 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           p.y += ( h * 3.0 - 1.0 ) * inside;
           // Water full of air stands up in heaps, and the heaps go with the current.
           vec4 t = adrift( p.xz, run );
-          float a = textureLod( tFoam, t.xy / 3.1, 2.0 ).r, b = textureLod( tFoam, t.zw / 3.1 + 0.37, 2.0 ).r;
+          // Looked up as coarsely as the mesh is: a corner of it that stood on one bubble was a splinter of ice.
+          float a = textureLod( tFoam, t.xy / 3.1, ${blunt} ).r, b = textureLod( tFoam, t.zw / 3.1 + 0.37, ${blunt} ).r;
           float w = driftMix();
-          p.y += ( mix( a, b, w ) - 0.45 ) * 0.75 * r.z * r.z * inside;
+          p.y += ( mix( a, b, w ) - 0.45 ) * 1.05 * r.z * r.z * inside;
           vP = p;
           vec4 q = modelMatrix * vec4( p, 1.0 ); vE = q.xyz - cameraPosition;
           vec4 mvPosition = viewMatrix * q; gl_Position = projectionMatrix * mvPosition;

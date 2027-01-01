@@ -125,6 +125,15 @@ export async function dress({ G, F, S: see, scans, work }) {
     if (Math.hypot(...longShot(0).at.map((v, q) => v - [x, G.Y[a], z][q])) < 5 || !free(x, z, r * 0.7, G.Y[a])) continue; lay(pick(SHARP), x, G.Y[a] - r * 0.12, z, r, { few: 1, sy: 0.95 }); m++;
   }
 
+  /* and nobody beside his own twin, facing the same way: the one that came later is turned */
+  for (let round = 0, met = 1; met && round < 9; round++) {
+    met = 0;
+    for (let i = 0; i < items.length; i++) for (let j = 0; j < i; j++) {
+      const a = items[i]; const b = items[j]; if (a.shape !== b.shape || Math.max(a.sx, b.sx) < 0.79 || Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > 12.1) continue;
+      if (Math.abs(Math.atan2(Math.sin(a.yaw - b.yaw), Math.cos(a.yaw - b.yaw))) + Math.abs(a.tip - b.tip) + Math.abs(a.roll - b.roll) < 0.45) { a.yaw = (a.yaw + 1.9) % 6.283; met++; }
+    }
+  }
+
   // As they will be written down, so that nothing stands a hair from its own light.
   for (const t of items) for (const k of ['x', 'y', 'z', 'sx', 'sy', 'sz', 'yaw', 'tip', 'roll', 'tone']) t[k] = +t[k].toFixed(2);
   const made = items.map((t) => { const s = S[t.shape]; return put(t.few ? s.few : s, t); });
@@ -157,7 +166,7 @@ export async function dress({ G, F, S: see, scans, work }) {
     // Never one by itself: a big one and its young beside it, on the same crack.
     const many = big ? 1 + (rnd() * 2 | 0) : 4 + (rnd() * 5 | 0); for (let m = 0; m < many; m++) { const b = m ? a + Math.round((rnd() - 0.5) * 22 * (1 + size)) + Math.round((rnd() - 0.5) * 7) * W : a; if (b < 0 || b >= W * H || F.N[b * 3 + 1] < (steep ? -0.3 : 0.25) || Math.hypot(G.X[b] - x, G.Y[b] - y, G.Z[b] - z) > 1 + size * 1.5) continue;
       const k = big ? 4 + (rnd() * 4 | 0) : rnd() * 4 | 0; if (big) scrub++; else ferns++;
-      green.push({ k, x: G.X[b], y: G.Y[b] - 0.06, z: G.Z[b], r: size * (big ? 1.25 : 1) * (m ? 0.5 + rnd() * 0.45 : 0.85 + rnd() * 0.45) / EXT[k], yaw: rnd() * 6.283, nx: F.N[b * 3] * (steep ? 1.1 : 0.5), nz: F.N[b * 3 + 2] * (steep ? 1.1 : 0.5) }); }
+      green.push({ k, x: G.X[b], y: G.Y[b] - 0.06, z: G.Z[b], r: size * (big ? 1.4 : 1.15) * (m ? 0.5 + rnd() * 0.45 : 0.85 + rnd() * 0.45) / EXT[k], yaw: rnd() * 6.283, nx: F.N[b * 3] * (steep ? 1.1 : 0.5), nz: F.N[b * 3 + 2] * (steep ? 1.1 : 0.5) }); }
   }
   /* a dead tree that came over the edge and never reached the water */
   const logs = [{ k: 'log1', x: -17.6, y: -24.0, z: -8.6, r: 2.3, yaw: 2.45, tip: 0.42 }];
