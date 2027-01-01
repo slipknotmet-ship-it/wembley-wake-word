@@ -1,4 +1,4 @@
-import { S, C, dice, lintel, sill, downpipe, fireEscape, gooseneck } from './buildingKit.js';
+import { S, C, dice, lintel, sill, downpipe, fireEscape, gooseneck, rust } from './buildingKit.js';
 import { bayPlan, bay, column, grid, plain, star, shut, cooler, area, TWO, ONE, SIX } from './buildingParts.js';
 
 /**
@@ -23,22 +23,12 @@ function strips(M, F, cells, o) { for (const [a, b, want] of cells) { M.piece([a
 function filled(M, s, y, w, h) {
   const was = [M.mat, M.slot];
   if (M.lod === 2) return;
-  M.use(S.LOOK, C.BASE);
-  const o = 0.006;
-  M.face(s, y, s + w, y + h, o, [[0.62], [0.62], [0.5], [0.5]]);
+  // Another brick, laid by another hand: the courses do not meet those of the wall.
+  M.use((s * 7 + y * 3) % 2 < 1 ? S.RED : S.STOCK, C.WOOD);
+  const o = 0.006, m = s + w / 2, t = y + h, g = (a, b) => [a + 0.11, b + 0.037], e = [0.55, 0.3], i = [0.95, 0.1];
+  M.quad([s, y, o], [m, y, o], [m, t, o], [s, t, o], [g(s, y), g(m, y), g(m, t), g(s, t)], [e, i, [0.6, 0.4], [0.4, 0.4]]);
+  M.quad([m, y, o], [s + w, y, o], [s + w, t, o], [m, t, o], [g(m, y), g(s + w, y), g(s + w, t), g(m, t)], [i, e, [0.4, 0.4], [0.6, 0.4]]);
   M.use(S.LOOK, C.TRIM); sill(M, s, s + w, y, { out: 0.05 }); lintel(M, s, s + w, y + h, { h: 0.18, out: 0.02 });
-  M.use(...was);
-}
-
-/** Where the roof of a house that is gone was let into this wall: a slanting line of old tar, and its plaster under it. */
-function scar(M, L, y0, h) {
-  if (M.lod === 2) return;
-  const was = [M.mat, M.slot];
-  M.use(S.PAINT, C.BLACK);
-  M.quad([0.3, y0, 0.012], [0.42, y0 - 0.05, 0.012], [L * 0.62, y0 + h - 0.1, 0.012], [L * 0.62, y0 + h, 0.012], 0, 0.8);
-  M.quad([L * 0.62, y0 + h - 0.1, 0.012], [L - 0.42, y0 - 0.05, 0.012], [L - 0.3, y0, 0.012], [L * 0.62, y0 + h, 0.012], 0, 0.8);
-  M.use(S.LOOK, C.BASE);
-  M.quad([0.42, y0 - 0.02, 0.005], [L - 0.42, y0 - 0.02, 0.005], [L * 0.62, y0 + h - 0.08, 0.005], [L * 0.62, y0 + h - 0.08, 0.005], 0, 0.85);
   M.use(...was);
 }
 
@@ -82,10 +72,9 @@ export const FLANKS = {
         M.box(2.3, F.y(f), 0, 4.3, F.y(f + 1), 0.32, 'FLR', 0.96);
         if (f > 1 && f % 2) filled(M, 0.5, F.y(f) + 0.8, 0.9, 1.5);
         if (f === 1 || f === 3) filled(M, 5.1, F.y(f) + 0.8, 0.9, 1.5);
-        if (f) { downpipe(M, 4.55, F.y(f), F.y(f + 1)); if (M.lod < 2 && f < F.n - 1) for (const s of [2.8, 3.8]) star(M, s, F.y(f + 1) - 0.05, 0.19, f); } else downpipe(M, 4.55, 0.05, F.up, 0.055, C.IRON, true);
+        if (f) { downpipe(M, 4.55, F.y(f), F.y(f + 1)); if (M.lod < 2 && f < F.n - 1) for (const s of [1.0, 5.6]) star(M, s, F.y(f + 1) - 0.05, 0.19, f); } else downpipe(M, 4.55, 0.05, F.up, 0.055, C.IRON, true);
       }
-      M.floor = 1; scar(M, 2.1, F.y(2) + 0.2, 1.1);
-      if (M.lod < 2) { M.use(S.PAINT, C.ZINC).box(5.2, 1.0, 0, 5.7, 1.75, 0.18, 'FLRTB', 0.9); if (!M.lod) { M.tube([[5.35, 1.75, 0.07], [5.35, F.y(2), 0.07]], 0.022, 4); M.bit('grille', 0.6, 0.25, 0.95, 0.6, 0.02, { ao: 0.7 }); } }
+      if (M.lod < 2) { M.use(S.PAINT, C.IRON).box(5.2, 1.0, 0, 5.7, 1.75, 0.18, 'FLRTB', 0.9); if (!M.lod) { M.tube([[5.35, 1.75, 0.07], [5.35, F.y(2), 0.07]], 0.022, 4); rust(M, 5.45, 1.0, 0.5, 0.9); } M.floor = 0; M.bit('grille', 0.5, 0.2, 1.1, 0.62, 0.02, { ao: 0.7 }); M.vent(0.8, 0.45, 0.08, 1); }
     },
   },
 
@@ -174,7 +163,7 @@ export const BACKS = {
       strips(M, F, [[0, 2.5, w(0)], [2.5, 4.3, w(1)], [4.3, 7.2, w(2)]]);
       for (let f = 2; f < F.n; f++) { M.floor = f; fireEscape(M, 4.35, 7.1, F.y(f) + 0.3, F.f, 1.1, f % 2 ? 1 : -1, f === F.n - 1); }
       for (let f = 0; f < F.n; f++) { M.floor = f; downpipe(M, 2.55, f ? F.y(f) : 0.05, F.y(f + 1), 0.06, C.IRON, f === 0); downpipe(M, 4.25, f ? F.y(f) : 0.05, F.y(f + 1), 0.05, C.ZINC); }
-      M.floor = 1; if (M.lod < 2) { M.bit('steel', 5.2, 0.05, 6.2, 2.15, 0.03, { slot: C.DOOR, ao: 0.8 }); gooseneck(M, 5.7, 2.5, 0.45); M.use(S.PAINT, C.ZINC).box(0.5, 1.3, 0, 1.0, 2.0, 0.2, 'FLRTB', 0.9); }
+      M.floor = 1; if (M.lod < 2) { M.bit('steel', 5.2, 0.05, 6.2, 2.15, 0.03, { slot: C.DOOR, ao: 0.8 }); gooseneck(M, 5.7, 2.5, 0.45); M.use(S.PAINT, C.IRON).box(0.5, 1.3, 0, 1.0, 2.0, 0.2, 'FLRTB', 0.9); }
     },
   },
 

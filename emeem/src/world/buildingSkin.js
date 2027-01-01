@@ -159,6 +159,7 @@ const FRAG_PARS = /* glsl */`
 	varying vec3 vPW; varying vec3 vPN; varying vec2 vU; varying vec4 vDirt;
 	flat varying vec4 vTint; flat varying vec4 vWin; flat varying vec4 vWho; flat varying vec2 vFade;
 	uniform float uTime; uniform float uWet; uniform float uSnow; uniform float uNightP;
+	uniform float uThru;           // light that comes THROUGH cloth and leaves; 0 only when a check wants to see what it does
 	vec3 gGlow = vec3( 0.0 );      // light that comes out of it
 	vec3 gN = vec3( 0.5, 0.5, 1.0 );
 	float gGlass = 0.0;
@@ -203,7 +204,7 @@ const FRAG_PARS = /* glsl */`
 			q.x = clamp( abs( fract( q.x / 6.0 ) * 2.0 - 1.0 ), 0.004, 0.996 ) * 3.0;
 			vec4 b = textureGrad( tShops, o + q * z, gx, gy );
 			// 0.28 is at the back, 1 at the glass.
-			if ( b.a > 0.2 && 0.10 + ( 1.0 - b.a ) * 1.18 < t + 0.05 ) { c = vec4( b.rgb * ( 0.55 + 0.45 * b.a ), 1.0 ); break; }
+			if ( b.a > 0.2 && 0.10 + ( 1.0 - b.a ) * 1.18 < t + 0.05 ) { c = vec4( b.rgb * ( 0.55 + 0.45 * b.a ), 1.0 ); if ( what == 6.0 ) c.rgb *= mix( vec3( 0.20, 0.27, 0.28 ), vec3( 0.8 ), smoothstep( 0.46, 0.70, q.y ) ); break; }
 		}
 		return c;
 	}
@@ -390,6 +391,8 @@ const MAP = /* glsl */`
 			}
 			vec3 soot = vec3( dot( c, vec3( 0.3, 0.5, 0.2 ) ) ) * vec3( 0.30, 0.27, 0.235 );
 			diffuseColor.rgb = mix( c, soot, dirt );
+			// Under iron the streak is rust: see rust() in buildingKit.js.
+			diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.19, 0.078, 0.030 ) * ( 0.65 + 0.7 * g.b ), vDirt.w * smoothstep( 0.30, 0.78, run * 0.75 + vDirt.w * 0.42 ) * 0.74 );
 			gR = mix( gR, 0.95, dirt * 0.6 );
 		} else if ( m < 32.5 ) {
 			// Paint on iron or wood. Where it is knocked or weathered the primer shows.
@@ -426,14 +429,15 @@ const MAP = /* glsl */`
 				vec2 wh = vWin.xy * 0.1;
 				vec4 dr = vec4( 0.0 );
 				// Somebody is at home, or has left the light on. Shops have theirs on all day.
-				float on = shop ? 1.0 : step( 1.0 - ( life > 0.5 ? 0.50 : 0.46 ) * min( 1.0, uNightP * 1.4 ) - ( life > 0.5 && life < 1.5 ? 0.22 : 0.05 ), h1( die * 0.71 + 4.1 ) );
+				float on = shop ? 1.0 : step( 1.0 - ( life > 0.5 ? 0.50 : 0.46 ) * min( 1.0, uNightP * 1.4 ) - ( life > 0.5 && life < 1.5 ? 0.22 : life > 3.5 ? 0.0 : 0.05 ), h1( die * 0.71 + 4.1 ) );
 				if ( shop ) {
 					// What is set out in the window stands on a shelf as high as the sill.
 					if ( life < 0.5 && vDirt.y < 0.15 ) { dr = setOut( vec2( at.x + floor( seed * 31.0 ) * 0.4, vU.y * span.y - 0.02 ), d.xy / max( d.z, 0.12 ), what ); dr.rgb *= 0.50 + uSkyL * 0.42 + 0.42 * uNightP; }
 				} else {
 					vec2 s = d.xy / d.z * 0.10;
 					dr = drapes( at + s, clamp( vU + s / max( span, 0.3 ), 0.0, 1.0 ), die, life );
-					dr.rgb *= uSkyL * 0.30 + on * vec3( 1.25, 0.58, 0.18 ) * ( 0.30 + 0.90 * fract( h1( die * 0.71 + 4.1 ) * 17.0 ) );
+					// By day the cloth is lit from outside; at night the lamp shines through its weave.
+					dr.rgb *= uSkyL * 0.30 + uThru * on * vec3( 1.25, 0.58, 0.18 ) * ( 0.30 + 0.90 * fract( h1( die * 0.71 + 4.1 ) * 17.0 ) );
 				}
 				room = dr.a < 0.995 ? roomAt( at, d, wh, die, shop, life, on, what ) : vec3( 0.0 );
 				room = mix( room, dr.rgb, dr.a );
@@ -475,6 +479,8 @@ const MAP = /* glsl */`
 			diffuseColor.rgb = t.rgb * vTint.rgb;
 			gN = n.rgb; gR = clamp( n.b, 0.2, 1.0 ); gO *= n.a;
 			diffuseColor.rgb *= mix( 0.62, 1.0, smoothstep( 0.0, 0.7, vPW.y ) );
+			// A leaf is thin: what falls on it comes out again greener, on the shady side too.
+			if ( leaf ) gGlow = t.rgb * vec3( 0.75, 1.0, 0.30 ) * uSkyL * 0.16 * uThru;
 		} else if ( m < 36.5 ) {
 			// Canvas: two colours by turns, bleached along the top.
 			float px = fwidth( vU.x ) / 0.24, u = vU.x / 0.48;
@@ -484,7 +490,7 @@ const MAP = /* glsl */`
 			vec4 g = texture( tNoise, vU * vec2( 0.3, 0.7 ) + seed );
 			diffuseColor.rgb = c * ( 0.78 + 0.3 * g.b ) * mix( 1.0, 0.72, ( 1.0 - vU.y ) * g.a * 0.6 );
 			gR = 0.95;
-			gGlow = diffuseColor.rgb * uSkyL * ( wn.y < 0.0 ? 0.35 : 0.0 );     // the sun through the cloth
+			gGlow = diffuseColor.rgb * uSkyL * ( wn.y < 0.0 ? 0.35 : 0.0 ) * uThru;     // the sun through the cloth
 		} else if ( m > 39.5 ) {
 			// Gold leaf: its colour is the sky's, seen through gold.
 			diffuseColor.rgb = vec3( 0.62, 0.40, 0.10 ) * ( 0.75 + 0.25 * texture( tNoise, vPW.xy * 0.7 + vPW.z * 0.5 ).b );
@@ -559,10 +565,13 @@ const DISPLAY = /* glsl */`
 			float tall = 9.0 + 13.0 * h1( lot + 3.0 );
 			float soft = 0.35 + 17.0 / away * 0.012;
 			float row = 1.0 - smoothstep( tall - soft, tall + soft, o.y );
-			vec2 b = vec2( fract( s / 2.7 ), fract( o.y / 3.1 ) );
-			float win = smoothstep( 0.22, 0.30, b.x ) * ( 1.0 - smoothstep( 0.70, 0.78, b.x ) ) * smoothstep( 0.20, 0.27, b.y ) * ( 1.0 - smoothstep( 0.74, 0.81, b.y ) );
-			vec3 face = sk * mix( vec3( 0.46, 0.40, 0.35 ), vec3( 0.58, 0.55, 0.50 ), h1( lot + 8.0 ) );
-			face = mix( face, sk * 0.24 + vec3( 1.0, 0.7, 0.36 ) * 0.5 * uNightP * step( 0.6, h2( floor( vec2( s / 2.7, o.y / 3.1 ) ) ) ), win * 0.8 );
+			// Each of them has windows of its own width, and storeys of its own height.
+			float kw = h1( lot + 5.0 ), kh = h1( lot + 6.0 );
+			vec2 q = vec2( fract( s / 11.0 ) * ( kw < 0.5 ? 4.0 : 5.0 ), o.y / ( 2.9 + 0.8 * kh ) + 0.1 ), b = abs( fract( q ) - vec2( 0.5, 0.48 ) ), bs = vec2( 0.06, 0.045 ) + 17.0 / away * 0.0035;
+			float win = ( 1.0 - smoothstep( 0.17 + 0.05 * kh - bs.x, 0.17 + 0.05 * kh + bs.x, b.x ) ) * ( 1.0 - smoothstep( 0.27 - bs.y, 0.27 + bs.y, b.y ) );
+			float ledge = 1.0 - smoothstep( 0.0, 1.0, abs( tall - 0.7 - o.y ) );
+			vec3 face = sk * mix( vec3( 0.44, 0.31, 0.26 ), vec3( 0.55, 0.50, 0.44 ), h1( lot + 8.0 ) ) * ( 1.0 + 0.35 * ledge ) * ( 0.75 + 0.25 * smoothstep( 0.0, 0.05, fract( s / 11.0 ) ) );
+			face = mix( face, sk * 0.30 + vec3( 1.0, 0.62, 0.28 ) * 0.26 * uNightP * step( 0.66, h2( floor( q ) + lot * 3.0 ) ), win * 0.62 );
 			sk = mix( sk, face, row * ( 1.0 - smoothstep( 90.0, 200.0, 17.0 / away ) ) );
 		}
 		#endif
@@ -586,7 +595,7 @@ export function createSkin(tex, looks, night) {
   table.magFilter = table.minFilter = THREE.NearestFilter;
   table.needsUpdate = true;
   const eye = { at: { value: new THREE.Vector4() } };
-  const uniforms = { ...FIELD, ...SKY, uNightP: night, uEye: eye.at, tLook: { value: table }, tWallD: { value: tex.wallD }, tWallN: { value: tex.wallN }, tBitsD: { value: tex.bitsD }, tBitsN: { value: tex.bitsN }, tShops: { value: tex.shops } };
+  const uniforms = { ...FIELD, ...SKY, uThru: { value: 1 }, uNightP: night, uEye: eye.at, tLook: { value: table }, tWallD: { value: tex.wallD }, tWallN: { value: tex.wallN }, tBitsD: { value: tex.bitsD }, tBitsN: { value: tex.bitsN }, tShops: { value: tex.shops } };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader

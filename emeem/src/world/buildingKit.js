@@ -102,8 +102,16 @@ export class Mason {
     this.floor = 0; this.mat = S.PLASTER; this.slot = C.WALL;
     this.room = [0, 0, 3, 3]; this.die = 0; this.life = 0;
     this.turn = null; this.stack = [];
+    // For buildingBreath.js, [x, y, z, size]: lamps that are lit, and what smokes or steams.
+    this.lamps = []; this.vents = [];
+    this.brick = C.WALL;      // what the wall behind everything is of
     this.side(0, 0, 0, 1, 0);
   }
+
+  /** A lamp is lit at s, y, o of this wall. */
+  lit(s, y, o, size) { if (this.floor < 2) this.lamps.push([this.ox + s * this.nz + o * this.nx, y, this.oz - s * this.nx + o * this.nz, size]); }
+  /** Something comes out here: 0 smoke, 1 steam. */
+  vent(s, y, o, kind) { this.vents.push([this.ox + s * this.nz + o * this.nx, y, this.oz - s * this.nx + o * this.nz, kind]); }
 
   /** What is built inside `f` can be left off a house: shutters, flower boxes, ivy. */
   as(name, f) {
@@ -591,6 +599,19 @@ export function downpipe(M, s, y0, y1, r = 0.055, slot = C.IRON, shoe = false) {
 
 
 
+/**
+ * What iron does to the wall it is let into: a brown stain that runs down from it and thins
+ * out. It is the wall itself once more, a hair in front, with rust in the fourth shade.
+ */
+export function rust(M, s, y, w, h) {
+  if (M.lod === 2) return;
+  const was = [M.mat, M.slot], o = M.lod ? 0.014 : 0.004, a = s - w / 2, b = s + w / 2;
+  M.use(S.LOOK, M.brick);
+  M.quad([a, y - h, o], [s, y - h, o], [s, y, o], [a, y, o], 0, [[1], [1], [0.9, 0.5, 0, 1], [1]]);
+  M.quad([s, y - h, o], [b, y - h, o], [b, y, o], [s, y, o], 0, [[1], [1], [1], [0.9, 0.5, 0, 1]]);
+  M.mat = was[0]; M.slot = was[1];
+}
+
 /** One storey of a fire escape: landing, rail and the stair up to the next. `up` -1 or 1, 0 for the top landing. */
 export function fireEscape(M, s0, s1, y, H, out, up, last) {
   const was = [M.mat, M.slot];
@@ -612,6 +633,7 @@ export function fireEscape(M, s0, s1, y, H, out, up, last) {
   }
   if (M.lod === 2) { railing(M, s0, s1, y, 0.95, out, { ends: false, slot }); if (!last) { const a = up > 0 ? s0 + 0.35 : s1 - 0.35, b = up > 0 ? s1 - 0.55 : s0 + 0.55, l = Math.min(a, b), r = Math.max(a, b), q = a < b ? 0 : H; M.quad([l, y + q - 0.1, out - 0.1], [r, y + H - q - 0.1, out - 0.1], [r, y + H - q + 0.14, out - 0.1], [l, y + q + 0.14, out - 0.1], 0, 0.8); } M.mat = was[0]; M.slot = was[1]; return; }
   railing(M, s0, s1, y, 0.95, out, { slot });
+  for (const s of [s0 + 0.17, s1 - 0.18]) rust(M, s, y - 0.8, 0.34, 1.9);
   if (near) {
     M.box(s0, y + 0.5, out - 0.012, s1, y + 0.53, out + 0.012, 'FTB');
     for (const s of [s0 + 0.15, s1 - 0.2]) M.quad([s, y - 0.85, 0.02], [s, y - 0.1, out - 0.1], [s + 0.05, y - 0.1, out - 0.1], [s + 0.05, y - 0.85, 0.02], 0, 0.6);
@@ -645,6 +667,7 @@ export function gooseneck(M, s, y, out = 0.55) {
   if (M.lod === 0) M.tube([[s, y, 0.02], [s, y + 0.22, 0.12], [s, y + 0.27, out * 0.6], [s, y + 0.14, out]], 0.016, 4);
   M.lathe(s, out, [[y, 0.15], [y + 0.07, 0.09], [y + 0.15, 0.045]], M.lod ? 5 : 9);
   M.use(S.LAMP, C.WHITE);
+  M.lit(s, y - 0.02, out, 0.8);
   const k = M.lod ? 5 : 8;
   for (let i = 0; i < k; i += 2) {
     const a = (i / k) * 6.283, b = ((i + 1) / k) * 6.283, c = ((i + 2) / k) * 6.283;
@@ -663,5 +686,6 @@ export function sconce(M, s, y) {
   M.lathe(s, 0.16, [[y + 0.1, 0.1], [y + 0.2, 0.02]], 6); M.lathe(s, 0.16, [[y - 0.2, 0.03], [y - 0.14, 0.06]], 6);
   M.use(S.LAMP, C.WHITE);
   M.lathe(s, 0.16, [[y - 0.14, 0.055], [y + 0.1, 0.085]], 6, [1, 0, 0, 1]);
+  M.lit(s, y, 0.16, 0.75);
   M.mat = was[0]; M.slot = was[1];
 }

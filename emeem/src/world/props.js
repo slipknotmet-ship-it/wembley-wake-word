@@ -551,6 +551,7 @@ export function createProps(ctx, assets, groundMaterial) {
         }
         // Houses are not batched with the rest: see world/buildings.js.
         if (k.house) { buildings.draw(it, camZ - it.z); continue; }
+        if (k === kinds.lamp && d < 46) buildings.halo(it.x, 5.05, it.z);      // damp air round a lit lantern
         const near = d - it.r * 0.5 < view.near * k.lod;
         let b = near ? k.near : k.far;
         if (b.n >= b.cap) { b = k.far; if (b.n >= b.cap) continue; }

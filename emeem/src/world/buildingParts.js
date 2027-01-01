@@ -1,4 +1,4 @@
-import { S, C, LIFE, dice, bars, window_, sill, lintel, surround, railing, downpipe, fireEscape, gooseneck, sconce } from './buildingKit.js';
+import { S, C, LIFE, dice, bars, window_, sill, lintel, surround, railing, downpipe, fireEscape, gooseneck, sconce, rust } from './buildingKit.js';
 
 /**
  * world/buildingParts.js - fronts, doors, roofs, party walls: the pieces a Boston house
@@ -581,6 +581,7 @@ export function star(M, s, y, r, f) {
       M.quad(c, l, t, t, 0, 0.95); M.quad(c, t, e, e, 0, 0.8);
     }
   }
+  rust(M, s, y - r * 0.6, 0.26, 1.0);
   M.mat = was[0]; M.slot = was[1]; M.floor = was[2];
 }
 

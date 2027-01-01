@@ -306,6 +306,7 @@ export function chimney(M, w, d, h, pots) {
   const a = w / 2, b = d / 2;
   M.use(S.LOOK, C.PARTY).box(-a, -0.6, -b, a, h, b, 'FLRTK');
   M.box(-a - 0.05, h - 0.42, -b - 0.05, a + 0.05, h - 0.32, b + 0.05, M.lod ? 'FLRK' : 'FLRTBK'); M.box(-a - 0.09, h - 0.2, -b - 0.09, a + 0.09, h - 0.06, b + 0.09, M.lod ? 'FLRK' : 'FLRTBK');
+  M.vent(-a + w / pots / 2, h + 0.5, 0, 0);
   if (M.lod === 2) return;
   M.use(S.PLASTER, C.CLAY);
   for (let i = 0; i < pots; i++) M.lathe(-a + (w * (i + 0.5)) / pots, 0, [[h, 0.13], [h + 0.42, 0.105], [h + 0.47, 0.135], [h + 0.53, 0.125]], M.lod ? 5 : 8);

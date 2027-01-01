@@ -942,9 +942,11 @@ export function createWorld(ctx) {
    * THE CITY'S SLABS. The same job as a rock you can hop onto, done by the
    * things a street really has: an abandoned car under its cover, a concrete
    * barrier, a cast block. Returns the top, or 0 if it did not fit.
+   * `broad`: it has to be one you can stand on, and a barrier is too narrow for that.
    */
-  function placeStreetSlab(rng, originX, originZ, bucket) {
-    const roll = rng();
+  function placeStreetSlab(rng, originX, originZ, bucket, broad = false) {
+    let roll = rng();
+    if (broad && roll >= 0.42 && roll < 0.66) roll += 0.24;
     const across = rng() < 0.5;
     let key = 'car';
     let k = range(rng, 0.96, 1.06);
@@ -963,7 +965,7 @@ export function createWorld(ctx) {
       const S = props.info[key].size;
       hx = S[0] * 0.49 * k; hz = S[2] * 0.49 * k; top = S[1] * k;
     } else {
-      key = 'block'; k = 1; hx = range(rng, 0.9, 1.5); hz = hx * range(rng, 0.7, 1.0); top = range(rng, 0.6, 1.3);
+      key = 'block'; k = 1; hx = range(rng, 0.9, 1.5); hz = hx * range(rng, broad ? 0.8 : 0.7, 1.0); top = range(rng, 0.6, 1.3);
     }
     if (across) { const t = hx; hx = hz; hz = t; }
     const reach = Math.max(hx, hz);
@@ -1366,7 +1368,7 @@ export function createWorld(ctx) {
       const spare = mulberry32(hashChunk(cx, cz) ^ 0x2f6b1c3d);
       const low = bucket.filter((c) => c.max.y >= PERCH_TOP_MIN && c.max.y <= PERCH_TOP_MAX && c.max.x - c.min.x >= PERCH_HALF_MIN * 2 && c.max.z - c.min.z >= PERCH_HALF_MIN * 2).length;
       // Between cars, houses and their way out it can take a few tries to find room for one.
-      for (let i = low, tries = 0; i < 4 && tries < 40; tries++) if (placeStreetSlab(spare, originX, originZ, bucket)) i++;
+      for (let i = low, tries = 0; i < 4 && tries < 40; tries++) if (placeStreetSlab(spare, originX, originZ, bucket, true)) i++;
     }
 
     // What lies about on the ground and grows out of it - stones you can kick,

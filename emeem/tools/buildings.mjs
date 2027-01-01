@@ -83,6 +83,7 @@ await page.evaluate(() => {
   const list = []; let listening = false; const fill = E.world.props.fill;
   E.world.props.fill = (chunks, ...rest) => {
     const all = [...chunks];
+    T.biome = Object.fromEntries(all.map((c) => [c.id, c.biome]));
     if (listening) for (const c of all) for (const it of c.items) if (it.k.house) list.push({ x: it.x, z: it.z, p: it.p, f: [it.face[0], it.face[1]] });
     return fill(all, ...rest);
   };
@@ -253,6 +254,7 @@ const climb = await page.evaluate(() => {
   const E = window.__EMEEM__, T = window.__T, out = [], hit = [], CS = 32;
   for (const cz of [-11, -12, -13, -23, -24, -25]) for (let cx = -3; cx < 3; cx++) {
     const x = cx * CS, z = cz * CS; T.here(x + CS / 2, z + CS / 2, CS * 1.5);
+    if (T.biome[`${cx},${cz}`] !== 3) continue;      // where the town frays out into the beach, some are beach
     E.world.queryAABB({ x, y: 0.3, z }, { x: x + CS, y: 40, z: z + CS }, hit);
     const mine = hit.filter((c) => { const m = (c.min.x + c.max.x) / 2, n = (c.min.z + c.max.z) / 2; return m >= x && m < x + CS && n >= z && n < z + CS; });
     const up = mine.filter((c) => c.max.y >= 0.5 && c.max.y <= 2.35 && c.max.x - c.min.x >= 1.4 && c.max.z - c.min.z >= 1.4);
@@ -260,7 +262,7 @@ const climb = await page.evaluate(() => {
   }
   return out;
 });
-ok('something to climb on in every part of the city', climb.every((c) => c.n >= 4), `${climb.map((c) => c.n).join(' ')}; within one hop ${climb.map((c) => c.low).join(' ')}`);
+ok('something to climb on in every part of the city', climb.length > 30 && climb.every((c) => c.n >= 4), `${climb.length} chunks: ${climb.map((c) => c.n).join(' ')}; within one hop ${climb.map((c) => c.low).join(' ')}`);
 
 /* ------------------------------------------------------------------ the budget */
 console.log(`\n== the budget, tier ${tier}${desk ? ', a computer' : ''} ==`);

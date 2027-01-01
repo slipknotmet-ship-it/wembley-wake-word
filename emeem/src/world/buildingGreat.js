@@ -44,8 +44,13 @@ function downFloor(F, f) {
 function downBody(M, F, from) {
   halves(M, F, () => (f) => (f < from ? 'skip' : downFloor(F, f)), 2, { hi: 4 });
   pier(M, F, 0.3, 0.16, 3);
-  // Panels of terracotta between the windows of one floor and the next.
-  if (M.lod === 0) for (let f = 3; f < F.n - 2; f++) { M.floor = f; M.use(S.LOOK, C.TRIM); for (const s of [0.42, 1.95]) M.box(s, F.y(f) + 0.12, 0, s + 0.93, F.y(f) + 0.55, 0.04, 'FLRTB'); }
+  // Plates of bronze gone green between the windows of one floor and the next: from across the
+  // river it is these that draw the building upward. Every third storey rests on a course of stone.
+  for (let f = 3; f < F.n - 2; f++) {
+    M.floor = f; const y = F.y(f), o = M.lod === 2 ? 0.02 : 0.04;
+    M.use(S.PAINT, C.COPPER); for (const s of [0.36, 2.01]) { M.box(s, y - 0.53, 0, s + 0.93, y + 0.62, o, M.lod ? 'F' : 'FLRTB', 0.8); if (!M.lod) M.box(s + 0.12, y - 0.41, o, s + 0.81, y + 0.48, o + 0.025, 'FLRTB', 0.9); }
+    if (f % 3 === 0 && M.lod < 2) along(M, F, y - 0.1, f, (v) => band(v, 0.2, 0.19));
+  }
   along(M, F, F.y(3) - 0.3, 2, (y) => course(M, y, 0.45, 0.25));
   along(M, F, F.y(F.n - 2) - 0.2, F.n - 2, (y) => course(M, y, 0.34, 0.24));
   M.floor = F.n;
@@ -435,7 +440,7 @@ export const CROWNS = {
     tall: true, land: true,
     make(M) {
       const W = 10.4, D = 21, H = 9.2, near = M.lod === 0;
-      const arched = (s, y, w, h, o = 0) => { M.room = [s - 2, 0, 5, 8]; M.life = LIFE.CHURCH; M.die = 60 + Math.round(s * 9); if (M.lod < 2) { M.use(S.PAINT, C.WHITE); surround(M, s - w / 2, y, s + w / 2, y + h, { w: 0.13, out: 0.05 + o, foot: false }); } window_(M, s - w / 2, y, s + w / 2, y + h, M.lod === 2 ? 0 : -0.01 - o, { kind: 'sash', nx: 4, ny: 6, arch: w / 2 - 0.02, slot: C.WHITE }); M.life = 0; };
+      const arched = (s, y, w, h, o = 0) => { M.room = [s - 2, y - 2, 5, h + 3.5]; M.life = LIFE.CHURCH; M.die = 60 + Math.round(s * 9); if (M.lod < 2) { M.use(S.PAINT, C.WHITE); surround(M, s - w / 2, y, s + w / 2, y + h, { w: 0.13, out: 0.05 + o, foot: false }); } window_(M, s - w / 2, y, s + w / 2, y + h, M.lod === 2 ? 0 : -0.01 - o, { kind: 'sash', nx: 4, ny: 6, arch: w / 2 - 0.02, slot: C.WHITE }); M.life = 0; };
       // The nave.
       for (const d of [1, -1]) {
         if (d > 0) M.side(W / 2, 0, 1, 0, 0); else M.side(-W / 2, -D, -1, 0, 0);

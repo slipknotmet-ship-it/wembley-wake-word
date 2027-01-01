@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { pickTier } from '../engine/quality.js';
 import { FAMILIES, GREAT, KINDS, YARDS, PORCHES, buildLooks } from './buildingStyles.js';
-import { Yard, Mason } from './buildingKit.js';
+import { Yard, Mason, C } from './buildingKit.js';
 import { FRONTS, grid } from './buildingParts.js';
 import { DOORS, STEPS, REACH, HIGH, LOW } from './buildingDoors.js';
 import { HEADS, THINGS, DEEP } from './buildingTops.js';
 import { FLANKS, BACKS } from './buildingSides.js';
 import { PANELS, CROWNS } from './buildingGreat.js';
 import { HouseBatch, pack } from './buildingBatch.js';
+import { createBreath } from './buildingBreath.js';
 import { layBlock } from './buildingBlocks.js';
 import { createSkin } from './buildingSkin.js';
 
@@ -114,18 +115,20 @@ const EXTRAS = ['shutters', 'boxes', 'coolers', 'garden', 'balcony', 'awning', '
 export function buildStock(detail) {
   const yard = new Yard();
   const parts = {};
-  const add = (name, W, out, make, F = null) => {
-    const g = [];
+  const add = (name, W, out, make, F = null, brick = C.WALL) => {
+    const g = []; let first = null;
     for (let lod = detail > 0 ? 0 : 1; lod < 3; lod++) {
       const M = new Mason(lod, detail > 0.8, yard);
       if (F) M.life = F.life ?? 0;
+      M.brick = brick;
       make(M);
+      first = first || M;
       const got = yard.take(M), runs = [];
       for (const k in got) runs.push([k === 'core' ? 0 : 1 << EXTRAS.indexOf(k), ...got[k]]);
       g[lod] = runs;
     }
     if (!g[0]) g[0] = g[1];
-    parts[name] = { name, W, out, F, g };
+    parts[name] = { name, W, out, F, g, lamps: first.lamps, vents: first.vents };
   };
   for (const k in FRONTS) { const F = grid({ ...FRONTS[k] }); add(k, F.W, F.out ?? 1, (M) => F.make(M, F), F); }
   for (const k in PANELS) { const F = grid({ ...PANELS[k] }); add(k, F.W, F.out ?? 1, (M) => F.make(M, F), F); }
@@ -135,8 +138,8 @@ export function buildStock(detail) {
     for (const W of k === 'deck' ? [7.4] : k === 'glass' ? [9] : [6.9, 8.6]) add(`head ${k} ${W}`, W, 9, (M) => HEADS[k].make(M, W));
   }
   for (const k in THINGS) add(`thing ${k}`, 1, 9, (M) => THINGS[k].make(M));
-  for (const k in FLANKS) add(`flank ${k}`, DEEP, FLANKS[k].out ?? 0.5, (M) => FLANKS[k].make(M));
-  for (const k in BACKS) add(`back ${k}`, 7.2, BACKS[k].out ?? 0.5, (M) => BACKS[k].make(M));
+  for (const k in FLANKS) add(`flank ${k}`, DEEP, FLANKS[k].out ?? 0.5, (M) => FLANKS[k].make(M), null, C.PARTY);
+  for (const k in BACKS) add(`back ${k}`, 7.2, BACKS[k].out ?? 0.5, (M) => BACKS[k].make(M), null, C.PARTY);
   for (const k in CROWNS) { const K = CROWNS[k], F = K.n ? grid({ ...K }) : null; add(`crown ${k}`, K.W ?? 1, 9, (M) => K.make(M, F), F); }
   return { yard, parts };
 }
@@ -171,6 +174,9 @@ export function createBuildings({ kinds, tex, night, group }) {
   const skin = createSkin(tex, looks, night);
   const mesh = new HouseBatch(yard, skin.material, skin.depth, skin.eye);
   group.add(mesh);
+  // The cheapest phones go without: see THIRTEEN, what to leave out first.
+  const breath = detail > 0 ? createBreath(night) : null;
+  if (breath) group.add(breath.mesh);
 
   /* ---- deciding ---- */
 
@@ -440,7 +446,7 @@ export function createBuildings({ kinds, tex, night, group }) {
 
   function put(items, x, z, yaw, p, y = KERB) {
     const q = turnOf(yaw), c = COS[q], s = SIN[q], mx = p.flip ? -1 : 1, n = p.pieces.length;
-    const at = new Float32Array(n * 16), face = new Float32Array(n * 4), list = [];
+    const at = new Float32Array(n * 16), face = new Float32Array(n * 4), list = [], lamps = [], vents = [];
     for (let i = 0; i < n; i++) {
       const e = p.pieces[i], a = COS[e.turn], b = SIN[e.turn], j = i * 16;
       // Columns of turn and stretch, then the mirror, then the house's own turn.
@@ -451,8 +457,12 @@ export function createBuildings({ kinds, tex, night, group }) {
       const nx = b * mx, nz = a; face[i * 4] = nx * c + nz * s; face[i * 4 + 1] = -nx * s + nz * c;
       face[i * 4 + 2] = face[i * 4] * at[j + 12] + face[i * 4 + 1] * at[j + 14]; face[i * 4 + 3] = e.part.out === 9 ? 1e6 : e.part.out;
       list.push(e.part.g, [0, 1, 2, 3].map((l) => pack(p.row, l, e.cut, e.at, e.f)));
+      for (const [from, to] of [[e.part.lamps, lamps], [e.part.vents, vents]]) for (const [u, v, w, k] of from) to.push(at[j] * u + at[j + 8] * w + at[j + 12], v * e.sy + at[j + 13], at[j + 2] * u + at[j + 10] * w + at[j + 14], k);
     }
-    items.push({ k: house_, x, z, r: p.r, p, at, face, list, n, on: p.on, flip: p.flip, die: p.die, tall: p.h });
+    // One fire in three is lit, and it is in one grate of the house; every other cellar has its boiler on.
+    const fire = hash(Math.round(x * 7), Math.round(z * 7) + 5), breathes = [];
+    for (let i = 0, hot = false; i < vents.length; i += 4) if (vents[i + 3] ? fire > 0.5 : fire < 0.34 && !hot) { if (!vents[i + 3]) hot = true; breathes.push(vents[i], vents[i + 1], vents[i + 2], vents[i + 3]); }
+    items.push({ k: house_, x, z, r: p.r, p, at, face, list, n, lamps, vents: breathes, on: p.on, flip: p.flip, die: p.die, tall: p.h });
     // After dark the shops light the pavement in front of them (`pool` is props.js's own).
     if (kinds.pool) {
       for (const [gx, gz, w, turn] of p.glow) {
@@ -497,6 +507,7 @@ export function createBuildings({ kinds, tex, night, group }) {
     dn = Math.max(-50, v.near * REACHES[0]); dm = Math.max(dn + 8, v.near * REACHES[1]);
     eye.x = ex; eye.z = ez; eye.slack = SLACK; eye.near = dn; eye.far = dm;
     mesh.begin();
+    if (breath) breath.begin();
   }
 
   function draw(it, ahead) {
@@ -504,6 +515,10 @@ export function createBuildings({ kinds, tex, night, group }) {
     // Seen, or only good for its shadow?
     const seen = view.free || (ahead + it.r > -1.5 && Math.abs(dx) - it.r < 4 + Math.max(0, ahead) * view.tan);
     const sun = d < 46, pool = seen && d < 60;
+    if (breath && seen) {
+      if (d < 42 && night.value > 0.01) for (let i = 0, a = it.lamps; i < a.length; i += 4) breath.halo(a[i], a[i + 1], a[i + 2], a[i + 3], 0.8);
+      if (d < 62) for (let i = 0, a = it.vents; i < a.length; i += 4) breath.puffs(a[i], a[i + 1], a[i + 2], a[i + 3], 0.55 + 0.4 * it.die, it.die);
+    }
     const s = SLACK + BAND;
     const l0 = seen && d < dn + s, l1 = seen && d > dn - s && d < dm + s, l2 = seen && d > dm - s;
     const a = Math.floor(it.r * 4) + it.die * 0.998, { main, sun: shade, pool: wet } = mesh, back = view.free ? 1e9 : 3.6;
@@ -525,9 +540,11 @@ export function createBuildings({ kinds, tex, night, group }) {
     if (slot < 0) return;
     for (let i = 0; i < g.length; i++) { const r = g[i]; if (r[0] === 0 || (r[0] & it.on)) list.add(it.flip ? r[2] : r[1], r[3], slot); }
   }
-  const end = () => mesh.end();
+  const end = () => { mesh.end(); if (breath) breath.end(); };
+  /** A lamp in the street that is lit, told between begin() and end(): it gets the same glow as the ones on the houses. */
+  const halo = (x, y, z, size = 1.5, much = 1) => { if (breath && night.value > 0.01) breath.halo(x, y, z, size, much); };
 
-  const H = { plan, row, put, place, colliders, detail, kinds: Object.keys(KINDS), material: skin.material, mesh, parts, begin, draw, end, looks, high: HIGH, low: LOW, kerb: KERB, paved: false };
+  const H = { breath, halo, plan, row, put, place, colliders, detail, kinds: Object.keys(KINDS), material: skin.material, mesh, parts, begin, draw, end, looks, high: HIGH, low: LOW, kerb: KERB, paved: false };
   H.block = (seed, o) => layBlock(H, seed, o);
   return H;
 }

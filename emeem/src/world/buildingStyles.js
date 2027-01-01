@@ -27,10 +27,10 @@ const BROWN = [[S.ASHLAR, 0x6f584b], [S.PLASTER, 0x77604f], [S.ASHLAR, 0x604c42]
 const SAND = [[S.ASHLAR, 0xb3a58d], [S.ASHLAR, 0xa4988a], [S.PLASTER, 0xbdb19c], [S.ASHLAR, 0x9a8c78]];
 const GRANITE = [[S.BLOCK, 0x8a8984], [S.ASHLAR, 0x94928c], [S.BLOCK, 0x777672], [S.ASHLAR, 0xa09c95]];
 /** What the sides and backs are of: whatever was cheapest that year, and sometimes whitewashed or tarred. */
-const PLAIN = [B.red2, B.dark2, B.buff2, B.rose2, B.clink2, B.brown, B.grey, B.plum, B.orange, [S.WORN, 0x9d9585], B.dark];
+const PLAIN = [B.red2, B.dark2, B.buff2, B.rose2, B.clink2, B.brown, B.red, B.plum, B.orange, [S.WORN, 0x857c70], B.dark];
 const SLATE = [[S.SLATE, 0x565b61], [S.SLATE, 0x4c5450], [S.SLATE, 0x605862], [S.SLATE, 0x6d6058], [S.SLATE, 0x474b52]];
 const SHINGLE = [[S.SHINGLE, 0x5d5a55], [S.SHINGLE, 0x6c5f52], [S.SHINGLE, 0x4b4d50]];
-const GREEN = [0x6d9484, 0x7ea08f, 0x587a6c, 0x86a79c];                                   // copper that has seen a hundred winters
+const GREEN = [0x678a7b, 0x769483, 0x557366, 0x7e9b8c];                                   // copper that has seen a hundred winters
 const PAINTED = [0x3b2c25, 0x26302c, 0x2c3138, 0xb9af9b, 0x4a2f2a];
 const IRON = [0x1b1d1f, 0x1d2420, 0x232327];
 const DOORS = [0x1b1d20, 0x54211d, 0x1f3a2c, 0x202c44, 0x5f4029, 0x402a38, 0x44707a, 0x8a2f26, 0xa98a40, 0x33524a, 0x2f3b55, 0xcfc8b6];
@@ -140,7 +140,7 @@ export const GREAT = {
   downtown: {
     share: 5, panel: 3.3, w: [3, 5], d: [4, 7], n: [9, 13], ways: 4, looks: 12, top: 'lid', things: ['tank', 'plant', 'hatch', 'plant'],
     walls: (nx, nz, v) => ({ front: line(nx, 'down', { [v % 2 ? 0 : Math.floor(nx / 2)]: 'downDoor' }), back: line(nx, 'down'), left: line(nz, 'down', v > 1 ? { [nz - 2]: 'downDoor' } : {}), right: line(nz, 'down') }),
-    colours: { wall: [SAND[1], B.buff, SAND[0], B.straw, B.rose3, GRANITE[3]], base: [SAND[1], GRANITE[3], SAND[3]], trim: [SAND[2], SAND[0], [S.PLASTER, 0xc6beac]], roof: SLATE, copper: [...GREEN, 0x6a5a48], party: null, frame: [0x25272a, 0x2b3b33, 0x3c2d25], door: [0x6b4a2c, 0x25272a], accent: [0x2b3b33, 0x54211d] },
+    colours: { wall: [B.buff, B.red, SAND[1], B.dark2, B.straw, B.rose2, SAND[3], B.orange], base: [GRANITE[1], SAND[1], GRANITE[3]], trim: [SAND[2], SAND[0], [S.PLASTER, 0xb4aa96]], roof: SLATE, copper: [...GREEN, 0x6a5a48], party: null, frame: [0x25272a, 0x2b3b33, 0x3c2d25], door: [0x6b4a2c, 0x25272a], accent: [0x2b3b33, 0x54211d] },
   },
   /** Blue glass that is mostly sky. */
   tower: {
@@ -164,7 +164,7 @@ export const GREAT = {
   statehouse: {
     share: 0, panel: 4.4, w: [3, 3], d: [3, 3], n: [4, 4], ways: 1, looks: 2, top: 'lid', crown: 'gold', only: true, land: true,
     walls: (nx, nz) => ({ front: ['stateFront'], back: line(nx, 'state'), left: line(nz, 'state'), right: line(nz, 'state') }),
-    colours: { wall: [B.red, B.orange], base: [B.red2], trim: [[S.PAINT, 0xdcd8cc]], roof: [SLATE[0]], copper: [GREEN[0]], party: null, frame: [0xe6e2d8], door: [0x1f3a2c, 0x1b1d20], accent: [0x1e2123] },
+    colours: { wall: [B.red, B.orange], base: [B.red2], trim: [[S.PAINT, 0xd0cbbf]], roof: [SLATE[0]], copper: [GREEN[0]], party: null, frame: [0xe6e2d8], door: [0x1f3a2c, 0x1b1d20], accent: [0x1e2123] },
   },
   clocktower: {
     share: 0, panel: 4.4, w: [3, 3], d: [3, 4], n: [4, 4], ways: 2, looks: 2, top: 'hip', tower: 'clock', only: true, land: true,
@@ -173,7 +173,7 @@ export const GREAT = {
   },
   church: {
     share: 0, fixed: [10.4, 21], whole: 'steeple', ways: 1, looks: 2, only: true, land: true, high: 9.2,
-    colours: { wall: [B.red, B.rose2], base: [B.red2], trim: [[S.PAINT, 0xe6e3da]], roof: [SLATE[0], SLATE[4]], copper: [GREEN[2]], party: null, frame: [0xe6e2d8], door: [0x1b1d20, 0x1f3a2c], accent: [0x1e2123] },
+    colours: { wall: [B.red, B.rose2], base: [B.red2], trim: [[S.PAINT, 0xd8d3c8]], roof: [SLATE[0], SLATE[4]], copper: [GREEN[2]], party: null, frame: [0xe6e2d8], door: [0x1b1d20, 0x1f3a2c], accent: [0x1e2123] },
   },
 };
 export const KINDS = { ...FAMILIES, ...GREAT };
@@ -205,7 +205,7 @@ export function buildLooks() {
         data.set([lin(hex >> 16), lin((hex >> 8) & 255), lin(hex & 255), a], (r * 16 + slot) * 4);
       };
       put(C.WALL, L.wall); put(C.BASE, L.base); put(C.TRIM, L.trim, wood ? S.PAINT : S.PLASTER); put(C.FRAME, L.frame); put(C.DOOR, L.door); put(C.IRON, IRON[i % 3]); put(C.ACCENT, L.accent);
-      put(C.ROOF, L.roof); put(C.PARTY, L.party); put(C.COPPER, L.copper, S.METAL); put(C.STONE, [0xa9a59c, 0x9b9893, 0xb0a99b][i % 3], S.ASHLAR); put(C.BLACK, 0x232426); put(C.WHITE, 0xe3e0d8);
+      put(C.ROOF, L.roof); put(C.PARTY, L.party); put(C.COPPER, L.copper, S.METAL); put(C.STONE, [0xa9a59c, 0x9b9893, 0xb0a99b][i % 3], S.ASHLAR); put(C.BLACK, 0x232426); put(C.WHITE, 0xd3cec2);
       put(C.CLAY, 0xa5694e); put(C.ZINC, 0x8b9094); put(C.WOOD, L.wood ?? 0x6c5543);
       rows[k].push(r);
     }
