@@ -11,7 +11,9 @@
  * and the dread lerp on every material. A world that is fine at "Watching" can
  * be a wall at "THE END", and nothing else in the suite ever looks.
  *
- * Usage: node tools/sweep.mjs [--url http://127.0.0.1:4199/]
+ * Usage: node tools/sweep.mjs [--url http://127.0.0.1:4199/] [--device 0|1|2]
+ *
+ * With --device it walks one of the three, so that the three can run side by side.
  */
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
@@ -27,11 +29,13 @@ const ok = (label, cond, detail = '') => {
   return cond;
 };
 
-const DEVICES = [
+const ALL_DEVICES = [
   { name: 'S25 Ultra', viewport: { width: 1040, height: 480 }, deviceScaleFactor: 3 },
   { name: 'iPhone 15PM', viewport: { width: 932, height: 430 }, deviceScaleFactor: 3 },
   { name: 'iPhone SE', viewport: { width: 667, height: 375 }, deviceScaleFactor: 2 },
 ];
+const _d = process.argv.indexOf('--device');
+const DEVICES = _d >= 0 ? [ALL_DEVICES[+process.argv[_d + 1]]] : ALL_DEVICES;
 // Score thresholds straight from the ladder, so this cannot drift from config.
 const TIER_SCORES = [0, 5, 12, 22, 35, 50, 70, 95];
 
@@ -56,6 +60,16 @@ for (const device of DEVICES) {
   if (await play.count()) await play.click({ timeout: 90000 }).catch(() => {});
   await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 240000 });
 
+  // Only the last two frames of a cell are drawn. What is checked here is the
+  // world and what ONE picture of it costs; drawing the other hundred and fifty at
+  // three pixels to the point took a machine without a graphics chip two minutes a
+  // cell, in which the run got nowhere near the 2.5 s it is meant to have had.
+  await page.evaluate(() => {
+    const e = window.__EMEEM__.engine, draw = e.render;
+    window.__DRAWN__ = 0; window.__DRAW__ = true;
+    e.render = (...a) => { if (!window.__DRAW__) return; draw.apply(e, a); window.__DRAWN__++; };
+  });
+
   for (const score of TIER_SCORES) {
     // Force the tier, then let the SIMULATION advance - not the wall clock, which
     // says nothing about how far the game got on a loaded machine.
@@ -78,7 +92,7 @@ for (const device of DEVICES) {
       s.score = 0;
       g.ctx.addScore(sc);
       s.monster.slowT = 0;
-      window.__T0__ = s.time;
+      window.__T0__ = s.time; window.__DRAW__ = false;
     }, score);
     // Keep it away for the whole cell rather than once at the start: it closes
     // at up to 9.2 m/s, so a single shove is spent in three seconds.
@@ -101,6 +115,8 @@ for (const device of DEVICES) {
     }, 250);
     await page.waitForFunction(() => window.__EMEEM__.state.time - window.__T0__ > 2.5,
       null, { timeout: 120000 }).catch(() => {});
+    const ran = await page.evaluate(() => { window.__DRAWN__ = 0; window.__DRAW__ = true; return window.__EMEEM__.state.time - window.__T0__; });
+    await page.waitForFunction(() => window.__DRAWN__ >= 2, null, { timeout: 120000 }).catch(() => {});
     clearInterval(shove);
 
     const r = await page.evaluate(() => {
@@ -155,9 +171,11 @@ for (const device of DEVICES) {
     });
 
     rows.push({ device: device.name, ...r });
+    console.log(`  ${device.name}, ${r.name}: ${r.calls} calls, ${r.tris} triangles, ${r.colliders} solid things, ${ran.toFixed(1)} s`);
     const tag = `${device.name} @ ${r.name}`;
     // FIRST, and before anything else is believed: was the game even running?
     // Every other assertion in this cell is vacuous if it was not.
+    ok(`${tag}: had its 2.5 seconds`, ran > 2.5, `${ran.toFixed(2)}`);
     ok(`${tag}: still playing (not measuring a corpse)`, r.phase === 'playing', r.phase);
     // And did the monster actually take the tier's speed? A frozen actual
     // against a rising target is exactly what a dead game looks like.
@@ -203,6 +221,6 @@ if (fails.length) {
   for (const f of fails) console.log('  - ' + f);
   process.exitCode = 1;
 } else {
-  console.log(`\nAll ${rows.length * 13 + DEVICES.length} sweep checks passed across ${rows.length} cells,`);
+  console.log(`\nAll ${rows.length * 14 + DEVICES.length} sweep checks passed across ${rows.length} cells,`);
   console.log(`every one of them with the game actually running.`);
 }
