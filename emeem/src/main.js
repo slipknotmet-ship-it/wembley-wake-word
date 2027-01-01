@@ -13,6 +13,7 @@ import { createMonster } from './entities/monster.js';
 import { createBoats } from './entities/boat.js';
 import { createCars } from './entities/car.js';           // [cars]
 import { loadCarModel } from './entities/carAsset.js';   // [cars]
+import { createSkates } from './entities/skates.js';      // [ice]
 import { createFalls } from './entities/falls.js';
 import { createFriends } from './entities/friends.js';
 import { detailFor, loadPeople } from './entities/friendsBody.js';
@@ -125,6 +126,10 @@ ctx.friends = friends;
 const boats = createBoats(ctx);
 ctx.world.group.add(boats.group);
 ctx.boats = boats;
+// [ice] On a frozen lake there are skates where the canoes would be.
+const skates = createSkates(ctx, player.hand);
+ctx.world.group.add(skates.group);
+ctx.skates = skates;
 // [cars] Parked down every city street. Driven from inside player.fixedUpdate.
 const cars = createCars(ctx);
 ctx.world.group.add(cars.group);
@@ -235,6 +240,7 @@ function startRun() {
   ctx.audio.resume();
   ctx.world.reset();
   boats.reset();
+  skates.reset();      // [ice]
   falls.reset();
   cars.reset();        // [cars] after the falls, which decide whether you may see the city
   player.reset();
@@ -412,6 +418,7 @@ function frame(now) {
   ctx.world.animate(dt, state);
   cars.update(dt, acc);     // [cars] before the hand, which sits in one
   player.update(dt, ctx);
+  skates.update(dt);       // [ice] after the hand, which has them on
   monster.update(dt, ctx);
   friends.update(dt, ctx);
   // Pickup flashes and the crush animation have to keep playing after a death,
