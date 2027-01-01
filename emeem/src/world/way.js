@@ -33,6 +33,9 @@ export const GATE_HALF = 2.5;
 /** How high the wall stands, and how thick it is. Low enough to run over: see riseAt(). */
 export const WALL_H = 0.54;
 export const WALL_DEEP = 0.72;
+/** The post at either side of an opening: how far from the middle of it, and how high. */
+export const POST_AT = OPEN_HALF + 0.30;
+const POST_H = 0.9;
 /** The little iron rail round the park. */
 export const RAIL_AT = 1.3;
 export const RAIL_H = 0.36;
@@ -133,6 +136,7 @@ const fromOpening = (x, every) => Math.abs(x - Math.round(x / every) * every);
  * COLLIDER. A run straight on, without a thought and without a jump, has to go over both of
  * them, for you and for the one behind you; so they are a hump in the ground, as the dunes are.
  * The sand is banked up against the wall, and the far side is a step down onto the paving.
+ * The posts at the openings stand where you run, so they are a hump as well, and a higher one.
  */
 export function riseAt(x, z) {
   const d = roadD(x, z);
@@ -141,8 +145,10 @@ export function riseAt(x, z) {
   if (on > -1.6 && on < PARK_AT) {
     const w = wayAt(x, z, _w);
     if (w.town < -1.5 || w.town > WALL_DEEP + 0.5) return 0;
-    const open = smooth(OPEN_HALF - 0.1, OPEN_HALF + 0.5, fromOpening(x, OPENINGS));
-    return WALL_H * open * smooth(-1.5, -0.05, w.town) * (1 - smooth(WALL_DEEP, WALL_DEEP + 0.5, w.town));
+    const aside = fromOpening(x, OPENINGS);
+    const post = (POST_H - WALL_H) * (1 - smooth(0.25, 0.85, Math.abs(aside - POST_AT - 0.1)));
+    const open = smooth(OPEN_HALF - 0.45, OPEN_HALF + 0.15, aside);
+    return (WALL_H * open + post) * smooth(-1.5, -0.05, w.town) * (1 - smooth(WALL_DEEP, WALL_DEEP + 0.5, w.town));
   }
   const p = on - PARK_AT - RAIL_AT;
   if (p > -0.8 && p < 0.8) return RAIL_H * smooth(GATE_HALF - 0.1, GATE_HALF + 0.5, fromOpening(x, GATES)) * (1 - smooth(0.1, 0.8, Math.abs(p)));
@@ -182,8 +188,12 @@ float wayPath( float x, float park ) {
 	float mid = floor( x / ${f(GATES)} + 0.5 ) * ${f(GATES)} + 2.6 * sin( park * 0.085 ) * smoothstep( 4.0, 20.0, park );
 	return 1.55 * ( 1.0 - smoothstep( 30.0, 52.0, park ) ) - abs( x - mid );
 }
-// The promenade: brick, laid in courses along the sea, with granite under the wall, along the
-// kerb and across it every few paces. deep is metres from the wall, px metres to a pixel.
+`;
+/**
+ * The promenade: brick, laid in courses along the sea, with granite under the wall, along the
+ * kerb and across it every few paces. deep is metres from the wall, px metres to a pixel.
+ */
+export const PAVING_PARS = /* glsl */`
 void wayPaving( vec2 p, float deep, float px, inout vec3 c, inout float high ) {
 	float grey = clamp( dot( c, vec3( 0.3, 0.6, 0.1 ) ) * 3.2 + 0.52, 0.5, 1.4 );
 	vec2 b = vec2( p.x / 0.215, deep / 0.108 );

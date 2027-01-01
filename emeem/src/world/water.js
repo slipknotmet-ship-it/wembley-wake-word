@@ -404,11 +404,13 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         // ---- the land
         float a = smoothstep( 0.0, 0.5, f ) * mix( 0.42, 0.985, smoothstep( 0.0, 7.0, f ) );
         a = max( a, fr * step( 0.0, f ) );
-        if ( f < 9.0 ) {
+        // The sea has come a longer way than the waves of a lake, and breaks farther out and for longer.
+        float open_ = abs( uCove );
+        if ( f < 9.0 + 7.0 * open_ ) {
           // It breaks when it is as tall as the water under it, the tall ones farther out.
           vec2 w = brokeAt( q, max( f, 0.0 ) );
-          float out_ = mix( 1.4, 5.2, smoothstep( 0.40, 0.95, w.y ) );
-          float kb = smoothstep( 0.0, 0.8, f ) * smoothstep( out_ + 1.6, out_ - 0.6, f ) * smoothstep( 0.0, 0.12, w.x ) * exp( - w.x * mix( 0.95, 0.55, smoothstep( 3.0, 0.0, f ) ) ) * ( 0.55 + 0.5 * w.y );
+          float out_ = mix( 1.4, 5.2, smoothstep( 0.40, 0.95, w.y ) ) * ( 1.0 + 1.1 * open_ );
+          float kb = smoothstep( 0.0, 0.8, f ) * smoothstep( out_ + 1.6, out_ - 0.6, f ) * smoothstep( 0.0, 0.12, w.x ) * exp( - w.x * mix( 0.95, 0.55, smoothstep( 3.0, 0.0, f ) ) * ( 1.0 - 0.4 * open_ ) ) * ( 0.55 + 0.5 * w.y );
           // and what is left of it runs up the sand, thin, with a torn edge
           vec2 r = f > 0.8 ? vec2( 9.0, 0.5 ) : brokeAt( q, 0.0 );
           float reach = ( 0.35 + 2.45 * smoothstep( 0.36, 1.0, r.y ) ) * ( 0.78 + 0.16 * sin( q.x * 0.83 + r.y * 23.0 ) + 0.10 * sin( q.x * 2.1 + r.y * 41.0 ) + 0.05 * sin( q.x * 5.3 + r.y * 67.0 ) );

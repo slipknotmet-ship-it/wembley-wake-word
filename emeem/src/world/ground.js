@@ -4,7 +4,7 @@ import {
   LAKE_HALF_X, LAKE_HALF_Z,
 } from './biome.js';
 import { COVE_HALF, SWING } from './coast.js';
-import { WAY_PARS, FRONT } from './way.js';
+import { WAY_PARS, PAVING_PARS, FRONT } from './way.js';
 import { BUILD, giveMatter, noiseAt } from '../engine/matter.js';
 import { PUDDLE_PARS, PUDDLES } from '../engine/mirror.js';
 import { LYING } from '../engine/field.js';
@@ -317,6 +317,7 @@ export function createGroundMaterial(assets) {
         float gSun = 1.0;       // and whether the next stone is in the light
         ${SNOW_GLOBALS}
         ${WAY_PARS}
+        ${PAVING_PARS}
         const float gScale[ 9 ] = ${floats(GROUNDS.map((g) => 1 / g.tile))};
         const float gDeep[ 9 ] = ${floats(GROUNDS.map((g) => g.deep / g.tile))};
         const float gLast = ${f(layers - 1)};

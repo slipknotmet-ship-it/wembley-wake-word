@@ -80,9 +80,9 @@ export function createSkyline(ctx, night) {
         vec3 sky = skyAt( normalize( vec3( d.x, 0.035 + 0.10 * max( d.y, 0.0 ), d.z ) ), 4.6 );
         // Nothing far off is lighter than what is behind it: before a cliff the roofs are not there.
         vec3 back = skyAt( d, 3.6 );
-        // The foot of it is lost in the mist over the water.
-        float dark = vAt.z * uThere.y * smoothstep( 1.0, 15.0, vAt.y );
-        float k = uThere.x * smoothstep( 0.5, 6.0, vAt.y );
+        // The haze is thickest at the foot of it, but it has a foot: a row of roofs by itself hangs in the air.
+        float dark = vAt.z * uThere.y * ( 0.45 + 0.55 * smoothstep( 1.0, 13.0, vAt.y ) );
+        float k = uThere.x * smoothstep( 0.0, 1.6, vAt.y );
         k *= 1.0 - smoothstep( 110.0, 190.0, abs( vX ) );
         if ( uThere.z != 0.0 ) k *= 1.0 - smoothstep( 0.0, 46.0, vX * uThere.z - uThere.w );
         vec2 pane = vAt.xy / vec2( 2.3, 3.1 ) + vAt.z * 40.0;

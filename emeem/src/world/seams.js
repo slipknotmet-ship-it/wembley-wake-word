@@ -3,7 +3,7 @@ import { CONFIG } from '../core/config.js';
 import { BIOME_LEAD, BIOME_BAND, BIOME_COUNT, BEACH, CITY, MOUNTAIN, FOREST, bandWarp, carKeep } from './biome.js';
 import { onRoad, shoreNear } from './coast.js';
 import {
-  FRONT, GATES, GATE_HALF, OPENINGS, OPEN_HALF, PARK_AT, RAIL_AT, RAIL_H, WALL_H, WALL_DEEP,
+  FRONT, GATES, GATE_HALF, OPENINGS, OPEN_HALF, PARK_AT, RAIL_AT, RAIL_H, WALL_H, WALL_DEEP, POST_AT,
   lapOf, roadD, placeAt, roomFor, tallAt, wayAt, pathX,
 } from './way.js';
 
@@ -168,12 +168,11 @@ export function createSeams(ctx, props, tools) {
     // A post either side of every way through.
     for (let n = Math.ceil((x0 - 3) / OPENINGS); n * OPENINGS < x0 + CS + 3; n++) {
       for (const side of [-1, 1]) {
-        const x = n * OPENINGS + side * (OPEN_HALF + 0.30); const z = wallZ(x, r);
+        const x = n * OPENINGS + side * POST_AT; const z = wallZ(x, r);
         if (Number.isNaN(z) || !mine(x, z - 0.36)) continue;
         const yaw = Math.atan2(-(wallZ(x + 0.6, r) - wallZ(x - 0.6, r)) || 0, 1.2);
         props.put(tools.items(), 'post', x, GY - 0.03, z - 0.36, 0.84, 0.98, 0.84, yaw, 0.6, { tint: [1, 1, 0.99] });
         tools.contact(x, z - 0.36, 0.75, 0.75, 0);
-        tools.solid(x, z - 0.36, 0.34, 0.34, 0.95);
       }
     }
   }
