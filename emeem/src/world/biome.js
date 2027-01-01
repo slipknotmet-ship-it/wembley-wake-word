@@ -141,6 +141,17 @@ export const BIOME_WARP_A = WARP_A;
 export const BIOME_WARP_K = WARP_K;
 export const BIOME_BAND = BAND;
 export const BIOME_BLEND = BLEND;
+/**
+ * Sand drifts a little way into a street and stops where the houses begin: from beach to city what
+ * lies on the ground is through with the crossing this many times sooner than what stands on it.
+ */
+export const SAND_STOPS = 1.7;
+/** biomeMix() for what LIES there: sand, shells, marram. */
+export function groundMix(x, z, out) {
+  biomeMix(x, z, out);
+  if (out.a === BEACH && out.b === CITY) out.w = Math.min(1, out.w * SAND_STOPS);
+  return out;
+}
 
 /* ------------------------------------------------------------------ water */
 

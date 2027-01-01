@@ -111,12 +111,14 @@ if (part('strewn')) {
   ok('nothing hangs in the air where the ground stops', every.every((d) => !inFallsVoid(d[1], d[3], 0)));
   ok('nothing grows through a parked car', every.every((d) => !carKeep(d[1], d[3], 0, false)));
   // Out on the lake at the lip there is nothing to either side, so a list of none
-  // proves nothing by itself: the same spot once the falls are behind you must have some.
+  // proves nothing by itself: once the falls are behind you there must be some. That is
+  // looked at 14 m further on: the dune grass, which could be seen from the lip, ends
+  // before the houses now, and leaves and paper are only drawn from nearer by.
   const lip = await page.evaluate((spots) => {
     const T = window.__T, E = window.__EMEEM__, F = E.falls, real = F.used, before = [], after = [];
     for (const [x, z] of spots) {
       T.stand(x, z); before.push(...T.drawn());
-      F.used = () => true; E.world.reset(); for (let i = 0; i < 3; i++) { T.him(); T.step(1 / 30, true); } after.push(...T.drawn()); F.used = real;
+      T.stand(x, z - 14); F.used = () => true; E.world.reset(); for (let i = 0; i < 3; i++) { T.him(); T.step(1 / 30, true); } after.push(...T.drawn()); F.used = real;
     }
     return { before, after };
   }, [-60, -30, 4, 30, 60].map((x) => [x, fallsLipZ(x) + 2]));   // the lip is not a straight line, and past it you have been over

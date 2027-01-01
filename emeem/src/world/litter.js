@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { giveMatter } from '../engine/matter.js';
 import { FIELD, driftAt, lieAt } from './ground.js';
-import { biomeMix, lakeIndex, lakeCentreX, lakeCentreZ, shoreWarp, LAKE_HALF_X, LAKE_HALF_Z, carKeep, inFallsVoid } from './biome.js';
+import { groundMix, lakeIndex, lakeCentreX, lakeCentreZ, shoreWarp, LAKE_HALF_X, LAKE_HALF_Z, carKeep, inFallsVoid } from './biome.js';
 import { createTracks } from './tracks.js';
 import { plantShapes, createPlantMaterial, PLACE_PARS, TRAIL } from './grass.js';
 import { BURY_PARS, SNOW_ON } from './snow.js';
@@ -619,7 +619,7 @@ export function createLitter(ctx, assets, world) {
     const x0 = px * PATCH; const z0 = pz * PATCH;
     const mine = dice((px * 374761393) ^ (pz * 668265263) ^ 0x5bd1e995);
     rng = mine;
-    biomeMix(x0 + 2, z0 + 2, mix);
+    groundMix(x0 + 2, z0 + 2, mix);
     const B = mix.w > 0.5 ? mix.b : mix.a;
     const lake = lakeIn(x0 + 2, z0 + 2);
     if (lake < 5) {
@@ -646,7 +646,7 @@ export function createLitter(ctx, assets, world) {
           rank = (i + 0.5) / tries;
           const x = x0 + rng() * PATCH; const z = z0 + rng() * PATCH;
           const go = rng();
-          biomeMix(x, z, mix);
+          groundMix(x, z, mix);
           const b = rng() < mix.w ? mix.b : mix.a;
           // Nothing is strewn evenly: some of it lies thick and some of it not at all.
           if (go > 0.22 + 1.1 * smooth(0.32, 0.62, lieAt(x * 3.1 + 40, z * 3.1))) continue;

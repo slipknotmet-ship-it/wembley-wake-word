@@ -149,7 +149,8 @@ if (part('thirteen')) {
     // 7. The engine runs its mirror only where there is water to look at, and the first lake leaves the whole
     // world out of it because of what lies past the falls. So: the far lake, and the mirror's own picture.
     const mir = E.engine.mirror; let best = null;
-    for (const [x, z] of [[3, -1450], [25, -1455], [40, -1460]]) {
+    // (That lake lies in the city. At the first three a house may stand before the trees; the last looks at open shore.)
+    for (const [x, z] of [[3, -1450], [25, -1455], [40, -1460], [-110, -1455]]) {
       T.stand(x, z); for (let i = 0; i < 4; i++) { T.him(); T.step(1 / 30, true); }
       if (!mir.on) { out[x] = 'no mirror'; continue; }
       const look = () => { E.engine.render(); const t = mir.target, px = new Uint8Array(t.width * t.height * 4); R.readRenderTargetPixels(t, 0, 0, t.width, t.height, px); return px; };

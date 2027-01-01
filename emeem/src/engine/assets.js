@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadCity } from '../world/buildingSkin.js';
 import { fresh } from './fresh.js';
 
 /**
@@ -235,7 +236,8 @@ export async function loadAssets(o) {
     put('hullD', texture('prop/hull_d.webp', { srgb: true, repeat: true, cap: maxProp, fallback: [150, 40, 30] })),
     put('woodD', texture('prop/wood_d.webp', { repeat: true, cap: maxProp })),
     put('waterN', texture('prop/water_n.webp', { repeat: true, fallback: NORMAL })),
-    ...['fac0', 'fac1', 'concrete', 'cliff'].flatMap((n) => [
+    put('city', loadCity({ image, renderer, max, anisotropy: aniso })),
+    ...['concrete', 'cliff'].flatMap((n) => [
       put(`${n}_d`, texture(`prop/${n}_d.webp`, { srgb: true, repeat: true })),
       put(`${n}_n`, texture(`prop/${n}_n.webp`, { repeat: true, fallback: NORMAL })),
     ]),

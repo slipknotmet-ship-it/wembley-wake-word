@@ -599,6 +599,7 @@ export function createWorld(ctx) {
 
   /** True if a footprint circle overlaps anything already placed in this chunk. */
   function overlapsPlaced(px, pz, r) {
+    if (inLot(px, pz, r + OBSTACLE_GAP)) return true;
     for (let i = 0, n = footCount * 3; i < n; i += 3) {
       const dx = px - _foot[i];
       const dz = pz - _foot[i + 1];
@@ -708,6 +709,8 @@ export function createWorld(ctx) {
   ];
   const ROCK_TONE = [1.05, 1.12, 1.18, 0.82];
   const contact = (x, z, rx, rz, yaw) => props.put(items, 'contact', x, W.groundY + 0.018, z, rx, 1, rz, yaw, Math.max(rx, rz));
+  /** The same under something square, hx by hz, reaching m metres out from its foot: see M.contact in props.js. */
+  const footing = (x, z, hx, hz, yaw, m = 0.5, y = 0) => props.put(items, 'contact', x, W.groundY + y + 0.018, z, hx + m, 1 + m, hz + m, yaw, Math.max(hx, hz) + m);
 
   /**
    * TREE. A real trunk under the crown of a scanned conifer.
@@ -814,6 +817,26 @@ export function createWorld(ctx) {
    * plateau is. The stone is scaled so that plateau lands exactly on `h`.
    */
   function emitStone(rng, px, pz, radius, h, wantCollider, bucket, list) {
+    if (biomeNow === 3 && wantCollider) {
+      // No boulder ever lay in this street, but it is always being mended.
+      const heap = (x, z, half, top) => {
+        props.buildings.works(items, x, z, rng() < 0.5 ? Math.PI / 2 : 0, half, half, top, rng(), W.groundY);
+        pushCollider(bucket, x, z, half, half, top);
+        footing(x, z, half, half, 0);
+        return top;
+      };
+      // What is too high for one hop has a low one beside it. No room for that: then it is low itself.
+      const half = radius * ROCK_COLLIDER_SHRINK, step = range(rng, 0.8, 1.0), low = Math.max(0.6, Math.min(0.95, h - 1.1)), d = half + STACK_GAP + step;
+      if (h < HOP_CEIL) return heap(px, pz, half, h);
+      for (let i = 0, dir = (rng() * 4) | 0; i < 4; i++, dir = (dir + 1) % 4) {
+        const x = px + (dir === 0 ? d : dir === 1 ? -d : 0), z = pz + (dir === 2 ? d : dir === 3 ? -d : 0), room = spacingFor(step);
+        if (!spotIsFree(x, z, step + 0.05, room) || waterNear(x, z, step) || inFallsVoid(x, z, step)) continue;
+        addFoot(x, z, room);
+        heap(x, z, step, low);
+        return heap(px, pz, half, h);
+      }
+      return heap(px, pz, half, range(rng, 0.6, 0.95));
+    }
     const key = oneOf(rng, list || SMALL_ROCKS[biomeNow]);
     const R = props.info[key];
     const aspect = range(rng, 0.70, 1.0);
@@ -849,9 +872,12 @@ export function createWorld(ctx) {
    * THE CITY'S SLABS. The same job as a rock you can hop onto, done by the
    * things a street really has: an abandoned car under its cover, a concrete
    * barrier, a cast block. Returns the top, or 0 if it did not fit.
+   * `broad`: it has to be one you can stand on: a barrier is too narrow for that, and most are low
+   * enough to be up on in one careless hop.
    */
-  function placeStreetSlab(rng, originX, originZ, bucket) {
-    const roll = rng();
+  function placeStreetSlab(rng, originX, originZ, bucket, broad = false) {
+    let roll = rng();
+    if (broad) roll = roll < 0.25 ? 0.7 : 0.9;
     const across = rng() < 0.5;
     let key = 'car';
     let k = range(rng, 0.96, 1.06);
@@ -866,11 +892,11 @@ export function createWorld(ctx) {
     } else if (roll < 0.84) {
       // A packing crate somebody left in the road.
       key = 'crate';
-      k = range(rng, 1.45, 1.80);
+      k = range(rng, broad ? 1.65 : 1.45, 1.80);
       const S = props.info[key].size;
       hx = S[0] * 0.49 * k; hz = S[2] * 0.49 * k; top = S[1] * k;
     } else {
-      key = 'block'; k = 1; hx = range(rng, 0.9, 1.5); hz = hx * range(rng, 0.7, 1.0); top = range(rng, 0.6, 1.3);
+      key = 'block'; k = 1; hx = range(rng, 0.9, broad ? 1.2 : 1.5); hz = hx * range(rng, broad ? 0.8 : 0.7, 1.0); top = range(rng, 0.6, broad ? 0.95 : 1.3);
     }
     if (across) { const t = hx; hx = hz; hz = t; }
     const reach = Math.max(hx, hz);
@@ -881,11 +907,11 @@ export function createWorld(ctx) {
     pushCollider(bucket, px, pz, hx, hz, top);
     const yaw = (across ? Math.PI / 2 : 0) + (rng() < 0.5 ? Math.PI : 0) + range(rng, -0.05, 0.05);
     if (key === 'block') {
-      props.put(items, 'block', px, W.groundY - 0.02, pz, across ? hz : hx, top + 0.02, across ? hx : hz, yaw, reach, { tint: tint(rng, 0.95, 0.15, 0.03) });
+      props.buildings.works(items, px, pz, across ? Math.PI / 2 : 0, hx, hz, top, rng(), W.groundY);
     } else {
       props.put(items, key, px, W.groundY, pz, k, k, k, yaw, reach, { tint: tint(rng, 1.05, 0.12, 0.05) });
     }
-    contact(px, pz, (across ? hz : hx) * 1.45, (across ? hx : hz) * 1.25, yaw);
+    footing(px, pz, across ? hz : hx, across ? hx : hz, yaw, key === 'car' ? 0.65 : 0.45);
     return top;
   }
 
@@ -1105,57 +1131,90 @@ export function createWorld(ctx) {
   const DRY = ['bush_a', 'bush_b', 'bush_c'];
 
   /**
-   * A CITY PYLON. A standing slab of concrete, too tall to hop and too square
-   * to be a rock.
+   * ONE BLOCK OF THE CITY per chunk (world/buildingBlocks.js says what stands on it), with
+   * an avenue nineteen metres wide on either side of it and an alley at the end. The
+   * avenues run the way you run, so there is always a street ahead.
    *
-   * The spacing is the whole safety argument. It is set from config rather than
-   * from the pylon's own size, and it is large: the Protector has no
-   * pathfinding beyond an obstacle slowdown, so a field of building-sized boxes
-   * with rock-sized gaps is how you get a wedged creature and a trapped player.
-   * Every pylon keeps a clear corridor around it, and the street is whatever is
-   * left over.
+   * The Protector has no pathfinding beyond an obstacle slowdown, so blocks keep
+   * their distance and the gaps between two houses of one block are no gaps at all.
+   * A lot where a car is parked stays empty.
    */
-  function placePylon(rng, originX, originZ, bucket, B) { // eslint-disable-line no-unused-vars
-    const name = `bld${pick(rng, 6)}`;
-    const [bx, bz] = props.kinds[name].bays;
-    // A window bay is three metres; a little less, and they crowd nicely.
-    const bay = range(rng, 2.15, 2.6);
-    const hxr = bx * bay * 0.5;
-    const hzr = bz * bay * 0.5;
-    const h = range(rng, PYLON.height[0], PYLON.height[1]) * 0.55 + 6.2;
-    const reach = Math.max(hxr, hzr);
-    if (!findSpot(rng, originX, originZ, reach + 0.05, reach + PYLON.spacing, reach)) return;
-    const px = spotX;
-    const pz = spotZ;
-    addFoot(px, pz, reach + PYLON.spacing * 0.5);
-    pushCollider(bucket, px, pz, hxr, hzr, h);
-    // Square to the world: a city reads as a grid even when nothing is on one.
-    // Four storeys keep the proportions of the photograph whatever the bays are.
-    const tallH = Math.max(h, bay * 4 * range(rng, 0.98, 1.30));
-    props.put(items, name, px, W.groundY - 0.02, pz, hxr * 2, tallH, hzr * 2, rng() < 0.5 ? 0 : Math.PI, reach + 1,
-      { tint: tint(rng, 0.98, 0.20, 0.07) });
-    contact(px, pz, hxr * 1.5, hzr * 1.5, 0);
-    // What collects against a wall. None of it can stop you.
-    const junk = 1 + pick(rng, 3);
+  const lots = [];
+  function placeBlock(cx, cz, originX, originZ, bucket) {
+    const H = props.buildings;
+    const rng = mulberry32(hashChunk(cx, cz) ^ 0x5bd1e995);
+    const mid = originX + CS / 2;
+    const stand = (p, x, zc, yaw) => {
+      const turned = Math.abs(Math.sin(yaw)) > 0.5;
+      const hx = (turned ? p.d : p.w) / 2;
+      const hz = (turned ? p.w : p.d) / 2;
+      H.put(items, x, zc, yaw, p, W.groundY + H.kerb);
+      // No sweets on a stoop: it ends at a closed door, and he is behind you.
+      for (const c of H.colliders(p, x, zc, yaw)) { pushCollider(bucket, c.x, c.z, c.hx, c.hz, c.top + H.kerb); bucket[bucket.length - 1].home = true; }
+      lots.push([x - hx, x + hx, zc - hz, zc + hz]);
+      footing(x, zc, hx, hz, 0, 1.1, H.paved ? H.kerb : 0);
+      leftOut(rng, p, x, zc, yaw);
+    };
+    const seed = Math.floor(rng() * 1e9);
+    const many = {};
+    // From the end nearest the camera to the far one, leaving out what cannot be built on.
+    const end = originZ + 4;
+    for (let z = originZ + CS - 4, n = 0; z > end + 5; n++) {
+      while (z > end + 5 && !buildable(mid - 6.6, mid + 6.6, z - 1, z)) z -= 1;
+      let to = z;
+      while (to > end && buildable(mid - 6.6, mid + 6.6, to - 1, to)) to -= 1;
+      to = Math.max(to, end);
+      const near = z;
+      if (z - to >= 5.4) for (const b of H.block(seed + n, { cx, cz, length: z - to, many, free: (x0, x1, a, b) => buildable(mid + x0, mid + x1, near - b, near - a) })) stand(b.p, mid + b.x, near - b.z, b.yaw);
+      z = to - 0.5;
+    }
+  }
+
+  /** May a house cover this ground? Not a car, its way out, a shore, the falls or your start. */
+  function buildable(x0, x1, z0, z1) {
+    const nx = Math.max(1, Math.ceil((x1 - x0) / 1.4));
+    const nz = Math.max(1, Math.ceil((z1 - z0) / 1.4));
+    for (let i = 0; i <= nx; i++) {
+      for (let j = 0; j <= nz; j++) {
+        const px = x0 + ((x1 - x0) * i) / nx;
+        const pz = z0 + ((z1 - z0) * j) / nz;
+        if (carKeep(px, pz, 0.7) || waterNear(px, pz, 1) || inFallsVoid(px, pz, 2) || nearSpawn(px, pz, W.spawnClearRadius + 2)) return false;
+      }
+    }
+    return true;
+  }
+
+  /** What stands and lies in front of a house, clear of its steps and its door. None of it can stop you. */
+  function leftOut(rng, p, px, pz, yaw) {
+    const H = props.buildings;
+    const junk = pick(rng, 3);
     for (let i = 0; i < junk; i++) {
-      const side = rng() < 0.5 ? -1 : 1;
-      const x = px + side * (hxr + range(rng, 0.35, 0.8));
-      const z = pz + range(rng, -hzr, hzr);
-      const what = pick(rng, 7);
-      const wall = px + side * hxr;
+      const what = pick(rng, 6);
+      const end = (i ? -1 : 1) * (p.w / 2 - range(rng, 0.5, 1.1));
       const t = { tint: tint(rng, 1.02, 0.12, 0.03) };
-      if (what === 0) props.put(items, 'tyre', x, W.groundY, z, 1.1, 1.1, 1.1, rng() * TAU, 0.6, t);
-      else if (what === 1) props.put(items, 'bench', wall + side * 0.30, W.groundY, pz, 1.05, 1.05, 1.05, side * Math.PI / 2, 0.8, t);
-      else if (what === 2) props.put(items, 'hydrant', x, W.groundY, z, 1.0, 1.0, 1.0, rng() * TAU, 0.5, t);
+      const put = (name, along, out, k, turn, r) => {
+        const g = H.place(p, px, pz, yaw, along, p.d / 2 + p.front + out, _spot);
+        props.put(items, name, g.x, W.groundY - 0.01 + (H.paved ? H.kerb : 0), g.z, k, k, k, turn, r, t);
+      };
+      if (what === 0) put('tyre', end, 0.5, 1.1, rng() * TAU, 0.6);
+      else if (what === 1) put('bench', end, 0.5, 1.05, yaw, 0.8);
+      else if (what === 2) put('hydrant', end, 1.1, 1.0, rng() * TAU, 0.5);
       else if (what === 3) {
         // Rubbish never comes one bag at a time.
-        for (let n = 0; n < 3; n++) {
-          const k = range(rng, 0.9, 1.25);
-          props.put(items, n === 2 ? 'carton' : 'trash', wall + side * range(rng, 0.30, 0.62), W.groundY - 0.02, z + (n - 1) * 0.55, k, k, k, rng() * TAU, 0.6, t);
-        }
-      } else if (what === 4) props.put(items, 'bin1', wall + side * 0.42, W.groundY, z, 1.05, 1.05, 1.05, rng() * TAU, 0.6, t);
-      else props.put(items, oneOf(rng, DRY), x, W.groundY, z, 0.9, 0.9, 0.9, rng() * TAU, 0.6, { tint: [0.9, 1.0, 0.6] });
+        for (let n = 0; n < 3; n++) put(n === 2 ? 'carton' : 'trash', end + (n - 1) * 0.55, range(rng, 0.40, 0.72), range(rng, 0.9, 1.25), rng() * TAU, 0.6);
+      } else if (what === 4) put('bin1', end, 0.52, 1.05, rng() * TAU, 0.6);
+      else put(oneOf(rng, DRY), end, 0.4, 0.8, rng() * TAU, 0.6);
     }
+  }
+  const _spot = {};
+
+  /** Inside a house, or within r of its wall? */
+  function inLot(px, pz, r) {
+    for (let i = 0; i < lots.length; i++) {
+      const l = lots[i];
+      if (px > l[0] - r && px < l[1] + r && pz > l[2] - r && pz < l[3] + r) return true;
+    }
+    return false;
   }
 
   function placeBush(rng, originX, originZ, B) {
@@ -1224,6 +1283,8 @@ export function createWorld(ctx) {
     footCount = 0;
     items = [];
     biomeNow = bi;
+    lots.length = 0;
+    if (bi === 3) placeBlock(cx, cz, originX, originZ, bucket);
 
     for (let i = 0; i < count; i++) {
       const roll = rng() * B.total;
@@ -1233,7 +1294,17 @@ export function createWorld(ctx) {
       else if (roll < c[2]) placeBush(rng, originX, originZ, B);
       else if (roll < c[3]) placeFallen(rng, originX, originZ, bucket, B);
       else if (roll < c[4]) placeDune(rng, originX, originZ, bucket, B);
-      else placePylon(rng, originX, originZ, bucket, B);
+      // The city's share of houses is not rolled: placeBlock() has built them already.
+    }
+    // Houses leave less room for what fell down, and some missions are about standing on it: four
+    // things to climb on in every stretch of street, and two of them no higher than your waist. Not
+    // more, and none of them large: they are in the way of whoever runs, too.
+    if (bi === 3) {
+      const spare = mulberry32(hashChunk(cx, cz) ^ 0x2f6b1c3d);
+      // Counted again after each, and only what stands in this chunk: a crate can turn out too small, and a house leans over its neighbour's line.
+      const low = (most) => bucket.filter((c) => { const x = (c.min.x + c.max.x) / 2 - originX, z = (c.min.z + c.max.z) / 2 - originZ; return x >= 0 && x < CS && z >= 0 && z < CS && c.max.y >= PERCH_TOP_MIN && c.max.y <= most && c.max.x - c.min.x >= PERCH_HALF_MIN * 2 && c.max.z - c.min.z >= PERCH_HALF_MIN * 2; }).length;
+      // Between cars, houses and their way out it can take a few tries to find room for one.
+      for (let tries = 0; tries < 40 && (low(PERCH_TOP_MAX) < 4 || low(1) < 2); tries++) placeStreetSlab(spare, originX, originZ, bucket, true);
     }
 
     // What lies about on the ground and grows out of it - stones you can kick,
@@ -1298,7 +1369,7 @@ export function createWorld(ctx) {
         const c = bucket[i];
         colliders.push(c);
         const top = c.max.y;
-        if (top < PERCH_TOP_MIN || top > PERCH_TOP_MAX) continue;
+        if (top < PERCH_TOP_MIN || top > PERCH_TOP_MAX || c.home) continue;
         const hx = (c.max.x - c.min.x) * 0.5;
         const hz = (c.max.z - c.min.z) * 0.5;
         if (hx < PERCH_HALF_MIN || hz < PERCH_HALF_MIN) continue;
@@ -1704,6 +1775,8 @@ export function createWorld(ctx) {
     primeAround,
     /** [cars] Boxes entities/car.js keeps for the cars that are standing still. */
     extras,
+    /** Whoever runs at x now will pass z somewhere near here: in the city that is down an avenue, not through a block. */
+    street: (x, z) => { const mid = Math.round(x / CS) * CS; return biomeAt(x, z, _bscratch) === 3 ? clamp(x, mid - 4, mid + 4) : x; },
     /** 0 on land, 1 in open water. The single source of truth for wetness. */
     waterAt: wetAt,
     /** [ice] 0 on land, 1 on the clear ice of a frozen lake. */
