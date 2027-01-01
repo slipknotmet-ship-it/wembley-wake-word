@@ -68,6 +68,14 @@ async function open(q, { width = 844, height = 390, search = '', block = null } 
         let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > least) n++;
         return +(n / a.length * 400).toFixed(2);
       },
+      /** Nails a value down that is written again every frame. Call what it returns to let go. */
+      nail(o, k, v) { const was = o[k]; Object.defineProperty(o, k, { get: () => v, set() {}, configurable: true, enumerable: true }); return () => Object.defineProperty(o, k, { value: was, writable: true, configurable: true, enumerable: true }); },
+      /** The same for what is faint: eight pictures laid over each other, so that the grain in them goes. */
+      faint(off, on, least) {
+        const mean = () => { let A = null; for (let k = 0; k < 8; k++) { const p = T.shot(); A ??= new Float32Array(p.length / 4); for (let i = 0; i < A.length; i++) A[i] += (p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 24; } return A; };
+        const a = mean(); off(); const b = mean(); on(); const end = Math.floor(T.h * 0.66) * T.w;
+        let n = 0; for (let i = 0; i < end; i++) if (Math.abs(a[i] - b[i]) > least) n++; return +(n / end * 100).toFixed(3);
+      },
       named: (n) => E.engine.scene.getObjectByName(n),
       key(code, down) { window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code, bubbles: true })); },
       keys(...on) { for (const c of ['KeyW', 'KeyA', 'KeyS', 'KeyD']) T.key(c, on.includes(c)); },
@@ -223,14 +231,14 @@ if (part('each')) {
   const OUT = [30, LAKE + 7], EDGE = [18, LAKE + 30];
   // `how`: by how much a dot has to change to count. `him`: he stands by, and because what
   // covers little of the picture drowns in what the upscaler changes anyway, it is left out.
-  const seen = async (label, least, [x, z], off, on, how = 9, him = false) => {
-    const [v, idle] = await page.evaluate(({ x, z, off, on, least, him }) => {
+  const seen = async (label, least, [x, z], off, on, how = 9, him = false, by = 'without') => {
+    const [v, idle] = await page.evaluate(({ x, z, off, on, least, him, by }) => {
       const T = window.__T, E = window.__EMEEM__, M = E.engine.matter, P = E.engine.lens.post; T.chase = him; T.stand(x, z); T.chase = false; T.named('weather').material.visible = false;      // flakes are never the same twice
       let I = null; const i = T.named('ice'); I = E.engine.renderer.properties.get(i.material).uniforms.uIceIs.value; const a = [T, M, E, P, I];
-      if (him) { P.on.stretch = true; P.on.film = false; } E.engine.reset(); for (let i = 0; i < 8; i++) E.engine.render(); const idle = T.without(() => {}, () => {}, least);
-      const v = T.without(new Function('T', 'M', 'E', 'P', 'I', off).bind(null, ...a), new Function('T', 'M', 'E', 'P', 'I', on).bind(null, ...a), least); T.named('weather').material.visible = true; if (him) { P.on.stretch = false; P.on.film = true; }
+      if (him) { P.on.stretch = true; P.on.film = false; } E.engine.reset(); for (let i = 0; i < 8; i++) E.engine.render(); const idle = T[by](() => {}, () => {}, least);
+      const v = T[by](new Function('T', 'M', 'E', 'P', 'I', off).bind(null, ...a), new Function('T', 'M', 'E', 'P', 'I', on).bind(null, ...a), least); T.named('weather').material.visible = true; if (him) { P.on.stretch = false; P.on.film = true; }
       return [v, idle];
-    }, { x, z, off, on, least: how, him });
+    }, { x, z, off, on, least: how, him, by });
     ok(label, v - idle >= least && v > idle * 1.5, `${v}% of the picture, ${idle}% with nothing taken away`);
   };
   await seen('1     cracks', 4, OUT, 'I.x = 0;', 'I.x = 1;');
@@ -239,8 +247,8 @@ if (part('each')) {
   await seen('2, 3  its fine work: bumps, polish and frost in the light', 3, OUT, 'T.k = M.uMatter.value.x; M.uMatter.value.x = 0;', 'M.uMatter.value.x = T.k;');
   await seen('4     the shade in its corners', 0.3, EDGE, 'P.on.ao = false;', 'P.on.ao = true;', 6);
   await seen('5     the sky in it', 4, OUT, 'I.z = 0;', 'I.z = 1;');
-  await seen('6     soft shadows on it', 0.03, OUT, 'M.uPenumbra.value.w = 0;', 'M.uPenumbra.value.w = 1;', 40, true);
-  await seen('7     what stands on it, mirrored', 0.2, OUT, 'M.uMirrorOn.value = 0;', 'M.uMirrorOn.value = 1;', 40, true);
+  await seen('6     soft shadows on it', 0.05, EDGE, "T.off = T.nail(M.uPenumbra.value, 'w', 0);", 'T.off();', 4, true, 'faint');
+  await seen('7     what stands on it, mirrored', 0.2, OUT, "T.off = T.nail(M.uMirrorOn, 'value', 0);", 'T.off();', 40, true);
   await seen('11    the film it is printed on', 20, OUT, 'P.on.grade = false;', 'P.on.grade = true;');
   await seen('13    the small picture made large, and not just stretched', 1, OUT, 'P.on.stretch = true;', 'P.on.stretch = false;');
   const still = await page.evaluate(([x, z]) => {

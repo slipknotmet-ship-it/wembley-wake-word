@@ -70,6 +70,8 @@ async function open(q, { width = 844, height = 390, search = '', block = null } 
         let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > least) n++;
         return +(n / a.length * 400).toFixed(2);
       },
+      /** Nails a value down that is written again every frame. Call what it returns to let go. */
+      nail(o, k, v) { const was = o[k]; Object.defineProperty(o, k, { get: () => v, set() {}, configurable: true, enumerable: true }); return () => Object.defineProperty(o, k, { value: was, writable: true, configurable: true, enumerable: true }); },
       named: (n) => E.engine.scene.getObjectByName(n),
       snow() { let u = null; E.engine.scene.getObjectByName('world').traverse((o) => { if (!u && o.name === 'ground' && o.material) u = o.material; }); return u; },
     };
@@ -121,8 +123,8 @@ if (part('each')) {
   await seen('3, 5  the sky it sends back: a wet street', 5, 0, -1144, 'T.k = M.uSkyL.value.clone(); M.uSkyL.value.set(0, 0, 0);', 'M.uSkyL.value.copy(T.k);');
   await seen('      all of its fine work together', 5, ...WINTER, 'T.k = M.uMatter.value.x; M.uMatter.value.x = 0;', 'M.uMatter.value.x = T.k;');
   await seen('4     the shade in its corners', 1, ...WINTER, 'P.on.ao = false;', 'P.on.ao = true;', 6);
-  await seen('6     soft shadows on it', 0.2, 0, -1380, 'T.k = E.engine.sun.castShadow; T.i = E.engine.sun.intensity; M.uPenumbra.value.w = 0;', 'M.uPenumbra.value.w = 1;', 6);
-  await seen('7     the town standing in the wet street', 1, 0, -1144, 'M.uMirrorOn.value = 0;', 'M.uMirrorOn.value = 1;');
+  await seen('6     soft shadows on it', 0.2, 0, -1380, "T.off = T.nail(M.uPenumbra.value, 'w', 0);", 'T.off();', 6);
+  await seen('7     the town standing in the wet street', 1, 0, -1144, "T.off = T.nail(M.uMirrorOn, 'value', 0);", 'T.off();');
   await seen('8     the light that goes into the snow', 2, 0, -1380, 'G.x = 0;', 'G.x = 1;', 5);
   await seen('9     flakes', 0.5, ...WINTER, "T.named('weather').material.visible = false;", "T.named('weather').material.visible = true;");
   await seen('9     rain', 0.3, 0, -1048, "T.named('weather').material.visible = false;", "T.named('weather').material.visible = true;");
