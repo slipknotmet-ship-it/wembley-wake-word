@@ -92,38 +92,43 @@ export function makeRipples(N, FRAMES) {
 export function makeFoam(N) {
   let seed = 777;
   const rnd = () => { seed = (Math.imul(seed, 48271) >>> 0) % 2147483647; return seed / 2147483647; };
-  const layer = (cells) => {
+  const TAU = Math.PI * 2;
+  /** Holes: how far from the middle of the nearest one, and how near to the wall between two. */
+  const layer = (cells, bend) => {
     const px = new Float32Array(cells * cells), py = new Float32Array(cells * cells), pr = new Float32Array(cells * cells);
-    for (let i = 0; i < px.length; i++) { px[i] = rnd(); py[i] = rnd(); pr[i] = 0.55 + 0.9 * rnd(); }
-    const out = new Float32Array(N * N);
+    for (let i = 0; i < px.length; i++) { px[i] = rnd(); py[i] = rnd(); pr[i] = 0.45 + 1.1 * rnd() * rnd(); }
+    const t = [0, 1, 2, 3].map(() => rnd() * TAU);
+    const far = new Float32Array(N * N), wall = new Float32Array(N * N);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      // Bent a little first: no wall in foam is straight.
-      const u = (x / N) * cells + 0.16 * Math.sin((y / N) * Math.PI * 2 * cells * 0.5 + 1) + 0.1 * Math.sin((x / N) * Math.PI * 2 * 3);
-      const v = (y / N) * cells + 0.16 * Math.sin((x / N) * Math.PI * 2 * cells * 0.5 + 2);
+      // Bent first: nothing in foam is straight, and nothing is round for long.
+      const X = (x / N) * TAU, Y = (y / N) * TAU;
+      const u = (x / N) * cells + bend * (Math.sin(Y * 3 + t[0]) + 0.6 * Math.sin(Y * 7 + X * 4 + t[1]));
+      const v = (y / N) * cells + bend * (Math.sin(X * 4 + t[2]) + 0.6 * Math.sin(X * 6 - Y * 5 + t[3]));
       const cx = Math.floor(u), cy = Math.floor(v);
       let a = 9, b = 9;
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
         const c = ((cy + j + cells * 4) % cells) * cells + ((cx + i + cells * 4) % cells);
-        const d = Math.hypot(cx + i + px[c] - u, cy + j + py[c] - v) / pr[c];
+        const d = Math.hypot(cx + i + px[c] - u, cy + j + py[c] - v) / (0.55 + 0.45 * pr[c]);
         if (d < a) { b = a; a = d; } else if (d < b) b = d;
       }
-      out[y * N + x] = b - a;       // nought on the wall between two holes
+      far[y * N + x] = a; wall[y * N + x] = b - a;
     }
-    return out;
+    return { far, wall };
   };
   const level = (f) => {
-    const order = Array.from(f.keys()).sort((p, q) => f[q] - f[p]);
+    const order = Array.from(f.keys()).sort((p, q) => f[p] - f[q]);
     const r = new Float32Array(f.length);
     for (let i = 0; i < order.length; i++) r[order[i]] = i / (order.length - 1);
     return r;
   };
-  const big = layer(10), mid = layer(22), small = layer(46);
+  const big = layer(8, 0.16), mid = layer(19, 0.2), small = layer(43, 0.2);
   const lace = new Float32Array(N * N), fine = new Float32Array(N * N);
   for (let i = 0; i < lace.length; i++) {
-    lace[i] = -Math.min(big[i] * 1.0, mid[i] * 1.5 + 0.08) - 0.35 * small[i] - 0.25 * big[i];
-    fine[i] = -small[i] - 0.3 * mid[i];
+    // Thick where three holes meet, thin between two, and the walls are full of smaller holes.
+    const B = big.far[i] * 1.0 - big.wall[i] * 0.55, M = mid.far[i] * 1.0 - mid.wall[i] * 0.55;
+    lace[i] = B * 0.60 + M * 0.34 + (small.far[i] - small.wall[i] * 0.5) * 0.13;
+    fine[i] = small.far[i] - small.wall[i] * 0.4 + M * 0.35;
   }
-  for (let i = 0; i < lace.length; i++) { lace[i] = -lace[i]; fine[i] = -fine[i]; }
   const a = level(lace), b = level(fine);
   const data = new Uint8Array(N * N * 2);
   for (let i = 0; i < N * N; i++) { data[i * 2] = Math.round(a[i] * 255); data[i * 2 + 1] = Math.round(b[i] * 255); }

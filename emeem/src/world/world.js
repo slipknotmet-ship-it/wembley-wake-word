@@ -10,6 +10,7 @@ import { FIELD, createGroundMaterial, setGroundDetail } from './ground.js';
 import { isComputer } from '../engine/quality.js';
 import { createWater } from './water.js';
 import { tickWaves } from './waves.js';
+import { createWakes } from './wakes.js';
 import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
 import { createMotes } from './motes.js';
@@ -455,7 +456,10 @@ export function createWorld(ctx) {
   const water = createWater(assets, (ctx.engine && ctx.engine.sunDir) || new THREE.Vector3(-0.5, 0.7, 0.5), ctx.engine ? ctx.engine.level : 2);
   const waterMesh = water.mesh;
   waterMesh.onBeforeRender = () => water.update(ctx.camera);
-  group.add(waterMesh);
+  const wakes = createWakes(ctx, ctx.engine ? ctx.engine.level : 2);
+  water.uniforms.uTrail = wakes.uMap;
+  water.uniforms.tTrail.value = wakes.target.texture;
+  group.add(waterMesh, wakes.spray);
   /** Whatever floats is asked to, once a frame and in every phase, when the water has moved. */
   const floaters = [];
 
@@ -1490,6 +1494,7 @@ export function createWorld(ctx) {
       shade(feet[0], p.x, p.y - W.groundY, p.z + 0.1, 0.72);
       if (mp) shade(feet[1], mp.x, mp.y - W.groundY, mp.z, 0.95 * (s.monster.scale || 1));
     }
+    wakes.update(dt, s, Math.min(1, 0.25 + 0.8 * water.uniforms.uLight.value));
     litter.update(dt, s, L, cityHides());
     weather.update(clock, L);
     if (ctx.camera) {
@@ -1635,6 +1640,7 @@ export function createWorld(ctx) {
     placeWater(centreX, centreZ);
     drawProps();
     litter.reset(centreX, centreZ);
+    wakes.reset();
   }
 
   // main.js never adds the world group itself, so we do it here. ctx.scene is
@@ -1661,6 +1667,7 @@ export function createWorld(ctx) {
     litter,
     props,
     water,
+    wakes,
     floaters,
     /** Shared so the boat costs no new material and no new draw call class. */
     barkMaterial,

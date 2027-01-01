@@ -688,6 +688,7 @@ export function createPlayer(ctx) {
    */
   const DEEP = 0.27;
   let swimY = 0;
+  let sitYaw = 0;
   const _yaw = new THREE.Quaternion();
   const UP = new THREE.Vector3(0, 1, 0);
   function afloat(step, faceYaw) {
@@ -695,10 +696,13 @@ export function createPlayer(ctx) {
     const boat = p.boat && ctx.boats ? ctx.boats.seat : null;
     if (boat) {
       group.position.copy(boat.position);
-      group.quaternion.copy(boat.quaternion).multiply(_yaw.setFromAxisAngle(UP, faceYaw - boat.rotation.y));
+      // You sit facing her bow, and swing round to it as you climb in.
+      sitYaw = dampTo(sitYaw, 0, 6, step);
+      group.quaternion.copy(boat.quaternion).multiply(_yaw.setFromAxisAngle(UP, sitYaw));
       swimY = 0;
       return;
     }
+    sitYaw = wrapPi(faceYaw);
     const wet = ctx.world && p.pos.y < 0.5 ? ctx.world.waterAt(p.pos.x, p.pos.z) : 0;
     const want = wet > 0 ? Math.max(0, waterHeight(p.pos.x, p.pos.z) - DEEP * Math.min(1, wet * 1.6)) : 0;
     swimY = Math.abs(want - swimY) > 1 ? want : dampTo(swimY, want, 9, step);

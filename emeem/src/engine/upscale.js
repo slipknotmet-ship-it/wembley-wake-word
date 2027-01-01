@@ -202,6 +202,7 @@ export function createUpscaler(fx, camera) {
     // Frames a pixel may remember: standing still, moving across the picture,
     // on something followed point by point, and on something followed as a lump.
     uLong: { value: 20 }, uShort: { value: 4 }, uBody: { value: 2.5 }, uQuick: { value: 2 },
+    uWave: { value: new THREE.Vector2(2.5, 7) },         // and on a wave, near and far
     // Where things open up so that the hand can be seen, and frames remembered there.
     // Few: he and the street go different ways, and a long memory of both is of neither.
     uSee: SEE, tMark: { value: fx.main.texture }, uGlass: { value: 2 },
@@ -220,7 +221,7 @@ export function createUpscaler(fx, camera) {
     varying vec2 vUv;
     uniform sampler2D tNow; uniform sampler2D tWas; uniform sampler2D tPast;
     uniform vec4 uIn; uniform vec4 uOut; uniform vec4 uJit; uniform vec4 uProj; uniform vec4 uUp; uniform vec4 uTune; uniform vec2 uPick; uniform vec2 uHue;
-    uniform float uLong; uniform float uShort; uniform float uBody; uniform vec4 uSee; uniform sampler2D tMark; uniform float uGlass; uniform float uLead; uniform float uQuick; uniform float uHide; uniform float uClip;
+    uniform float uLong; uniform float uShort; uniform float uBody; uniform vec4 uSee; uniform sampler2D tMark; uniform float uGlass; uniform float uLead; uniform float uQuick; uniform vec2 uWave; uniform float uHide; uniform float uClip;
     uniform mat4 uBack; uniform float uFresh; uniform float uHadZ;
     uniform int uCount; uniform vec4 uMover[ ${MOVERS} ]; uniform mat4 uMoved[ ${MOVERS} ]; uniform float uFloor[ ${MOVERS} ]; uniform sampler2D tMove;
 
@@ -295,8 +296,11 @@ export function createUpscaler(fx, camera) {
       // way the thing behind it does, which is the thing you are trying to see,
       // once there is more of that than of him.
       float gone = uSee.w <= 0.0 ? 0.0 : ( 1.0 - smoothstep( 0.45, 1.0, distance( q, uSee.xy ) / uSee.w ) ) * ( 1.0 - smoothstep( uSee.z - 1.5, uSee.z - 0.7, z ) );
-      // A tree or a canoe is never opened up, and says so.
-      if ( gone > 0.0 && texelFetch( tMark, clamp( who, ivec2( 0 ), top ), 0 ).a > 0.85 ) gone = 0.0;
+      // A tree or a canoe is never opened up, and says so. Nor is a wave, which leaves
+      // nought: water has no place of its own to be followed to, so it is remembered briefly.
+      float mark = texelFetch( tMark, clamp( who, ivec2( 0 ), top ), 0 ).a;
+      bool wave = mark < 0.17 && z < 1e3;
+      if ( gone > 0.0 && ( wave || mark > 0.85 ) ) gone = 0.0;
       bool glass = false;
       if ( gone > 0.01 ) {
         vec4 front = vec4( 0.0 ), back = vec4( 0.0 );
@@ -363,10 +367,11 @@ export function createUpscaler(fx, camera) {
       }
       float speed = length( ( uv - vUv ) * uOut.xy );
       sure = gone > 0.01 ? min( sure, uGlass ) : min( sure, quick ? uQuick : mix( body ? uLong * 0.5 : uLong, body ? uBody : uShort, smoothstep( 0.1, 2.0, speed ) ) );
+      if ( wave ) sure = min( sure, mix( uWave.x, uWave.y, smoothstep( 8.0, 45.0, z ) ) );
       // Where the holes are few, most pixels have none in reach. They take the word
       // of the ones that do.
       dev += 0.3 * max( gone, 0.5 * smoothstep( 0.0, 0.15, gone ) ) * ( 1.0 - gone );
-      vec3 box = dev * mix( uTune.z, body ? uLead : uTune.w, smoothstep( 0.05, 0.8, speed ) );
+      vec3 box = dev * mix( uTune.z, body || wave ? uLead : uTune.w, wave ? 1.0 : smoothstep( 0.05, 0.8, speed ) );
       vec3 o = ycc( then.rgb );
       // Sweets bob and spin, dozens at a time, and only the nearest are followed.
       // But they are the brightest colours in the world, and a red stripe remembered

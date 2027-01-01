@@ -53,6 +53,8 @@ const SUM = WAVES.reduce((n, w) => n + w.a, 0);
 
 /** The wave train at the land. `far` is where the swell has it all, metres from the waterline. */
 export const SHORE = { B: 4.5, f0: 0.35, T: 4.3, a: 0.21, far: 14, skew: 0.62, s: 1.5, k2: 0.37 };
+/** Where in its turn that wave is highest, which its lean has moved off nought. */
+const CREST = (() => { let p = 0; for (let i = 0; i < 40; i++) p = -SHORE.skew * Math.cos(p); return -p; })();
 /** The water that runs: where it starts, how fast there, and at the lip. */
 export const RUN = { from: 30, v0: 1.1, v1: 8.5, beat: 1.5, a: 0.15 };
 const RUN_A = (RUN.v1 - RUN.v0) / RUN.from;
@@ -263,6 +265,12 @@ vec2 capAt( vec4 pA, float E, float push ) {
 	float h2 = dot( a, exp( ${v4('s', 0)} * ( cos( pA + w * age.y ) - 1.0 ) ) );
 	vec2 k = smoothstep( vec2( 0.70 - push ), vec2( 0.92 - push ), vec2( h1, h2 ) ) * exp( - age * 0.75 );
 	return ( k.x > k.y ? vec2( k.x, age.x ) : vec2( k.y, age.y ) ) * vec2( clamp( E, 0.0, 1.0 ), 1.0 );
+}
+/** When the crest of the shore's wave went by: seconds ago, and how tall that one was. */
+vec2 brokeAt( vec2 q, float fs ) {
+	vec3 st = shoreTurn( q, fs );
+	float t = mod( st.x + uSeaC.x + ${f(CREST)}, 6.2831853 );
+	return vec2( t * ${f(SHORE.T / TAU)}, 0.68 + 0.32 * sin( st.x * ${f(SHORE.k2)} + uSeaC.y - ${f(SHORE.k2)} * t + q.x * 0.09 ) );
 }
 `;
 /** For the suites. */

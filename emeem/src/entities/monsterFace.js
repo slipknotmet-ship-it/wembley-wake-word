@@ -787,6 +787,7 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
       const k = swimAmt;
       const stroke = TAU * (SWIM_RATE + gaitSpeed * SWIM_RATE_PER_SPEED) * step;
       swimPhase = (swimPhase + stroke) % TAU;
+      group.userData.stroke = swimPhase / TAU;       // the water splashes with him: world/wakes.js
       // A phase of its own: 1.7 times a phase that wraps is a kick that jumps.
       kickPhase = (kickPhase + stroke * KICK_PER_STROKE) % TAU;
       const sw = Math.sin(swimPhase);

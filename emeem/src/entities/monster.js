@@ -947,6 +947,7 @@ export function createMonster(ctx) {
       // overarm stroke through ankle-deep water is a comedy, not a threat.
       swim: m.wet > 0.55 ? 1 : 0,
     });
+    m.stroke = face.group.userData.stroke || 0;
   }
 
   /** Fresh run: back behind the player, back to base speed and size. */

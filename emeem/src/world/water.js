@@ -4,7 +4,8 @@ import { MATTER, WIND_PARS } from '../engine/matter.js';
 import { FIELD, FIELD_PARS, MIRROR_PARS, RAIN_PARS } from './ground.js';
 import { LAKE_HALF_X } from './biome.js';
 import { createRipples, RIPPLE_TIME } from './ripples.js';
-import { CUT, SEA, SHORE, SURFACE, WAVE_PARS } from './waves.js';
+import { CUT, RUN, SEA, SHORE, SURFACE, WAVE_PARS } from './waves.js';
+import { LIFT } from './wakes.js';
 
 /**
  * world/water.js - the lake surface: what the waves of waves.js look like.
@@ -102,6 +103,8 @@ export function createWater(assets, sunDir, tier) {
     uLight: { value: 1 },
     uHull: { value: new THREE.Matrix4() },                 // into the nearest canoe
     uHullOn: { value: 0 },
+    tTrail: { value: null },
+    uTrail: { value: new THREE.Vector4() },                // the map of wakes: see wakes.js
   };
   const material = new THREE.ShaderMaterial({
     name: 'water',
@@ -111,6 +114,9 @@ export function createWater(assets, sunDir, tier) {
     // A wave hides what is behind it, and the upscaler asks the depth how far off it is.
     depthWrite: true,
     toneMapped: false,
+    // Where frames are added together the surface leaves nought in the alpha nobody
+    // uses, and upscale.js knows it for water. Anywhere else it is the usual blend.
+    ...(THREE.ShaderChunk.common.includes('mipRead') ? { blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor } : {}),
     vertexShader: /* glsl */`
       varying vec3 vW;
       varying vec4 vS;      // slope x and z, height, how finely it is cut here
@@ -121,12 +127,20 @@ export function createWater(assets, sunDir, tier) {
       ${WIND_PARS}
       ${WAVE_PARS}
       ${PLACE_PARS}
+      uniform sampler2D tTrail;
+      uniform vec4 uTrail;
       void main() {
         float ahead;
         vec3 at = fanAt( position.xy, ahead );
         float cut = cutAt( ahead );
         Sea o = seaAt( at.xy, cut );
         vW = vec3( at.x, ${SURFACE.toFixed(3)} + o.h, at.y );
+        if ( uTrail.w > 0.0 ) {
+          vec2 t = ( at.xy - uTrail.xy ) * uTrail.z + 0.5;
+          vec2 e = abs( t - 0.5 );
+          vec2 up = textureLod( tTrail, t, 0.0 ).xy;
+          vW.y += ( up.x - up.y ) * ${LIFT.toFixed(2)} * smoothstep( 0.5, 0.45, max( e.x, e.y ) ) * smoothstep( 0.0, 1.5, o.f );
+        }
         vS = vec4( o.s, o.h, cut );
         vT = o.pA;
         vE = o.E;
@@ -144,12 +158,14 @@ export function createWater(assets, sunDir, tier) {
       uniform float uLight;
       uniform mat4 uHull;
       uniform float uHullOn;
+      uniform sampler2D tTrail;
+      uniform vec4 uTrail;
       #include <fog_pars_fragment>
       #ifdef texture
         // Half as much sharper as a photograph would be read: this one MOVES, and what
         // the memory has not seen sixteen times it cannot smooth.
         #undef texture
-        vec4 film( vec3 p ) { return texture( tRip, p, uMip * 0.5 ); }
+        vec4 film( vec3 p ) { return texture( tRip, p, uMip * 0.35 ); }
         vec4 lace( vec2 p ) { return texture( tFoam, p, uMip * 0.5 ); }
         #define texture mipRead
       #else
@@ -193,8 +209,36 @@ export function createWater(assets, sunDir, tier) {
         float calm = smoothstep( - 0.2, 5.0, f );
         float chop = ( GUSTS_ON ? 0.055 + 0.060 * ruffle : 0.075 ) * ( 1.0 + 0.7 * uWet ) * ( 0.35 + 0.65 * calm );
         vec2 small = ( vec2( 0.956 * r1.x + 0.292 * r1.y, - 0.292 * r1.x + 0.956 * r1.y ) * ( 1.0 - 0.5 * far ) + r2 * ( 0.75 + 0.45 * far ) ) * chop;
+        vec2 fine = small;
+        #ifndef LEAN
+          // And under your nose smaller ones still, which is where the sun catches.
+          float close = 1.0 - smoothstep( 7.0, 20.0, dist );
+          if ( close > 0.0 ) {
+            vec2 r3 = rip( vec2( 0.64 * p.x + 0.768 * p.y, - 0.768 * p.x + 0.64 * p.y ) * 0.83, uRip.yxz * vec3( 1.0, 1.0, - 1.0 ) + vec3( 0.0, 0.0, 1.0 ) );
+            r3 = vec2( 0.64 * r3.x - 0.768 * r3.y, 0.768 * r3.x + 0.64 * r3.y ) * chop * close;
+            small += r3 * 0.42;
+            fine += r3 * 1.5;
+          }
+        #endif
         if ( GUSTS_ON && uWet > 0.5 && dist < 26.0 ) small += rainRings( p ) * 0.14 * ( 1.0 - smoothstep( 9.0, 26.0, dist ) );
-        vec2 sl = vS.xy + small;
+        // ---- what somebody has just done to it
+        vec4 mark = vec4( 0.0 );
+        vec2 wake = vec2( 0.0 );
+        if ( uTrail.w > 0.0 ) {
+          vec2 t = ( p - uTrail.xy ) * uTrail.z + 0.5;
+          vec2 e = abs( t - 0.5 );
+          float in_ = smoothstep( 0.5, 0.45, max( e.x, e.y ) );
+          if ( in_ > 0.0 ) {
+            float one = 1.0 / float( textureSize( tTrail, 0 ).x );
+            mark = textureLod( tTrail, t, 0.0 ) * in_;
+            vec2 a = textureLod( tTrail, t + vec2( one, 0.0 ), 0.0 ).xy, b = textureLod( tTrail, t + vec2( 0.0, one ), 0.0 ).xy;
+            vec2 c0 = textureLod( tTrail, t - vec2( one, 0.0 ), 0.0 ).xy, d = textureLod( tTrail, t - vec2( 0.0, one ), 0.0 ).xy;
+            wake = ( vec2( a.x - a.y, b.x - b.y ) - vec2( c0.x - c0.y, d.x - d.y ) ) * in_ * ${(LIFT / 2).toFixed(3)} * uTrail.z / one;
+            // Water that has been churned has no small waves of its own: it boils.
+            small *= 1.0 + 0.8 * mark.a;
+          }
+        }
+        vec2 sl = vS.xy + small + wake;
         vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y ) );
 
         // ---- mirror
@@ -207,7 +251,7 @@ export function createWater(assets, sunDir, tier) {
         vec3 rd = reflect( - v, nr );
         rd.y = abs( rd.y ) + 0.02;
         rd = normalize( rd );
-        vec3 mirror = skyAt( rd, 1.0 );
+        vec3 mirror = skyAt( rd, 1.0 + 2.0 * far );
         vec4 stands = vec4( 0.0 );
         if ( MIRROR_ON ) {
           vec4 m = uMirror * vec4( vW, 1.0 );
@@ -224,24 +268,96 @@ export function createWater(assets, sunDir, tier) {
         // Light that came in through the far side of a crest: thin water is green.
         float crest = smoothstep( 0.10, 0.46, vS.z ) * deep;
         body += vec3( 0.020, 0.155, 0.118 ) * crest * ( 0.45 + 1.5 * clamp( dot( sl, - away ), 0.0, 0.6 ) );
+        body = mix( body, vec3( 0.16, 0.36, 0.35 ), 0.55 * mark.a * ( 0.4 + 0.6 * deep ) );
         body *= tint;
         float fk = clamp( fr + stands.a * 0.25 * ( 1.0 - c ), 0.0, 0.94 );
         vec3 col = mix( body, mirror, fk );
 
         // ---- glints. Each is a ripple that happens to lean the right way for an instant.
-        vec3 gs = normalize( vec3( - 0.42, 0.42, - 0.80 ) );
-        float g = max( dot( normalize( vec3( - sl.x * 1.5, 1.0, - sl.y * 1.5 ) ), normalize( gs + v ) ), 0.0 );
-        col += uSunC * ( smoothstep( 0.9952, 0.9990, g ) * 1.5 * ( 1.0 - 0.55 * far ) + pow( g, 90.0 ) * 0.10 );
+        vec2 gl2 = ( vS.xy * 0.9 + wake * 0.7 + fine * 1.7 );
+        float g = max( dot( normalize( vec3( - gl2.x, 1.0, - gl2.y ) ), normalize( vec3( - 0.40, 0.46, - 0.79 ) + v ) ), 0.0 );
+        col += uSunC * ( smoothstep( 0.9962, 0.9993, g ) * 1.3 * ( 1.0 - 0.5 * far ) + pow( g, 70.0 ) * 0.07 );
 
         // ---- white water
-        vec2 cap = capAt( vT, vE, 0.10 * ruffle * uWind.z + 0.10 * uWet );
-        vec2 fp = p * 0.21 + vec2( uSeaD.w * 0.013, 0.0 );
-        float foam = foamAt( fp, cap.x * 0.85 ) * smoothstep( 0.0, 0.25, cap.x );
-        vec3 white = vec3( 0.86, 0.91, 0.92 ) * mix( 0.55, 1.0, clamp( 0.35 + 0.75 * lit, 0.0, 1.0 ) ) * mix( vec3( 1.0 ), skyTint, 0.5 ) * mix( 0.62, 1.0, uLight );
-        col = mix( col, white, clamp( foam, 0.0, 0.94 ) );
+        vec2 cap = capAt( vT, vE, 0.09 * ruffle * uWind.z + 0.10 * uWet );
+        float k = cap.x * 0.92;
+        vec2 fp = p * 0.17 + vec2( uSeaD.w * 0.0129395, 0.0 );
+        float foam = k > 0.01 ? foamAt( fp, k ) * smoothstep( 0.0, 0.2, k ) : 0.0;
+        float milk = k * 0.35;                       // air still under the surface: pale, and never white
+        if ( mark.b > 0.01 ) {
+          float m = min( mark.b * 1.15, 1.0 );
+          foam = max( foam, foamAt( p * 0.31, m ) * smoothstep( 0.0, 0.15, m ) );
+          milk = max( milk, m * 0.45 );
+        }
 
+        // ---- the land
         float a = smoothstep( 0.0, 0.5, f ) * mix( 0.42, 0.985, smoothstep( 0.0, 7.0, f ) );
-        a = clamp( max( a, max( foam, fr * step( 0.0, f ) ) ), 0.0, 1.0 );
+        a = max( a, fr * step( 0.0, f ) );
+        if ( f < 9.0 && ( uLake.z < 0.5 || q.y > 0.0 ) ) {
+          // It breaks when it is as tall as the water under it, the tall ones farther out.
+          vec2 w = brokeAt( q, max( f, 0.0 ) );
+          float out_ = mix( 1.4, 5.2, smoothstep( 0.40, 0.95, w.y ) );
+          float kb = step( 0.0, f ) * smoothstep( out_ + 1.6, out_ - 0.6, f ) * smoothstep( 0.0, 0.12, w.x ) * exp( - w.x * mix( 0.95, 0.55, smoothstep( 3.0, 0.0, f ) ) ) * ( 0.55 + 0.5 * w.y );
+          // and what is left of it runs up the sand, thin, with a torn edge
+          vec2 r = f > 0.4 ? vec2( 9.0, 0.5 ) : brokeAt( q, 0.0 );
+          float reach = ( 0.35 + 2.45 * smoothstep( 0.36, 1.0, r.y ) ) * ( 0.78 + 0.16 * sin( q.x * 0.83 + r.y * 23.0 ) + 0.10 * sin( q.x * 2.1 + r.y * 41.0 ) + 0.05 * sin( q.x * 5.3 + r.y * 67.0 ) );
+          float e = pow( clamp( r.x / ${(SHORE.T * 0.97).toFixed(3)}, 0.0, 1.0 ), 0.72 );
+          float run = reach * 4.0 * e * ( 1.0 - e );
+          float deepness = f + run;                  // how far behind its front edge this spot is
+          float torn = lace( p * 0.45 ).x - 0.5;
+          float sheet = smoothstep( 0.0, 0.10, deepness + torn * 0.10 );
+          float fresh = 1.0 - smoothstep( 0.35, 1.0, e );
+          float ke = sheet * step( f, 0.6 ) * ( exp( - max( deepness, 0.0 ) * 5.5 ) * 1.1 + exp( - max( deepness, 0.0 ) * 0.9 ) * 0.62 * fresh );
+          kb = max( kb, ke );
+          if ( f < 0.0 ) {
+            // Where it has been is dark and shines, and dries slowly.
+            float back = pow( 0.5 + 0.5 * sqrt( max( 0.0, 1.0 - min( - f / max( reach, 0.01 ), 1.0 ) ) ), 1.39 ) * ${(SHORE.T * 0.97).toFixed(3)};
+            float dry = r.x - back;
+            float wet = step( - f, reach ) * step( 0.0, dry ) * exp( - dry * 0.25 );
+            float was = ( 0.35 + 2.45 * smoothstep( 0.36, 1.0, 0.68 + 0.32 * sin( asin( clamp( ( r.y - 0.68 ) / 0.32, - 1.0, 1.0 ) ) - 2.32 ) ) ) * 0.85;
+            wet = max( wet, 0.75 * smoothstep( was + 0.35, was - 0.35, - f ) );
+            wet *= 1.0 - sheet;
+            vec3 sand = mix( vec3( 0.16, 0.135, 0.105 ) * uLight, mirror, clamp( fr * 0.8 + 0.06, 0.0, 0.7 ) );
+            float thin = 0.34 + 0.5 * fr;
+            a = mix( wet * 0.46, thin, sheet );
+            col = mix( sand, mix( vec3( 0.34, 0.42, 0.38 ) * tint, mirror, clamp( fr + 0.05, 0.0, 0.8 ) ), sheet );
+            // The line of bubbles it leaves at the top of its reach.
+            kb = max( kb, 0.55 * smoothstep( 0.09, 0.0, abs( - f - reach + 0.06 ) ) * step( 0.5, e ) * ( 1.0 - 0.6 * smoothstep( 0.5, 1.0, e ) ) );
+          } else a = max( a, sheet * 0.30 * ( 1.0 - smoothstep( 0.0, 0.5, f ) ) );
+          kb = clamp( kb, 0.0, 1.0 );
+          foam = max( foam, foamAt( p * 0.36, kb ) * smoothstep( 0.0, 0.18, kb ) );
+          milk = max( milk, kb * 0.30 * step( 0.0, f ) );
+        }
+
+        // ---- the water that runs for the falls: drawn out toward the edge, faster and faster
+        if ( flow > 0.0 ) {
+          float v = ${RUN.v0.toFixed(3)} + ${((RUN.v1 - RUN.v0) / RUN.from).toFixed(6)} * max( 0.0, ${RUN.from.toFixed(1)} - lip );
+          float t = log( v / ${RUN.v0.toFixed(3)} ) * ${(RUN.from / (RUN.v1 - RUN.v0)).toFixed(6)};
+          vec2 uv = vec2( q.x * 0.23 + 0.10 * sin( q.x * 0.31 + lip * 0.12 ), t * 0.16015625 - uSeaD.w * 0.16015625 );
+          float s1 = lace( uv ).x, s2 = lace( vec2( uv.x * 2.3 + 0.37, uv.y * 1.5 - uSeaD.w * 0.080078125 + 0.2 ) ).x;
+          float kf = flow * flow * 0.42 + 0.62 * smoothstep( 9.0, 0.5, lip );
+          float fl = smoothstep( 1.0 - kf, 1.24 - kf, s1 * 0.62 + s2 * 0.38 );
+          foam = max( foam * ( 1.0 - 0.7 * flow ), fl * smoothstep( 0.02, 0.25, kf ) );
+          milk = max( milk, kf * 0.5 );
+          // Smooth tongues between the white: darker and glassier than the lake.
+          col *= 1.0 - 0.22 * flow * ( 1.0 - s2 );
+          a = max( a, 0.985 );
+        }
+
+        col = mix( col, vec3( 0.20, 0.42, 0.40 ) * tint, clamp( milk, 0.0, 0.6 ) * 0.55 * ( 1.0 - fk ) );
+        vec3 white = vec3( 0.88, 0.92, 0.93 ) * mix( 0.60, 1.0, clamp( 0.30 + 0.80 * lit, 0.0, 1.0 ) ) * mix( vec3( 1.0 ), skyTint, 0.5 ) * mix( 0.62, 1.0, min( uLight, 1.0 ) );
+        // It is a heap of bubbles: full of small shadows, thin at its edges.
+        if ( foam > 0.01 ) white *= 0.80 + 0.22 * lace( p * 0.9 ).y;
+        foam = clamp( foam, 0.0, 0.95 );
+        col = mix( col, white, foam );
+        a = max( a, foam );
+
+        // ---- the far edge has no edge: it goes up into the spray that hangs over the falls
+        if ( uLake.z > 0.5 ) {
+          float veil = smoothstep( 20.0, 1.0, lip + 7.0 * ( noise2( vec2( q.x * 0.11, uTime * 0.12 ) ) - 0.5 ) ) * smoothstep( 14.0, 42.0, dist );
+          col = mix( col, skyGrade( vec3( 0.66, 0.70, 0.76 ) ), veil * 0.88 );
+        }
+        a = clamp( a, 0.0, 1.0 );
         if ( a < 0.004 ) discard;
         gl_FragColor = vec4( col, a );
         #include <fog_fragment>
