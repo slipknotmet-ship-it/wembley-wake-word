@@ -340,8 +340,9 @@ const points = await page.evaluate(async (tier) => {
     r.rest = { half: coming(), d: diff(rest, shot(), new Uint8Array(rest.length / 4).fill(1)) };
     let n = 0; for (let k = 0; k < 160 && !n; k++) { E.state.player.pos.z -= 0.25; T.calm(); T.step(); n = coming(); }
     const now = mesh.made, all = (b) => new Uint8Array(b.length / 4).fill(1), look = (t) => { mesh.made = now - t; const x = shot(); mesh.made = now; return x; };
-    const first = look(0), last = look(1), whole = diff(first, last, all(first)).mean, worst = (fps) => { let was = first, w = 0; for (let t = 1 / fps; t < 0.37; t += 1 / fps) { const x = look(t); w = Math.max(w, diff(was, x, all(x)).mean); was = x; } return +(w / whole * 100).toFixed(0); };
-    r.turn = { n, whole, at30: worst(30), at60: worst(60) };
+    const first = look(0), last = look(1), on = all(first); for (let i = 0; i < on.length; i++) { const j = i * 4; on[i] = Math.abs(first[j] - last[j]) + Math.abs(first[j + 1] - last[j + 1]) + Math.abs(first[j + 2] - last[j + 2]) > 9 ? 1 : 0; }
+    const { mean: whole, of: where } = diff(first, last, on), worst = (fps) => { let was = first, w = 0; for (let t = 1 / fps; t < 0.37; t += 1 / fps) { const x = look(t); w = Math.max(w, diff(was, x, on).mean); was = x; } return +(w / whole * 100).toFixed(0); };
+    r.turn = { n, whole, where, at30: worst(30), at60: worst(60) };
   }
   // Puddles in the rain: the houses stand in them on their heads.
   { S_(E).weather = 'rain'; T.stand(3, -372, 'day', 12); S_(E).weather = 'rain'; for (let i = 0; i < 3; i++) { S_(E).weather = 'rain'; T.calm(); T.step(1 / 30, true); } const x = shot(), all = new Uint8Array(x.length / 4).fill(1), n = mesh.pool.n; mesh.pool.n = 0; r.puddle = { ...diff(x, shot(), all), runs: n }; mesh.pool.n = n; S_(E).weather = 'clear'; }
@@ -372,7 +373,7 @@ ok(' 9 smoke and steam, each out of something', low || (points.smoke.n > 0 && po
 ok('10 halos round the lamps', low || (points.halo.n > 0 && points.halo.d.share > 0.1), low ? 'left out on the lowest level' : `${points.halo.n} lamps; ${say(points.halo.d)}`);
 ok('11 colours a real wall can have', points.palette.light < 0.72 && points.palette.brick < 0.6 && points.seen.sat95 < 0.72 && points.seen.burnt < 1, `lightest ${points.palette.light.toFixed(2)}, darkest ${points.palette.dark.toFixed(3)}, strongest wall ${points.palette.brick.toFixed(2)}; on screen saturation ${points.seen.mid}, at most ${points.seen.sat95} for 95 %, ${points.seen.burnt} % burnt out`);
 ok('12 nobody stands there half changed', points.rest.half === 0 && points.rest.d.mean === 0, `${points.rest.half} pieces; ${say(points.rest.d)}`);
-ok('12 and the change goes by in small steps', points.turn.n > 0 && points.turn.at30 <= 25 && points.turn.at60 <= 15, `${points.turn.n} pieces at once, ${points.turn.whole} of 255 in all; the largest step is ${points.turn.at30} % of it at 30 frames a second, ${points.turn.at60} % at 60`);
+ok('12 and the change goes by in small steps', points.turn.n > 0 && points.turn.where > 100 && points.turn.at30 <= 25 && points.turn.at60 <= 15, `${points.turn.n} pieces at once, ${points.turn.where} pixels that change by ${points.turn.whole} of 255; the largest step is ${points.turn.at30} % of it at 30 frames a second, ${points.turn.at60} % at 60`);
 ok('12 no more torn edges than the street they stand in', points.torn.houses < Math.max(1.6, points.torn.rest * 1.25), `${points.torn.houses} against ${points.torn.rest} (1 is clean)`);
 console.log('        13 sharp on the move: tools/lens.mjs judges the city against sixteen times the pixels');
 
