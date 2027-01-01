@@ -377,7 +377,6 @@ export function createGorge(ctx, { DROP, old }) {
   const parts = [];
   /** What is rock, for the water to find its way round. */
   const rocks = [];
-  const _p = new THREE.Vector3();
   let beam = null;
 
   async function build() {
@@ -478,22 +477,41 @@ export function createGorge(ctx, { DROP, old }) {
       for (let i = 0, usual = Math.sqrt(all[0] / all[1]); i < rock.length; i++) at.out[i * 3 + 2] = Math.min(1, Math.max(0, (pulled[i] / (rock[i] * usual + 1e-9) - 1.3) / 1.2));
       shared = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(n8, 4, true), aAt: new THREE.BufferAttribute(at.uv, 2), aOut: new THREE.BufferAttribute(at.out, 3) };
     });
+    // What is near the lens first, in strips two metres deep: it looks up the gorge all the way through, and stone
+    // that is hidden by a rib in front of it is not worked out at all when the rib is there already.
+    const order = new Uint32Array(index.length / 3);
     await step('order', () => {
-      const fill = new Uint32Array(PIECES);
-      // What is near the lens first, in strips two metres deep: it looks up the gorge all the way through, and stone
-      // that is hidden by a rib in front of it is not worked out at all when the rib is there already.
       const STRIPS = 36;
-      const strip = (i) => Math.min(STRIPS - 1, Math.max(0, Math.floor((pos[index[i] * 3 + 2] + 64) / 2)));
       const begins = new Uint32Array(STRIPS + 1);
-      for (let i = 0; i < index.length; i += 3) begins[strip(i) + 1]++;
+      const strip = new Uint8Array(order.length);
+      for (let i = 0, k = 0; k < order.length; i += 3, k++) { strip[k] = Math.min(STRIPS - 1, Math.max(0, (pos[index[i] * 3 + 2] + 64) / 2)); begins[strip[k] + 1]++; }
       for (let s = 0; s < STRIPS; s++) begins[s + 1] += begins[s];
-      const order = new Uint32Array(index.length / 3);
-      for (let i = 0; i < index.length; i += 3) order[begins[strip(i)]++] = i;
-      for (const i of order) {
-        const k = which[i / 3];
-        for (let q = 0; q < 3; q++) { const v = index[i + q]; list[k][fill[k]++] = v; box[k].expandByPoint(_p.fromArray(pos, v * 3)); }
-      }
+      for (let k = 0; k < order.length; k++) order[begins[strip[k]]++] = k;
     });
+    const fill = new Uint32Array(PIECES);
+    for (let from = 0; from < order.length; from += 12000) {
+      await step('joined', () => {
+        for (let t = from; t < Math.min(order.length, from + 12000); t++) {
+          const f = order[t];
+          const k = which[f];
+          const to = list[k];
+          const { min, max } = box[k];
+          for (let q = f * 3; q < f * 3 + 3; q++) {
+            const v = index[q];
+            const x = pos[v * 3];
+            const y = pos[v * 3 + 1];
+            const z = pos[v * 3 + 2];
+            to[fill[k]++] = v;
+            if (x < min.x) min.x = x;
+            if (y < min.y) min.y = y;
+            if (z < min.z) min.z = z;
+            if (x > max.x) max.x = x;
+            if (y > max.y) max.y = y;
+            if (z > max.z) max.z = z;
+          }
+        }
+      });
+    }
     await step('pieces', () => {
       list.forEach((ix, k) => {
         if (!ix.length) return;
