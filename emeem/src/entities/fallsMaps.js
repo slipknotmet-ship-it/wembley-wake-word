@@ -66,7 +66,12 @@ varying vec2 vUv; uniform sampler2D tS; uniform int uPart; uniform vec2 uPx;
 // Reading one part of the page must not run over into the next: each comes round on itself.
 float at( vec2 p, vec4 box ) { return textureLod( tS, box.xy + ( fract( p ) * ( 1.0 - 2.0 * uPx / box.zw ) + uPx / box.zw ) * box.zw, 0.0 ).r; }
 const vec4 FALL = vec4( 0.0, 0.0, 0.5, 1.0 ), LACE = vec4( 0.5, 0.5, 0.25, 0.5 ), HEAP = vec4( 0.75, 0.5, 0.25, 0.5 );
-float spray( vec2 p ) { vec2 c = p * vec2( 4.0, 2.0 ), i = floor( c ), f = clamp( fract( c ), 0.004, 0.996 ); return textureLod( tS, vec2( 0.5 + ( i.x + f.x ) * 0.125, 0.5 - ( i.y + f.y ) * 0.25 ), 0.0 ).r; }
+// Eight bursts on one page. What is asked for beyond the edge of this one is air, and not the one next to it: where
+// the softened one had some of its neighbour in it, the edge of the card stood in the air beside the fall.
+float spray( vec2 p ) {
+	vec2 i = floor( vUv * vec2( 4.0, 2.0 ) ), f = p * vec2( 4.0, 2.0 ) - i, q = clamp( f, 0.004, 0.996 ), d = smoothstep( 0.0, 0.03, min( f, 1.0 - f ) );
+	return textureLod( tS, vec2( 0.5 + ( i.x + q.x ) * 0.125, 0.5 - ( i.y + q.y ) * 0.25 ), 0.0 ).r * d.x * d.y;
+}
 float soft( vec2 p, vec2 r, int what ) {
 	float s = 0.0, w = 0.0;
 	for ( int j = - 3; j <= 3; j ++ ) for ( int i = - 3; i <= 3; i ++ ) {
