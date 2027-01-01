@@ -17,17 +17,19 @@ import { Matrix4 } from 'three';
  * Wants `lace( vec2 )`, which reads the picture of foam of ripples.js, and the noise.
  */
 export const FOAM_PARS = /* glsl */`
-struct Foam { float a; float body; vec2 sl; };
+struct Foam { float a; float body; float grain; vec2 sl; };
 Foam foamOf( vec2 q, float k ) {
-	Foam o = Foam( 0.0, 0.0, vec2( 0.0 ) );
+	Foam o = Foam( 0.0, 0.0, 0.5, vec2( 0.0 ) );
 	if ( k < 0.012 ) return o;
 	vec4 A = lace( q * 0.40 );
 	float t = A.x, lo = 1.0 - k;
 	o.sl = ( A.zw - 0.5 ) * 1.5;
+	o.grain = A.y;                     // the bubbles it is made of
 	#ifndef LEAN
 		// A second, finer one, turned against the first: holes of every size, and no tile to be seen.
 		vec4 B = lace( vec2( 0.80 * q.x - 0.60 * q.y, 0.60 * q.x + 0.80 * q.y ) * 1.27 + vec2( 0.37, 0.11 ) );
 		t = t * 0.68 + B.x * 0.32;
+		o.grain = o.grain * 0.45 + B.y * 0.55;
 		vec2 b = B.zw - 0.5;
 		o.sl += vec2( b.x * 0.80 + b.y * 0.60, b.y * 0.80 - b.x * 0.60 ) * 1.2;
 	#endif
@@ -54,7 +56,8 @@ float foamShade( vec2 q, float k, vec2 d ) {
 vec3 foamLit( Foam f, vec2 tilt, vec3 sunC, float open, float light ) {
 	float lit = max( dot( normalize( vec3( - f.sl.x - tilt.x, 0.85, - f.sl.y - tilt.y ) ), uSun ), 0.0 );
 	vec3 c = vec3( 0.56, 0.63, 0.70 ) * mix( vec3( 1.0 ), skyTint, 0.7 ) * min( light, 1.1 ) * ( 0.72 + 0.28 * f.body ) + sqrt( max( sunC, 0.0 ) ) * vec3( 0.70, 0.70, 0.70 ) * lit * open;
-	return min( c * 0.90 * mix( 0.84, 1.08, sqrt( f.body ) ), vec3( 0.97 ) );
+	c *= 1.0 + 0.34 * ( f.grain - 0.5 ) * f.body;
+	return min( c * 0.90 * mix( 0.84, 1.10, sqrt( f.body ) ), vec3( 0.97 ) );
 }
 /**
  * n: metres behind the front. na, nb: two noises, fine and broad. roll: 1 while it still
@@ -63,11 +66,11 @@ vec3 foamLit( Foam f, vec2 tilt, vec3 sunC, float open, float light ) {
 float rollAt( float n, float na, float nb, float roll, float old ) {
 	float m = n + ( na - 0.5 ) * 0.35, b = max( m, 0.0 );
 	float wide = mix( 0.55, 1.25, roll ) * ( 0.35 + 1.5 * na ) * ( 0.35 + 0.65 * roll );
-	float k = 1.05 * smoothstep( 1.6, 0.2, m / wide ) * ( 0.35 + 0.65 * roll );
+	float k = 1.30 * smoothstep( 1.55, 0.35, m / wide ) * ( 0.35 + 0.65 * roll );   // (more than all of it: where it tumbles there are no holes)
 	k = max( k, 0.70 * exp( - b / ( 0.7 + 3.0 * nb * ( 0.5 + 0.5 * roll ) ) ) * smoothstep( 0.05, 0.5, na + 0.3 * roll ) * mix( 1.0, 0.62, old ) );
 	k = max( k, 0.48 * smoothstep( 0.50, 0.88, nb * 0.55 + na * 0.45 ) * exp( - max( n, 0.0 ) / 8.0 ) * smoothstep( 1.7, 0.0, old + 0.4 * ( 1.0 - roll ) ) );
 	k = max( k, 0.85 * exp( - b * 7.0 ) * ( 0.45 + 0.55 * na ) );
-	return clamp( k, 0.0, 1.0 ) * smoothstep( - 0.02, 0.05, n );
+	return clamp( k, 0.0, 1.3 ) * smoothstep( - 0.02, 0.05, n );
 }
 // Where on the raft that is: lace laid down long ago has been pulled out long.
 float drawnOut( float n, float old ) { return log( 1.0 + max( n, 0.0 ) * 0.85 ) / 0.85 * mix( 1.0, 0.55, old ); }
