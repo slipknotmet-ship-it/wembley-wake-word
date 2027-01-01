@@ -53,6 +53,7 @@ export class HouseBatch extends THREE.Mesh {
     this.name = 'houses';
     this.isBatchedMesh = true;
     this.since = since; this.made = 0;
+    this.before = null;            // told before every picture of it
     this.customDepthMaterial = depth;
     this.castShadow = this.receiveShadow = true;
     this.frustumCulled = false;
@@ -92,6 +93,7 @@ export class HouseBatch extends THREE.Mesh {
     this._indirectTexture = d.texture;
   }
   onBeforeRender() {
+    if (this.before) this.before();
     this.pick(MATTER.uMirrored.value > 0.5 ? this.pool : this.main);
     const t = FIELD.uTime.value - this.made;
     this.since.value = t >= 0 && t < 9 ? t : 9;
@@ -112,7 +114,7 @@ export class HouseBatch extends THREE.Mesh {
   end() {
     this._matricesTexture.needsUpdate = true;
     for (const d of [this.main, this.sun, this.pool]) d.texture.needsUpdate = true;
-    this.visible = this.main.n > 0;
+    this.visible = this.main.n + this.sun.n > 0;
     this.pick(this.main);
   }
 }

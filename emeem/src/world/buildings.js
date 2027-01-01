@@ -211,6 +211,9 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
   const skin = createSkin(tex, looks, night);
   const mesh = new HouseBatch(yard, skin.material, skin.depth, skin.since);
   group.add(mesh);
+  // How much of the sky is the town's own, or no photograph of anywhere else: see FADE in buildingSkin.js.
+  const ours = (name) => (name === 'forest' || name === 'mountain' || name === 'beach' ? 0 : 1);
+  mesh.before = () => { const L = engine && engine.look; skin.town.value = L ? ours(L.skyA) * (1 - L.w) + ours(L.skyB) * L.w : 1; };
   // The cheapest phones go without: see THIRTEEN, what to leave out first.
   const breath = detail > 0 ? createBreath(night) : null;
   if (breath) group.add(breath.mesh);

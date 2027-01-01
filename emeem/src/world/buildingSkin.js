@@ -125,6 +125,8 @@ const VERT = /* glsl */`
 		float into = smoothstep( -0.2, 0.9, - dot( normalize( batchingMatrix[ 2 ].xz ), vec2( ${WIND_DIR.x.toFixed(3)}, ${WIND_DIR.y.toFixed(3)} ) ) );
 		float heap = smoothstep( 0.25, 0.95, lyingAt( batchingMatrix[ 3 ].xz ).x ) * ( 0.34 + 0.66 * into );
 		transformed.y *= transformed.y > 0.0 ? heap : 1.0; transformed.z *= 0.25 + 0.75 * heap;
+		// Where only a little has fallen there is no heap yet, not a flat one.
+		transformed.y -= 0.3 * ( 1.0 - smoothstep( 0.03, 0.22, heap ) );
 	}
 	// SNOW ON LEDGES, see aLip in buildingKit.js: how high this is over the stone it lies on.
 	// Bare by a fire is -200, and a surface that is no ledge -100.
@@ -159,7 +161,19 @@ const VERT = /* glsl */`
 	// stops to look must not see it half changed.
 	vFade = hTurn > 127.5 ? vec2( -1.0, 2.0 ) : hTurn > 63.5 ? vec2( hGone, 2.0 ) : vec2( -1.0, hGone < 1.0 ? hGone : 2.0 );
 `;
+/**
+ * And far off it goes the same way. Haze can only give a wall the colour of the sky behind it, and a soft
+ * one; where that sky is a photograph with mountains in it, a whole street stood there as its own blurred
+ * cut-out, and over the frozen lake a tower like a ghost. So the last of it is let through to the real
+ * sky: in the town late, where a street may end in haze, and seen from open country soon.
+ */
 const FADE = /* glsl */`
+	#ifdef USE_FOG
+	{
+		float fz = smoothstep( fogNear, fogFar, length( vFogDir ) ), lo = mix( 0.45, 0.84, uTown );
+		if ( fz > lo && fz - lo > ( mix( 0.86, 1.0, uTown ) - lo ) * fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * uSeeTurn, vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
+	}
+	#endif
 	if ( vFade.x > -0.5 || vFade.y < 1.5 ) {
 		float ft = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * uSeeTurn, vec2( 0.06711056, 0.00583715 ) ) ) );
 		if ( ft < vFade.x || ft >= vFade.y ) discard;
@@ -220,6 +234,7 @@ const SNOWED = /* glsl */`
 			float into = smoothstep( 0.10, 0.90, - dot( wn.xz, vec2( ${WIND_DIR.x.toFixed(3)}, ${WIND_DIR.y.toFixed(3)} ) ) );
 			float high = there * ( 0.13 + 0.07 * much + into * 0.16 * much * a.a + 0.05 * ( b.a - 0.5 ) );
 			float d = high - vPW.y, drift = smoothstep( - px, 0.05 + px, d );
+			drift *= smoothstep( 0.10, 0.62, there + r * 0.8 );        // and a first thin one comes in patches
 			gTip += vec3( 0.0, 1.1, 0.0 ) * drift;
 			sn = max( sn, drift );
 			#ifndef LEAN
@@ -228,7 +243,7 @@ const SNOWED = /* glsl */`
 		}
 		if ( vLip > -90.0 && up < 0.6 ) {
 			// The edge of what lies on the ledge: it hangs over a little, and nowhere ends in a line.
-			float lip = there * smoothstep( - lipW, lipW, vLip - ( b.a - 0.42 ) * 0.045 * much );
+			float lip = smoothstep( 0.05, 0.60, there + r * 0.8 ) * smoothstep( - lipW, lipW, vLip - ( b.a - 0.42 ) * 0.045 * much );
 			gTip += vec3( 0.0, 0.9, 0.0 ) * lip * smoothstep( 0.0, 0.06, vLip );
 			sn = max( sn, lip );
 		}
@@ -261,6 +276,7 @@ const FRAG_PARS = /* glsl */`
 	uniform sampler2D tBitsD; uniform sampler2D tBitsN; uniform sampler2D tShops;
 	varying vec3 vPW; varying vec3 vPN; varying vec2 vU; varying vec4 vDirt; varying float vLip;
 	flat varying vec4 vTint; flat varying vec4 vWin; flat varying vec4 vWho; flat varying vec2 vFade;
+	uniform float uTown;           // how much of the sky over it is the town's own
 	uniform float uTime; uniform float uWet; uniform float uSnow; uniform float uNightP;
 	uniform float uThru;           // light that comes THROUGH cloth and leaves; 0 only when a check wants to see what it does
 	vec3 gGlow = vec3( 0.0 );      // light that comes out of it
@@ -701,8 +717,8 @@ export function createSkin(tex, looks, night) {
   const table = new THREE.DataTexture(looks.data, 16, looks.n, THREE.RGBAFormat, THREE.FloatType);
   table.magFilter = table.minFilter = THREE.NearestFilter;
   table.needsUpdate = true;
-  const since = { value: 9 };
-  const uniforms = { ...FIELD, ...SKY, uThru: { value: 1 }, uNightP: night, uSince: since, tLook: { value: table }, tWallD: { value: tex.wallD }, tWallN: { value: tex.wallN }, tBitsD: { value: tex.bitsD }, tBitsN: { value: tex.bitsN }, tShops: { value: tex.shops } };
+  const since = { value: 9 }, town = { value: 1 };
+  const uniforms = { ...FIELD, ...SKY, uThru: { value: 1 }, uNightP: night, uSince: since, uTown: town, tLook: { value: table }, tWallD: { value: tex.wallD }, tWallN: { value: tex.wallN }, tBitsD: { value: tex.bitsD }, tBitsN: { value: tex.bitsN }, tShops: { value: tex.shops } };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -736,5 +752,5 @@ export function createSkin(tex, looks, night) {
       .replace('#include <map_fragment>', 'if ( abs( vCard.z - 35.0 ) < 0.5 && texture2D( tBitsD, vCard.xy ).a < 0.4 ) discard;');
   };
   depth.customProgramCacheKey = () => 'emeem-house-depth';
-  return { material: mat, depth, since };
+  return { material: mat, depth, since, town };
 }
