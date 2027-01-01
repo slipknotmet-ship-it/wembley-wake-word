@@ -158,15 +158,16 @@ export const coverAt = (env, x, z) => (!env ? 0 : env.weather === SEASONS ? snow
  * under your feet: trunks as tall as mountains behind the first scree, or a headland with
  * street lamps in front of it, are a picture that somebody forgot to change. So the next
  * country is there by the time you come out of this one, and the change is over the last of
- * the trees, the rocks or the houses, where it is mist that goes up and comes down again
+ * the trees, the rocks or the houses, and there is nothing but haze between the two
  * (engine/atmosphere.js). Only the town has to be reached first: a sea front stands under
  * the sky of its beach, and its own sky belongs behind its own house fronts.
  *
  * Metres from the border to the middle of the change, by what begins there, and half of how
- * long it takes. (Everybody asks for a place 12 m ahead of you, so it is that much sooner.)
+ * long it takes: as long as there is room for, or a dark mountain turns into a bright sea
+ * before your eyes. (Everybody asks for a place 12 m ahead of you, so it is that much sooner.)
  */
-const TURN = [-20, -20, -20, 26];
-const TURN_HALF = 22;
+const TURN = [-20, -20, -20, 25];
+const TURN_HALF = [22, 33, 33, 23];
 /** The border behind the falls: nobody sees what is behind it before he has gone over, see keepCityHidden(). */
 const FALLS_EDGE = 3;
 
@@ -241,10 +242,11 @@ export function skyOver(env, x, z, out) {
   let q = 0;
   for (let edge = n; edge <= n + 1; edge++) {
     if (edge < 1) continue;
-    const s = (v - edge) * BIOME_BAND - TURN[edge % BIOME_COUNT] + TURN_HALF;
+    const half = TURN_HALF[edge % BIOME_COUNT];
+    const s = (v - edge) * BIOME_BAND - TURN[edge % BIOME_COUNT] + half;
     if (s <= 0) { if (edge === n) band = n - 1; break; }
     band = edge;
-    q = Math.min(1, s / (2 * TURN_HALF));
+    q = Math.min(1, s / (2 * half));
   }
   if (Math.abs(v - FALLS_EDGE) < 0.5) {
     biomeMix(x, z, _m);
@@ -255,7 +257,7 @@ export function skyOver(env, x, z, out) {
   }
   out.slow = true;
   const from = q > 0 && q < 1 ? band - 1 : band;
-  out.w = q > 0 && q < 1 ? q * 0.65 + ease(q) * 0.35 : 0;         // flatter in the middle, where a bright sky meets a black one
+  out.w = q > 0 && q < 1 ? q * 0.85 + ease(q) * 0.15 : 0;
   out.bandA = from; out.bandB = band;
   out.skyA = bandRow(from).sky; out.skyB = bandRow(band).sky;
   out.biomeA = from % BIOME_COUNT; out.biomeB = band % BIOME_COUNT;

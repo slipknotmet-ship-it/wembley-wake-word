@@ -142,11 +142,13 @@ console.log('\nTHE HORIZON');
 {
   const sky = newSky();
   // Once the sky has turned it must be that of the country you are coming to, and at a border it must not be a third one.
-  let wrong = 0; let two = 0; let long = 0; let run = 0;
+  let wrong = 0; let two = 0; let long = 0; let run = 0; let clear = 99; let own = 99;
   for (let z = -640; z > -2700; z -= 1) {
     skyOver(road, 0, z, sky);
     const w = wayAt(0, z, {});
     const turning = sky.w > 0 && sky.w < 1;
+    if (turning && !run && own < 99) clear = Math.min(clear, own);
+    own = turning ? 0 : own + 1;
     run = turning ? run + 1 : 0; long = Math.max(long, run);
     if (turning && Math.abs(sky.bandB - sky.bandA) !== 1) two++;
     const shown = sky.w > 0.5 ? sky.biomeB : sky.biomeA;
@@ -155,7 +157,7 @@ console.log('\nTHE HORIZON');
   }
   ok('it is that of the place you are in or of the one you are coming to', wrong === 0);
   ok('it changes from one to the next and never leaves one out', two === 0);
-  ok('and there is a good stretch of clear sky between two changes', long <= 46, `${long} m is the longest change`);
+  ok('each has the sky to itself for a while, and no change drags on', long <= 68 && clear >= 5, `${long} m is the longest change, ${clear} m the shortest clear sky`);
 }
 console.log(fails.length ? `\n${fails.length} FAILED\n${fails.join('\n')}` : '\nALL PASS');
 process.exit(fails.length ? 1 : 0);

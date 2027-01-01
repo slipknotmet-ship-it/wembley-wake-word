@@ -29,7 +29,7 @@ export const STRAND = 6;
 export const OPENINGS = 14;
 export const OPEN_HALF = 1.7;
 export const GATES = 28;
-export const GATE_HALF = 2.5;
+export const GATE_HALF = 3;
 /** How high the wall stands, and how thick it is. Low enough to run over: see riseAt(). */
 export const WALL_H = 0.54;
 export const WALL_DEEP = 0.72;

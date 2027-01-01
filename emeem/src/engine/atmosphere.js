@@ -61,31 +61,28 @@ vec3 skyMist( vec3 c, float y ) {
 float skySoft( float y ) { return 1.0 - smoothstep( -0.012, 0.040, y ); }
 // ONE HORIZON AT A TIME. Two photographs laid over each other are two photographs: trunks as
 // tall as mountains stand in the sky and you look through them at snow. So the two are never
-// both there. Mist comes up over the far country until the old horizon has gone, and when it
-// goes down again the new one stands in it, the highest of it first. How much of it lies in
-// this direction, 0 to 1. turn is round the horizon, once from 0 to 1.
-float skyBank( float y, float turn ) {
-	float up = 1.0 - abs( skyMix * 2.0 - 1.0 );
-	float a = turn * 6.2831853;
-	float roll = 0.5 * sin( a * 5.0 + 1.1 ) + 0.3 * sin( a * 11.0 + 4.0 ) + 0.2 * sin( a * 23.0 + 2.0 );
-	float top = mix( - 0.32, 1.30, up * ( 0.45 + 0.55 * up ) ) + roll * 0.05;
-	return 1.0 - smoothstep( top - 0.20, top + 0.16, y );
-}
-// And what colour it is: the haze of the place low down, and above it what both skies are
-// overhead, where there is nothing in them that could be recognised.
-vec3 skyBankOf( float y, vec2 uv ) {
-	vec2 up = vec2( uv.x, max( uv.y, 0.72 ) );
-	vec3 c = mix( textureLod( skyPA, up, 5.6 ).rgb, textureLod( skyPB, up, 5.6 ).rgb, smoothstep( 0.1, 0.9, skyMix ) );
-	return mix( skyHaze.rgb, c, smoothstep( 0.02, 0.50, y ) * 0.85 );
+// both there. The old one goes into haze until nothing of it is left to recognise, and then
+// the new one comes out of the same haze. How thick it is, 0 to 1:
+float skyBank() { return min( 1.0, 1.10 * ( 1.0 - abs( skyMix * 2.0 - 1.0 ) ) ); }
+// AND NO FLASH. Haze of one colour for all of it turned a dark mountain white and back again
+// in a second. This is what the two skies have in this direction on the whole, half and half:
+// so every part of the sky goes from what it was to what it will be at one even pace.
+vec3 skyBankOf( vec2 a, vec2 b ) {
+	a.y = max( a.y, 0.522 ); b.y = a.y;      // (and not from below the horizon, where the pictures are dark)
+	vec2 o = vec2( 0.0125, 0.010 ); vec2 q = vec2( - o.x, o.y );
+	return 0.125 * ( textureLod( skyPA, a + o, 4.7 ).rgb + textureLod( skyPA, a - o * vec2( 1.0, 0.3 ), 4.7 ).rgb
+		+ textureLod( skyPA, a + q, 4.7 ).rgb + textureLod( skyPA, a - q * vec2( 1.0, 0.3 ), 4.7 ).rgb
+		+ textureLod( skyPB, b + o, 4.7 ).rgb + textureLod( skyPB, b - o * vec2( 1.0, 0.3 ), 4.7 ).rgb
+		+ textureLod( skyPB, b + q, 4.7 ).rgb + textureLod( skyPB, b - q * vec2( 1.0, 0.3 ), 4.7 ).rgb );
 }
 vec3 skyAt( vec3 d, float lod ) {
 	lod = max( lod, 4.8 * skySoft( d.y ) );
 	d.y = max( d.y, 0.012 );
 	vec2 uv = skyUv( d );
 	bool two = skyMix > 0.5;
-	vec2 at = vec2( 0.5 + ( uv.x - 0.5 ) * ( two ? skyFlip.y : skyFlip.x ), uv.y );
-	vec3 c = two ? textureLod( skyPB, at, lod ).rgb : textureLod( skyPA, at, lod ).rgb;
-	if ( skyMix > 0.001 ) c = mix( c, skyBankOf( d.y, uv ), skyBank( d.y, uv.x ) );
+	vec2 a = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.x, uv.y ), b = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.y, uv.y );
+	vec3 c = two ? textureLod( skyPB, b, lod ).rgb : textureLod( skyPA, a, lod ).rgb;
+	if ( skyMix > 0.001 ) c = mix( c, skyBankOf( a, b ), skyBank() );
 	return skyGrade( skyMist( c, d.y ) );
 }
 `;
@@ -197,13 +194,14 @@ export function createSkyDome(info) {
         d.y = max( d.y, 0.012 );
         vec2 uv = skyUv( d );
         bool two = skyMix > 0.5;
-        vec2 at = vec2( 0.5 + ( uv.x - 0.5 ) * ( two ? skyFlip.y : skyFlip.x ), uv.y );
+        vec2 atA = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.x, uv.y ), atB = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.y, uv.y );
+        vec2 at = two ? atB : atA;
         vec2 f = vec2( ( at.x - 0.5 ) * ${(360 / az).toFixed(5)} + 0.5, ( ( uv.y - 0.5 ) * 180.0 - ${el0.toFixed(1)} ) / ${(el1 - el0).toFixed(1)} );
         float e = smoothstep( 0.0, 0.08, f.x ) * smoothstep( 0.0, 0.08, 1.0 - f.x ) * ( 1.0 - smoothstep( 0.86, 0.99, f.y ) ) * ( 1.0 - soft );
         vec3 a = two ? textureLod( skyPB, at, lod ).rgb : textureLod( skyPA, at, lod ).rgb;
         if ( e > 0.0 ) a = mix( a, two ? textureLod( skyFB, f, 0.0 ).rgb : textureLod( skyFA, f, 0.0 ).rgb, e );
         float bank = 0.0;
-        if ( skyMix > 0.001 ) { bank = skyBank( d.y, uv.x ); a = mix( a, skyBankOf( d.y, uv ), bank ); }
+        if ( skyMix > 0.001 ) { bank = skyBank(); a = mix( a, skyBankOf( atA, atB ), bank ); }
         vec3 c = skyGrade( skyMist( a, d.y ) );
         if ( uNight > 0.01 ) {
           vec3 g = d * 150.0;

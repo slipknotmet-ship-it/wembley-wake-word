@@ -221,12 +221,13 @@ export function createSeams(ctx, props, tools) {
           tools.solid(x + side * 0.12, z - 1.45, 0.13, 1.0, 1.3);
         }
       }
-      // One lamp each side of the path, not opposite each other.
-      for (const [deep, side] of [[9, -1], [25, 1]]) {
-        const z = edge(n * GATES, deep); const x = pathX(n * GATES, deep) + side * 2.35;
+      // One lamp each side of the path, not opposite each other. The first stands well behind the
+      // gate: nearer, a car that came in crooked was caught between the two.
+      for (const [deep, side] of [[12.5, -1], [26, 1]]) {
+        const z = edge(n * GATES, deep); const x = pathX(n * GATES, deep) + side * 2.6;
         if (mine(x, z)) tools.lamp(x, z, Math.PI / 2, rng);
       }
-      const z = edge(n * GATES, 15); const x = pathX(n * GATES, 15) + 2.5;
+      const z = edge(n * GATES, 17); const x = pathX(n * GATES, 17) + 2.6;
       if (mine(x, z)) { props.put(tools.items(), 'bench', x, GY, z, 1.05, 1.05, 1.05, -Math.PI / 2, 0.9); tools.contact(x, z, 0.6, 1.1, 0); }
     }
     // Trees somebody planted: each has room to be a whole tree. Further in they stand closer.
@@ -236,7 +237,7 @@ export function createSeams(ctx, props, tools) {
         const h = hash(n, row * 7 + r * 31); const h2 = hash(n + 77, row * 5 + r * 17);
         const deep = [8, 20, 31][row] + (h - 0.5) * 5;
         const x = (n + 0.5 + (row % 2) * 0.5) * gap + (h2 - 0.5) * gap * 0.34; const z = edge(x, deep);
-        if (!mine(x, z) || Math.abs(x - pathX(x, deep)) < 3.2 || hash(n, row + 90) < 0.12) continue;
+        if (!mine(x, z) || Math.abs(x - pathX(x, deep)) < 4.2 || hash(n, row + 90) < 0.12) continue;
         tools.tree(x, z, 12 + h * 5, 0.62 + h2 * 0.20, rng);
       }
     }

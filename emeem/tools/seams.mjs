@@ -10,7 +10,7 @@
  * As in ice.mjs the frame loop is held and handed its clock by this file.
  *
  * Usage: node tools/seams.mjs [--url http://127.0.0.1:4199/] [--only parts]
- *        parts: twins,sky,stand,run,him,falls,cost
+ *        parts: twins,sky,stand,run,car,him,falls,cost
  */
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
@@ -125,7 +125,7 @@ if (part('twins')) {
   await page.close();
 }
 
-const page = ['sky', 'stand', 'run', 'him', 'falls', 'cost'].some(part) ? await open(2) : null;
+const page = ['sky', 'stand', 'run', 'car', 'him', 'falls', 'cost'].some(part) ? await open(2) : null;
 
 /* ------------------------------------------------------------- one horizon */
 if (part('sky')) {
@@ -146,7 +146,7 @@ if (part('sky')) {
     };
     for (const [name, z] of EDGES) {
       const row = { name, z, at: [] };
-      for (let d = 44; d >= -44; d -= 8) { T.stand(0, z + d, 'seasons', 'day', 4); const L = E.engine.look; row.at.push([d, +L.w.toFixed(2), +sharp().toFixed(2)]); }
+      for (let d = 48; d >= -42; d -= 6) { T.stand(0, z + d, 'seasons', 'day', 4); const L = E.engine.look; row.at.push([d, +L.w.toFixed(2), +sharp().toFixed(2)]); }
       out.push(row);
     }
     return out;
@@ -155,8 +155,8 @@ if (part('sky')) {
   // storm has none: its clouds are as soft as the mist, so it can't be measured against its own.)
   const MIST = 1.7;
   for (const e of r) {
-    const mid = e.at.filter((a) => a[1] >= 0.29 && a[1] <= 0.71), m = mid.length ? Math.max(...mid.map((a) => a[2])) : NaN;
-    ok(`${e.name} at ${e.z}: while the one becomes the other there is nothing in the sky but mist`, m < MIST, `${m}; on the way ${e.at.map((a) => `${a[0]}:${a[1]}/${a[2]}`).join(' ')}`);
+    const mid = e.at.filter((a) => a[1] >= 0.40 && a[1] <= 0.60), m = mid.length ? Math.max(...mid.map((a) => a[2])) : NaN;
+    ok(`${e.name} at ${e.z}: between the one and the other there is nothing in the sky but haze`, m < MIST, `${m}; on the way ${e.at.map((a) => `${a[0]}:${a[1]}/${a[2]}`).join(' ')}`);
   }
 }
 
@@ -213,6 +213,32 @@ if (part('run')) {
   ok('you get through every border, whatever line you take', held.length === 0, held.map((a) => `${a.name} at x ${a.x}: ${a.held.at(-1)?.map((v) => v.toFixed(1))}`).join('; ') || `${r.length} runs, ${Math.max(...r.map((a) => a.t))} s the slowest for 64 m`);
   const atLine = r.flatMap((a) => a.held.filter(([x, z]) => { wayAt(x, z, w); return Math.abs(w.town - 0.4) < 1.6 || Math.abs(w.park - 1.3) < 1.3; }).map(([x, z]) => `${a.name} ${x.toFixed(1)}, ${z.toFixed(1)}`));
   ok('and neither the sea wall nor the rail of the park ever holds you', atLine.length === 0, atLine.join('; '));
+}
+if (part('car')) {
+  console.log('\n== out of the town in a car ==');
+  // You cannot hop in a car. There is a gate every 28 metres, and everybody misses it.
+  const r = await page.evaluate((EDGES) => {
+    const T = window.__T, E = window.__EMEEM__, S = E.state, P = S.player, out = [];
+    for (const [name, z] of EDGES) for (let x = -14; x < 14; x += 2) {
+      T.stand(x, z + 12, 'seasons', 'day', 4);
+      E.cars.scan(); const c = E.cars.pool.find((q) => q.key && q.mode === 'parked'); if (!c) { out.push({ name, z, x, none: true }); continue; }
+      E.cars.place(E.cars.pool.indexOf(c), x, z + 12, 0); P.pos.set(x, P.pos.y, z + 12); T.step();
+      const was = Math.floor(P.pos.z); let t = 0, side = x > 0 ? 'KeyA' : 'KeyD', aside = 0, tries = 0; const held = []; T.keys('KeyW');
+      while (P.pos.z > z - 34 && t < 45 && P.car) {
+        const a = [P.pos.x, P.pos.z]; for (let i = 0; i < 15; i++) { T.him(); P.fuel = 1; T.step(); } t += 0.5;
+        if (aside > 0) { if (--aside === 0) T.keys('KeyW'); continue; }
+        if (Math.hypot(a[0] - P.pos.x, a[1] - P.pos.z) < 0.5) {
+          const near = E.world.colliders.map((b) => [Math.hypot(Math.max(b.min.x - P.pos.x, 0, P.pos.x - b.max.x), Math.max(b.min.z - P.pos.z, 0, P.pos.z - b.max.z)), ((b.min.x + b.max.x) / 2).toFixed(1), ((b.min.z + b.max.z) / 2).toFixed(1), (b.max.x - b.min.x).toFixed(1), b.max.y.toFixed(1)]).sort((m, n) => m[0] - n[0])[0];
+          held.push([+P.pos.x.toFixed(1), +P.pos.z.toFixed(1), near ? near.slice(1).join(' ') : '', +near?.[0].toFixed(1)]); T.keys(side); aside = 2 + tries; if (tries++) side = side === 'KeyA' ? 'KeyD' : 'KeyA'; }
+      }
+      T.keys(); out.push({ name, z, x, t, held, car: !!P.car, through: P.pos.z <= z - 34, at: [+P.pos.x.toFixed(1), +P.pos.z.toFixed(1)] });
+      if (P.car) E.cars.leave();
+    }
+    return out;
+  }, EDGES.filter((e) => e[0] === 'city to forest'));
+  if (process.env.SEE) for (const a of r) console.log('  ', JSON.stringify(a));
+  const bad = r.filter((a) => !a.through), drove = r.filter((a) => !a.none);
+  ok('in a car too you come out of the town wherever you drive', bad.length === 0 && drove.length > 20, bad.slice(0, 6).map((a) => `${a.z} x ${a.x}: ${a.none ? 'no car' : a.at}`).join('; ') || `${drove.length} drives, ${Math.max(...drove.map((a) => a.t))} s the slowest for 46 m`);
 }
 if (part('him')) {
   console.log('\n== and he comes after you ==');
