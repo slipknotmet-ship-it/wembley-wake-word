@@ -1024,7 +1024,7 @@ if (part('the body and its lamps')) {
   for (const [q, name, big] of [['q=0', 'the weakest phone'], ['q=3&detail=1', 'a desktop computer', true]]) {
     const asked = [];
     const p2 = await open(q, { width: 480, height: 222 }, async (p) => {
-      p.on('request', (x) => { if (/\/car\//.test(x.url())) asked.push(x.url().split('/').pop()); });
+      p.on('request', (x) => { if (/\/car\//.test(x.url())) asked.push(x.url().split('/').pop().split('?')[0]); });
     });
     const was = errors.length;
     const s2 = await p2.evaluate(() => {
