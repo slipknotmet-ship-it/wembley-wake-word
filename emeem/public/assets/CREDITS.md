@@ -25,6 +25,8 @@ The car (`car/`) is this project's own work: `tools/car/bake.mjs` builds it from
 
 The water of the waterfall (`falls.webp`: its ropes, its foam and its spray) is this project's own work too: `tools/bake-falls.py` works it out, and nothing in it was photographed or downloaded.
 
+The cloud over its edge (`cloud.webp`, `cloud_s.webp`) is this project's own work as well: `tools/bake-clouds.py` grows it and sends light through it, and nothing in it was photographed or downloaded.
+
 The three people in `people/` are made from the core assets of
 [MakeHuman](http://www.makehumancommunity.org), which its team shares under
 **CC0** (public domain): the base mesh and its shapes and expressions; the team's

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { giveMatter } from '../engine/matter.js';
 import { FIELD, driftAt, lieAt } from './ground.js';
-import { biomeMix, lakeIndex, lakeCentreX, lakeCentreZ, shoreWarp, LAKE_HALF_X, LAKE_HALF_Z, carKeep, inFallsVoid } from './biome.js';
+import { biomeMix, lakeIndex, lakeCentreX, lakeCentreZ, shoreWarp, LAKE_HALF_X, LAKE_HALF_Z, carKeep, inFallsVoid, fallsLipZ } from './biome.js';
 import { createTracks } from './tracks.js';
 import { plantShapes, createPlantMaterial, PLACE_PARS, TRAIL } from './grass.js';
 import { BURY_PARS, SNOW_ON } from './snow.js';
@@ -754,7 +754,7 @@ export function createLitter(ctx, assets, world) {
         if (pd > far) { if (a[o + 1] < 26) { /* the rest of the list is nearer still */ if (pd > far * 1.45) break; } continue; }
         if (a[o + 2] > level.share) continue;
         const x = a[o + 3]; const z = a[o + 5];
-        if (z < cutZ) continue;
+        if (z < cutZ && z < fallsLipZ(x)) continue;
         const dx = x - ex; const dz = z - ez;
         const d = Math.sqrt(dx * dx + dz * dz + ey * ey);
         if (d > far + SPARE) continue;

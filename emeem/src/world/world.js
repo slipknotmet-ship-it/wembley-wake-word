@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   waterAt, waterNear, lakeIndex, lakeCentreX, lakeCentreZ,
   LAKE_HALF_X, LAKE_HALF_Z, LAKE_Z0, LAKE_PERIOD, SHORE_WARP_MAX,
-  inFallsVoid, carKeep,
+  inFallsVoid, fallsLipZ, carKeep,
   BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_COUNT, BIOME_WARP_A, BIOME_WARP_K,
   biomeAt, biomeMix, BIOME_NAMES,
 } from './biome.js';
@@ -1424,7 +1424,9 @@ export function createWorld(ctx) {
    * dropped, the player has moved a few metres, or the camera has left its
    * fixed heading and may now be looking anywhere.
    */
-  const cityHides = () => (centreZ > FALLS_Z - 4 && !(ctx.falls && ctx.falls.used()) ? FALLS_Z - 2 : -Infinity);
+  // Whoever it is that fills a list asks fallsLipZ() as well, for the edge is not a straight line: this is its
+  // nearest point. It holds to the very moment you go over, wherever you do. (falls.js lets a jump of twelve metres by.)
+  const cityHides = () => (centreZ > fallsLipZ(centreX) - 12 && !(ctx.falls && ctx.falls.used()) ? FALLS_Z + SHORE_WARP_MAX : -Infinity);
   let fillX = 1e9;
   let fillZ = 1e9;
   let fillFree = false;

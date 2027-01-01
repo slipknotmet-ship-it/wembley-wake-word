@@ -5,6 +5,7 @@ import { FIELD } from './ground.js';
 import { settle, SNOW_ON } from './snow.js';
 import { giveMatter, giveLeaf, grain, WIND_PARS } from '../engine/matter.js';
 import { createTrees } from './trees.js';
+import { fallsLipZ } from './biome.js';
 
 /**
  * world/props.js - everything standing in the world, drawn by instancing.
@@ -464,7 +465,7 @@ export function createProps(ctx, assets, groundMaterial) {
    * @param {number} pz player z
    * @param {{near:number, far:number, tan:number, free:boolean}} view
    *   tan  - tangent of half the horizontal field of view
-   *   cutZ - nothing further on than this is drawn
+   *   cutZ - further on than this, nothing past the edge of the falls is drawn
    *   free - the camera may be pointing anywhere: do not cull by heading
    */
   /** A stone this small for its distance is a pixel or two in the haze, and costs as much as a boulder. */
@@ -477,7 +478,7 @@ export function createProps(ctx, assets, groundMaterial) {
       const items = chunk.items;
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
-        if (it.z < view.cutZ) continue;
+        if (it.z < view.cutZ && it.z < fallsLipZ(it.x)) continue;
         const k = it.k;
         const dx = it.x - px;
         const dz = it.z - pz;
