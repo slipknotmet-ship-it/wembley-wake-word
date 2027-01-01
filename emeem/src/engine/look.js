@@ -218,21 +218,25 @@ export function createLook(skies) {
       out.sun.r *= 1 - 0.07 * c;
       out.sun.b *= 1 + 0.08 * c;
     }
+    // Between dusk and dark the sky is the first to go. The ground must not stay behind.
+    if (S.road) out.sunI *= 1 - 1.7 * H[1] * H[2];
 
     const ka = norm[sa] * mix(A.amb, B.amb, w) * dim * (1 - w);
     const kb = norm[sb] * mix(A.amb, B.amb, w) * dim * w;
     const da = skies[sa].sh;
     const db = skies[sb].sh;
     for (let i = 0; i < 3; i++) _t[i] = sum3(T4, H, 'amb', i) * mix(1, DREAD.amb[i], dread);
+    // The evening sky over the city is a deep blue. By night, and on snow, that is paint
+    // and not light.
+    const plain = S.road ? Math.min(0.5, 0.42 * H[2] + 0.5 * H[1] * S.cover) : 0;
     for (let n = 0; n < 9; n++) {
       const v = out.sh[n];
       for (let i = 0; i < 3; i++) {
         _v[i] = (da[n][i] * ka + db[n][i] * kb) * _t[i];
       }
-      if (S.road && H[2] > 0) {
-        // The evening sky over the city is a deep blue. By night that is paint, not light.
+      if (plain > 0) {
         const y = 0.3 * _v[0] + 0.5 * _v[1] + 0.2 * _v[2];
-        for (let i = 0; i < 3; i++) _v[i] = mix(_v[i], y, 0.42 * H[2]);
+        for (let i = 0; i < 3; i++) _v[i] = mix(_v[i], y, plain);
       }
       v.set(_v[0], _v[1], _v[2]);
     }
@@ -241,6 +245,8 @@ export function createLook(skies) {
     out.stars = S.road ? out.night * air[0] : out.night;
     // How much of the air you can see lit. Rain and cloud take the beams away.
     out.beams = gorge ? 0 : mix(A.beams || 0, B.beams || 0, w) * sunny * (1 - 0.6 * out.night) * mix(1, 0.7, dread);
+    // White ground already sends the light back up; lit air on top of it is only glare.
+    if (S.road) out.beams *= 1 - 0.7 * Math.min(1, S.cover * 1.25);
     // What lies on the ground where you are, and what is coming down.
     LYING.uLieFrom.value = knots(env, x, z, S, LYING.uSnowK.value, LYING.uWetK.value);
     out.wet = S.road ? wetLies(roadAt(x, z)) : S.wet;

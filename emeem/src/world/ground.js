@@ -361,7 +361,7 @@ export function createGroundMaterial(assets) {
           vec2 slip = vec2( 0.0 );
           #ifndef LEAN
           float reach = 1.0 - smoothstep( 9.0, 17.0, eye );
-          if ( uMatter.x > 1.5 && reach > 0.0 && vWPos.y < 0.01 ) {
+          if ( uMatter.x > 1.5 && reach > 0.0 && vWPos.y < 0.01 && uSnow < 0.85 ) {      // and under a foot of snow there is nothing to see
             vec2 dir = - pv.xz / max( pv.y, 0.30 ) * gDeep[ la ] * reach;
             vec2 o = ua + ( gTurn > 0.5 ? gOff.zw : gOff.xy );
             float lod = max( 0.0, log2( foot * gScale[ la ] * float( textureSize( tGD, 0 ).x ) ) );
@@ -388,7 +388,7 @@ export function createGroundMaterial(assets) {
           // The line of shells and pebbles the water leaves, a stride above where it stops.
           if ( la == 2 ) { k = max( k, smoothstep( - 3.4, - 2.3, f ) * smoothstep( 0.9, - 0.6, f ) * 0.66 ); lb = 7; }
           // On a border the smaller half keeps to its plain ground: two reads there are enough.
-          k *= smoothstep( 0.5, 0.62, abs( w - 0.5 ) + 0.5 );
+          k *= smoothstep( 0.5, 0.62, abs( w - 0.5 ) + 0.5 ) * ( uSnow < 0.85 ? 1.0 : 0.0 );
           #ifdef LEAN
             if ( float( lb ) > gLast ) k = 0.0;
           #endif

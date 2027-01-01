@@ -299,7 +299,7 @@ if ( vDent > 0.02 ) {
 }
 if ( uWet > 0.3 && gPaint > 0.5 && gPx < 0.0018 ) {
   vec3 up = uphill( beads( vCar, vCarN ), normal );
-  gRoll = - up * min( 1.0, 1.4 / max( length( up ), 1e-4 ) ) * smoothstep( 0.0018, 0.0008, gPx );
+  gRoll = - up * min( 1.0, 1.4 / max( length( up ), 1e-4 ) ) * smoothstep( 0.0018, 0.0008, gPx ) * smoothstep( 0.3, 0.6, uWet );
 }
 if ( gPaint > 0.5 && gPx < 0.005 && abs( gLine ) < 0.02 ) {
   // The edge of the panel, rolled over into the gap.

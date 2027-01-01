@@ -56,7 +56,7 @@ void snowLie( float sn, float much, vec2 p, vec4 st, float n2, float foot, float
 	vec2 q = vec2( dot( p, W ), dot( p, X ) );
 	// Drifts a few strides long, and across the wind the ripples it has combed into them.
 	vec3 big = snowWave( p, vec2( 0.085 ), foot );
-	vec3 rip = snowWave( q + big.xy * 1.4, vec2( 0.42, 0.13 ), foot );
+	vec3 rip = MATTER_ON ? snowWave( q + big.xy * 1.4, vec2( 0.42, 0.13 ), foot ) : vec3( 0.0, 0.0, 0.5 );
 	float combed = smoothstep( 0.38, 0.66, st.b * 0.5 + big.z * 0.5 );
 	vec2 tip = ( st.rg - 0.5 ) * 1.1 + big.xy * 2.4;
 	tip = ( tip + ( W * rip.x + X * rip.y * 0.3 ) * mix( 0.5, 2.3, combed ) ) * uSnowIs.w;
