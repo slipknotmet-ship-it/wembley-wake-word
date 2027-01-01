@@ -355,7 +355,8 @@ if (doing('chase')) {
     return o;
   });
   ok('put down right beside them, it finds they can run; nobody vanishes', after.bolted === after.put && after.gone === 0 && after.clearIn < 4 && after.near === 0, `${after.bolted} of ${after.put} bolted, all out of reach within ${after.clearIn.toFixed(1)} s, ${after.gone} vanished`);
-  ok('once it has gone they stop, puff, and are themselves again', after.tries >= 6 && after.puffed >= after.tries * 0.7 && after.back === after.tries && after.waved >= after.tries * 0.8, `of ${after.tries}: ${after.puffed} puffed, ${after.back} calm within 12 s, ${after.waved} waving again within 45`);
+  // Somebody out of the picture is spared the puffing, and a tall one has more out of it.
+  ok('once it has gone they stop, puff, and are themselves again', after.tries >= 6 && after.puffed >= after.tries * (TALL ? 0.5 : 0.7) && after.back === after.tries && after.waved >= after.tries * 0.8, `of ${after.tries}: ${after.puffed} puffed, ${after.back} calm within 12 s, ${after.waved} waving again within 45`);
 }
 
 // ----------------------------------------------------------- out of your way
@@ -523,6 +524,23 @@ if (doing('play')) {
   ok('with the Protector after you, every weather and a phone that stutters, nobody comes or goes in the picture', sum.pops.length === 0 && sum.odd === 0 && sum.n > 3000, `${sum.n} frames, somebody showing in ${((100 * sum.on) / sum.n).toFixed(0)}% of them, ${sum.pops.length} jumps ${sum.pops.slice(0, 3).join('; ')}`);
   ok('they still wave, and still run for it', sum.waves >= 8 && sum.frights >= 2 && sum.gap > 1, `${sum.waves} waves, ${sum.frights} frights, its hands never nearer than ${sum.gap.toFixed(1)} m`);
 
+  const under = await page.evaluate(() => {
+    // The world is still being put down a long way off, and now and then a boulder
+    // lands on top of one of them. He steps out from under it, as a man would.
+    const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, P = S.player.pos, M = S.monster, o = { tries: 0, most: 0, out: 0 }, q = [];
+    for (let r = 0; r < 24 && o.tries < 8; r++) {
+      T.fresh(r * 17 - 180, [0, -165, -640][r % 3]); T.wait(10);
+      E.world.queryAABB({ x: P.x - 26, y: 0.3, z: P.z - 30 }, { x: P.x + 26, y: 1.4, z: P.z + 8 }, q);
+      const c = q.find((b) => { const w = Math.min(b.max.x - b.min.x, b.max.z - b.min.z); return w > 1.6 && w < 4; }); if (!c) continue;
+      const x = (c.min.x + c.max.x) / 2 + 0.2, z = (c.min.z + c.max.z) / 2; o.tries++;
+      F.put({ grownup: { x, z, stay: 60 } }); M.pos.x = x + 9; M.pos.z = z + 9; T.hunt(5, 1, false); let a = F.info().folk[0], t = 0;
+      for (; t < 4; t += T.dt) { T.safe(); const b = F.info().folk[0]; o.most = Math.max(o.most, Math.hypot(b.x - a.x, b.z - a.z) / T.dt); a = b; if (!T.inSomething(a) && t > 1) break; }
+      if (!T.inSomething(a)) o.out++; T.tame();
+    }
+    return o;
+  });
+  ok('under a boulder that has just been put down, one of them steps out of it and does not jump', under.tries >= 5 && under.out === under.tries && under.most < 25, `${under.tries} times, out of it ${under.out}, never faster than ${under.most.toFixed(1)} m/s`);
+
   const ends = await page.evaluate(() => {
     const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, o = {};
     const level = (id, end) => {
@@ -541,21 +559,32 @@ if (doing('play')) {
     T.halt(); o.boat = { rode, pops: W.pops.length, wet: W.wet, phase: S.phase };
     // The card at the end of a run, and what its button does.
     T.fresh(3, 0); T.wait(40); E.bus.emit('caught'); for (let k = 0; k < 100; k++) T.step(); E.bus.emit('restart'); T.wait(30); o.again = F.info().on && S.phase === 'playing' && S.time > 0.5;
-    const held = () => JSON.stringify(F.info().folk.map((f) => [f.x, f.z, f.h])); E.pause.pause(); const a = held(); for (let k = 0; k < 60; k++) T.step(0.1); o.paused = S.held && a === held(); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true })); T.fresh(0, 0);
+    // (Upright, a phone is held until it is turned, so there is no letting go of it.)
+    if (matchMedia('(orientation: portrait)').matches) { o.paused = o.resumed = true; return o; }
+    const held = () => JSON.stringify(F.info().folk.map((f) => [f.x, f.z, f.h])); E.pause.pause(); const a = held(); for (let k = 0; k < 60; k++) T.step(0.1); o.paused = S.held && a === held();
+    // Let go again. It counts down by the page's clock, which this file's is not:
+    // ahead of it or behind it, step until it says so.
+    E.pause.resume(); for (let k = 0; k < 60000 && E.pause.held; k++) T.step(0.1); o.resumed = !E.pause.held; T.fresh(0, 0); T.wait(5); o.resumed = o.resumed && S.time > 0.1;
     return o;
   });
   ok('out of time or won, they are still there behind the card', ends.time.phase === 'dead' && ends.won.phase === 'won' && [ends.time, ends.won].every((e) => e.up && e.there && !e.pops), JSON.stringify([ends.time, ends.won]));
   ok('nobody follows a canoe into the lake', ends.boat.rode > 200 && !ends.boat.wet && !ends.boat.pops && ends.boat.phase === 'playing', JSON.stringify(ends.boat));
-  ok('they are back with the button on the card, and stand still while the game is held', ends.again && ends.paused);
+  ok('they are back with the button on the card, and stand still while the game is held', ends.again && ends.paused && ends.resumed, JSON.stringify({ again: ends.again, paused: ends.paused, resumed: ends.resumed }));
 
-  // Turning the phone in the middle of it, and run after run after run.
-  const turned = [];
-  const was = page.viewportSize();
-  for (const [width, height] of [[390, 844], [1280, 720], [was.width, was.height]]) {
-    await page.setViewportSize({ width, height }); await page.waitForTimeout(100);
-    turned.push(await page.evaluate(() => { const T = window.__T, E = window.__EMEEM__; const W = window.__watch(); for (let k = 0; k < 90; k++) { T.calm(); T.step(); W.look(T.dt, 'turned'); } return { aspect: E.engine.camera.aspect, pops: W.pops.length, odd: W.odd }; }));
+  // Turning the phone in the middle of it. Held upright the game waits, and they
+  // with it; turned back, or in a window of another shape, they carry on.
+  const turned = [], was = page.viewportSize();
+  for (const [width, height] of [...(TALL ? [[430, 700], [330, 700]] : [[1280, 720], [390, 844]]), [was.width, was.height]]) {
+    await page.setViewportSize({ width, height }); await page.waitForTimeout(150);
+    turned.push(await page.evaluate(() => {
+      const T = window.__T, E = window.__EMEEM__, upright = innerWidth < innerHeight, held = E.pause.held, at = () => JSON.stringify(E.friends.info().folk.map((f) => [f.x, f.z]));
+      if (held && upright) { const a = at(); for (let k = 0; k < 30; k++) T.step(); return { aspect: E.engine.camera.aspect, ok: a === at() && matchMedia('(pointer: coarse)').matches }; }
+      const before = at(); if (held) { E.pause.resume(); for (let k = 0; k < 60000 && E.pause.held; k++) T.step(0.1); }
+      const W = window.__watch(), t0 = E.state.time, same = before === at(); for (let k = 0; k < 120; k++) { T.calm(); T.step(); W.look(T.dt, 'turned'); }
+      return { aspect: E.engine.camera.aspect, ok: (held || same) && !W.pops.length && !W.odd && E.state.time - t0 > 1, pops: W.pops };
+    }));
   }
-  ok('turning the phone moves nobody', turned.every((t) => !t.pops && !t.odd) && turned[0].aspect < 1 && turned[1].aspect > 1.5, JSON.stringify(turned.map((t) => +t.aspect.toFixed(2))));
+  ok('turning the phone, or another shape of window, moves nobody', turned.every((t) => t.ok) && new Set(turned.map((t) => t.aspect.toFixed(1))).size > 1, JSON.stringify(turned.map((t) => ({ ...t, aspect: +t.aspect.toFixed(2) }))));
   const held = await page.evaluate(() => {
     const E = window.__EMEEM__, T = window.__T, R = E.engine.renderer.info, out = [];
     for (let r = 0; r < 36; r++) { T.fresh(r * 13 - 220, [0, -165, -640, -345][r % 4]); for (let k = 0; k < 8; k++) { T.calm(); T.step(T.dt, k === 7); } if (r >= 23 && r % 4 === 3) out.push([R.memory.geometries, R.memory.textures, R.programs.length]); }

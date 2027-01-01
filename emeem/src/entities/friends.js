@@ -486,7 +486,7 @@ export function createFriends(ctx) {
     for (let i = 0; i < n; i++) {
       const x = m.x, z = m.z;
       m.x += s; m.z += c;
-      fend(m, p);
+      fend(m, p, k + 2.6 * dt / n);
       if (p.wet && wetOrVoid(m.x, m.z) && !wetOrVoid(x, z)) {
         // Along the edge, then, if there is a way along it.
         if (!wetOrVoid(m.x, z)) m.z = z; else if (!wetOrVoid(x, m.z)) m.x = x; else { m.x = x; m.z = z; w.planIn = 0; break; }
@@ -501,9 +501,12 @@ export function createFriends(ctx) {
     }
   }
   /** Out of anything he has got into, by the shortest way: out of the bushes
-   *  first, and then out of what is solid, which has the last word. */
-  function fend(m, p) {
-    const B = p.box, S = p.soft, r = 0.27;
+   *  first, and then out of what is solid, which has the last word. No further
+   *  than `most` at a time: a long way off the world is still being put down, now
+   *  and then on top of somebody, and he steps out from under it. He used to be
+   *  clear of a boulder in one frame, which is a man jumping two metres sideways. */
+  function fend(m, p, most) {
+    const B = p.box, S = p.soft, r = 0.27, x0 = m.x, z0 = m.z;
     for (let i = 0, o = 0; i < p.m; i++, o += 3) {
       const dx = m.x - S[o], dz = m.z - S[o + 1], R = S[o + 2] + 0.10, d2 = dx * dx + dz * dz;
       if (d2 >= R * R || d2 < 1e-6) continue;
@@ -520,6 +523,8 @@ export function createFriends(ctx) {
         if (q === a) m.x -= a + 1e-4; else if (q === b) m.x += b + 1e-4; else if (q === c) m.z -= c + 1e-4; else m.z += d + 1e-4;
       }
     }
+    const far = Math.hypot(m.x - x0, m.z - z0);
+    if (far > most) { m.x = x0 + (m.x - x0) * most / far; m.z = z0 + (m.z - z0) * most / far; }
   }
 
   // ---------------------------------------------------------- the Protector
@@ -1078,7 +1083,7 @@ export function createFriends(ctx) {
       const push = Math.min(0.62 - d, 1.5 * dt) / d, k = a.m.v + b.m.v > 0.05 ? a.m.v / (a.m.v + b.m.v) : 0;
       if (a.m.v + b.m.v <= 0.05) continue;                        // standing: it can wait until somebody moves
       a.m.x -= dx * push * k; a.m.z -= dz * push * k; b.m.x += dx * push * (1 - k); b.m.z += dz * push * (1 - k);
-      fend(a.m, mine(a)); fend(b.m, mine(b));
+      fend(a.m, mine(a), 4 * dt); fend(b.m, mine(b), 4 * dt);
     }
     for (const w of folk) {
       const d = away(w.m.x, w.m.z);
