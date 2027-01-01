@@ -56,7 +56,10 @@ void snowLie( float sn, float much, vec2 p, vec4 st, float n2, float foot, float
 	vec2 q = vec2( dot( p, W ), dot( p, X ) );
 	// Drifts a few strides long, and across the wind the ripples it has combed into them.
 	vec3 big = snowWave( p, vec2( 0.085 ), foot );
-	vec3 rip = MATTER_ON ? snowWave( q + big.xy * 1.4, vec2( 0.42, 0.13 ), foot ) : vec3( 0.0, 0.0, 0.5 );
+	// They wander, by a wave that is worked out: pushed about by the noise itself they show its
+	// 256 steps, as the swirls of marbled paper.
+	vec2 stray = 0.34 * sin( q.yx * vec2( 0.83, 0.61 ) + q.xy * vec2( 0.23, -0.31 ) + vec2( 0.0, 1.3 ) );
+	vec3 rip = MATTER_ON ? snowWave( q + stray, vec2( 0.42, 0.13 ), foot ) : vec3( 0.0, 0.0, 0.5 );
 	float combed = smoothstep( 0.38, 0.66, st.b * 0.5 + big.z * 0.5 );
 	vec2 tip = ( st.rg - 0.5 ) * 1.1 + big.xy * 2.4;
 	tip = ( tip + ( W * rip.x + X * rip.y * 0.3 ) * mix( 0.5, 2.3, combed ) ) * uSnowIs.w;
@@ -129,6 +132,5 @@ float buried( vec2 at, float size ) {
 	return 1.0 - under * ( luck > 0.985 ? 0.25 : mix( 1.0, 0.75, smoothstep( 0.45, 1.0, size ) ) );
 }
 // What something takes from the light around it is less on snow, which lights it from below.
-float shadeLeft( vec2 at ) { return 1.0 - 0.62 * smoothstep( 0.1, 0.6, lyingAt( at ).x );
-}
+float shadeLeft( vec2 at ) { return 1.0 - 0.62 * smoothstep( 0.1, 0.6, lyingAt( at ).x ); }
 `;
