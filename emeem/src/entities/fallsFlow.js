@@ -286,6 +286,10 @@ export function createFlow({ dx, half, reach, seed = 1 }) {
     foam.set(foam2); air.set(air2);
   }
 
+  /** All there is to know about it, as a copy, and back again: while it finds its way round other rock, what it was. */
+  const all = [sd, h, up, rest, c2, hold, foam, air, source, vx, vz, U, W, wet, well, gush, curl];
+  const keep = () => all.map((a) => a.slice()), put = (was) => { was.forEach((a, i) => all[i].set(a)); };
+
   let turn = 0, owed = 0;
   /** On by `dt` seconds of its own time. What is slow is done on every other call. */
   function step(dt) {
@@ -304,7 +308,7 @@ export function createFlow({ dx, half, reach, seed = 1 }) {
 
   const pick = (A, x, z) => mix4(A, nx, nz, (x - POOL.x0) / dx - 0.5, (z - POOL.z0) / dx - 0.5);
   return {
-    nx, nz, dx, sd, h, foam, air, vx, vz, find, settle, step, hit,
+    nx, nz, dx, sd, h, foam, air, vx, vz, find, settle, step, hit, keep, put,
     /** Height of the water over its level at a point, metres from the lip. */
     heightAt: (x, z) => (x < POOL.x0 || x > POOL.x1 || z < POOL.z0 || z > POOL.z1 ? 0 : pick(h, x, z)),
     /** And which way it is running, written into `o`. */

@@ -722,18 +722,8 @@ export function createGorge(ctx, { DROP, old }) {
     if (begun) return;
     begun = true;
     log.hurry = !!hurry;
-    wait(hurry ? 0 : 3000).then(build).then(rehearse).then(async () => {
+    wait(hurry ? 0 : 3000).then(build).then(rehearse).then(() => {
       log.built = true;
-      // Whoever went over the edge before it was finished sees the other one to the end: no changing of walls in mid-fall.
-      const seen = () => { for (let o = old; o; o = o.parent) if (!o.visible) return false; return true; };
-      while (seen()) await wait(200);
-      for (const p of parts) group.add(p);
-      group.traverse((x) => { if (x.isMesh) { x.castShadow = x.receiveShadow = false; } });
-      old.visible = false;
-      // Only the wall was its own; the trees and stones are the forest's.
-      old.traverse((x) => { if (x.name === 'falls-rock') x.geometry.dispose(); });
-      log.took = performance.now() - log.began;
-      log.ready = true;
     }).catch((e) => {
       // The gorge that came with the game is still standing there.
       log.error = String((e && e.stack) || e);
@@ -741,5 +731,21 @@ export function createGorge(ctx, { DROP, old }) {
     });
   }
 
-  return { group, wake, log, rocks: () => (log.ready ? rocks : null), get ready() { return log.ready; } };
+  /**
+   * These are the walls from now on, if they are the new ones. The water says so, as soon as it knows its way round them:
+   * that takes it some hundred frames in the forest, and whoever goes over the edge before that sees the other ones to
+   * the end. So nobody waits at the edge, and no walls are changed in mid-fall.
+   */
+  function stand(list) {
+    if (list !== rocks || log.ready) return;
+    for (const p of parts) group.add(p);
+    group.traverse((x) => { if (x.isMesh) { x.castShadow = x.receiveShadow = false; } });
+    old.visible = false;
+    // Only the wall was its own; the trees and stones are the forest's.
+    old.traverse((x) => { if (x.name === 'falls-rock') x.geometry.dispose(); });
+    log.took = performance.now() - log.began;
+    log.ready = true;
+  }
+
+  return { group, wake, stand, log, rocks: () => (log.built ? rocks : null), get ready() { return log.ready; } };
 }

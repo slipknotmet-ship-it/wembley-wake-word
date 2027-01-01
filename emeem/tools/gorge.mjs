@@ -84,10 +84,23 @@ async function open(q, { block = false, size = { width: 844, height: 390 } } = {
       /** In the forest, until the rock is there. */
       async ready(drawn) {
         const G = E.falls.gorge();
-        for (let i = 0; i < 900 && !G.ready && !G.log.error; i++) { S.player.pos.set(0, 0, -236); T.calm(); if (i % 5 === 0) T.step(drawn && i % 20 === 0); await new Promise((r) => setTimeout(r, 50)); }
+        const here = () => { S.player.pos.set(0, 0, -236); T.calm(); };
+        for (let i = 0; i < 900 && !G.log.built && !G.log.error; i++) { here(); if (i % 5 === 0) T.step(drawn && i % 20 === 0); await new Promise((r) => setTimeout(r, 50)); }
+        // And then the water has to find its way round it, a little in every frame.
+        for (let i = 0; i < 9000 && !G.ready && !G.log.error; i++) { here(); T.step(); if (i % 20 === 0) await new Promise((r) => setTimeout(r, 4)); }
         return { ready: G.ready, error: G.log.error, steps: G.log.steps, took: G.log.took };
       },
       /** To the edge and over it. Nothing is drawn. */
+      /** The same to the edge, with the new rock there and the water half way round it: nobody waits for that. */
+      async edge() {
+        const G = E.falls.gorge(), W = E.falls.group.getObjectByName('falls-wet').userData.water;
+        for (let i = 0; i < 2400 && !G.log.built && !G.log.error; i++) { S.player.pos.set(0, 0, -236); T.calm(); T.step(); await new Promise((r) => setTimeout(r, 50)); }
+        for (let i = 0; i < 20; i++) { S.player.pos.set(0, 0, -236); T.calm(); T.step(); }
+        const half = W.debug().left && !G.ready, was = W.begin; let took = 0;
+        W.begin = () => { const a = performance.now(); was(); took = performance.now() - a; };
+        T.over(); W.begin = was; const old = W.debug().stats.triangles; T.to(3, 0);
+        return { half, took: +took.toFixed(1), during: G.ready, over: E.falls.active(), old };
+      },
       over() { S.player.pos.set(3, 0, -307); for (let i = 0; i < 300 && !E.falls.active(); i++) { T.calm(); S.input.z = 1; T.step(); } S.input.z = 0; T.t = 0; return E.falls.active(); },
       to(t, drawn = 1) { while (T.t < t && E.falls.active()) { T.t += T.DT; T.step(T.t > t - drawn * T.DT); } const g = E.engine.gpu; return { calls: g.calls, tris: g.triangles, mode: E.falls.debug().mode }; },
       grab() { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, b = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; },
@@ -245,13 +258,16 @@ if (!quick) {
         const T = window.__T, G = window.__EMEEM__.falls.gorge(); T.begin(); T.over(); T.to(1, 0);
         for (let i = 0; i < 1800 && !G.log.built && !G.log.error; i++) await new Promise((r) => setTimeout(r, 50));
         await new Promise((r) => setTimeout(r, 1000));
-        const during = G.ready; T.to(99, 0);
-        for (let i = 0; i < 100 && !G.ready; i++) await new Promise((r) => setTimeout(r, 50));
+        T.to(2, 0); const during = G.ready; T.to(99, 0); T.begin(); await T.ready(false);
         return { built: G.log.built, during, after: G.ready };
       });
       ok('whoever is over the edge before it is done sees no change of walls', swap.built && !swap.during && swap.after, JSON.stringify(swap));
     }
-    const r = await p.page.evaluate(async () => { window.__T.begin(); return window.__T.ready(false); });
+    if (q === 0) {
+      const e = await p.page.evaluate(async () => { window.__T.begin(); return window.__T.edge(); });
+      ok('nobody waits at the edge for the water to find its way round new rock', e.half && e.over && !e.during && e.took < 8, JSON.stringify(e));
+    }
+    const r = await p.page.evaluate(async () => { window.__T.to(99, 0); window.__T.begin(); return window.__T.ready(false); });
     ok(`level ${q}: it is ready in the forest`, r.ready && p.before === 0, r.error || `${r.took.toFixed(0)} ms`);
     await sums(p.page, q);
     if (q === 0) ok('level 0: no beams there, and a picture all the same', await p.page.evaluate(() => { const T = window.__T; T.begin(); T.over(); T.to(2.6); return T.named('gorge-beams').length === 0 && T.black(T.shot()) < 25; }));

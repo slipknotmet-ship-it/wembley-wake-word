@@ -42,10 +42,11 @@ function fallen() {
 
 /**
  * @param {object} ctx
- * @param {{DROP:number, FALL_HALF:number, uT:object, uLight:object, uMist:object, rocks:() => THREE.Object3D[]}} o
+ * @param {{DROP:number, FALL_HALF:number, uT:object, uLight:object, uMist:object, rocks:() => THREE.Object3D[], found?:(rocks:THREE.Object3D[]) => void}} o
  *   rocks: everything that might stand in the pool, for the water to find its way round
+ *   found: told when it has
  */
-export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rocks }) {
+export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rocks, found }) {
   const renderer = ctx.engine.renderer, lean = BUILD.lean, began = performance.now();
   const group = new THREE.Group();
   group.name = 'falls-wet';
@@ -462,11 +463,14 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     }
   }
   let stats = null, stands = [], hurry = false;
+  function mapRock() {
+    for (let k = 0; k < rock.image.data.length; k++) rock.image.data[k] = byte(((flow.sd[k] + 2) / 8) * 255);
+    rock.needsUpdate = true;
+  }
   function* getReady() {
     stands = rocks();
     stats = yield* flow.find(triangles, -DROP);
-    for (let k = 0; k < rock.image.data.length; k++) rock.image.data[k] = byte(((flow.sd[k] + 2) / 8) * 255);
-    rock.needsUpdate = true;
+    mapRock();
     yield;
     // It has been coming down here for ten thousand years. Ten seconds will do.
     for (let i = 0; i < (lean ? 200 : 330) && !(hurry && i > 40); i++) { flow.step(1 / 30); yield; }
@@ -492,6 +496,9 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     plain.dispose();
   }
   let work = getReady(), ready = false, sent = false, later = null, shown = false;
+  /** What it was before other rock came, for as long as it is not done with that. */
+  let before = null;
+  const done = () => { work = before = null; ready = true; if (found) found(stands); };
 
   const api = {
     group, flow, maps, spray,
@@ -499,14 +506,19 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     prepare(ms) {
       if (!sent) { sent = true; maps.fetch().then((g) => { later = g; }, () => {}); }
       // Other rock than last time, because it has only now arrived: round that, then, and not round what was there.
-      if (stands.length && rocks() !== stands) { work = getReady(); ready = false; }
+      if (stands.length && rocks() !== stands) { if (ready) before = { flow: flow.keep(), stands, stats }; work = getReady(); ready = false; }
       const end = performance.now() + ms;
-      while (work && performance.now() < end) if (work.next().done) { work = null; ready = true; }
+      while (work && performance.now() < end) if (work.next().done) done();
       if (!work && later && later.next().done) later = null;
       return !work && !later;
     },
-    /** The shot begins. Whatever is left is done now. */
-    begin() { hurry = true; while (work) if (work.next().done) { work = null; ready = true; } hurry = false; waited = 0; basin.uSeen.value = 0; },
+    /** The shot begins. Nobody waits at the edge: if it is half way through with new rock, it is as it was, and the old walls stand. */
+    begin() {
+      if (work && before) { flow.put(before.flow); ({ stands, stats } = before); mapRock(); tell(); done(); }
+      hurry = true;
+      while (work) if (work.next().done) done();
+      hurry = false; waited = 0; basin.uSeen.value = 0;
+    },
     /** On by `dt` of the water's own seconds. */
     run(dt) {
       if (dt <= 0) return;

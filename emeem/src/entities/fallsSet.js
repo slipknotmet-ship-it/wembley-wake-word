@@ -192,7 +192,7 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
   // stands in the pool, and it finds that out for itself from whatever is in here by now.
   const solid = [];
   group.traverse((m) => { if (m.isMesh) solid.push(m); });
-  const water = createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rocks: () => gorge.rocks() || solid });
+  const water = createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rocks: () => gorge.rocks() || solid, found: (list) => gorge.stand(list) });
   group.add(water.group);
 
   group.traverse((x) => { if (x.isMesh) { x.castShadow = false; x.receiveShadow = false; } });
