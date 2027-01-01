@@ -307,7 +307,9 @@ const moves = await page.evaluate(() => {
   const apart = (p, q) => { const v = new THREE.Vector3(S.player.pos.x, S.player.pos.y + 0.4, S.player.pos.z).project(En.camera), x = ((v.x * 0.5 + 0.5) * p.w) | 0, y = ((v.y * 0.5 + 0.5) * p.h) | 0; let d = 0, n = 0; for (let j = y - 50; j < y + 30; j++) for (let k = x - 40; k < x + 40; k++) { const i = (j * p.w + k) * 4 + 1; d += Math.abs(p.b[i] - q.b[i]); n++; } return d / n; };
   Object.assign(P.on, { film: false });
   settle(); const once = settle(), real = settle(), mark = U.uniforms.tMark.value;
-  U.uniforms.tMark.value = new THREE.DataTexture(new Uint8Array(4), 1, 1); U.uniforms.tMark.value.needsUpdate = true;
+  // (A third is what see.js leaves on the things that open. Nought would say that it is all water,
+  // and nought is also what is read outside a picture: so this one is as big as the real one.)
+  U.uniforms.tMark.value = new THREE.DataTexture(new Uint8Array(mark.image.width * mark.image.height * 4).fill(85), mark.image.width, mark.image.height); U.uniforms.tMark.value.needsUpdate = true;
   const all = settle();
   U.uniforms.tMark.value = mark; U.uniforms.uSee = { value: new THREE.Vector4() }; U.materials[0].needsUpdate = true;
   const none = settle();
