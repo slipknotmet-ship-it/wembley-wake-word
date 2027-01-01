@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { waterNear, inFallsVoid, fallsLipZ, biomeAt, BEACH, LAKE_Z0, LAKE_HALF_Z } from '../world/biome.js';
+import { waterNear, inFallsVoid, fallsLipZ, biomeAt, bandWarp, FOREST, BEACH, CITY, BIOME_LEAD, BIOME_BAND, BIOME_COUNT, LAKE_Z0, LAKE_HALF_Z } from '../world/biome.js';
 import { createFriendsMaterial } from './friendsSkin.js';
 import { createFriend, wrapPi } from './friendsRig.js';
 import { createTread } from './friendsTread.js';
@@ -8,25 +8,23 @@ import { createTread } from './friendsTread.js';
 /**
  * entities/friends.js  -  three people who live here.
  *
- * Two grown-ups and a kid. They stroll, stop, talk, point at things, wave to you
- * whenever you are near, and run for it when they see the Protector. They are
- * not part of the game: nothing collides with them, nothing scores, nothing
- * makes a sound, and the Protector does not know that they exist. This file
- * decides WHERE they are and WHAT they do; friendsRig.js moves them, and
- * friendsBody.js and friendsSkin.js are what they look like.
+ * Two grown-ups and a kid. They stand about or stroll, talk, point at things, wave
+ * to you, and run for it when they see the Protector. They are not part of the
+ * game: nothing collides with them, nothing scores, nothing makes a sound, and the
+ * Protector does not know that they exist. This file decides WHEN and WHERE they
+ * are and WHAT they do; friendsRig.js moves them, and friendsBody.js and
+ * friendsSkin.js are what they look like.
  *
- * NOBODY COMES OR GOES IN THE PICTURE. The player runs at seven metres a second
- * and people on foot do not, so whoever has been left behind the camera has to be
- * somewhere ahead again before long. They are only ever moved from a place where
- * no pixel of them shows to another place where none does - off the side of the
- * screen, behind a house, or so deep in the haze that they are the colour of it -
- * and they walk into view from there. See hidden(). There is no fading at all.
+ * YOU MEET THEM NOW AND THEN. They used to be about all the time, running along
+ * with you, and it was too much of them. Now there are places where you come
+ * across them: some way into the wood, just before the beach, and in the city. See
+ * PLACES. In between there is nobody, and that costs nothing. They are there when
+ * you come up to them, they wave as you go by, and they stay behind.
  *
- * BEING NEAR SOMEBODY WHO IS RUNNING is the whole difficulty. Anybody who stands
- * still is met and gone in three seconds, and the next one needs seven to come up
- * out of the haze. So they come to meet you, wave, and then they run along with
- * you for a while, because it is a race; and since there are two parties of them
- * taking turns, there is nearly always one about.
+ * NOBODY COMES OR GOES IN THE PICTURE. They are only ever put down where no pixel of
+ * them shows - so deep in the haze that they are the colour of it, behind a house,
+ * or off the side of the screen - and only taken away where none does. See
+ * hidden(). There is no fading at all.
  *
  * NOBODY IS EVER CAUGHT. A person who sees the Protector within sixteen metres,
  * or has it within nine whatever is in between, jumps out of his skin and runs,
@@ -36,7 +34,7 @@ import { createTread } from './friendsTread.js';
 
 const TAN_V = Math.tan((68 / 2) * Math.PI / 180);
 const CAM_BACK = 5.4;
-const WALK = 1.30, JOG = 3.7, SPRINT = 11;
+const WALK = 1.30, SPRINT = 11;
 /** The steepest sand they will walk on, and the steepest they will stop on. */
 const STEEP = 0.62, LEVEL = 0.26;
 /** How far the Protector's hands reach from its middle, at size 1. It runs with
@@ -59,6 +57,20 @@ const OFFSTAGE = (x, half) => (x < 0 ? 1.65 + 1.4 * half + 0.7 : MARGIN + 0.7);
 const SHORE = -(LAKE_Z0 - LAKE_HALF_Z - 7.8);
 /** How much of the ground round a party is known at a time, each way. */
 const PATCH = 22, WIDE = PATCH * 2, CELLS = WIDE * WIDE;
+/** Where you come across them, in metres down the road, and again every time the
+ *  places come round. The wood the run starts in is only as long as its lead. */
+const LAP = BIOME_BAND * BIOME_COUNT, PLACES = [
+  BIOME_LEAD + BIOME_BAND * (FOREST + 0.57),                       // a dozen seconds into the wood
+  BIOME_LEAD + BIOME_BAND * BEACH - 24,                            // the last of the rocks before the beach
+  BIOME_LEAD + BIOME_BAND * (CITY + 0.45),
+];
+/** After the first three, no sooner than this many seconds after the last time. */
+const REST = 60;
+/** And for somebody who is not going anywhere, or has a mission to do: after this
+ *  long they come walking by, and then again after that long. */
+const FIRST_CALL = 24, NEXT_CALL = 80;
+/** How long they stay with somebody who stays with them. */
+const COMPANY = 20;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (b - a) * t;
@@ -87,7 +99,7 @@ export function createFriends(ctx) {
       f, m: f.m, kind, kid: kind === 'kid', i, band: null,
       mode: 'calm', t: 0, wallH: 0, wallT: -9, goalX: 0, goalZ: 0, goalAt: -9, tight: true, gx: 0, gz: 0, way: 0, side: 0, planIn: 0, spin: 0, near: 99, best: 99, slow: 0,
       delay: -1, watchIn: i * 0.05, dodgeX: 0, dodgeZ: 0, dodgeFor: 0, dodgeV: 0, letBy: false,
-      waveIn: 1, waveT: 0, waveGap: 0, waves: 0, clear: false, clearIn: i * 0.08, framed: false, unseen: 9, act: '', actT: 0, actIn: 1, skipIn: 3, skipT: 0,
+      waveIn: 1, waveT: 0, waveGap: 0, waves: 0, clear: false, clearIn: i * 0.08, framed: false, unseen: 9, act: '', actT: 0, actIn: 1, skipIn: 3, skipT: 0, long: false,
     };
   });
   const tread = createTread(folk.map((w) => w.f), ground);
@@ -101,13 +113,17 @@ export function createFriends(ctx) {
   let yonder = patch();
   /** A party: one to three of them who are doing something together. */
   const band = (n) => ({
-    n, who: [], mode: 'go', t: 0, until: 8, thinkIn: n * 0.1, age: 0, tries: 0, missed: 0, hold: 0, lane: 1, races: true, greeted: false,
-    x: 0, z: 0, unseen: 0, calmT: 0, scared: false,
+    n, who: [], mode: 'go', t: 0, until: 8, thinkIn: 0, age: 0, tries: 0, greeted: false,
+    x: 0, z: 0, unseen: 0, calmT: 0, scared: false, company: 0, leaving: false,
     patch: patch(),
   });
-  const bands = [band(0), band(1)];
+  // One party, all three of them: with so few meetings nobody should be missing.
+  const bands = [band(0)], all = bands[0];
 
-  let warmed = false, wasOn = false, regroupIn = 30, met = 0, clock = 0;
+  let warmed = false, wasOn = false, met = 0, clock = 0;
+  /** Are they about? Which of the places has been had, how long since, and has
+   *  anybody set eyes on them yet. */
+  const visit = { on: false, seen: false, place: -1, count: 0, since: 0, tryIn: 0, keep: false, now: false };
   // How fast you are really getting along, with the wobble taken out. Taken from
   // where you were and not from the velocity: held against a boulder that still
   // says seven metres a second, and they would plan to meet you fifty metres on.
@@ -357,7 +373,7 @@ export function createFriends(ctx) {
       if (inside(x, z) < 1.5 || fromIt(x, z) < WELL_AWAY - 4) continue;
       // A little way off from where they are: they live here, they do not commute.
       const far = Math.hypot(x - p0.m.x, z - p0.m.z);
-      if (far < 2.2 && b.tries < 14) continue;
+      if ((far < 2.2 || (b.unseen === 0 && far > 6.5)) && b.tries < 14) continue;
       let p = b.patch;
       if (Math.abs(x - p.x) > PATCH - 3 || Math.abs(z - p.z) > PATCH - 3) { p = yonder; survey(p, x, z); }
       arrange(b, x, z);
@@ -376,77 +392,64 @@ export function createFriends(ctx) {
   }
   function aim(w, x, z) { w.gx = x; w.gz = z; w.best = 1e9; w.slow = 0; w.planIn = 0; w.side = 0; }
 
-  /**
-   * A new place for a party nobody can see, where nobody can see it either. Which
-   * one depends on where the picture is going: on, and they come up out of the
-   * haze; standing, and they walk in from the side; across, and it is the picture
-   * that comes to them.
-   */
-  function move(b, how) {
-    const P = state.player.pos, lane = P.x + clamp(run.x, -2.5, 2.5) * 0.8;
-    // Two parties out of the haze side by side is one meeting where there could
-    // have been two, so the second waits for the first to be half way here.
-    const o = bands[1 - b.n];
-    if (how === 'on' && o.who.length && o.mode === 'come' && P.z - o.z > 46) return false;
-    for (let n = 0; n < 2; n++) {
-      b.missed++;
-      let x, z, mode = 'go', d, q;
-      const roll = b.missed % 5;
-      // Where the haze begins over the lake there is nobody to come out of it.
-      const lake = P.z > SHORE && P.z - fogFrom < SHORE + 11;
-      if (how === 'on' && roll !== 4 && (lake || roll === 3)) {
-        // Out of the wings at a run, and along with you.
-        d = rand(1.5, 8); z = P.z - d; q = o.who.length && o.unseen === 0 ? -Math.sign(o.x - P.x) || 1 : coin(); mode = 'race';
-        x = eye.x + q * ((d + CAM_BACK) * halfW + OFFSTAGE(q, halfW) + rand(0, 0.8));
-      } else if (how === 'on' && roll !== 4) {
-        // Not so far that the ground is not there yet.
-        d = fogFrom + rand(0.5, 4) - CAM_BACK; if (d > 97) d = 97;
-        x = lane + b.lane * rand(1.5, 9); z = P.z - d; mode = 'come';
-      } else if (how === 'across') {
-        d = lying() ? rand(4, 12) : rand(9, 17); z = P.z - d;
-        q = Math.sign(run.x); x = eye.x + q * ((d + CAM_BACK) * halfW + OFFSTAGE(q, halfW) + rand(0, 3.2));
-      } else if (how === 'back') {
-        d = rand(-1, 4); z = P.z - d; q = coin(); x = eye.x + q * ((d + CAM_BACK) * halfW + OFFSTAGE(q, halfW) + rand(0, 1.5));
-      } else if (roll === 4 && how !== 'back') {
-        // Behind a house or a boulder, and out from behind it.
-        d = how === 'on' ? rand(26, 75) : rand(7, 24); z = P.z - d; x = lane + rand(-1, 1) * Math.min(14, d * halfW * 0.8); mode = how === 'on' ? 'come' : 'go';
-        if (!covered(x, z)) continue;
-      } else {
-        d = lying() ? rand(1.5, 9) : rand(5, 14); z = P.z - d; q = coin(); x = eye.x + q * ((d + CAM_BACK) * halfW + OFFSTAGE(q, halfW) + rand(0, 1.4));
-      }
-      if (fromIt(x, z) < WELL_AWAY) continue;
-      const p = yonder;
-      survey(p, x, z); arrange(b, x, z);
-      let good = true;
-      for (let i = 0; i < b.who.length && good; i++) {
-        const s = spot[i];
-        good = footing(p, s.x, s.z, 0.45) && (hidden(s.x, s.z, 0.2) || covered(s.x, s.z));
-      }
-      if (!good) continue;
-      const h = mode === 'come' ? Math.atan2(lane - x, P.z - z) : mode === 'race' ? Math.atan2(x > lane ? -0.6 : 0.6, -1) : Math.atan2(P.x - x, -4);
-      yonder = b.patch; b.patch = p;                              // and now it is theirs
-      for (let i = 0; i < b.who.length; i++) settle(b.who[i], spot[i].x, spot[i].z, h);
-      b.mode = mode; b.t = b.age = b.unseen = 0; b.missed = b.tries = 0; b.greeted = false; b.races = Math.random() < 0.85; b.hold = 0; b.until = mode === 'race' ? rand(10, 14) : 0;
-      if (mode === 'race') for (const w of b.who) w.m.v = Math.min(pace(), 7);      // and not from a standing start
-      b.lane = x > lane ? 1 : -1;
-      met++;
-      return true;
+  /** Puts all three down round (x, z), if nobody can see it and they can stand there. */
+  function put(b, x, z, h, mode) {
+    // Asked first, being cheap.
+    if (fromIt(x, z) < WELL_AWAY || wetOrVoid(x, z) || !(hidden(x, z, 0.2) || covered(x, z))) return false;
+    const p = yonder;
+    survey(p, x, z); arrange(b, x, z);
+    for (let i = 0; i < b.who.length; i++) { const s = spot[i]; if (!footing(p, s.x, s.z, 0.45) || !(hidden(s.x, s.z, 0.2) || covered(s.x, s.z))) return false; }
+    yonder = b.patch; b.patch = p;                                // and now it is theirs
+    for (let i = 0; i < b.who.length; i++) { settle(b.who[i], spot[i].x, spot[i].z, h); b.who[i].waveIn = 99; }      // not until you are near
+    b.mode = mode; b.greeted = false; b.t = b.age = b.company = b.calmT = 0; b.unseen = 9; b.tries = 0; b.thinkIn = 0; b.scared = b.leaving = b.behind = false; b.until = rand(6, 11); b.x = x; b.z = z;
+    visit.on = true; visit.seen = false; group.visible = true;
+    met++;
+    return true;
+  }
+  /** Down the road, at or about one of the places: in the haze, or behind something.
+   *  They are standing there talking, or strolling your way. On a clear day there
+   *  are only a few metres between where the haze begins to hide them and where the
+   *  ground is not there yet, and in the city there is a house on most of those: so
+   *  the place gives a little, and a little more for a corner to come round. */
+  function ahead(b, down, place, corner) {
+    const P = state.player.pos, lane = P.x + clamp(run.x, -2.5, 2.5) * 0.8, haze = fogFrom - CAM_BACK + 0.6, d = corner ? rand(34, 90) : rand(haze < 96 ? Math.max(haze, 62) : 60, 97);
+    if (Math.abs(down + d - place) > (corner ? 24 : 16)) return false;
+    const x = lane + coin() * (corner ? rand(3, 17) : rand(2.2, 7.5)), z = P.z - d;
+    if (corner) return put(b, x, z, Math.atan2(lane - x, d), 'come');
+    return put(b, x, z, Math.atan2(lane - x, d) + rand(-0.5, 0.5), Math.random() < 0.5 ? 'come' : 'stay');
+  }
+  /** Out of the wings at a walk, for somebody who is not going anywhere. */
+  function aside(b) {
+    const P = state.player.pos, q = Math.abs(run.x) > 2.4 ? Math.sign(run.x) : coin();
+    for (let n = 0; n < 4; n++) {
+      const d = lying() ? rand(3.5, 11) : rand(6, 15);
+      // (The one in the middle stands there: the nearest is a metre further in.)
+      if (put(b, eye.x + q * ((d + CAM_BACK) * halfW + OFFSTAGE(q, halfW) + rand(1, 3.4)), P.z - d, -q * Math.PI / 2, 'enter')) return true;
     }
     return false;
   }
-  /** In the picture from the start, standing about, out of the Protector's way. */
-  function already(b, anywhere) {
-    const P = state.player.pos, d = lying() ? rand(7, 14) : rand(12, 20), z = P.z - d;
-    const x = P.x + coin() * rand(2.6, Math.min(8, (d + CAM_BACK) * halfW * 0.7));
-    if (fromIt(x, z) < WELL_AWAY - (anywhere ? 3 : 0)) return false;
-    const p = yonder;
-    survey(p, x, z); arrange(b, x, z);
-    for (let i = 0; i < b.who.length; i++) { const s = spot[i]; if (!footing(p, s.x, s.z, 0.45) || inside(s.x, s.z) < 1 || !plain(eye.x, eye.y, eye.z, s.x, s.z, 1)) return false; }
-    yonder = b.patch; b.patch = p;
-    for (let i = 0; i < b.who.length; i++) { const s = spot[i]; settle(b.who[i], s.x, s.z, Math.atan2(eye.x - s.x, eye.z - s.z) + rand(-0.6, 0.6)); b.who[i].waveIn = rand(0.5, 1.5); b.who[i].unseen = 0; }
-    b.mode = 'stay'; b.t = b.age = b.unseen = 0; b.until = rand(4, 8); b.races = true;
-    return true;
+  /** Is this the moment for them? Then finds them a spot, a try at a time. */
+  function call(dt) {
+    const P = state.player;
+    visit.since += dt; visit.tryIn -= dt;
+    if (visit.tryIn > 0 || state.phase !== 'playing') return;
+    visit.tryIn = 0.07;
+    if (visit.now) { if (aside(all)) { visit.now = false; visit.count++; } return; }
+    // Which place is next, and is it near enough to be made ready? Counted from
+    // where you are, so a run that starts half way down the road is no matter.
+    const down = -P.pos.z + bandWarp(P.pos.x), lap = Math.floor(down / LAP);
+    let next = -1, at = 0;
+    for (let k = lap * 3; next < 0 && k < lap * 3 + 6; k++) { const d = Math.floor(k / 3) * LAP + PLACES[k % 3]; if (k > visit.place && d > down + 50) { next = k; at = d; } }
+    // (The wood, the beach and the city behind the falls are the first five places.)
+    // (Only for somebody on the way there: they do not come all that way for you.)
+    if (next >= 0 && at - down < 110 && going() === 'on' && (next < 6 || visit.since > REST)) {
+      for (let n = 0; n < 4; n++) if (ahead(all, down, at, n > 1)) { visit.place = next; visit.count++; return; }
+    }
+    if (P.boat || P.car || going() === 'on' || visit.since < (visit.count ? NEXT_CALL : FIRST_CALL)) return;
+    if (aside(all)) visit.count++;
   }
+  /** Nobody can see them any more, and that was that. */
+  function leave() { visit.on = false; visit.since = 0; visit.tryIn = 1; group.visible = false; for (const w of folk) { w.mode = 'calm'; w.delay = -1; w.waveT = 0; w.m.v = 0; } }
   function settle(w, x, z, h) {
     w.f.place(x, z, h); w.way = h; w.mode = 'calm'; w.t = 0; w.spin = 0; w.unseen = 9;
     w.act = ''; w.actT = 0; w.actIn = rand(0.5, 2); w.waveT = 0; w.waveIn = rand(0, 0.5); w.waveGap = 0; w.delay = -1; w.goalAt = -9; w.skipT = 0; w.clear = false; w.framed = false; w.letBy = false;
@@ -742,101 +745,44 @@ export function createFriends(ctx) {
   // -------------------------------------------------------------- what they do
   const toEye = (m) => Math.atan2(eye.x - m.x, eye.z - m.z);
 
-  /** A party with nothing to be afraid of decides what is next. */
+  /** With nothing to be afraid of, they decide what is next. */
   function think(b) {
-    const P = state.player.pos, how = going(), w0 = b.who[0], v = pace();
-    const ahead = P.z - b.z, off = Math.hypot(b.x - eye.x, b.z - eye.z), out = inside(b.x, b.z);
+    const P = state.player.pos, ahead = P.z - b.z, off = Math.hypot(b.x - P.x, b.z - P.z);
     let see = false; for (const w of b.who) if (w.framed) see = true;
-
-    // ------- out of sight: is it worth being somewhere else?
-    if (b.unseen > 0.25) {
-      let soon = false;                                          // about to be seen where they are
-      if (how === 'on') soon = b.mode === 'race' ? b.age < 1.6 : b.mode === 'come' && ahead > 9 && out > -3;
-      else if (how === 'across') soon = (b.x - eye.x) * run.x > 0 && -out < 14 && ahead > 2 && ahead < 26;
-      else if (how === 'back') soon = b.age < 2.5;
-      else soon = b.age < 9 && off < 30 && out > -7;
-      if (state.player.boat && b.age < 4) soon = true;
-      if (!soon) {
-        let gone = true;
-        for (const w of b.who) if (!(hidden(w.m.x, w.m.z) || covered(w.m.x, w.m.z))) gone = false;
-        if (gone && (b.hold <= 0 || how !== 'on')) {
-          // Two parties of them are met twice as often as one.
-          if (how === 'on' && b.who.length === 3) split(b);
-          if (move(b, how) || (b.missed > 12 && move(b, coin() > 0 ? 'on' : 'still'))) return;
-        }
-      }
-    }
-
-    // ------- somebody is coming
-    if (b.mode === 'come') {
-      const meet = 8 + 1.7 * v;
-      if (how !== 'on' && ahead < 60) { if (choose(b)) return; }
-      if (ahead < meet + 3 && see) { b.mode = 'greet'; b.t = 0; for (const w of b.who) if (w.waves === 0 || w.waveGap > 4) w.waveIn = Math.min(w.waveIn, 0.1 + 0.25 * Math.random()); return; }
-      if (ahead < meet - 6) { b.mode = 'race'; b.t = 0; b.until = 12; return; }
-      // To beside where you will pass, each on a line of his own.
-      const lane = P.x + clamp(run.x, -3, 3) * 1.2;
-      b.lane = b.x > lane ? 1 : -1;
-      for (let i = 0; i < b.who.length; i++) { const w = b.who[i]; w.gx = clamp(w.m.x, lane - 9, lane + 9); if (Math.abs(w.gx - lane) < 2.4 + i) w.gx = lane + b.lane * (2.7 + i * 1.0); w.gz = P.z - Math.max(6, meet - 6); w.best = 1e9; }
+    // Near enough to say hello to? Then they stand still, all of them, and wave.
+    if (!b.greeted && see && b.mode !== 'go' && (b.mode === 'enter' ? b.who.every((w) => inside(w.m.x, w.m.z) > (b.t < 9 ? 4 : 1.4)) : off < 11 + 1.5 * pace())) {
+      b.greeted = true; b.mode = 'greet'; b.t = 0; b.until = rand(3.5, 5);
+      for (const w of b.who) { aim(w, w.m.x, w.m.z); w.act = ''; w.waveIn = 0.1 + 0.35 * Math.random(); w.long = true; }
       return;
     }
-    if (b.mode === 'greet') {
-      if (how !== 'on') { if (b.t > 2) choose(b); return; }
-      if (b.races && ahead < 13.5 + 0.35 * v && b.t > 1.1) { b.mode = 'race'; b.t = 0; b.until = rand(10, 15); }
-      return;
-    }
-    if (b.mode === 'race') {
-      const back = how === 'back';
-      if ((how !== 'on' && !back) || b.t > b.until) { b.mode = 'go'; b.t = 0; b.tries = 0; if (how === 'on') { b.mode = 'greet'; b.races = false; } else choose(b); return; }
-      const lane = P.x + run.x * 0.6, u = Math.hypot(run.x, run.z) || 1;
-      let mean = 0; for (const w of b.who) mean += w.m.x; mean /= b.who.length;
-      b.lane = mean > lane ? 1 : -1;
+    // You are not coming to them, so they come to you.
+    if (b.mode === 'stay' && !visit.seen && b.age > 12 && going() !== 'on') b.mode = 'come';
+    if (b.mode === 'come' || b.mode === 'enter') {
+      if (b.mode === 'come' ? ahead < 6 : b.t > 14) { b.mode = 'stay'; b.t = 0; b.until = rand(5, 9); for (const w of b.who) aim(w, w.m.x, w.m.z); return; }
+      // To beside where you will pass, each on a line of his own; or into the picture.
+      const lane = P.x + clamp(run.x, -3, 3) * 1.2, side = b.x > lane ? 1 : -1;
       for (let i = 0; i < b.who.length; i++) {
-        const w = b.who[i], j = b.lane > 0 ? i : b.who.length - 1 - i;
-        w.gx = lane + b.lane * (2.8 + 0.95 * (b.lane > 0 ? j : b.who.length - 1 - j)) + (back ? 0 : (run.x / u) * 9); w.gz = back ? P.z - 5 - i * 0.8 : w.m.z - Math.max(9, 1.5 * Math.abs(w.gx - w.m.x)); w.best = 1e9;
+        const w = b.who[i];
+        if (b.mode === 'enter') { w.gx = eye.x + side * (3 + i * 1.05); w.gz = b.z + (i - 1) * 0.3; } else { w.gx = lane + side * (3 + (side > 0 ? i : b.who.length - 1 - i) * 1.05); w.gz = w.m.z + 6; }
       }
       return;
     }
-
-    // ------- about: walking to somewhere, or there
-    if (how === 'back' && ahead > 6 && ahead < 40 && b.unseen === 0) { b.mode = 'race'; b.t = 0; b.until = 40; return; }
-    if (how === 'on' && ahead > 3) { b.mode = ahead < 24 && b.races ? 'race' : 'greet'; b.t = 0; b.until = rand(8, 12); return; }
+    if (b.mode === 'greet') { if (b.t > b.until) { b.mode = 'stay'; b.t = 0; b.until = rand(6, 11); } return; }
     if (b.mode === 'go') {
       let there = true;
       for (const w of b.who) if (Math.hypot(w.gx - w.m.x, w.gz - w.m.z) > 0.45 && w.slow < 2.2) there = false;
-      if (there) { b.mode = 'stay'; b.t = 0; b.until = rand(5, 11); }
+      if (there) { b.mode = 'stay'; b.t = 0; b.until = b.leaving ? 1 : rand(7, 13); }
       return;
     }
-    const lost = !see && b.unseen < 0.25 && b.t > 1.5;            // they can be seen, but not well: behind a tree, or half off the screen
-    const wrong = off > (lying() ? 19 : 24) || out < 0.6 || lost;
-    if (b.t > b.until || (wrong && b.t > 0.6)) { if (!choose(b) && !wrong) b.until = b.t + 1; }
+    // Standing about. Whoever stays with them has them for a while; then they are off.
+    if (b.company > COMPANY && !visit.keep && off < 40 && b.t > 1 && !b.who.some((w) => w.waveT > 0)) { if (!b.leaving) b.tries = 0; b.leaving = true; away_(b); return; }
+    if (b.t > b.until && off < 22 && going() === 'still' && !choose(b)) b.until = b.t + 1;
   }
-
-  /** One of the grown-ups goes his own way; the kid stays with the other. */
-  function split(b) {
-    const o = bands[1 - b.n];
-    const alone = Math.random() < 0.5 ? grownup : redhead, other = alone === grownup ? redhead : grownup;
-    gather(o, [alone]); gather(b, Math.random() < 0.5 ? [other, kid] : [kid, other]);
-    o.x = alone.m.x; o.z = alone.m.z; o.unseen = b.unseen; o.age = b.age; o.mode = b.mode; o.t = b.t; o.until = b.until; o.missed = o.tries = 0; o.scared = b.scared; o.calmT = 0; o.races = true; o.thinkIn = 0.1; o.patch.at = -9;
-    // Not both out of the haze together: one, and then the other.
-    o.hold = rand(3.5, 6); o.lane = -b.lane;
-  }
-  /** Whoever the kid was with has been cut off from him, and the other one is
-   *  right there: then that is who he is with. */
-  function stayWith() {
-    const b = kid.band, o = bands[1 - b.n];
-    if (b.who.length !== 2 || o.who.length !== 1) return;
-    const mate = b.who[0] === kid ? b.who[1] : b.who[0], other = o.who[0], d = Math.hypot(other.m.x - kid.m.x, other.m.z - kid.m.z);
-    if (d > 10 || Math.hypot(mate.m.x - kid.m.x, mate.m.z - kid.m.z) < d + 8) return;
-    gather(b, [other, kid]); gather(o, [mate]);
-    b.scared = o.scared = true; b.calmT = o.calmT = 0; o.unseen = 0; b.behind = o.behind = false; o.patch.at = -9;
-  }
-  function join() {
-    const b = bands[0].who.length > 1 ? bands[0] : bands[1], o = bands[1 - b.n];
-    if (o.who.length !== 1) return;
-    const extra = o.who[0];
-    gather(o, []);
-    gather(b, [b.who[0].kid ? b.who[1] : b.who[0], kid, extra]);
-    b.tries = 0; b.races = true; if (b.mode !== 'come') choose(b);
+  /** Out of the picture at a walk, by the nearer side of it; and by the other if that did not work. */
+  function away_(b) {
+    const q = (b.x > eye.x ? 1 : -1) * (b.tries++ % 3 === 2 ? -1 : 1), d = Math.max(1, depthOf(b.x, b.z)), x = eye.x + q * (d * halfW + OFFSTAGE(q, halfW) + 2);
+    for (let i = 0; i < b.who.length; i++) { const w = b.who[i]; aim(w, x + q * i * 0.9, w.m.z + (b.tries > 1 ? rand(-6, 3) : rand(-1.5, 0.5))); w.act = ''; w.waveIn = Math.max(w.waveIn, 3); }
+    b.mode = 'go'; b.t = 0;
   }
 
   /** Standing about: a word, a look, something over there. */
@@ -916,18 +862,10 @@ export function createFriends(ctx) {
         // (If he is jumping out of the way, that is the way: not on with his walk.)
         if (w.mode === 'calm') { find(w, p, clamp(1.6 + m.v * 1.1, 2.2, 7)); w.letBy = crossing(w); }
       }
-      const left = Math.hypot(w.gx - m.x, w.gz - m.z), moving = b.mode === 'go' || b.mode === 'come' || b.mode === 'race' || w.act === 'balance' || left > 1.2;
+      const left = Math.hypot(w.gx - m.x, w.gz - m.z), moving = b.mode === 'go' || b.mode === 'come' || b.mode === 'enter' || w.act === 'balance' || left > 1.2;
       if (moving && left > 0.22) {
-        if (b.mode === 'race') {
-          // Level with you, a little in front, for as long as the breath lasts.
-          const a = P.pos.z - m.z, slant = Math.max(0.7, -Math.cos(w.way));
-          if (run.z > 2) speed = 6.4;
-          else if (b.t < 0.62 * b.until && a > -2) speed = clamp((pace() + 0.5 * (4.6 + 0.7 * w.i - a)) / slant, 2.6, 8.4);
-          else speed = clamp(0.72 * pace() + (a < 4 ? 1.1 : a < 8 ? 0.6 : a > 15 ? -1.4 : 0), 2.6, 6.2);
-        }
-        else if (b.mode === 'come') { const a = P.pos.z - m.z; speed = a > 48 ? 5.2 : a > 32 ? 3.6 : WALK * 1.3; }
-        else if (w.act === 'balance') { speed = 0.72; balance = 1; }
-        else speed = b.unseen > 0.1 ? 2.9 : left > 14 ? JOG : left > 7 ? 2.4 : WALK * (w.kid ? 1.12 : 1);
+        // They are out for a walk. The only thing they run from is the Protector.
+        if (w.act === 'balance') { speed = 0.72; balance = 1; } else speed = WALK * (w.kid ? 1.12 : 1) * (b.mode === 'enter' || left > 9 ? 1.25 : 1);
         speed = Math.min(speed, 0.2 + Math.sqrt(3 * left));
         jog = clamp((speed - 1.9) / 1.2, 0, 1);
         // Every so often walking is not enough.
@@ -946,15 +884,15 @@ export function createFriends(ctx) {
         if (!w.framed && w.waveT < 1.2) w.waveT = 0;
       } else if (greet && w.waveIn <= 0) {
         const turn = Math.abs(wrapPi(toEye(m) - m.h));
-        if (b.mode !== 'race' && turn > 1.0) { speed = 0; jog = 0; face = toEye(m); } else {
-          w.waveT = rand(2.3, 3.3); w.waveIn = rand(6.2, 12.5); w.waveGap = 0; w.waves++; w.act = ''; w.actT = 0; w.actIn = w.waveT + rand(0.5, 2);
-          m.both = w.kind === 'redhead' && b.mode !== 'race' && Math.random() < 0.5 ? 1 : 0;
+        if (turn > 1.0) { speed = 0; jog = 0; face = toEye(m); } else {
+          w.waveT = w.long ? rand(3.6, 4.4) : rand(2.3, 3.3); w.long = false; w.waveIn = rand(6.2, 12.5); w.waveGap = 0; w.waves++; w.act = ''; w.actT = 0; w.actIn = w.waveT + rand(0.5, 2);
+          m.both = w.kind === 'redhead' && Math.random() < 0.5 ? 1 : 0;
           // Each waves with the arm that is not next to somebody else.
           let right = 0; for (const o of b.who) if (o !== w) right += Math.sign((o.m.x - m.x) * Math.cos(m.h) - (o.m.z - m.z) * Math.sin(m.h));
           m.waveSide = right > 0 ? -1 : right < 0 ? 1 : coin();
         }
       }
-      if (wave && b.mode !== 'race' && b.mode !== 'come') { speed = 0; jog = 0; balance = 0; }
+      if (wave && b.mode !== 'come') { speed = 0; jog = 0; balance = 0; }
       if (speed === 0 && Number.isNaN(face) && (b.mode === 'stay' || b.mode === 'greet' || wave)) {
         // Toward you, and a little toward the others.
         face = toEye(m);
@@ -982,7 +920,7 @@ export function createFriends(ctx) {
       for (const o of b.who) if (o !== w) { if (o.act === 'talk') to = o; else if (o.act === 'point' && !to) to = o; else if (w.act === 'talk' && !to) to = o; }
       if (to && to.act === 'point') lookAt(m, to.m.pointX, 1.2, to.m.pointZ, 0.8, dt);
       else if (to) lookAt(m, to.m.x, to.m.y + (to.kid ? 1.05 : 1.6), to.m.z, 0.85, dt);
-      else if (w.framed && b.mode !== 'come') lookAt(m, eye.x, eye.y - 0.5, eye.z, b.mode === 'race' ? (Math.sin(clock * 1.3 + w.i * 2) > 0.1 ? 1 : 0) : 0.85, dt);
+      else if (w.framed && b.mode !== 'come') lookAt(m, eye.x, eye.y - 0.5, eye.z, 0.85, dt);
       else lookAt(m, eye.x, eye.y, eye.z, 0, dt);
     }
 
@@ -996,32 +934,12 @@ export function createFriends(ctx) {
   }
 
   // --------------------------------------------------------------- every frame
-  /** A new run, or the far side of the falls: there has been a cut, and here they are. */
+  /** A new run, or the far side of the falls: there has been a cut, and nobody is about. */
   function begin() {
-    const first = Math.random() < 0.5 ? grownup : redhead, second = first === grownup ? redhead : grownup;
-    gather(bands[0], [first, kid]); gather(bands[1], [second]);
-    regroupIn = rand(16, 30);
-    for (const w of folk) w.own.at = -9;
-    for (const b of bands) { b.patch.at = -9; b.unseen = 9; b.age = 99; b.hold = 0; b.missed = b.tries = 0; b.scared = false; b.calmT = 0; b.mode = 'go'; b.t = 0; b.thinkIn = 0; b.lane = coin(); }
-    for (const w of folk) { w.waves = 0; w.waveGap = 0; }
-    // Whoever has no place yet waits behind the camera, where there is room.
-    for (const b of bands) {
-      const p = b.patch, x0 = state.player.pos.x, z0 = state.player.pos.z + CAM_BACK + 15;
-      survey(p, x0, z0);
-      // Further back each time: with the lake at your feet all of the first few
-      // are too near the water, and the last resort was a bramble.
-      for (let i = 0; i < b.who.length; i++) for (let n = 0; n < 72; n++) {
-        const x = x0 + rand(-1, 1) * Math.min(3 + n * 0.5, 15) + i * 1.2, z = z0 + rand(-2, 4 + n * 0.25);
-        if (n < 71 && !footing(p, x, z, 0.4)) continue;
-        settle(b.who[i], x, z, 0); break;
-      }
-    }
-    // This is the first anybody sees of the place, so one party is simply there,
-    // some way down the road. The other comes along later.
-    let there = false;
-    for (let n = 0; n < 40 && !there; n++) there = already(bands[0], n > 24);
-    for (let n = 0; n < 30 && !there; n++) there = move(bands[0], 'still');
-    for (let n = 0; n < 30 && !move(bands[1], n < 14 ? 'on' : 'still'); n++);
+    gather(all, [grownup, kid, redhead]);
+    for (const w of folk) { w.own.at = -9; w.waves = 0; w.waveGap = 0; }
+    all.patch.at = -9;
+    leave(); visit.tryIn = 0;
   }
 
   function update(dt) {
@@ -1042,7 +960,6 @@ export function createFriends(ctx) {
     lookOut();
     if (!wasOn) {
       wasOn = true; run.x = run.z = 0; was.x = state.player.pos.x; was.z = state.player.pos.z;
-      group.visible = true;
       begin();
     }
     if (dt > 0) {
@@ -1050,13 +967,13 @@ export function createFriends(ctx) {
       run.x = damp(run.x, clamp((x - was.x) / dt, -14, 14), 2.6, dt); run.z = damp(run.z, clamp((z - was.z) / dt, -14, 14), 2.6, dt);
       was.x = x; was.z = z;
     }
+    if (!visit.on) { call(dt); if (!visit.on) return; }
     itV = state.phase === 'playing' ? Math.hypot(Mo.vel.x, Mo.vel.z) : 0;
     bulk = (waterNear(Mo.pos.x, Mo.pos.z, 1) ? STROKE : REACH) * Mo.scale;
 
-    if (kid.mode === 'flee') stayWith();
     for (const b of bands) {
       if (b.who.length === 0) continue;
-      b.t += dt; b.age += dt; b.hold -= dt;
+      b.t += dt; b.age += dt;
       b.x = b.z = 0;
       let seen = false, scared = false, near = 99;
       for (const w of b.who) {
@@ -1066,21 +983,21 @@ export function createFriends(ctx) {
         if (!h) seen = true;
         if (w.mode === 'startle' || w.mode === 'flee') scared = true;
         near = Math.min(near, w.near);
-        // Nobody stops while the kid beside him is still running for it.
-        if (b !== kid.band && kid.mode === 'flee' && Math.hypot(w.m.x - kid.m.x, w.m.z - kid.m.z) < 16) near = Math.min(near, kid.near);
       }
       // Behind a house for a while is as good as gone, and dearer to ask about.
       if (seen && clock - (b.askedAt || 0) > 0.4) { b.askedAt = clock; b.behind = !scared && b.who.every(gone); }
-      if (seen && !b.behind) b.unseen = 0; else b.unseen += dt;
+      if (seen && !b.behind) { b.unseen = 0; visit.seen = true; } else b.unseen += dt;
+      const off = Math.hypot(b.x - state.player.pos.x, b.z - state.player.pos.z);
+      if (off < 40 && b.unseen === 0 && !scared) b.company += dt;
+      // You have gone by, or they have: out of the picture, they are gone. Not while
+      // they are still on their way into it, nor just off the side of it, where one
+      // step back would have shown them.
+      if (!visit.keep && b.age > 1 && b.who.every(gone)) {
+        const past = b.z > state.player.pos.z + 3;
+        if (visit.seen ? b.unseen > (past || b.leaving ? 0.6 : scared ? 0.9 : 3) && (past || off > 11 || b.leaving) : past || off > 130 || (b.mode === 'enter' && b.age > 20)) { leave(); return; }
+      }
       if (scared) {
         b.calmT = near > 24 ? b.calmT + dt : 0;
-        // Out of the picture and well off, there is nobody to be frightened for:
-        // they turn up again somewhere else, if there is somewhere.
-        b.thinkIn -= dt;
-        if (b.unseen > 0.8 && near > 9 && b.thinkIn <= 0 && Math.hypot(b.x - state.player.pos.x, b.z - state.player.pos.z) > 26) {
-          b.thinkIn = 0.16;
-          if (b.who.every(gone) && move(b, going())) { b.scared = false; b.calmT = 0; continue; }
-        }
         const lost = b.unseen > 3 && near > 24;
         if (b.calmT > 2 || lost) {
           b.scared = false; b.calmT = 0; b.mode = 'stay'; b.t = 0; b.until = rand(4, 6); b.tries = 0;
@@ -1093,17 +1010,6 @@ export function createFriends(ctx) {
         if (b.thinkIn <= 0) { b.thinkIn = 0.16; think(b); }
       }
     }
-    // Now and then, when you have been standing about with them, all three
-    // together; and then not.
-    regroupIn -= dt;
-    if (regroupIn <= 0) {
-      regroupIn = rand(18, 34);
-      if (going() === 'still' && !bands[0].scared && !bands[1].scared) {
-        const big = bands[0].who.length === 3 ? bands[0] : bands[1].who.length === 3 ? bands[1] : null;
-        if (big) { if (big.unseen === 0) { split(big); choose(bands[0]); choose(bands[1]); } } else if (bands[0].unseen === 0 && bands[1].unseen === 0) join();
-      }
-    }
-
     for (const w of folk) live(w, dt);
     // Elbow room.
     for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) {
@@ -1131,7 +1037,9 @@ export function createFriends(ctx) {
 
   return {
     group, update,
-    reset() { group.visible = false; wasOn = false; run.x = run.z = 0; met = 0; },
+    reset() { leave(); visit.place = -1; visit.count = 0; visit.keep = visit.now = false; wasOn = false; run.x = run.z = 0; met = 0; },
+    /** For a test or a picture: here they come, out of the wings, whatever the hour; and with `keep` they stay until the next run. */
+    call(keep) { visit.now = !visit.on; visit.keep = !!keep; visit.tryIn = 0; },
     /**
      * Is any of them within r metres of a point? Asked about a small circle, a
      * bonnet's width, it means here and now. Asked about a big one it is somebody
@@ -1149,13 +1057,15 @@ export function createFriends(ctx) {
     },
     /** Puts any of them somewhere, for a picture or a test: { kid: {x, z, h} }. */
     put(where) {
-      for (const w of folk) { const s = where[w.kind]; if (s) { settle(w, s.x, s.z, s.h || 0); w.unseen = 0; w.band.mode = 'stay'; w.band.t = 0; w.band.until = s.stay || 6; w.band.unseen = 0; w.band.scared = false; } }
+      for (const w of folk) { const s = where[w.kind]; if (s) { settle(w, s.x, s.z, s.h || 0); w.unseen = 0; w.band.mode = 'stay'; w.band.t = 0; w.band.until = s.stay || 6; w.band.unseen = 0; w.band.scared = false; w.band.greeted = true; w.band.leaving = false; w.band.company = 0; } }
+      visit.on = visit.seen = visit.keep = true; group.visible = wasOn;                  // and there they stay until the next run
     },
     /** Plain numbers for the suites. */
     info() {
       return {
         on: group.visible, met, fogFrom, run: { ...run }, going: going(), bulk, clock,
-        bands: bands.map((b) => ({ who: b.who.map((w) => w.kind), mode: b.mode, t: b.t, age: b.age, unseen: b.unseen, missed: b.missed, scared: b.scared })),
+        bands: bands.map((b) => ({ who: b.who.map((w) => w.kind), mode: b.mode, t: b.t, age: b.age, unseen: b.unseen, scared: b.scared, leaving: b.leaving })),
+        visit: { ...visit },
         folk: folk.map((w) => ({
           kind: w.kind, x: w.m.x, y: w.m.y, z: w.m.z, h: w.m.h, v: w.m.v, mode: w.mode, act: w.act, waves: w.waves, waving: w.f.waving, fear: w.f.fear, framed: w.framed, near: w.near,
           drawn: group.visible && w.f.mesh.visible, far: w.f.far,
