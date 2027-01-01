@@ -13,6 +13,7 @@ import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
 import { createMotes } from './motes.js';
 import { createProps, NIGHT, duneHeight } from './props.js';
+import { treeLook } from './trees.js';
 
 /**
  * EMEEM - infinite streaming FOREST.
@@ -780,8 +781,6 @@ export function createWorld(ctx) {
     const t = (rng() * 2 - 1) * h;
     return [k * (1 + t), k, k * (1 - t)];
   }
-  /** Which scans each biome is built from: forest, mountain, beach, city. */
-  const TREE_KINDS = [['fir_a', 'fir_a', 'fir_c', 'pine_a'], ['pine_a', 'pine_c', 'fir_a', 'fir_c'], ['pine_c'], ['pine_c', 'pine_a']];
   const FLAT_ROCKS = [
     ['rockA5', 'rockA6', 'rockB07', 'rockB13', 'rockA2'],
     ['rockB13', 'rockB07', 'rockB10', 'rockA5', 'rockB11'],
@@ -857,30 +856,26 @@ export function createWorld(ctx) {
       props.put(items, 'pool', px, W.groundY + 0.05, pz, 5.5, 1, 5.5, 0, 5.5);
       return;
     }
-    const kind = oneOf(rng, TREE_KINDS[biomeNow]);
-    const C = props.CROWNS[kind];
+    rng();                                    // used to choose the kind: trees.js does that now
     const yaw = rng() * TAU;
-    const tilt = lean * 0.35;
-    const look = { lean: tilt, leanDir, tint: tint(rng, 1.0, 0.16, 0.05) };
+    const colour = tint(rng, 1.0, 0.16, 0.05);
     const foot = trunkR * 0.86;
+    const tree = treeLook(biomeNow, h, trunkR, { x: px, y: W.groundY - 0.05, z: pz, yaw, foot, lean: lean * 0.35, leanDir, tint: colour });
     if (bare) {
-      props.put(items, `snag_${C.bark}`, px, W.groundY - 0.05, pz, foot, h * range(rng, 0.42, 0.78), foot, yaw, 1.5, look);
-      contact(px, pz, foot * 2.4, foot * 2.4, 0);
+      tree.snag = true;
+      tree.H = h * range(rng, 0.75, 1.5);
+      props.trees.put(items, tree);
+      contact(px, pz, foot * 3.6, foot * 3.6, 0);
       return;
     }
-    // Never so short that its lowest branches reach the chase camera.
-    const H = Math.max(h * range(rng, 1.45, 1.85), (CANOPY_FLOOR + 0.35) * C.top / C.y0);
-    const k = H / C.top;
-    const wide = k * range(rng, 0.92, 1.18);
-    props.put(items, `trunk_${C.bark}`, px, W.groundY - 0.05, pz, foot, H * 0.94, foot, yaw, 2, look);
-    if (biomeNow < 2 && rng() < 0.35) {
-      // Ground that has washed away and left the roots standing.
-      const rk = foot * range(rng, 0.55, 0.75);
-      props.put(items, 'roots', px, W.groundY - rk * 0.62, pz, rk, rk, rk, rng() * TAU, rk * 2, { tint: tint(rng, 0.92, 0.1, 0.04) });
-    }
-    props.put(items, `tree_${kind}`, px, W.groundY + C.y0 * k, pz, C.R * wide, (C.top - C.y0) * k, C.R * wide, yaw, C.R * wide,
-      { lean: tilt, leanDir, tint: tint(rng, biomeNow === 0 ? 0.92 : 1.0, 0.20, 0.09) });
-    contact(px, pz, foot * 3.2, foot * 3.2, 0);
+    // Trees used to ask for these numbers. They are still drawn, so that every wood stays where it was.
+    const draw = (n) => { for (let i = 0; i < n; i++) rng(); };
+    draw(2);
+    if (biomeNow < 2 && rng() < 0.35) draw(4);
+    draw(2);
+    props.trees.put(items, tree);
+    if (biomeNow < 2) props.trees.young(items, tree, colliderHalf, (x, z, r) => contact(x, z, r, r, 0));
+    contact(px, pz, foot * 4.8, foot * 4.8, 0);   // roots spread: the dark has to begin where they end
   }
 
   /**
@@ -1539,6 +1534,7 @@ export function createWorld(ctx) {
     }
     const dx = centreX - fillX;
     const dz = centreZ - fillZ;
+    props.trees.at(centreX, centreZ);
     if (!propsDirty && free === fillFree && Math.abs(tan - fillTan) < 0.12 && dx * dx + dz * dz < 6) return;
     propsDirty = false;
     fillX = centreX;
