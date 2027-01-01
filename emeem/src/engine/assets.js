@@ -15,7 +15,6 @@ const BASE = 'assets/';
 export const SKY_NAMES = ['forest', 'mountain', 'beach', 'city', 'dusk'];
 // In the order of GROUNDS in world/ground.js. The smallest phones stop after the fifth.
 const GROUND = ['forest', 'mountain', 'beach', 'city', 'moss', 'mud', 'scree', 'shingle', 'setts'];
-const TREES = ['fir_a', 'fir_c', 'pine_a', 'pine_c'];
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
@@ -207,16 +206,22 @@ export async function loadAssets(o) {
 
   const tex = {};
   let litter = null;
+  let trees = null;
+  const small = max <= 512 ? '_s' : '';
+  const less = max <= 1024 ? '_s' : '';
   const put = (k, p) => p.then((t) => { tex[k] = t; });
   const jobs = [
     ...skyJobs,
     put('groundD', groundArray('diff', true)),
     put('groundN', groundArray('nor', false)),
-    ...TREES.map((n) => put(`tree_${n}`, texture(`tree/${n}.webp`, { srgb: true, fallback: NO_LEAF }))),
-    ...['bark_fir', 'bark_pine'].flatMap((n) => [
-      put(`${n}_d`, texture(`tree/${n}_d.webp`, { srgb: true, repeat: true })),
-      put(`${n}_n`, texture(`tree/${n}_n.webp`, { repeat: true, fallback: NORMAL })),
-    ]),
+    // [trees] Each picture comes in two sizes, and a phone only asks for the one it can hold.
+    put('leavesD', texture(`tree/leaves_d${small}.webp`, { srgb: true, flipY: false, cap: 4096, fallback: NO_LEAF })),
+    put('leavesN', texture(`tree/leaves_n${less}.webp`, { flipY: false, cap: 4096, fallback: [128, 128, 160, 1] })),
+    put('farD', texture(`tree/far_d${less}.webp`, { srgb: true, flipY: false, cap: 4096, fallback: NO_LEAF })),
+    put('farN', texture(`tree/far_n${less}.webp`, { flipY: false, cap: 4096, fallback: [128, 150, 160, 1] })),
+    put('barkD', texture(`tree/bark_d${small}.webp`, { srgb: true, flipY: false, repeat: true, cap: 4096, fallback: [86, 74, 62] })),
+    put('barkN', texture(`tree/bark_n${less}.webp`, { flipY: false, repeat: true, cap: 4096, fallback: NORMAL })),
+    Promise.all([json('tree/trees.json'), binary('tree/trees.bin')]).then(([j, b]) => { trees = { json: j, bin: b }; }, () => { lost++; }),
     // [litter] What lies on the ground: cut-out plants, hard things, and five scanned stones.
     put('leafD', texture('ground/leaf_d.webp', { srgb: true, cap: maxProp, fallback: NO_LEAF })),
     put('litterD', texture('ground/litter_d.webp', { srgb: true, flipY: false, cap: maxProp })),
@@ -245,5 +250,5 @@ export async function loadAssets(o) {
   // One missing picture is a plain rock. A dozen is not the game: say so instead.
   if (lost > 2) throw new Error(`${lost} pictures never arrived`);
 
-  return { skies, skyInfo: await skyP, tex, litter, props: decodeProps(meta, await binP), extras };
+  return { skies, skyInfo: await skyP, tex, litter, trees, props: decodeProps(meta, await binP), extras };
 }

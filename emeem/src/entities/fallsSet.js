@@ -154,10 +154,8 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
   for (const n of names) scatter(props.info[n].lods[0], n.startsWith('rockB') ? scanB : scanA, stones[n]);
 
   // Conifers crowd the rim: they are what tells you how big the rest of it is.
-  for (const kind of ['fir_a', 'pine_a', 'fir_c']) {
-    const K = props.CROWNS[kind];
-    const crowns = [];
-    const trunks = [];
+  const rim = [];
+  for (const crown of ['fir_a', 'pine_a', 'fir_b']) {
     for (let i = 0; i < 26; i++) {
       const s = rnd() * LEN;
       plan(s, o);
@@ -165,16 +163,11 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
       const x = o.x - o.nx * back;
       const z = o.z - o.nz * back;
       if (z > -3 && Math.abs(x) < 13) continue;           // the river comes through here
-      const h = 12 + rnd() * 9;
-      const k = h / K.top;
-      const y = -0.3;
-      const yaw = rnd() * 6.3;
-      crowns.push([x, y + K.y0 * k, z, K.R * k, (K.top - K.y0) * k, K.R * k, 0, yaw, 0]);
-      trunks.push([x, y, z, 0.026 * h, h * 0.94, 0.026 * h, 0, yaw, 0]);
+      const H = 13 + rnd() * 10;
+      props.trees.put(rim, { x, y: -0.3, z, yaw: rnd() * 6.3, H, wide: H * 0.058, foot: 0.026 * H, base: H * 0.22, crown, trunk: i % 2, bend: 0.5, bendDir: i, tint: [1, 1, 1], pine: crown[0] === 'p' });
     }
-    scatter(props.kinds[`tree_${kind}`].near.mesh.geometry, props.materials[`tree_${kind}`], crowns);
-    scatter(props.kinds[`trunk_${K.bark}`].far.mesh.geometry, props.materials[`bark_${K.bark}`], trunks);
   }
+  props.trees.stand(rim, group);
   // Scrub that has got a hold on the ledges.
   const leaf = createScanMaterial(assets, 'shrub', 0.9, true);
   const scrub = [];
