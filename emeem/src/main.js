@@ -275,6 +275,7 @@ const governor = createGovernor(quality, (level) => {
 let last = performance.now();
 let acc = 0;
 let wasCinema = false;
+let wasMenu = true;
 let cinemaAt = 0;
 /** A tap cuts the waterfall short, but not the tap that was already steering you over it. */
 function skipFalls() {
@@ -345,6 +346,8 @@ function frame(now) {
     document.body.classList.toggle('cinema', cinema);
     document.body.classList.toggle('skippable', cinema && falls.canSkip());
   }
+  const menu = state.phase === 'menu';
+  if (menu !== wasMenu) { wasMenu = menu; document.body.classList.toggle('playing', !menu); }   // index.html asks
   state.dt = dt;
 
   if (state.phase === 'playing') {
