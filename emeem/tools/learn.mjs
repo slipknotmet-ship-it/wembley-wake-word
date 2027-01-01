@@ -104,7 +104,10 @@ await page.evaluate(() => {
     },
     ordinary() {
       T.halt(); E.bus.emit('nav', { to: 'menu' }); T.step(2); T.seeded(7); E.bus.emit('start');
-      const at = T.state(), own = E.monster.fixedUpdate; T.step(20); T.step(1, true);
+      const at = T.state(), own = E.monster.fixedUpdate;
+      // The game counts in sixtieths and so does this: half of one, once, or a rounding decides whether he has gone a step further.
+      if (!T.half) { T.half = true; T.step(1, false, 1 / 120); }
+      T.step(20); T.step(1, true);
       const g = E.engine.gpu, r = { at, own: !T.own || T.own === own, calls: g.calls, tris: g.triangles, emeems: E.emeems.group.children.filter((c) => c.visible).length, pos: [S.player.pos.x, S.player.pos.z, S.monster.pos.x, S.monster.pos.z].map((v) => v.toFixed(3)).join() };
       T.own = own; T.unseeded(); return r;
     },
@@ -225,9 +228,9 @@ if (doing('after')) {
   ok('in front of you: none at the edge of the picture, none under a thumb', !r.out.length && !r.under.length, `${r.out.join(' ')} ${r.under.join(' ')}`);
   ok('and in another order, so that there is no row to run along', r.same <= 2, `${r.same} times the same`);
   const f = await T(() => {
-    const E = __EMEEM__, L = E.learn, o = {}; __T.at('numbers', 3); L.start('numbers', 'forest');
+    const E = __EMEEM__, L = E.learn, o = {}; __T.at('numbers', 3); L.core.data.due = {}; L.start('numbers', 'forest');   // a sum, and none of those that are to come back
     for (let k = 0; k < 30 && L.stage !== 'done'; k++) { __T.until(() => L.stage === 'play'); __T.fetch(L.fits()[0]); }
-    const q = L.view.q; __T.step(2); o.card = document.querySelector('.emln-title').innerText; o.sum = [...(q.start ? [q.start] : []), ...q.got].join(' + ') + ' = 10'; const t = __T.time; __T.until(() => document.querySelector('.emln-title') && document.querySelector('.emln-title').innerText !== o.card, 200); o.stood = __T.time - t;
+    const q = L.view.q; __T.step(2); o.card = document.querySelector('.emln-title').innerText; o.sum = [...(q.start ? [q.start] : []), ...q.got].join(' + ') + ` = ${q.goal}`; const t = __T.time; __T.until(() => document.querySelector('.emln-title') && document.querySelector('.emln-title').innerText !== o.card, 200); o.stood = __T.time - t;
     __T.play(); let most = 0, low = 1e9; const t1 = __T.time; while (L.stage === 'cheer') { __T.step(); const s = L.signs.all.filter((x) => x.sweet === 'merry' && x.st > 0.1); most = Math.max(most, s.length); for (const x of s) low = Math.min(low, x.at.y - x.y); } o.most = most; o.low = low; o.cheer = __T.time - t1;
     __T.step(4); o.left = L.signs.all.filter((x) => x.sweet === 'merry').length; return o;
   });
