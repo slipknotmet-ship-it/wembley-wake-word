@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SKY, SKY_PARS } from '../engine/atmosphere.js';
 import { createCliffMaterial, createScanMaterial } from '../world/props.js';
+import { createGorge } from './gorge.js';
 
 /**
  * entities/fallsSet.js - the scenery of the waterfall: the gorge, the water, the
@@ -51,6 +52,10 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
   const uMist = { value: 1 };
 
   /* ------------------------------------------------------------ the gorge */
+  // What comes with the game, and stands here until the real one has arrived: see gorge.js.
+  const old = new THREE.Group();
+  const gorge = createGorge(ctx, { DROP, FALL_HALF, old });
+  group.add(old, gorge.group);
   // The wall in plan: down one side, round the back behind the water, and up the
   // other. `s` runs along it in metres.
   const HALF = 21;
@@ -118,15 +123,15 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
       I.push(a, a + 1, b, b, a + 1, b + 1);
     }
   }
-  const gorge = new THREE.BufferGeometry();
-  gorge.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  gorge.setAttribute('aWet', new THREE.Float32BufferAttribute(C, 3));
-  gorge.setIndex(I);
-  gorge.computeVertexNormals();
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  shape.setAttribute('aWet', new THREE.Float32BufferAttribute(C, 3));
+  shape.setIndex(I);
+  shape.computeVertexNormals();
   const cliff = createCliffMaterial(assets);
-  const rock = new THREE.Mesh(gorge, cliff);
+  const rock = new THREE.Mesh(shape, cliff);
   rock.name = 'falls-rock';
-  group.add(rock);
+  old.add(rock);
 
   /* --------------------------------------------- boulders, trees, scrub */
   const m4 = new THREE.Matrix4();
@@ -140,7 +145,7 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((it, i) => mesh.setMatrixAt(i, m4.compose(v3.set(it[0], it[1], it[2]), q.setFromEuler(e.set(it[6] || 0, it[7] || 0, it[8] || 0)), s3.set(it[3], it[4], it[5]))));
     mesh.frustumCulled = false;
-    group.add(mesh);
+    old.add(mesh);
     return mesh;
   }
   const scanB = createScanMaterial(assets, 'rockB', 0.72);
@@ -167,12 +172,12 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
       props.trees.put(rim, { x, y: -0.3, z, yaw: rnd() * 6.3, H, wide: H * 0.058, foot: 0.026 * H, base: H * 0.22, crown, trunk: i % 2, bend: 0.5, bendDir: i, tint: [1, 1, 1], pine: crown[0] === 'p' });
     }
   }
-  props.trees.stand(rim, group);
+  props.trees.stand(rim, old);
   // Scrub that has got a hold on the ledges.
   const leaf = createScanMaterial(assets, 'shrub', 0.9, true);
   const scrub = [];
-  const pos = gorge.attributes.position;
-  const nor = gorge.attributes.normal;
+  const pos = shape.attributes.position;
+  const nor = shape.attributes.normal;
   for (let i = 0; i < pos.count && scrub.length < 90; i++) {
     if (nor.getY(i) < 0.42 || pos.getY(i) > -1.5 || pos.getY(i) < -DROP + 2 || rnd() > 0.30) continue;
     if (Math.abs(pos.getX(i)) < FALL_HALF + 2 && pos.getZ(i) > -8) continue;
@@ -364,7 +369,7 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
   group.add(splash.mesh);
 
   group.traverse((x) => { if (x.isMesh) { x.castShadow = false; x.receiveShadow = false; } });
-  return { group, uT, uLight, uMist, splash };
+  return { group, uT, uLight, uMist, splash, gorge };
 }
 
 /**

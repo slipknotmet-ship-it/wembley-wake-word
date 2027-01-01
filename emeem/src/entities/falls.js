@@ -536,10 +536,12 @@ export function createFalls(ctx) {
     // back to the lip on dry land is not going over it.
     usedThisRun = state.spawn.z < lipZAt(state.spawn.x);
     bankGroup.visible = false;
+    set.gorge.wake();       // the first run has begun: now there is time to fetch the rock
   }
 
   return {
     group,
+    gorge: () => set.gorge,
     /** The cloud bank. Lives in the scene beside `group`, not inside it. */
     bankGroup,
     /** What is left of the boat, and the wave that brought it. Beside `group` as well. */
