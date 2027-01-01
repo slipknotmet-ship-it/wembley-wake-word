@@ -942,7 +942,7 @@ export function createWorld(ctx) {
     if (key === 'block') {
       props.put(items, 'block', px, W.groundY - 0.02, pz, across ? hz : hx, top + 0.02, across ? hx : hz, yaw, reach, { tint: tint(rng, 0.95, 0.15, 0.03) });
     } else {
-      props.put(items, key, px, W.groundY, pz, k, k, k, yaw, reach, { tint: tint(rng, key === 'car' ? 1.9 : 1.05, 0.12, 0.05) });
+      props.put(items, key, px, W.groundY, pz, k, k, k, yaw, reach, { tint: tint(rng, 1.05, 0.12, 0.05) });
     }
     contact(px, pz, (across ? hz : hx) * 1.45, (across ? hx : hz) * 1.25, yaw);
     return top;
@@ -1105,7 +1105,8 @@ export function createWorld(ctx) {
     const key = r < 0.30 ? 'log2' : 'log1';
     const S = props.info[key].size;
     const fat = (r * 2) / ((S[1] + S[2]) / 2) * (key === 'log1' ? 1.06 : 1);
-    props.put(items, key, px, W.groundY + r * 0.92, pz, len / S[0], fat, fat, -yaw + (rng() < 0.5 ? Math.PI : 0), half,
+    // They lie flat now, which takes off their height; stouter, they come up to where you stand on them.
+    props.put(items, key, px, W.groundY + r * 1.38, pz, len / S[0], fat * 1.5, fat * 1.3, -yaw + (rng() < 0.5 ? Math.PI : 0), half,
       { tint: tint(rng, biomeNow === 2 ? 1.45 : 1.05, 0.14, 0.04) });
     contact(px, pz, half * 1.04, r * 2.1, -yaw);
   }
