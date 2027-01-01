@@ -116,12 +116,12 @@ float crownSun( vec3 w ) { return mix( cloudAt( w ), 1.0, 0.30 + 0.60 * smoothst
  * it: at the tips and up in the crown, hardly any down by the trunk. `up` is how far this spot looks up,
  * `open` how much sky it sees.
  */
-const WEATHER = (up, open, leaf = true) => /* glsl */`
+const WEATHER = (up, open) => /* glsl */`
   diffuseColor.rgb *= mix( 1.0, 0.62, uWet );
   if ( uSnow > 0.01 ) {
     float vHash = fract( vTint.g * 37.0 );
     vec3 lies = vec3( 0.0, ${up}, 0.0 );
-    ${settle('vPW', 'lies', 0.02, leaf)}
+    ${settle('vPW', 'lies', 0.02, true)}
     sn *= smoothstep( 0.05, 0.50, ${open} );
     diffuseColor.rgb = mix( diffuseColor.rgb, ${SNOW_ON}, sn );
   }
@@ -337,7 +337,7 @@ function farMaterial(tex, views, eye, band) {
           if ( uSnow > 0.01 ) leansUp = mix( texture2D( normalMap, vMapUv ).y, texture2D( normalMap, vOther ).y, vTurn ) * 2.0 - 1.0;
         #endif
         diffuseColor.rgb *= vTint.rgb;
-        ${WEATHER('leansUp', '0.35 + 0.5 * vUp', tex.farN && !BUILD.lean ? true : 'far')}`)
+        ${WEATHER('leansUp', '0.35 + 0.5 * vUp')}`)
       .replace('#include <alphatest_fragment>', FRINGE(0.80))
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal; gThin = 0.5;')
       .replace('#include <normal_fragment_maps>', /* glsl */`
