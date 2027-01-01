@@ -88,6 +88,9 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     const P = [], A = [], F = [], N = [], I = [];
     // The river bed is not a kerb. Where a rib of it stands up, less comes over, and comes over later.
     const bed = (x) => 0.5 + 0.5 * Math.sin(x * 0.83 + 1.1) * Math.sin(x * 1.9 + 0.4) + 0.22 * Math.sin(x * 3.7 + 2.0);
+    // Nor does it come over all at once. Neighbouring ropes are a little ahead of one another, or the gulps
+    // would be bars across the whole of it.
+    const lag = (x) => 0.20 * Math.sin(x * 0.9 + 1.0) + 0.13 * Math.sin(x * 2.3 + 0.5) + 0.055 * Math.sin(x * 5.3 + 2.2);
     rows.forEach(([z, y, d, t], j) => {
       const a = rows[Math.max(0, j - 1)], b = rows[Math.min(rows.length - 1, j + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ny = -(b[0] - a[0]) / l, nz = (b[1] - a[1]) / l;
       for (let i = 0; i <= COLS; i++) {
@@ -95,7 +98,8 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
         // Wider than the water: the ragged edge needs room to be ragged in.
         const x = u * (FALL_HALF + 0.3 + 1.5 * Math.min(1, d / 24)), back = Math.pow(Math.abs(u), 3) * 1.0;
         P.push(x, y + (full - 0.6) * 0.34 * (1 - over * 0.4) - Math.pow(Math.abs(u), 6) * 0.3, z + back + (0.6 - full) * 0.55 * over);
-        A.push(x, t, d, Math.max(SPEED, fell.V[Math.min(fell.N - 1, Math.max(0, Math.round(t / fell.H)))]));
+        const late = Math.min(1, d / 10);
+        A.push(x, t - lag(x) * late * late * (3 - 2 * late), d, Math.max(SPEED, fell.V[Math.min(fell.N - 1, Math.max(0, Math.round(t / fell.H)))]));
         F.push(full, u);
         const nx = Math.sign(u) * u * u * 0.55, k = Math.hypot(nx, 1);
         N.push(nx / k, ny / k, nz / k);
@@ -145,9 +149,13 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           vec4 a = rd( vec2( x / 5.3, ( uT - vFall.y ) * 1.25 ) );
           vec4 b = rd( vec2( ( x + slip.x * 0.7 ) / 3.7 + 0.31, ( uT - vFall.y * 1.07 + slip.y * 0.7 / v ) * 1.55 + 0.2 ) );
           vec4 c = rd( vec2( ( x + slip.x * 1.7 ) / 7.1 + 0.63, ( uT - vFall.y * 1.15 + slip.y * 1.7 / v ) * 1.05 + 0.7 ) );
+          // And each rope is a bundle of finer ones, going at speeds of their own.
+          vec4 g1 = rd( vec2( ( x + slip.x * 0.1 ) / 1.9 + 0.17, ( uT - vFall.y * 0.985 ) * 2.9 ) ), g2 = rd( vec2( ( x + slip.x * 0.9 ) / 1.5 + 0.51, ( uT - vFall.y * 1.06 ) * 3.7 ) );
+          a.r = clamp( a.r * 0.62 + g1.r * 0.55 - 0.05, 0.0, 1.0 ); a.yz = a.yz * 0.55 + g1.yz * 0.45;
+          b.r = clamp( b.r * 0.62 + g2.r * 0.55 - 0.05, 0.0, 1.0 ); b.yz = b.yz * 0.55 + g2.yz * 0.45;
           // How much there is of it here: what came over the edge, in gulps, and less and less toward the sides.
           float side = 1.0 - abs( vBed.y );
-          float much = 0.52 + 0.42 * vBed.x + ( big - 0.42 ) * 1.5 + ( gulp - 0.42 ) * 0.9 + 0.30 * smoothstep( 14.0, 40.0, d );
+          float much = 0.66 + 0.40 * vBed.x + ( big - 0.42 ) * 1.5 + ( gulp - 0.42 ) * 0.9 + 0.30 * smoothstep( 14.0, 40.0, d );
           much -= ( 1.0 - smoothstep( 0.0, 0.34, side + ( gulp - 0.42 ) * 0.5 ) ) * 1.15 * smoothstep( - 0.5, 2.5, d );
           much = mix( 1.6, much, torn );
           float fa = smoothstep( 0.0, 0.46, a.r - 0.48 + much * 0.36 );
@@ -156,22 +164,26 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           vec3 N0 = normalize( vN + vec3( 0.0, 0.0, 0.001 ) );
           #define BUMP( t, k ) normalize( N0 + vec3( ( 0.5 - t.y ) * - k, ( t.z - 0.5 ) * k * 0.7, 0.0 ) )
           // In the folds between the ropes there is less light: the average about here against what is here.
-          float oa = clamp( 0.62 + ( a.r - a.a ) * 1.5, 0.0, 1.0 ), ob = clamp( 0.50 + ( b.r - b.a ) * 1.5, 0.0, 1.0 ), oc = clamp( 0.38 + ( c.r - c.a ) * 1.4, 0.0, 1.0 );
-          vec3 ca = whiteAt( vP, BUMP( a, 3.4 ), oa, a.r );
-          vec3 cb = whiteAt( vP + vec3( 0.0, 0.0, 0.7 ), BUMP( b, 3.0 ), ob * ( 1.0 - 0.45 * fa ), b.r ) * 0.90;
-          vec3 cc = whiteAt( vP + vec3( 0.0, 0.0, 1.7 ), BUMP( c, 2.4 ), oc * ( 1.0 - 0.35 * fb ), c.r ) * 0.74;
+          float oa = clamp( 0.70 + ( a.r - a.a ) * 1.2, 0.0, 1.0 ), ob = clamp( 0.58 + ( b.r - b.a ) * 1.2, 0.0, 1.0 ), oc = clamp( 0.38 + ( c.r - c.a ) * 1.4, 0.0, 1.0 );
+          vec3 ca = whiteAt( vP, BUMP( a, 2.3 ), oa, a.r );
+          vec3 cb = whiteAt( vP + vec3( 0.0, 0.0, 0.7 ), BUMP( b, 2.0 ), ob * ( 1.0 - 0.45 * fa ), b.r ) * 0.90;
+          vec3 cc = whiteAt( vP + vec3( 0.0, 0.0, 1.7 ), BUMP( c, 1.8 ), oc * ( 1.0 - 0.35 * fb ), c.r ) * 0.74;
           float wa = fa, wb = fb * ( 1.0 - wa ), wc = fc * ( 1.0 - wa - wb );
           float all = wa + wb + wc;
           vec3 col = ( ca * wa + cb * wb + cc * wc ) / max( all, 0.001 );
           float alpha = all;
+          // What is too fine to be a rope hangs between them, more of it the further down.
+          float veil = smoothstep( 4.0, 34.0, d ) * 0.74 * smoothstep( 0.0, 0.30, side + ( gulp - 0.42 ) * 0.4 ) * ( 0.55 + 0.9 * c.a );
+          col = mix( whiteAt( vP, N0, 0.52, 0.6 ) * 0.92, col, all / max( all + veil * ( 1.0 - all ), 0.001 ) );
+          alpha = all + veil * ( 1.0 - all );
           // THE TONGUE. Before it tears it is glass: green where you look into it, sky where it turns to the sky.
-          float glass = 1.0 - smoothstep( 0.6, 6.5, d + ( a.r - 0.45 ) * 5.0 + ( gulp - 0.42 ) * 7.0 );
+          float glass = 1.0 - smoothstep( 0.3, 4.4, d + ( a.r - 0.45 ) * 3.4 + ( gulp - 0.42 ) * 8.0 + ( 0.6 - vBed.x ) * 2.4 );
           if ( glass > 0.004 ) {
             vec3 n = normalize( N0 + vec3( ( a.y - 0.5 ) * 1.3, ( a.z - 0.5 ) * 0.5, 0.0 ) );
             float nv = max( dot( n, - e ), 0.0 ), fr = 0.03 + 0.97 * pow( 1.0 - nv, 5.0 );
             float thin = smoothstep( 0.15, 0.85, a.a );
             // Sun from in front goes in, and comes back green from the bubbles in it.
-            vec3 body = mix( vec3( 0.040, 0.095, 0.085 ), vec3( 0.20, 0.38, 0.335 ), ( 1.0 - thin ) * 0.55 + 0.35 * smoothstep( 0.0, 3.0, d ) ) * uLight * ( 0.55 + 0.75 * sunAt( vP ) * max( dot( n, uSunD ) * 0.5 + 0.5, 0.0 ) );
+            vec3 body = mix( vec3( 0.050, 0.090, 0.083 ), vec3( 0.24, 0.37, 0.335 ), ( 1.0 - thin ) * 0.55 + 0.35 * smoothstep( 0.0, 3.0, d ) ) * uLight * ( 0.55 + 0.75 * sunAt( vP ) * max( dot( n, uSunD ) * 0.5 + 0.5, 0.0 ) );
             vec3 r = reflect( e, n );
             vec3 g = mix( body, skyAt( normalize( vec3( r.x, abs( r.y ) + 0.05, r.z ) ), 3.0 ), clamp( fr, 0.0, 0.8 ) );
             g += uSunC * sunAt( vP ) * pow( max( dot( r, uSunD ), 0.0 ), 90.0 ) * 0.9;
@@ -275,12 +287,15 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           float shore = texture2D( tRock, at ).r * 8.0 - 2.0;
           // FOAM. Where there is plenty it is a skin; as it wears thin it opens into a net, and then into threads.
           float much = r.z, air = r.w;
-          float lap = ( 1.0 - smoothstep( 0.05, 0.55 + 0.35 * f2.r, shore ) ) * ( 0.30 + 0.5 * smoothstep( 0.25, 0.75, f2.r ) );
+          float lap = ( 1.0 - smoothstep( 0.0, 0.25 + 0.75 * f.r, shore ) ) * ( 0.25 + 0.7 * smoothstep( 0.20, 0.75, f.r * 0.5 + f2.r * 0.5 ) );
           much = max( much, lap );
           float net = f.g * 0.58 + f2.g * 0.42 + ( f.r - 0.5 ) * 0.35;
-          float foam = smoothstep( 1.02 - much * 1.12, 1.30 - much * 0.92, net + 0.12 );
-          float thick = smoothstep( 0.55, 1.0, much + ( f2.r - 0.5 ) * 0.5 );
-          foam = max( foam, thick );
+          float foam = smoothstep( 1.02 - much * 1.02, 1.32 - much * 0.86, net + 0.10 );
+          float patchy = mix( texture2D( tFoam, t.xy / 17.0 + 0.4 ).r, texture2D( tFoam, t.zw / 17.0 + 0.1 ).r, w );
+          float thick = smoothstep( 0.62, 1.12, much + ( f2.r - 0.5 ) * 0.55 + ( patchy - 0.45 ) * 0.9 );
+          // Even there it is not all white: between the heaps you see down into the green.
+          foam = max( foam * ( 0.72 + 0.28 * thick ), thick * ( 0.50 + 0.62 * smoothstep( 0.12, 0.50, f.r * 0.7 + f2.r * 0.35 ) ) );
+          foam = min( foam, 1.0 );
           // WHICH WAY IT FACES: the swell, the small waves on it, and the heaps.
           vec2 m1 = mix( texture2D( tNoise, t.xy * 0.43 ).rg, texture2D( tNoise, t.zw * 0.43 + 0.5 ).rg, w ) - 0.5, m2 = mix( texture2D( tNoise, t.yx * 0.16 + uT * 0.02 ).rg, texture2D( tNoise, t.wz * 0.16 + 0.3 ).rg, w ) - 0.5;
           float wild = 0.20 + 0.75 * smoothstep( 0.05, 0.9, much + air * 0.5 );
@@ -296,7 +311,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           float st = texture2D( tNoise, floorAt * 0.31 ).a * 0.6 + texture2D( tNoise, floorAt * 1.05 ).a * 0.4;
           vec3 bed = mix( vec3( 0.055, 0.050, 0.040 ), vec3( 0.27, 0.24, 0.18 ), smoothstep( 0.30, 0.75, st ) ) * uLight;
           vec3 pass = exp( - through * vec3( 1.25, 0.36, 0.48 ) );
-          vec3 dark = vec3( 0.018, 0.072, 0.060 ), jade = vec3( 0.235, 0.455, 0.415 );
+          vec3 dark = vec3( 0.026, 0.088, 0.074 ), jade = vec3( 0.27, 0.47, 0.43 );
           float milk = clamp( air * 1.05 + much * 0.25, 0.0, 1.0 );
           vec3 body = mix( dark, jade, milk * ( 0.75 + 0.5 * ( f2.r - 0.4 ) ) ) * uLight;
           bed *= pass;
@@ -400,7 +415,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     light(L) {
       const k = uLight.value, t = SKY.skyTint.value;
       light.uSunC.value.set(L.sun.r, L.sun.g, L.sun.b).multiplyScalar(0.80);
-      light.uShadeC.value.set(0.90 * t.x, 0.945 * t.y, 0.965 * t.z).multiplyScalar(k);
+      light.uShadeC.value.set(1.00 * t.x, 1.035 * t.y, 1.05 * t.z).multiplyScalar(k);
     },
     splash: {
       hit(x, y, z, big) { flow.hit(x, z, big); spray.hit(x, y, z, big); },
@@ -411,5 +426,6 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     heightAt: flow.heightAt,
     debug: () => ({ ready, stats, real: maps.real(), cells: flow.nx * flow.nz }),
   };
+  group.userData.water = api;          // for the suites, and for nobody else
   return api;
 }

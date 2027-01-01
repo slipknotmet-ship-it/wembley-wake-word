@@ -27,9 +27,9 @@ float sunAt( vec3 p ) {
 // so it is never dark on the far side, only bluer, and its folds are where it is darkest.
 vec3 whiteAt( vec3 p, vec3 n, float open, float thick ) {
 	float s = dot( n, uSunD ), up = n.y * 0.5 + 0.5;
-	vec3 c = uShadeC * ( 0.72 + 0.28 * up ) * mix( vec3( 0.52, 0.60, 0.63 ), vec3( 1.0 ), open );
+	vec3 c = uShadeC * ( 0.76 + 0.24 * up ) * mix( vec3( 0.60, 0.67, 0.69 ), vec3( 1.0 ), open );
 	float sun = sunAt( p );
-	c += uSunC * sun * ( smoothstep( -0.45, 0.95, s ) * ( 0.35 + 0.65 * open ) + 0.16 * ( 1.0 - thick ) ) * 0.62;
+	c += uSunC * sun * ( smoothstep( -0.35, 1.05, s ) * ( 0.10 + 0.90 * open * open ) + 0.10 * ( 1.0 - thick ) ) * 0.46;
 	return c;
 }`;
 

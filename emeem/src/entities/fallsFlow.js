@@ -262,7 +262,7 @@ export function createFlow({ dx, half, reach, seed = 1 }) {
   const U_ = (x, z) => mix4(U, mx + 1, mz, (x - POOL.x0) / D, (z - POOL.z0) / D - 0.5);
   const W_ = (x, z) => mix4(W, mx, mz + 1, (x - POOL.x0) / D - 0.5, (z - POOL.z0) / D);
   function froth(dt) {
-    const fade = Math.exp(-dt / 3.1), fade2 = Math.exp(-dt / 6.5), k1 = dt / dx, i2 = 1 / (2 * dx);
+    const fade = Math.exp(-dt / 4.0), fade2 = Math.exp(-dt / 9), k1 = dt / dx, i2 = 1 / (2 * dx);
     for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
       const k = at(i, j);
       if (c2[k] === 0) { foam2[k] = 0; air2[k] = 0; vx[k] = vz[k] = 0; continue; }
@@ -279,7 +279,7 @@ export function createFlow({ dx, half, reach, seed = 1 }) {
       const d = sd[k];
       let against = 0;
       if (d < 0.9) { const ax = (sd[k + 1] - sd[k - 1]) * i2, az = (sd[k + nx] - sd[k - nx]) * i2; against = Math.max(0, -(u * ax + w * az)) * (1 - d / 0.9); }
-      F += dt * (s0 * 7 + Math.max(0, steep - 0.20) * 2.6 + against * 2.3);
+      F += dt * (s0 * 5 + Math.max(0, steep - 0.20) * 2.2 + against * 2.3);
       A += dt * (s0 * 3.5 + Math.max(0, steep - 0.3) * 0.7);
       foam2[k] = F > 1 ? 1 : F; air2[k] = A > 1 ? 1 : A;
     }
