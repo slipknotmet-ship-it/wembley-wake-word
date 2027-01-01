@@ -50,6 +50,9 @@ def faces(d):
     return np.array(V), np.array(U), np.array(M)
 
 
+def sided(name, lib): return [name] if name in lib.index else [name.replace('*', s, 1) for s in ('left', 'right')]
+
+
 class Library:
     def __init__(self, root):
         self.root = root; self.data = root + '/public/data/'
@@ -83,7 +86,7 @@ class Library:
 
 class Human:
     """One body: the base mesh with its shapes added, scaled, and posed."""
-    def __init__(self, lib, sex, years, height, muscle=0.5, weight=0.5, face=(), faceboost=1.0):
+    def __init__(self, lib, sex, years, height, muscle=0.5, weight=0.5, face=(), rest=()):
         self.lib = lib; V = lib.base.copy()
         a = (years - 1) / 48 if years < 25 else 0.5 + (years - 25) / 130       # MakeHuman's own slider
         young = 1 - (a - 0.5) * 2 if a >= 0.5 else max(0, (a - 0.1875) * 3.2); old = max(0, (a - 0.5) * 2)
@@ -99,6 +102,9 @@ class Human:
         self.ages = ages; self.sex = sex
         for name, k in face:
             for n in ([name] if name in lib.index else [name.replace('*', 'l-', 1), name.replace('*', 'r-', 1)]): V = V + k * lib.target(n)
+        # What the face does when nobody asks anything of it. It is in the body itself, so lids, lashes, teeth and paint all sit where it puts them.
+        for name, k in rest:
+            for n in sided('expression/units/caucasian/' + name, lib): V = V + k * lib.target(n)
         self.rest = V; body = V[:13380]; self.scale = height / (np.ptp(body[:, 1]) * 0.1) * 0.1; self.floor = body[:, 1].min()
         self.size = height / 0.1 / 16.66 / 1.0                                  # against the base mesh, for the gap a cloth keeps
         self.pose()
@@ -140,7 +146,7 @@ class Human:
     def shape(self, name, k=1.0):
         """What a shape of the face does to the posed body (the head itself is never turned)."""
         d = np.zeros((NB, 3))
-        for n in ([name] if name in self.lib.index else [name.replace('*', 'left', 1), name.replace('*', 'right', 1)]): d = d + self.lib.target(n) * k * self.scale
+        for n in sided(name, self.lib): d = d + self.lib.target(n) * k * self.scale
         return d
 
     def J(self, n, end='head'):

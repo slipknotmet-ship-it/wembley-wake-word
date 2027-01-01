@@ -20,27 +20,36 @@ BOX = {'cloth': (2, 2, 1020, 1020), 'head': (1026, 2, 538, 1020), 'hand': (1568,
        'lash': (1776, 414, 82, 80), 'tongue': (1778, 498, 76, 44), 'iris': (1692, 462, 80, 80), 'shoe': (1568, 548, 288, 300), 'extra': (1568, 854, 288, 166), 'hair': (1864, 4, 180, 1016)}
 
 WHO = {
-    'grownup': dict(sex='male', years=40, height=1.80, muscle=0.56, weight=0.56, eye=(0.34, 0.24, 0.14),
-        face=[('head/head-oval', .35), ('head/head-rectangular', .25), ('forehead/forehead-scale-vert-less', .2), ('nose/nose-scale-vert-incr', .15), ('nose/nose-hump-morehump', .28), ('nose/nose-width2-min', .15), ('nose/nose-point-down', .1),
-              ('chin/chin-width-max', .2), ('chin/chin-prominent-more', .15), ('cheek/*cheek-bones-out', .25), ('cheek/*cheek-volume-deflate', .15), ('eyes/*eye-bag-in', .1), ('eyes/*eye-height2-min', .15), ('mouth/mouth-upperlip-volume-deflate', .2), ('mouth/mouth-angles-up', .40), ('mouth/mouth-scale-horiz-incr', .2), ('eyebrows/eyebrows-trans-vert-less', .15),
-              ('neck/neck-scale-horiz-more', .15), ('ears/*ear-wing-out', .1), ('mouth/mouth-laugh-lines-in', .25), ('armslegs/*hand-fingers-distance-decr', .7),
-              ('asym/asym-brown-1-l', .25), ('asym/asym-eye-3-r', .2), ('asym/asym-jaw-2-l', .25), ('asym/asym-cheek-1-r', .2)]),
-    'redhead': dict(sex='female', years=36, height=1.68, muscle=0.40, weight=0.45, eye=(0.30, 0.39, 0.37),
-        face=[('head/head-oval', .75), ('nose/nose-scale-vert-decr', .2), ('nose/nose-point-up', .22), ('nose/nose-width2-min', .2), ('nose/nose-scale-horiz-decr', .15), ('cheek/*cheek-bones-out', .25), ('cheek/*cheek-volume-deflate', .22), ('chin/chin-width-min', .45), ('chin/chin-height-min', .1), ('mouth/mouth-laugh-lines-in', .2), ('armslegs/*hand-fingers-distance-decr', .7),
-              ('eyes/*eye-size-big', .22), ('eyes/*eye-corner2-up', .15), ('mouth/mouth-upperlip-volume-inflate', .12), ('mouth/mouth-lowerlip-volume-inflate', .15), ('mouth/mouth-scale-horiz-incr', .15), ('mouth/mouth-angles-up', .40), ('eyebrows/eyebrows-angle-up', .1),
-              ('asym/asym-brown-2-r', .2), ('asym/asym-eye-5-l', .15), ('asym/asym-jaw-1-r', .2), ('asym/asym-cheek-2-l', .2)]),
-    'kid': dict(sex='male', years=7.0, height=1.22, muscle=0.34, weight=0.36, eye=(0.30, 0.20, 0.11),
-        face=[('head/head-round', .25), ('nose/nose-point-up', .3), ('nose/nose-scale-vert-decr', .2), ('nose/nose-scale-depth-decr', .25), ('cheek/*cheek-volume-inflate', .25), ('chin/chin-height-min', .25), ('chin/chin-width-min', .2), ('ears/*ear-wing-out', .22), ('mouth/mouth-scale-horiz-decr', .05), ('mouth/mouth-angles-up', .35), ('eyes/*eye-size-big', .52), ('eyes/*eye-height2-max', .15), ('armslegs/*hand-fingers-distance-decr', .7), ('forehead/forehead-scale-vert-more', .25), ('neck/neck-scale-horiz-less', .1),
-              ('asym/asym-brown-1-r', .25), ('asym/asym-eye-2-l', .15), ('asym/asym-jaw-3-l', .2)]),
+    # About forty: a longish oval with a straight nose, straight brows that rest easy, and eyes that are pleased to see you.
+    'grownup': dict(sex='male', years=40, height=1.80, muscle=0.56, weight=0.56, eye=(0.225, 0.135, 0.08),
+        face=[('head/head-oval', .90), ('head/head-scale-horiz-less', .42), ('forehead/forehead-scale-vert-less', .1), ('nose/nose-scale-vert-incr', .15), ('nose/nose-hump-morehump', .06), ('nose/nose-width2-min', .15), ('nose/nose-point-down', .05),
+              ('chin/chin-width-max', .06), ('chin/chin-height-max', .12), ('chin/chin-prominent-more', .2), ('chin/chin-bones-out', .2), ('cheek/*cheek-bones-out', .25), ('cheek/*cheek-volume-deflate', .22), ('eyes/*eye-bag-in', .15), ('eyebrows/eyebrows-trans-depth-more', .25), ('eyebrows/eyebrows-trans-vert-more', .28), ('mouth/mouth-upperlip-volume-deflate', .2), ('mouth/mouth-angles-up', .44), ('mouth/mouth-scale-horiz-incr', .12),
+              ('neck/neck-scale-horiz-more', .15), ('ears/*ear-wing-out', .1), ('mouth/mouth-laugh-lines-in', .32), ('armslegs/*hand-fingers-distance-decr', .7),
+              ('asym/asym-brown-1-l', .25), ('asym/asym-eye-3-r', .2), ('asym/asym-jaw-2-l', .25), ('asym/asym-cheek-1-r', .2)],
+        rest=[('mouth-corner-puller', .46), ('mouth-elevation', .08), ('mouth-open', -.06), ('eye-*-slit', .25), ('eyebrows-*-inner-up', .04)]),
+    # In her thirties, and it may show: a long oval, a high forehead, cheekbones, a chin, and calm eyes with the lid over the top of the iris.
+    'redhead': dict(sex='female', years=38, height=1.68, muscle=0.40, weight=0.45, eye=(0.29, 0.318, 0.335),
+        face=[('head/head-oval', 1.0), ('head/head-scale-horiz-less', .50), ('head/head-scale-vert-more', .18), ('forehead/forehead-scale-vert-more', .25), ('nose/nose-point-up', .08), ('nose/nose-width2-min', .2), ('nose/nose-scale-horiz-decr', .12), ('nose/nose-scale-vert-decr', .10), ('cheek/*cheek-bones-out', .32), ('cheek/*cheek-volume-deflate', .30), ('cheek/*cheek-inner-deflate', .12), ('chin/chin-width-min', .66), ('chin/chin-triangle', .22), ('chin/chin-prominent-more', .22), ('chin/chin-height-max', .06), ('mouth/mouth-laugh-lines-in', .30), ('armslegs/*hand-fingers-distance-decr', .7),
+              ('eyes/*eye-bag-in', .10), ('eyes/*eye-corner2-up', .10), ('eyes/*eye-size-big', .25), ('eyes/*eye-height2-min', .20), ('mouth/mouth-lowerlip-volume-inflate', .08), ('mouth/mouth-scale-horiz-incr', .12), ('mouth/mouth-angles-up', .48), ('eyebrows/eyebrows-trans-vert-more', .35),
+              ('asym/asym-brown-2-r', .2), ('asym/asym-eye-5-l', .15), ('asym/asym-jaw-1-r', .2), ('asym/asym-cheek-2-l', .2)],
+        rest=[('mouth-corner-puller', .46), ('mouth-elevation', .08), ('mouth-open', -.06), ('eye-*-slit', .20), ('eye-*-closure', .07), ('eyebrows-*-inner-up', .07)]),
+    # Seven. (Made at seven by these sliders he is a third a baby: heavy cheeks, a wide head and no forehead. So he is made a little older and kept as
+    # small, and what makes a child of a face is put back by hand: big eyes, a short nose, a small jaw under a wide head, and round cheeks.)
+    'kid': dict(sex='male', years=10.5, height=1.22, muscle=0.34, weight=0.36, eye=(0.27, 0.158, 0.082),
+        face=[('head/head-round', .25), ('head/head-oval', .15), ('head/head-invertedtriangular', .28), ('head/head-scale-vert-more', .10), ('nose/nose-point-up', .28), ('nose/nose-scale-vert-decr', .32), ('nose/nose-scale-horiz-decr', .50), ('nose/nose-scale-depth-decr', .2), ('cheek/*cheek-volume-inflate', .16), ('chin/chin-height-min', .2), ('chin/chin-width-min', .70), ('chin/chin-triangle', .22), ('chin/chin-jaw-drop-less', .30), ('ears/*ear-wing-out', .18), ('mouth/mouth-trans-up', .18), ('mouth/mouth-angles-up', .62), ('mouth/mouth-scale-horiz-incr', .15), ('mouth/mouth-lowerlip-volume-deflate', .30), ('eyes/*eye-size-big', 1.0), ('eyes/*eye-corner2-up', .22), ('armslegs/*hand-fingers-distance-decr', .7), ('forehead/forehead-scale-vert-more', .32), ('neck/neck-scale-horiz-less', .1), ('eyebrows/eyebrows-trans-vert-more', .50),
+              ('asym/asym-brown-1-r', .25), ('asym/asym-eye-2-l', .15), ('asym/asym-jaw-3-l', .1)],
+        rest=[('mouth-corner-puller', .62), ('mouth-elevation', .10), ('mouth-open', -.06), ('eye-*-slit', .20), ('eyebrows-*-inner-up', .06)]),
 }
 
 SHAPES = {
-    # A smile is mostly cheeks: they lift, and the eyes narrow over them.
-    'smile': [('mouth-corner-puller', .85), ('mouth-elevation', .25), ('mouth-retraction', .18), ('eye-*-slit', .30), ('nose-*-dilatation', .25), ('eyebrows-*-extern-up', .12)],
+    # A smile is mostly cheeks: they lift, and the eyes narrow over them. (Half of one is on all three of them already, at rest.)
+    'smile': [('mouth-corner-puller', .55), ('mouth-elevation', .22), ('mouth-retraction', .18), ('eye-*-slit', .16), ('nose-*-dilatation', .25), ('eyebrows-*-extern-up', .12)],
     'open': [('mouth-open', 1.0), ('mouth-depression', .1)],
     'blink': [('eye-*-closure', 1.0)],
     'fear': [('eyebrows-*-up', .65), ('eyebrows-*-inner-up', .6), ('eye-*-opened-up', .50), ('mouth-retraction', .45), ('mouth-depression-retraction', .35)],
 }
+# What a frightened face gives up, and shut lids have no room for: whatever it was doing at rest.
+GIVES_UP = {'fear': ('mouth', 1.0), 'blink': ('eye-', 1.0)}
 
 
 def into(uv, box, flip=True, bounds=None):
@@ -88,11 +97,12 @@ class Dresser:
 
     def __init__(self, lib, kind, log=print):
         self.lib, self.kind, self.log = lib, kind, log; w = WHO[kind]; self.w = w
-        self.h = Human(lib, w['sex'], w['years'], w['height'], w['muscle'], w['weight'], w['face']); self.J = self.h.joints()
+        self.h = Human(lib, w['sex'], w['years'], w['height'], w['muscle'], w['weight'], w['face'], w['rest']); self.J = self.h.joints()
         self.body = self.h.V[:13380]; self.bq = lib.quads[lib.mat == 0]; self.buv = lib.uvq[lib.mat == 0]; self.bN = normals(self.body, tris_of(self.bq)); self.bW = self.h.ours(lib.W)
         self.under = (self.body.copy(), self.bN.copy()); self.parts = []; self.rng = np.random.default_rng({'grownup': 11, 'redhead': 12, 'kid': 13}[kind])
         self.chart = group(self.buv, len(lib.uv))[self.buv[:, 0]]
-        self.shapes = {k: sum(self.h.shape('expression/units/caucasian/' + n, a) for n, a in v) for k, v in SHAPES.items()}
+        less = {k: [(n, -a * much) for n, a in w['rest'] if n.startswith(what)] for k, (what, much) in GIVES_UP.items()}
+        self.shapes = {k: sum(self.h.shape('expression/units/caucasian/' + n, a) for n, a in v + less.get(k, [])) for k, v in SHAPES.items()}
 
     def chart_points(self, which):
         ids, cnt = np.unique(self.chart, return_counts=True); return np.unique(self.bq[self.chart == ids[np.argsort(-cnt)[1]]]) if which == 'head' else None
