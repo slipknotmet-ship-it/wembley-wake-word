@@ -31,7 +31,8 @@
  */
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { createFallsSet, createCloudBank, createWash } from './fallsSet.js';
+import { createFallsSet, createCloudBank } from './fallsSet.js';
+import { createSurf } from '../world/surf.js';
 import { createWreck } from './wreck.js';
 import {
   lakeIndex, lakeCentreZ, lakeCentreX, shoreWarp, LAKE_HALF_Z, fallsLipZ, landingZ,
@@ -96,7 +97,7 @@ export function createFalls(ctx) {
   const bankGroup = bank.group;
   // These two outlive the set: they are on the beach with you when it is gone.
   const wreck = createWreck(ctx, ctx.boats.parts);
-  const wash = createWash(ctx.assets.tex);
+  const wash = createSurf(ctx);
 
   /** Spray on the lens, and the light when you open your eyes. Over everything but the way out. */
   const veil = document.createElement('div');
@@ -317,7 +318,7 @@ export function createFalls(ctx) {
     state.player.boat = 0;
     state.player.hull = 0;
     if (inBoat) wreck.ashore(p.x, p.z);
-    wash.come(p.x, p.y, p.z, set.uLight.value);
+    wash.come(p.x, p.y, p.z, set.uLight.value, inBoat ? wreck.inTheWay(p) : [{ x: p.x, z: p.z, r: 0.3 }]);
 
     // The Protector went over too, and comes up the beach behind you. Put
     // it at its spawn distance rather than calling monster.reset(), which would
@@ -459,7 +460,8 @@ export function createFalls(ctx) {
       if (L) set.uLight.value = brightness(L);
     }
 
-    wash.run(dt, ctx.engine.look);
+    wash.run(dt, ctx.engine.look, ctx.camera);
+    if (wash.on()) wreck.awash(dt, wash);
     if (mode === 'off') {
       if (usedThisRun) wreck.tidy(s.player.pos);
       if (s.phase !== 'playing' || usedThisRun) return 1;

@@ -1486,7 +1486,7 @@ export function createWorld(ctx) {
       const w = water.uniforms;
       const lit = 0.2126 * L.sun.r + 0.7152 * L.sun.g + 0.0722 * L.sun.b;
       w.uLight.value = Math.min(1.15, 0.30 + lit * 0.62 + L.sh[0].y * 0.12);
-      w.uSunC.value.copy(L.sun).multiplyScalar(Math.min(1, L.sunI / 3));
+      w.uSunC.value.copy(L.sun).multiplyScalar(Math.min(1, L.sunI / 3) ** 2);      // a veiled sun does not sparkle
     }
     const p = s.player && s.player.pos;
     if (p) {

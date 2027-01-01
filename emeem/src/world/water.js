@@ -222,7 +222,7 @@ export function createWater(assets, sunDir, tier) {
             fine += r3 * 1.5;
           }
         #endif
-        if ( GUSTS_ON && uWet > 0.5 && dist < 26.0 ) small += rainRings( p ) * 0.14 * ( 1.0 - smoothstep( 9.0, 26.0, dist ) );
+        if ( GUSTS_ON && uWet > 0.5 && dist < 26.0 ) small += rainRings( p ) * 0.30 * ( 1.0 - smoothstep( 9.0, 26.0, dist ) );
         // ---- what somebody has just done to it
         vec4 mark = vec4( 0.0 );
         vec2 wake = vec2( 0.0 );
@@ -273,6 +273,8 @@ export function createWater(assets, sunDir, tier) {
         float crest = smoothstep( 0.10, 0.46, vS.z ) * deep;
         body += vec3( 0.020, 0.155, 0.118 ) * crest * ( 0.45 + 1.5 * clamp( dot( sl, - away ), 0.0, 0.6 ) );
         body = mix( body, vec3( 0.16, 0.36, 0.35 ), 0.55 * mark.a * ( 0.4 + 0.6 * deep ) );
+        // Under a wet sky it is the colour of the sky.
+        body = mix( body, vec3( dot( body, vec3( 0.3, 0.5, 0.2 ) ) ) * vec3( 0.92, 1.02, 1.06 ), 0.55 * uWet );
         body *= tint;
         float fk = clamp( fr + stands.a * 0.25 * ( 1.0 - c ), 0.0, 0.94 );
         vec3 col = mix( body, mirror, fk );
@@ -280,7 +282,7 @@ export function createWater(assets, sunDir, tier) {
         // ---- glints. Each is a ripple that happens to lean the right way for an instant.
         vec2 gl2 = ( vS.xy * 0.9 + wake * 0.7 + fine * 1.7 );
         float g = max( dot( normalize( vec3( - gl2.x, 1.0, - gl2.y ) ), normalize( vec3( - 0.40, 0.46, - 0.79 ) + v ) ), 0.0 );
-        col += uSunC * ( smoothstep( 0.9962, 0.9993, g ) * 1.3 * ( 1.0 - 0.5 * far ) + pow( g, 70.0 ) * 0.07 ) * smoothstep( 0.5, 6.0, f )
+        col += uSunC * ( smoothstep( 0.9962, 0.9993, g ) * 1.3 * ( 1.0 - 0.5 * far ) + pow( g, 70.0 ) * 0.07 ) * smoothstep( 0.5, 6.0, f ) * ( 1.0 - 0.9 * uWet )
         #ifdef LEAN
           * smoothstep( 2.0, 11.0, dist )
         #endif
@@ -343,9 +345,9 @@ export function createWater(assets, sunDir, tier) {
           float v = ${RUN.v0.toFixed(3)} + ${((RUN.v1 - RUN.v0) / RUN.from).toFixed(6)} * max( 0.0, ${RUN.from.toFixed(1)} - lip );
           float t = log( v / ${RUN.v0.toFixed(3)} ) * ${(RUN.from / (RUN.v1 - RUN.v0)).toFixed(6)};
           vec2 uv = vec2( q.x * 0.23 + 0.10 * sin( q.x * 0.31 + lip * 0.12 ), t * 0.16015625 - uSeaD.w * 0.16015625 );
-          float s1 = lace( uv ).x, s2 = lace( vec2( uv.x * 2.3 + 0.37, uv.y * 1.5 - uSeaD.w * 0.080078125 + 0.2 ) ).x;
+          float s1 = lace( uv ).x, s2 = lace( vec2( uv.x * 2.1 + 0.37 + 0.06 * sin( uv.y * 25.0 ), uv.y * 4.0 + 0.2 ) ).x;
           float kf = flow * flow * 0.42 + 0.62 * smoothstep( 9.0, 0.5, lip );
-          float fl = smoothstep( 1.0 - kf, 1.24 - kf, s1 * 0.62 + s2 * 0.38 );
+          float fl = smoothstep( 1.0 - kf, 1.24 - kf, s1 * 0.45 + s2 * 0.55 );
           foam = max( foam * ( 1.0 - 0.7 * flow ), fl * smoothstep( 0.02, 0.25, kf ) );
           milk = max( milk, kf * 0.5 );
           // Smooth tongues between the white: darker and glassier than the lake.
@@ -407,6 +409,7 @@ export function createWater(assets, sunDir, tier) {
     mesh,
     material,
     uniforms,
+    film,
     setTier,
     /** Once a frame, when everything has moved: where the fan stands and what the film shows. */
     update(camera) {
