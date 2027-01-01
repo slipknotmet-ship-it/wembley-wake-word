@@ -20,8 +20,8 @@
  * computer; the upscaler averages them over frames, so they look like many more.
  */
 export const TIERS = [
-  { name: 'low', dpr: 1.0, shadow: 512, grass: 1100, maxTexture: 512, maxProp: 256, near: 11, water: 0, post: 0, taps: [0, 0], steps: [0, 0], up: { dpr: 1.0, phone: [0.75, 0.62], pc: [0.75, 0.62] } },
-  { name: 'medium', dpr: 1.25, shadow: 1024, grass: 2600, maxTexture: 1024, maxProp: 512, near: 15, water: 1, post: 1, taps: [0, 6], steps: [0, 0], up: { dpr: 1.5, phone: [0.62, 0.54], pc: [0.72, 0.60] } },
+  { name: 'low', dpr: 1.0, shadow: 512, grass: 1100, maxTexture: 512, maxProp: 256, near: 11, water: 0, post: 0, taps: [0, 0], steps: [0, 0], up: { dpr: 1.0, phone: [0.66, 0.55], pc: [0.72, 0.60] } },
+  { name: 'medium', dpr: 1.25, shadow: 1024, grass: 2600, maxTexture: 1024, maxProp: 512, near: 15, water: 1, post: 1, taps: [0, 6], steps: [0, 0], up: { dpr: 1.25, phone: [0.62, 0.54], pc: [0.72, 0.60] } },
   { name: 'high', dpr: 1.6, shadow: 1024, grass: 4600, maxTexture: 2048, maxProp: 1024, near: 19, water: 1, post: 2, taps: [6, 10], steps: [8, 14], up: { dpr: 1.6, phone: [0.62, 0.56, 0.50], pc: [0.77, 0.67, 0.58] } },
   { name: 'ultra', dpr: 2.0, shadow: 2048, grass: 6500, maxTexture: 2048, maxProp: 1024, near: 24, water: 1, post: 3, taps: [8, 12], steps: [10, 20], up: { dpr: 2.0, phone: [0.62, 0.56, 0.50], pc: [0.87, 0.77, 0.67, 0.58] } },
 ];
@@ -73,7 +73,15 @@ export function pickTier() {
  * Feed it real frame times.
  *
  * Slow frames first cost resolution, in small steps nobody notices while the
- * upscaler is running, and only when those are used up a whole level.
+ * upscaler is running, and only when those are used up a whole level. Every move
+ * draws fewer pixels than the one before it: see `up` in TIERS, where the top of
+ * each level sits below the bottom of the one above.
+ *
+ * ONE KIND OF SLOW IS NOT OURS. A phone saving its battery shows thirty frames a
+ * second however little there is to draw. It is known by its evenness, and by
+ * staying exactly as it was when a good third of the work has gone; then the
+ * picture is given back. Anything else that is slow is simply slow, and a phone
+ * that was helped a little and not enough must never be sent back to the top.
  *
  * @param {(level:number) => void} down   draw at this level, from its first step
  * @param {{count:() => number, set:(i:number) => void}} [scale]  the steps inside a level
@@ -83,58 +91,49 @@ export function createGovernor(start, down, scale) {
   let step = 0;
   let n = 0;
   let slow = 0;
+  let even = 0;                  // frames that took as long as the one before
+  let last = 0;
   let rest = 90;                 // frames to ignore after start-up or a change
   let sum = 0;
-  let before = 0;                // average frame time that caused the last step down
-  let was = '';                  // what that step was: 'scale' or 'level'
-  let deaf = false;              // drawing fewer pixels did not help, so stop trying that
+  /** Where we were, and how long a frame took, when this try at going down began. */
+  const from = { level: 0, step: 0, mean: 0 };
+  let trying = false;
   let settled = false;
-  const steps = () => (scale && !deaf ? scale.count() : 1);
+  const steps = () => (scale ? scale.count() : 1);
+  function to(l, s) {
+    if (l !== level) { level = l; step = 0; rest = 90; down(level); }
+    if (s !== step) { step = s; rest = Math.max(rest, 45); scale.set(step); }
+  }
   return {
     get level() { return level; },
     get step() { return step; },
     sample(ms) {
-      if (start.pinned || settled || ms > 250 || (level === 0 && step + 1 >= steps() && !before)) return;
+      if (start.pinned || settled || ms > 250) return;
       if (rest > 0) { rest--; return; }
       n++;
       sum += ms;
       if (ms > 24) slow++;       // under about 42 fps
+      if (Math.abs(ms - last) < 2.5) even++;
+      last = ms;
       if (n < 120) return;
       const mean = sum / n;
-      if (before && mean > before * 0.93) {
-        // Less to draw and no faster: something else sets the pace, such as an
-        // iPhone saving its battery at 30 frames a second. Give the picture back.
-        if (was === 'scale') {
-          // It may still be the amount of world and not of pixels. A level down
-          // will tell; if that does not help either, everything is given back.
-          step = 0;
-          deaf = true;
-          scale.set(0);
-          before = 0;
-          rest = 30;
-          if (level === 0) settled = true;
-          else { was = 'level'; before = mean; level--; rest = 90; down(level); }
-        } else {
-          level++;
-          settled = true;
-          down(level);
-        }
-      } else if (slow > 66 && step + 1 < steps()) {
-        before = mean;
-        was = 'scale';
-        step++;
-        rest = 45;
-        scale.set(step);
-      } else if (slow > 66 && level > 0) {
-        before = mean;
-        was = 'level';
-        level--;
-        step = 0;
-        rest = 90;
-        down(level);
-      } else before = 0;
+      const paced = even > 100 && mean < 45;
+      const helped = trying && mean < from.mean * 0.93;
+      const bottom = step + 1 >= steps();
+      if (slow <= 66) trying = false;
+      else if (trying && !helped && paced && bottom && (level < from.level || level === 0)) {
+        to(from.level, from.step);
+        settled = true;
+      } else {
+        if (!trying || helped) { from.level = level; from.step = step; from.mean = mean; trying = true; }
+        // An even pace is probably somebody else's: find out in strides, not steps.
+        if (!bottom) to(level, paced ? steps() - 1 : step + 1);
+        else if (level > 0) to(level - 1, 0);
+        else settled = true;     // nothing left to give
+      }
       n = 0;
       slow = 0;
+      even = 0;
       sum = 0;
     },
   };

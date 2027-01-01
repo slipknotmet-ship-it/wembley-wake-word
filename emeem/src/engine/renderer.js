@@ -757,7 +757,7 @@ export function createRenderer(canvasEl, quality) {
       // never touches it. This does, so it is smoothed in a small picture of its
       // own first and then laid down.
       const k = renderer.getPixelRatio();
-      const frame = portraitFrame || (portraitFrame = createPortraitFrame());
+      const frame = portraitFrame;
       frame.target.setSize(Math.round(pw * k), Math.round(ph * k));
       renderer.setRenderTarget(frame.target);
       renderer.clear(true, true, false);
@@ -870,26 +870,13 @@ export function createRenderer(canvasEl, quality) {
 
   /** Metres round a thing's feet that hold all of it, for following and for keeping its colours. */
   const HAND_BALL = 1.15;
-  const CANOE_BALL = 2.6;
   const HIM_BALL = 2.5;
   const addMover = (getPos, radius, body) => (post && post.upscaler ? post.upscaler.addMover(getPos, radius, body) : () => {});
   /** Found by name the first time it is there: these are built long after this is. */
   const named = (name) => { let o = null; return () => o || (o = scene.getObjectByName(name) || null); };
-  // The hand is followed by its palm. The palm's pose lives in one of its bones, in
-  // the mesh's own space (handSkin.js says why), so the two are put together here.
-  // Bone 10 is the long one behind the middle finger. Not 0: that is the wrist, and
-  // the wrist wags.
-  const handSkin = named('hand-skin');
-  const palm = { matrixWorld: new THREE.Matrix4() };
-  const palmNow = () => {
-    const m = handSkin();
-    const b = m && m.skeleton && m.skeleton.bones[10];
-    if (!b) return null;
-    palm.matrixWorld.multiplyMatrices(m.matrixWorld, b.matrixWorld);
-    return palm;
-  };
-  addMover(() => globalState.player.pos, () => (globalState.player.boat ? CANOE_BALL : HAND_BALL), palmNow);
-  addMover(() => globalState.monster.pos, () => HIM_BALL * (globalState.monster.scale || 1), named('chest'));
+  // Everybody who moves by themselves, sweets included. The canoe is among them
+  // for when you are in it, and the two walkers for when they come by.
+  for (const who of ['player', 'monster', 'friends', 'boats']) addMover(null, 0, named(who));
   if (post && post.upscaler) post.upscaler.addSwarm(named('emeems'));
 
   /** Back to drawing straight to the screen, for good. Nothing on screen is worth a black one. */
@@ -916,6 +903,8 @@ export function createRenderer(canvasEl, quality) {
     renderer.debug.onShaderError = (gl, program, vs, fs) => { broken = broken || gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(program) || 'a shader would not build'; };
     try {
       await post.warm();
+      if (!portraitFrame) portraitFrame = createPortraitFrame();
+      await renderer.compileAsync(portraitFrame.scene, portraitCam);
       const gl = renderer.getContext();
       while (gl.getError()) { /* whatever came before is not ours */ }
       render();

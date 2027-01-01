@@ -138,7 +138,7 @@ export function createPost(renderer, camera, sun, want) {
     uUp: { value: new THREE.Vector4(0, 1, 0, 0) },  // from a place in front of the lens to its height in the world
   };
   const film = createGrade();
-  const upscaler = want.up ? createUpscaler({ mat, pass, half, common }, camera) : null;
+  const upscaler = want.up ? createUpscaler({ renderer, mat, pass, half, common }, camera) : null;
 
   /** What is switched on. The suites and the comparison pictures turn these off one by one. */
   const on = { ao: true, air: true, glow: true, grade: true, film: true, sharpen: true, stretch: false, sharp: 0.5 };
@@ -446,6 +446,7 @@ export function createPost(renderer, camera, sun, want) {
     inH = ih;
     sameSize = false;
     main.setSize(iw, ih);
+    if (upscaler) upscaler.small(iw, ih);
     whole[0].setSize(iw, ih);
     whole[1].setSize(iw, ih);
     const hw = Math.max(1, iw >> 1);
@@ -581,9 +582,16 @@ export function createPost(renderer, camera, sun, want) {
     // Built for the place they will be drawn: three keeps a program per kind of target.
     renderer.setRenderTarget(airA);
     const a = renderer.compileAsync(set([airPlain, airBeams, blur, join, first, downM, upM, ...(upscaler ? upscaler.materials : [])]), cam);
+    const m = upscaler ? renderer.compileAsync(upscaler.motion.ready(), camera) : null;
     renderer.setRenderTarget(null);
     const b = renderer.compileAsync(set([finish]), cam);
-    await Promise.all([a, b]);
+    await Promise.all([a, b, m]);
+    // three only looks at whether a program was any good the first time it is used.
+    // Some of these wait for a dry day or a low sun, and a phone that chokes on one
+    // must be found out now and not halfway through a run.
+    const all = [airPlain, airBeams, blur, join, first, downM, upM, finish, ...(upscaler ? upscaler.materials : [])];
+    if (upscaler) for (const o of upscaler.motion.ready().children) all.push(o.material);
+    for (const q of all) { const p = renderer.properties.get(q).currentProgram; if (p) p.getUniforms(); }
   }
 
   /** Are the pictures this draws into really there? Asked once, after they first are. */
@@ -599,7 +607,8 @@ export function createPost(renderer, camera, sun, want) {
   }
 
   function dispose() {
-    for (const t of [main, ...whole, airA, airB, ...down, ...up, ...(upscaler ? upscaler.targets : [])]) t.dispose();
+    for (const t of [main, ...whole, airA, airB, ...down, ...up]) t.dispose();
+    if (upscaler) upscaler.dispose();
   }
 
   return {
