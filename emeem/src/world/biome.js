@@ -300,13 +300,13 @@ export const FALLS_VOID = 16;
 /**
  * The air over the first lake is beach air right up to the edge. Sky and colour look a little ahead, and the
  * city's sky has the city in it: its towers stood over the clouds before you had gone over. Past the edge it
- * comes in over a few metres, for whoever walks back this way. Changes `m`, a biomeMix for (x, z - ahead).
+ * comes in over forty metres, for whoever walks back this way. Changes `m`, a biomeMix for (x, z - ahead).
  */
 export function keepCityHidden(x, z, m) {
   const over = fallsLipZ(x) - z;
-  if (m.b !== CITY || over > 24) return m;
+  if (m.b !== CITY || over > 40) return m;
   if (m.a === CITY) { m.a = BEACH; m.w = 1; }
-  m.w *= over <= 0 ? 0 : over / 24;
+  m.w *= over <= 0 ? 0 : over / 40;
   return m;
 }
 
