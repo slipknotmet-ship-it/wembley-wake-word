@@ -692,8 +692,16 @@ export function createLitter(ctx, assets, world) {
     filled.x = 1e9;
   }
   let again = false;
-  const filled = { x: 1e9, z: 1e9, yaw: 0, tan: 0, holes: false };
+  const filled = { x: 1e9, y: 1e9, z: 1e9, yaw: 0, tan: 0, holes: false };
   const stats = { triangles: 0, things: 0, patches: 0 };
+
+  /**
+   * How far past its limits a thing is still put on the list, in metres. The list is
+   * made again before the lens has gone that far, so whatever joins it or leaves it
+   * has no size yet, or none any more.
+   */
+  const SPARE = 1.5;
+  const eyeWas = new THREE.Vector3(1e9, 0, 0);
 
   function put(l, a, o, far, f, sign) {
     if (l.n >= l.cap) return;
@@ -716,28 +724,29 @@ export function createLitter(ctx, assets, world) {
       const mx = p.px * PATCH + 2 - ex; const mz = p.pz * PATCH + 2 - ez;
       // Ahead of the lens is -z when yaw is 0. How far along the view, and how far across it?
       const along = -mz * cs - mx * sn; const across = mx * cs - mz * sn;
-      if (tan < 50 && (along < -4.5 || Math.abs(across) > Math.max(along, 0) * tan + 4.8)) continue;
-      const pd = Math.hypot(mx, mz);
-      if (pd > R + 3) continue;
+      if (tan < 50 && (along < -4.5 || Math.abs(across) > Math.max(along, 0) * tan + 6.4)) continue;
+      // From here to the nearest corner of it, and the spare.
+      const pd = Math.hypot(mx, mz) - 2.9 - SPARE;
+      if (pd > R) continue;
       const risky = hz && hz.near(p.px * PATCH + 2, p.pz * PATCH + 2, 3);
       const a = p.a;
       for (let i = 0, o = 0; i < p.n; i++, o += N) {
         const far = a[o + 1] * level.far;
-        if (pd - 2.9 > far) { if (a[o + 1] < 26) { /* the rest of the list is nearer still */ if (pd - 2.9 > far * 1.45) break; } continue; }
+        if (pd > far) { if (a[o + 1] < 26) { /* the rest of the list is nearer still */ if (pd > far * 1.45) break; } continue; }
         if (a[o + 2] > level.share) continue;
         const x = a[o + 3]; const z = a[o + 5];
         if (z < cutZ) continue;
         const dx = x - ex; const dz = z - ez;
         const d = Math.sqrt(dx * dx + dz * dz + ey * ey);
-        if (d > far + 1.3) continue;
+        if (d > far + SPARE) continue;
         if (risky && hz.near(x, z, 0.1)) continue;
         const k = kinds[a[o]];
         // Big things are worth their fine shape from further off. Round the distance
         // where they swap, both are there for a stride or two: see here() in grass.js.
         const S = level.near * (0.72 + a[o + 6] * 0.9);
         const fine = k.lod[1] ? Math.min(S, far) : level.near ? far : 0;
-        if (d < fine + 1.2) put(k.lod[0], a, o, fine, WHITE, 1);
-        if (k.lod[1] && d > S * 0.72 - 1.2) put(k.lod[1], a, o, far, k.pale, -1);
+        if (d < fine + SPARE) put(k.lod[0], a, o, fine, WHITE, 1);
+        if (k.lod[1] && d > S * 0.72 - SPARE) put(k.lod[1], a, o, far, k.pale, -1);
         if (level.shade && a[o + 14] > 0 && a[o + 6] > 0.028 && shade.n < SHADES && d < 4 + a[o + 6] * 110 && d < 19) {
           const t = shade.a; const q = shade.n * 8;
           t[q] = x; t[q + 1] = Math.max(a[o + 4], GY) + 0.028; t[q + 2] = z; t[q + 3] = a[o + 6] * (k.material === plants ? 0.55 : 0.85);
@@ -825,10 +834,14 @@ export function createLitter(ctx, assets, world) {
     if (again) { for (const p of live.values()) spare.push(p); live.clear(); again = false; }
     const whole = stream(e.x, e.z, live.size ? 2 : 1e9);
     let dy = Math.abs(yaw - filled.yaw); if (dy > Math.PI) dy = TAU - dy;
-    const gone = Math.hypot(e.x - filled.x, e.z - filled.z);
-    if (gone < 1.1 && dy < 0.07 && Math.abs(tan - filled.tan) < 0.1 && whole === !filled.holes && cutZ === filled.cutZ) return;
+    // Up and down counts as well: a lens that comes down to the hand at the start of a
+    // run gets nearer to everything without moving along. And where it will be by the
+    // next frame counts, because a car is past the spare metre and a half in three.
+    const gone = Math.hypot(e.x - filled.x, e.y - filled.y, e.z - filled.z) + Math.min(SPARE, e.distanceTo(eyeWas));
+    eyeWas.copy(e);
+    if (gone < SPARE - 0.1 && dy < 0.07 && Math.abs(tan - filled.tan) < 0.1 && whole === !filled.holes && cutZ === filled.cutZ) return;
     if (!whole && gone < 0.5 && dy < 0.07 && cutZ === filled.cutZ && filled.holes) return;
-    filled.x = e.x; filled.z = e.z; filled.yaw = yaw; filled.tan = tan; filled.holes = !whole; filled.cutZ = cutZ;
+    filled.x = e.x; filled.y = e.y; filled.z = e.z; filled.yaw = yaw; filled.tan = tan; filled.holes = !whole; filled.cutZ = cutZ;
     fill(e.x, e.y, e.z, yaw, tan, cutZ);
   }
 

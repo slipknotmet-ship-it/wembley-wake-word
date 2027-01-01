@@ -110,8 +110,18 @@ if (part('strewn')) {
   ok('nothing but pebbles lies in the water', every.every((d) => waterAt(d[1], d[3]) < 0.25 || /pebble|kelp/.test(d[0])), `${every.length} things looked at`);
   ok('nothing hangs in the air where the ground stops', every.every((d) => !inFallsVoid(d[1], d[3], 0)));
   ok('nothing grows through a parked car', every.every((d) => !carKeep(d[1], d[3], 0, false)));
-  const lip = all.find((a) => a[0] === 'lip')[1];
-  ok('and from the falls nobody sees what lies past them', lip.every((d) => d[3] > fallsLipZ(d[1]) - 1.5), `${lip.length} things, the furthest ${(lip.length ? Math.min(...lip.map((d) => d[3] - fallsLipZ(d[1]))) : 0).toFixed(1)}m past the lip`);
+  // Out on the lake at the lip there is nothing to either side, so a list of none
+  // proves nothing by itself: the same spot once the falls are behind you must have some.
+  const lip = await page.evaluate((spots) => {
+    const T = window.__T, E = window.__EMEEM__, F = E.falls, real = F.used, before = [], after = [];
+    for (const [x, z] of spots) {
+      T.stand(x, z); before.push(...T.drawn());
+      F.used = () => true; E.world.reset(); for (let i = 0; i < 3; i++) { T.him(); T.step(1 / 30, true); } after.push(...T.drawn()); F.used = real;
+    }
+    return { before, after };
+  }, [-60, -30, 4, 30, 60].map((x) => [x, fallsLipZ(x) + 2]));   // the lip is not a straight line, and past it you have been over
+  const past = (l) => l.filter((d) => d[3] < fallsLipZ(d[1]) - 1.5).length;
+  ok('and from the falls nobody sees what lies past them', past(lip.before) === 0 && past(lip.after) > 20, `${past(lip.before)} things past the lip, ${past(lip.after)} once you have been over`);
   ok('every number of every thing is a number', every.every((d) => d.slice(1).every(Number.isFinite)));
   const city = all.find((a) => a[0] === 'city')[1];
   ok('no wood in the street and no rubbish in the wood', !city.some((d) => /fern|mushroom|^cone/.test(d[0])) && !all.find((a) => a[0] === 'forest')[1].some((d) => /paper|can|cup|box/.test(d[0])));
@@ -141,9 +151,9 @@ if (part('pop')) {
   for (const [n, x, z] of PLACES.slice(0, 4)) {
     const r = await page.evaluate(({ x, z }) => {
       const E = window.__EMEEM__, T = window.__T, S = E.state, cam = E.engine.camera; T.stand(x, z);
-      const swap = T.L.uniforms.uSwap.value; const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+      const swap = T.L.uniforms.uSwap.value, eye = T.L.uniforms.uEye.value; const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
       // How big a thing really is drawn from here: the same sum as here() in grass.js.
-      const size = (d) => { const r = Math.hypot(d[1] - cam.position.x, d[2] - cam.position.y, d[3] - cam.position.z); const w = swap * (0.72 + 0.9 * d[4]); const k = 1 - smooth(d[5] * 0.86, d[5], r); return d[6] ? k * smooth(w * 0.72, w * 0.86, r) : k; };
+      const size = (d) => { const r = Math.hypot(d[1] - eye.x, d[2] - eye.y, d[3] - eye.z); const w = swap * (0.72 + 0.9 * d[4]); const k = 1 - smooth(d[5] * 0.86, d[5], r); return d[6] ? k * smooth(w * 0.72, w * 0.86, r) : k; };
       const p = { x: 0, y: 0 };
       const seen = (d) => { p.v = cam.position.clone().set(d[1], d[2], d[3]).project(cam); return p.v.z < 1 && Math.abs(p.v.x) < 1 && Math.abs(p.v.y) < 1; };
       let was = null, worst = 0, who = '', frames = 0;
