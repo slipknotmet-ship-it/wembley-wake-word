@@ -88,7 +88,7 @@ def inside(x):
     x = .03 + np.abs(x - .03); return np.clip(.97 - np.abs(.97 - x), .03, .97)
 
 
-def strands(w, h, rng, clumps=5, each=26, tips=.90, ragged=.10, late=.16, fine=.8, sway=.05, stray=8, shade=0.0, point=2.2, root=.35, soft=.07, mixed=.085, other=0.0):
+def strands(w, h, rng, clumps=5, each=26, tips=.90, ragged=.10, late=.16, fine=.8, sway=.05, stray=8, shade=0.0, point=2.2, root=.35, soft=.07, mixed=.085, other=0.0, thick=.26, apart=.085):
     """
     One lane of the sheet. Hair does not hang as a comb of separate lines: it keeps
     together in little bundles, each thick in the middle and drawn out to a point,
@@ -109,7 +109,7 @@ def strands(w, h, rng, clumps=5, each=26, tips=.90, ragged=.10, late=.16, fine=.
         for i, o in enumerate(off):
             deep = i / each; e = end * (1 - .16 * rng.random() * abs(o)) - .02 * rng.random(); s0 = on * (1 - .5 * rng.random()); a = ss(e, e - .07, Y) * ss(s0 - .3 * soft, s0 + soft, Y)
             # Round, and lit from outside: its middle is the lightest, and what was drawn first lies at the back.
-            t = np.clip(.50 + shade + light + .20 * (deep - .5) - .26 * o * o + rng.normal(0, .085), .03, 1); x = inside(mid + o * wide * girth + .012 * np.sin(Y * 9 + o * 7)) * w; draw(x, rng.uniform(.6, 1.1) * fine, t, a)
+            t = np.clip(.50 + shade + light + .20 * (deep - .5) - thick * o * o + rng.normal(0, apart), .03, 1); x = inside(mid + o * wide * girth + .012 * np.sin(Y * 9 + o * 7)) * w; draw(x, rng.uniform(.6, 1.1) * fine, t, a)
     for _ in range(stray):
         c = rng.uniform(.06, .94); e = np.clip(rng.normal(tips + .04, ragged), .4, 1.0); on = rng.uniform(0, .4); x = inside(c + rng.normal(0, .07) * np.sin(Y * 6.28 * rng.uniform(.4, 1.1) + rng.random() * 6.28)) * w; draw(x, .55 * fine, np.clip(rng.normal(.62 + shade, .12), .05, 1), ss(e, e - .2, Y) * ss(on, on + .1, Y) * .85)
     # Frayed down both sides. One hair that keeps to the edge all the way, with a gap beside it, is an outline round every lock.

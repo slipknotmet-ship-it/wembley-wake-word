@@ -79,20 +79,22 @@ class Painter:
             d = np.stack([(way * g['Tu'][k]).sum(1), (way * g['Tv'][k]).sum(1)], 1); p = p + unit(d) * step; gone = gone + step * g['size'][k]
         return np.minimum(out[m], 1)
 
-    TONE = {'grownup': hexc(0xba8a69), 'redhead': hexc(0xcd9f8a), 'kid': hexc(0xcb9b80)}
+    TONE = {'grownup': hexc(0xb08765), 'redhead': hexc(0xb9886f), 'kid': hexc(0xbe8b6e)}
     FILE = {'grownup': 'middleage_caucasian_male/textures/middleage_lightskinned_male_diffuse.png', 'redhead': 'young_caucasian_female/textures/young_lightskinned_female_diffuse2.png', 'kid': 'young_caucasian_male/textures/young_lightskinned_male_diffuse.png'}
 
     def do_head(self, g, p):
         D, k = self.D, self.D.kind; P, N = g['P'], g['N']; e = p.eye; X = P - e; ax = np.abs(X[:, 0]); col = self.photo(g, p, self.FILE[k], self.TONE[k]); h, mott, red = self.skinbits(g); col = tint(col, mott); col = col * (1 + red[:, None] * np.array([.03, -.05, -.05]))
         L = D.landmarks; nose, mouth, chin = L['nose'] - e, L['mouth'] - e, L['chin'] - e; G = lambda c, s: np.exp(-(((X - c) / s) ** 2).sum(1)); sd = np.array([1, 1, 1.0])
         # Blood near the surface: cheeks, the tip of the nose, ears, chin.
-        cheek = sum(G(np.array([s * .040, nose[1] - .002, nose[2] - .030]), [.018, .016, .03]) for s in (1, -1)); ear = ss(.066, .076, ax) * ss(-.03, -.01, X[:, 1] + .03) * ss(-.06, -.035, X[:, 2]) * (X[:, 2] < -.02); tip = G(nose, [.013, .012, .02]); ch = G(chin, [.02, .012, .03]); bl = {'grownup': .26, 'redhead': .34, 'kid': .42}[k]
-        for m, a in ((cheek, 1), (tip, .8), (ear, .9), (ch, .35)): col = col * (1 + (m * a * bl)[:, None] * np.array([.10, -.26, -.24]))
+        cheek = sum(G(np.array([s * .040, nose[1] - .002, nose[2] - .030]), [.018, .016, .03]) for s in (1, -1)); ear = ss(.066, .076, ax) * ss(-.03, -.01, X[:, 1] + .03) * ss(-.06, -.035, X[:, 2]) * (X[:, 2] < -.02); tip = G(nose, [.013, .012, .02]); ch = G(chin, [.02, .012, .03]); bl = {'grownup': .45, 'redhead': .66, 'kid': .78}[k]
+        for m, a in ((cheek, 1), (tip, .55 if k == 'kid' else .8), (ear, .9), (ch, .35)): col = col * (1 + (m * a * bl)[:, None] * np.array([.05, -.26, -.24]))
+        # And where a face turns away from the sky it is browner: temples, beside the nose, under the cheekbones and the lower lip. In flat light nothing else shows that it is round.
+        sky = self.ao(g, p); col = col * (1 - ((1 - ss(.45, .95, sky)) * .22)[:, None] * np.array([.75, 1.0, 1.1])); hollow = sum(G(np.array([s * .054, mouth[1] + .012, -.030]), [.014, .020, .03]) + .8 * G(np.array([s * .060, .020, -.030]), [.012, .022, .03]) for s in (1, -1)); col = col * (1 - (hollow * {'grownup': .12, 'redhead': .11, 'kid': .05}[k])[:, None] * np.array([.8, 1.0, 1.05]))
         under = sum(G(np.array([s * .031, -.018, .0]), [.014, .006, .03]) for s in (1, -1)); col = col * (1 - (under * {'grownup': .16, 'redhead': .07, 'kid': .03}[k])[:, None] * np.array([.8, 1.0, .75]))
         for s in (1, -1):
             w = G(np.array([s * abs(D.J['eyeL'][0]), .004, .0]), [.026, .020, .035]); lum = (col @ np.array([.3, .59, .11]))[:, None]; col = mix(col, self.TONE[k] * (lum / (self.TONE[k] @ np.array([.3, .59, .11]))) ** .6, np.clip(w * 1.2, 0, 1) * .75)
         # Lips.
-        lip = (D.lips[g['t']] * g['b'][..., 0]).sum(1); lip = ss(.22, .50, lip); lc = {'grownup': hexc(0xb07062), 'redhead': hexc(0xbd746a), 'kid': hexc(0xc98a80)}[k]; line = np.exp(-((X[:, 1] - mouth[1]) / .0011) ** 2) * (ax < L['mouthw']) * ss(0, .004, X[:, 2] - mouth[2] + .018); lines = noise(np.stack([X[:, 0], X[:, 1] * .15, X[:, 2] * 0], 1), 900, 7); col = mix(col, lc * (.90 + .2 * lines[:, None]) * (col / col.mean(0)) ** .5, lip * {'grownup': .55, 'redhead': .58, 'kid': .40}[k]); h = h + lip * (lines - .5) * .00028
+        lip = (D.lips[g['t']] * g['b'][..., 0]).sum(1); lip = ss(.22, .50, lip); lc = {'grownup': hexc(0xb07062), 'redhead': hexc(0xbd746a), 'kid': hexc(0xc08074)}[k]; lines = noise(np.stack([X[:, 0], X[:, 1] * .15, X[:, 2] * 0], 1), 900, 7); col = mix(col, lc * (.90 + .2 * lines[:, None]) * (col / col.mean(0)) ** .5, lip * {'grownup': .55, 'redhead': .58, 'kid': .40}[k]); h = h + lip * (lines - .5) * .00028
         # Lid line: lashes from two metres are a dark edge and nothing more.
         d, _ = nearest(P, L['lashroot']); d = d[:, 0]; dark = np.exp(-(d / .0022) ** 2) * {'grownup': .24, 'redhead': .18, 'kid': .14}[k]; fold = np.exp(-(d / .006) ** 2) * {'grownup': .10, 'redhead': .03, 'kid': .03}[k]; m = np.linalg.norm(p.morph[2], axis=1); lid = (ss(.30, .75, m / m.max())[g['t']] * g['b'][..., 0]).sum(1); fold = fold * (1 - lid); dark = dark * (1 - .6 * lid); col = col * (1 - (dark + fold)[:, None] * np.array([.75, .88, .95])); wet = np.exp(-(d / .0012) ** 2)
         if k == 'redhead': col = self.freckles(col, P, X, nose, 1)
@@ -101,7 +103,7 @@ class Painter:
             for s in (1, -1):
                 q = X - np.array([s * .050, -.002, -.012]); a = np.arctan2(q[:, 1], s * q[:, 0] - q[:, 2] * .5); r = np.linalg.norm(q, axis=1); w = np.cos(a * 11) ** 8 * ss(.003, .007, r) * ss(.020, .012, r) * (np.abs(a) < .8); h = h - w * .00030; col = tint(col, 1 - .05 * w)
             for y in (.040, .050): w = np.exp(-((X[:, 1] - y - .0015 * np.sin(X[:, 0] * 120 + y * 900)) / .0011) ** 2) * ss(.035, .02, ax) * (X[:, 2] > 0); h = h - w * .00022
-            col = tint(col, 1 - .40 * ss(.010, .032, X[:, 1]) * (X[:, 2] > -.05))      # the shade of the peak
+            col = col * (1 - (.52 * ss(-.006, .030, X[:, 1]) * ss(-.06, -.02, X[:, 2]))[:, None] * np.array([.92, 1.0, 1.0]))      # the shade of the peak, down to the eyes
             bare = col; col, h = self.beard(col, h, g, X, P, L, e, lip)
         oil = .10 * sum(G(c, r) for c, r in ((nose, [.014, .030, .03]), (np.array([0, .052, .0]), [.030, .018, .05]))); gl = .50 + oil * {'grownup': 1.5, 'redhead': 1.1, 'kid': .6}[k] + .34 * lip + .45 * wet
         if k == 'grownup': gl = gl * (1 - .45 * self.beardmask)
@@ -118,37 +120,38 @@ class Painter:
 
     def beard(self, col, h, g, X, P, L, e, lip):
         """
-        Ten days of it, every hair drawn, and short enough that the skin shows between them. Full on the chin and
-        the lip; up the cheek there are fewer and fewer until there are none, which is the only edge it has.
-        Dark brown, some of it warmer, and a little grey on the chin.
+        Ten days of it, every hair drawn, and short enough that the skin shows between them. Thickest on the chin, on
+        the lip and along the jaw; up the cheek there are fewer and fewer until there are none, which is the only edge
+        it has. Dark brown, some of it warmer, and a little grey on the chin.
         """
-        D = self.D; rng = np.random.default_rng(31); b = D.beard(P); az = np.abs(np.arctan2(X[:, 0], X[:, 2] + .07)); rag = fbm(P, 210, 36, 3) - .5; self.beardmask = b; chin = np.exp(-((X[:, 0] / .024) ** 2 + ((X[:, 1] - L['chin'][1] + e[1] - .002) / .018) ** 2)); thick = np.clip(b * (1 + rag * 1.1 * (1 - .6 * b)), 0, 1)
-        sky = np.array([.95, .12]); under = lambda q: ss(-.10, -.125, q[:, 1]); tash = lambda q: (q[:, 1] > L['mouth'][1] - e[1] + .002) & (np.abs(q[:, 0]) < .036)
+        D = self.D; rng = np.random.default_rng(31); b = D.beard(P); az = np.abs(np.arctan2(X[:, 0], X[:, 2] + .07)); rag = fbm(P, 150, 36, 4) - .5; chin = np.exp(-((X[:, 0] / .024) ** 2 + ((X[:, 1] - L['chin'][1] + e[1] - .002) / .018) ** 2)); jaw = ss(L['mouth'][1] - e[1] - .004, L['mouth'][1] - e[1] - .026, X[:, 1]); tash = lambda q: (q[:, 1] > L['mouth'][1] - e[1] + .002) & (np.abs(q[:, 0]) < .036)
+        full = np.maximum.reduce([jaw, .9 * tash(X), chin]); thick = np.clip(b * (1 + rag * 1.5 * (1 - .5 * full)), 0, 1) * (.34 + .66 * full); self.beardmask = thick
+        sky = np.array([.95, .12]); under = lambda q: ss(-.10, -.125, q[:, 1])
         def way(q): t, u = tash(q), under(q); return np.stack([np.sign(q[:, 0]) * np.where(t, *sky), -np.where(t, .55, 1 - .5 * u), -np.where(t, .2, .30 + .8 * u)], 1)
         # The shadow of what is still inside the skin, and then the hairs: most of them dark, some warm, a few grey.
-        col = mix(col, col * np.array([.37, .37, .40]), ss(.06, .98, thick) * .50)
-        for c, n, w, a in ((0x261a13, 15000, 1, .80), (0x5a3f2c, 2600, 1, .62), (0xb8b1a8, 900, .05 + 2.2 * chin + .5 * ss(1.15, 1.45, az), .62)):
-            p = thick ** 1.25 * w + 1e-9; i = rng.choice(len(P), n, p=p / p.sum()); q = X[i]; hair = self.strokes(g, i, way(q), rng.uniform(.0017, .0036, n) * (1 + .40 * tash(q)), rng, .34)
-            col = mix(col, hexc(c) * (.72 + .6 * noise(P, 700, 39)[:, None]), hair * a); h = h + .0003 * hair
+        col = mix(col, col * np.array([.50, .49, .50]), ss(.04, .95, thick) * .62)
+        for c, n, w, a in ((0x35261c, 8600, 1, .74), (0x6a4c36, 2400, 1, .60), (0xaea69c, 620, .05 + 2.4 * chin + .4 * ss(1.15, 1.45, az), .60)):
+            p = thick ** 1.15 * w + 1e-9; i = rng.choice(len(P), n, p=p / p.sum()); q = X[i]; hair = self.strokes(g, i, way(q), rng.uniform(.0015, .0031, n) * (1 + .40 * tash(q)), rng, .38)
+            col = mix(col, hexc(c) * (.72 + .6 * noise(P, 700, 39)[:, None]), hair * a); h = h + .00022 * hair
         return col, h
 
     def brows(self, col, h, g, X, L):
-        D = self.D; rng = np.random.default_rng(17); c = {'grownup': hexc(0x1a120e), 'redhead': hexc(0x5c3627), 'kid': hexc(0x45301f)}[D.kind]; n = {'grownup': 400, 'redhead': 220, 'kid': 210}[D.kind]; near = (X[:, 2] > -.03) & (X[:, 1] > .002) & (X[:, 1] < .045) & (np.abs(X[:, 0]) < .066); i = np.nonzero(near)[0]; cov = np.zeros(len(i)); pale = np.zeros(len(i)); Q = X[i]
+        D = self.D; rng = np.random.default_rng(17); c = {'grownup': hexc(0x1e1611), 'redhead': hexc(0x6c4332), 'kid': hexc(0x523b2a)}[D.kind]; n = {'grownup': 380, 'redhead': 210, 'kid': 190}[D.kind]; reach = {'grownup': .90, 'redhead': .90, 'kid': .84}[D.kind]; near = (X[:, 2] > -.03) & (X[:, 1] > .002) & (X[:, 1] < .045) & (np.abs(X[:, 0]) < .066); i = np.nonzero(near)[0]; cov = np.zeros(len(i)); pale = np.zeros(len(i)); Q = X[i]
         for s in (1, -1):
             # His are nearly a straight line; hers have a little more of an arch than they came with.
-            B = L['brow'][s].copy(); line = np.polyval(np.polyfit(B[:, 3], B[:, 1], 1), B[:, 3]); B[:, 1] = line + (B[:, 1] - line) * {'grownup': .45, 'redhead': 1.15, 'kid': .95}[D.kind]; xs = np.linspace(0, 1, 9); mid = np.array([np.interp(t, B[:, 0], B[:, 1]) for t in xs]); side = Q[:, 0] * s > 0; q = Q[side]; t = rng.beta(1.15, 1.25, n); cx = np.interp(t, B[:, 0], B[:, 3]); cy = np.interp(t, B[:, 0], B[:, 1]); th = np.interp(t, B[:, 0], B[:, 2]) * (1 - .45 * t) * {'grownup': 1.14, 'redhead': .60, 'kid': .68}[D.kind]; y0 = cy + rng.uniform(-.5, .5, n) * th; ang = np.interp(t, [0, .2, .55, 1], [1.25, .75, .12, -.32]) + rng.normal(0, .16, n) - .9 * (y0 - cy) / np.maximum(th, 1e-4) * (t > .2); ln = rng.uniform(.0045, .0085, n) * (1 - .3 * t); a = np.stack([cx * s, y0], 1); d = np.stack([np.cos(ang) * s, np.sin(ang)], 1); best = np.zeros(len(q))
+            B = L['brow'][s].copy(); line = np.polyval(np.polyfit(B[:, 3], B[:, 1], 1), B[:, 3]); B[:, 1] = line + (B[:, 1] - line) * {'grownup': .55, 'redhead': 1.40, 'kid': 1.15}[D.kind] + (.0020 if D.kind == 'kid' else 0); B[:, 3] = B[0, 3] + (B[:, 3] - B[0, 3]) * reach; xs = np.linspace(0, 1, 9); mid = np.array([np.interp(t, B[:, 0], B[:, 1]) for t in xs]); side = Q[:, 0] * s > 0; q = Q[side]; t = rng.beta(1.15, 1.25, n); cx = np.interp(t, B[:, 0], B[:, 3]); cy = np.interp(t, B[:, 0], B[:, 1]); th = np.interp(t, B[:, 0], B[:, 2]) * (1 - .55 * t) * {'grownup': 1.02, 'redhead': .58, 'kid': .58}[D.kind]; y0 = cy + rng.uniform(-.5, .5, n) * th; ang = np.interp(t, [0, .2, .55, 1], [1.25, .75, .12, -.32] if D.kind == 'grownup' else [.85, .50, .10, -.40]) + rng.normal(0, .16, n) - .9 * (y0 - cy) / np.maximum(th, 1e-4) * (t > .2); ln = rng.uniform(.0042, .0078, n) * (1 - .35 * t) * (.8 if D.kind == 'kid' else 1); a = np.stack([cx * s, y0], 1); d = np.stack([np.cos(ang) * s, np.sin(ang)], 1); best = np.zeros(len(q))
             for j in range(n):
                 r = q[:, :2] - a[j]; u = np.clip((r @ d[j]) / ln[j], 0, 1); off = np.linalg.norm(r - u[:, None] * d[j] * ln[j], axis=1); best = np.maximum(best, np.clip(1.35 - off / (.00042 * (1.15 - .7 * u)), 0, 1) * (.6 + .4 * ((j * 7) % 10) / 10))
             w = np.interp(np.clip((q[:, 0] * s - B[0, 3]) / (B[-1, 3] - B[0, 3]), 0, 1), B[:, 0], B[:, 1]); soft = np.exp(-((q[:, 1] - w) / (np.interp(np.clip((q[:, 0] * s - B[0, 3]) / (B[-1, 3] - B[0, 3]), 0, 1), B[:, 0], B[:, 2]) * .55)) ** 2) * ss(-.004, .004, q[:, 0] * s - B[0, 3]) * ss(.004, -.004, q[:, 0] * s - B[-1, 3]); cov[side] = best; pale[side] = soft
-        sub = mix(col[i], col[i] * (c / .55) ** .5, pale * {'grownup': .62, 'redhead': .55, 'kid': .50}[D.kind]); col = col.copy(); col[i] = mix(sub, np.broadcast_to(c, sub.shape), cov * {'grownup': .84, 'redhead': .80, 'kid': .78}[D.kind]); h = h.copy(); h[i] += cov * .0004; return col, h
+        sub = mix(col[i], col[i] * (c / .55) ** .5, pale * {'grownup': .55, 'redhead': .46, 'kid': .36}[D.kind]); col = col.copy(); col[i] = mix(sub, np.broadcast_to(c, sub.shape), cov * {'grownup': .80, 'redhead': .66, 'kid': .58}[D.kind]); h = h.copy(); h[i] += cov * .0004; return col, h
 
     def scalp(self, col, h, g, P, X):
         """Under the hair, its own colour: whatever shows between two locks is more hair."""
-        D = self.D; l = D.line(P); c = {'grownup': hexc(0x281e18), 'redhead': hexc(0x4a2317), 'kid': hexc(0x22170f)}[D.kind]; edge = l + .006 * (noise(P, 260, 41) - .5); m = ss(-.001, .013, edge) * (.96 if D.kind != 'redhead' else .93); s = noise(np.stack([np.arctan2(X[:, 0], X[:, 2] + .07) * .1, X[:, 1], X[:, 2] * .2], 1), (1300, 120, 120), 44)
-        if D.kind == 'redhead': w = .0009 + .0013 * noise(P, 160, 45); m = m * (1 - .50 * np.exp(-((P[:, 0] - D.parting) / w) ** 2) * (P[:, 1] > D.face.eye[1] + .06) * ss(-.045, -.02, P[:, 2] - D.J['head'][2]))     # a parting is a thread of bare skin
+        D = self.D; l = D.line(P) - (.007 if D.kind == 'redhead' else 0); c = {'grownup': hexc(0x281e18), 'redhead': hexc(0x4a2317), 'kid': hexc(0x22170f)}[D.kind]; edge = l + .012 * (fbm(P, 120, 41, 3) - .5); m = ss(-.002, .017, edge) * (.96 if D.kind != 'redhead' else .93); s = noise(np.stack([np.arctan2(X[:, 0], X[:, 2] + .07) * .1, X[:, 1], X[:, 2] * .2], 1), (1300, 120, 120), 44)
+        if D.kind == 'redhead': w = .0008 + .0009 * noise(P, 160, 45); m = m * (1 - .34 * np.exp(-((P[:, 0] - D.parting) / w) ** 2) * (P[:, 1] > D.face.eye[1] + .06) * ss(-.045, -.02, P[:, 2] - D.J['head'][2]))     # a parting is a thread of bare skin
         c = np.broadcast_to(c, col.shape); c = c if D.kind != 'grownup' else mix(c, hexc(0x7c7771), H.grey(P, D) * (.30 + .45 * s)); col = mix(col, c * (.72 + .55 * s[:, None]), m)
         # The edge of it is not a line: fine short hairs, each starting where it likes and lying back with the rest.
-        rng = np.random.default_rng(46); w = np.exp(-((l - .001) / .0055) ** 2) * (X[:, 2] > -.085); n = 2600; i = rng.choice(len(P), n, p=w / w.sum()); r = P[i] - [0, D.face.eye[1] + .09, D.J['head'][2] - .04]; fuzz = self.strokes(g, i, unit(-r * np.array([.4, 1, 1])) + np.array([0, .2, -.3]), rng.uniform(.006, .014, n), rng, .2); col = mix(col, c * 1.15, fuzz * .62)
+        rng = np.random.default_rng(46); w = np.exp(-((l - .003) / .0060) ** 2) * (X[:, 2] > -.085); n = 3000; i = rng.choice(len(P), n, p=w / w.sum()); r = P[i] - [0, D.face.eye[1] + .09, D.J['head'][2] - .04]; way = unit(-r * np.array([.4, 1, 1])) + np.array([0, .2, -.3]); hers = D.kind == 'redhead'; way = way if not hers else way * .5 + np.stack([np.sign(P[i, 0] - D.parting) * .9, np.zeros(n) + .1, np.zeros(n) - .3], 1); fuzz = self.strokes(g, i, way, rng.uniform(.005, .013, n), rng, .2); col = mix(col, c * 1.15, fuzz * .62)
         return col, h + m * .0005 * s
 
     def do_neck(self, g, p):
@@ -177,7 +180,7 @@ class Painter:
     def do_eye(self, g, p):
         x, y, w, h = BOX['iris']; d = (g['uv'] - [x + w / 2, y + h / 2]) / [w, h]; r = np.hypot(*d.T); a = np.arctan2(d[:, 1], d[:, 0]); R = p.iris; rng = np.random.default_rng(3); c = np.array(self.D.w['eye']) * 1.25; st = np.zeros(len(r))
         for f in (23, 41, 67): st += np.cos(a * f + rng.random() * 6 + 2 * np.sin(a * 5 + f)) / 3
-        t = r / R; ir = np.clip(c[None] * (.75 + .40 * st[:, None] * ss(.3, .6, t)[:, None] + .55 * ss(.95, .45, t)[:, None]), 0, 1); warm = ss(.62, .40, t); ir = mix(ir, ir * .5 + hexc({'grownup': 0x52321c, 'redhead': 0x8a8266, 'kid': 0x58341c}[self.D.kind]) * .5, warm * .45); ir = ir * (1 - .72 * ss(.80, 1.0, t))[:, None]; ir = ir * (1 - ss(.40, .345, t))[:, None] + .008; wh = np.broadcast_to(hexc(0xe4dcd4), ir.shape) * (1 - .22 * ss(.26, .5, r))[:, None]; wh = mix(wh, hexc(0xd8968a), ss(.30, .5, r) * .45); return mix(ir, wh, ss(.96, 1.07, t)), None, None
+        t = r / R; ir = np.clip(c[None] * (.75 + .40 * st[:, None] * ss(.3, .6, t)[:, None] + .55 * ss(.95, .45, t)[:, None]), 0, 1); warm = ss(.62, .40, t); ir = mix(ir, ir * .5 + hexc({'grownup': 0x52321c, 'redhead': 0x77756a, 'kid': 0x5c381e}[self.D.kind]) * .5, warm * .45); ir = ir * (1 - .72 * ss(.80, 1.0, t))[:, None]; ir = ir * (1 - ss(.40, .345, t))[:, None] + .008; wh = np.broadcast_to(hexc(0xe4dcd4), ir.shape) * (1 - .22 * ss(.26, .5, r))[:, None]; wh = mix(wh, hexc(0xd8968a), ss(.30, .5, r) * .45); return mix(ir, wh, ss(.96, 1.07, t)), None, None
 
     def lash(self):
         """The two top rows off their sheet, a little thicker than life, or none of them would be as wide as a pixel; and the dark wet line they grow out of."""
@@ -189,15 +192,15 @@ class Painter:
         S = self.S; S.a[y:y + h, x:x + w] = 0; S.a[y:y + tall, x:x + w] = a; S.rgb[y:y + h, x:x + w] = {'grownup': hexc(0x17100c), 'redhead': hexc(0x26140d), 'kid': hexc(0x20140d)}[self.D.kind]; S.full[y:y + h, x:x + w] = True; S.ao[y:y + h, x:x + w] = 1; S.slope[y:y + h, x:x + w] = 0
 
     # Dark, middling and light: a head of hair is never one colour, and least of all a red one.
-    HAIR = {'grownup': (0x1b1410, 0x3a2d24, 0x665648), 'redhead': (0x2d1610, 0x4f281d, 0x723d2c), 'kid': (0x140d0a, 0x35241a, 0x5e4130)}
+    HAIR = {'grownup': (0x261d17, 0x41342a, 0x665749), 'redhead': (0x2c1710, 0x50291c, 0x743d27), 'kid': (0x140d0a, 0x35241a, 0x5e4130)}
     # And single hairs of another colour all through it, more of them from one kind of lock to the next: grey, copper, and brown where the sun has been.
-    OTHER = {'grownup': (0xbcb3a9, (.14, .30, .48, .68)), 'redhead': (0x8d4c32, (.02, .05, .08, .12)), 'kid': (0x57402f, (.02, .04, .07, .11))}
+    OTHER = {'grownup': (0x908880, (.12, .24, .38, .52)), 'redhead': (0x80432a, (.01, .04, .07, .10)), 'kid': (0x57402f, (.02, .04, .07, .11))}
 
     def hair(self):
         """Four kinds of lock, from thick and dark, which belongs underneath, to thin and light."""
         x, y, w, h = BOX['hair']; rng = np.random.default_rng(4); lw = w // 4; S = self.S; a, b, c = (hexc(v) for v in self.HAIR[self.D.kind]); long = self.D.kind == 'redhead'; oc, much = self.OTHER[self.D.kind]; oc = hexc(oc)
         for l in range(4):
-            k = dict(clumps=(5, 5, 4, 3)[l], each=(58, 50, 42, 32)[l], tips=(.97, .95, .93, .90)[l], ragged=.05, late=.045, fine=.60, sway=.045, stray=(6, 8, 10, 12)[l], shade=(-.045, -.015, .015, .045)[l], point=5, root=.5, soft=.015, mixed=.045) if long else dict(clumps=(6, 5, 5, 4)[l], each=(34, 30, 25, 20)[l], tips=(.95, .92, .90, .87)[l], ragged=.10, late=.16, fine=.62, sway=.03, stray=(5, 7, 9, 10)[l], shade=(-.05, -.015, .015, .05)[l], soft=.05)
+            k = dict(clumps=(5, 5, 4, 3)[l], each=(58, 50, 42, 32)[l], tips=(.97, .95, .93, .90)[l], ragged=.05, late=.045, fine=.60, sway=.045, stray=(6, 8, 10, 12)[l], shade=(-.09, -.02, .04, .08)[l], point=5, root=.5, soft=.015, mixed=.035, thick=.10, apart=.065) if long else dict(clumps=(6, 5, 5, 4)[l], each=(34, 30, 25, 20)[l], tips=(.92, .88, .84, .80)[l], ragged=.14, late=.16, fine=.62, sway=.03, stray=(5, 7, 9, 10)[l], shade=(-.05, -.015, .015, .05)[l], soft=.05)
             # Three clear pixels down each side: further off the sheet is a smaller one, and a strip would catch the edge of its neighbour.
             tone, cov, odd = (np.pad(v, ((0, 0), (3, 3)), mode=m) for v, m in zip(H.strands(lw - 6, h, rng, other=much[l], **k), ('edge', 'constant', 'edge'))); t = tone.ravel(); col = np.where(t[:, None] < .5, mix(np.broadcast_to(a, (len(t), 3)), b, t * 2), mix(np.broadcast_to(b, (len(t), 3)), c, t * 2 - 1)); col = mix(col, oc * (.55 + .8 * t[:, None]), odd.ravel()).reshape(h, lw, 3); empty = cov < .05; col[empty] = a * .5 + b * .5
             sl = (slice(y, y + h), slice(x + l * lw, x + (l + 1) * lw)); S.rgb[sl] = col; S.a[sl] = cov; S.full[sl] = True; S.ao[sl] = 1; gx = np.zeros_like(tone); gx[:, 1:-1] = (tone[:, :-2] - tone[:, 2:]) * .5; S.slope[sl] = np.stack([np.clip(gx * 1.6, -.7, .7), gx * 0], -1)
@@ -255,18 +258,17 @@ class Painter:
         v = (g['uv'][:, 1] - p.uv[:, 1].min()) / np.ptp(p.uv[:, 1]); k = 7 if p.name != 'belt' else 14; rows = np.abs(v * k - np.round(v * k)); st = np.exp(-(rows / .10) ** 2); col = hexc(0xb8141c) * (.88 + .2 * noise(g['P'], 90, 4) - .20 * st)[:, None]; return col, -.0005 * st, None
 
     def do_cap(self, g, p):
-        x, y, w, h = BOX['extra']; u = (g['uv'][:, 0] - x) / 180; v = (g['uv'][:, 1] - y) / 92; s = np.abs(u * 6 - np.round(u * 6)) / 6 * .58 * np.cos(v * 1.45); seam = np.exp(-(s / .0013) ** 2); st = np.exp(-((s - .0044) / .0009) ** 2); col = hexc(0x641b2a) * (.90 + .22 * fbm(g['P'], 60, 3, 3))[:, None] * (1 - .45 * seam + .30 * st)[:, None]; col = tint(col, 1 - .15 * ss(.10, .03, v)); col = tint(col, 1 - .50 * np.exp(-(v / .085) ** 2) * ss(.55, .85, np.cos(TAU * u))); eye = np.hypot((np.abs(u * 6 - np.floor(u * 6) - .5)) * .095, (v - .60) * .14); col = tint(col, 1 - .5 * ss(.0034, .0022, eye))
+        x, y, w, h = BOX['extra']; u = (g['uv'][:, 0] - x) / 180; v = (g['uv'][:, 1] - y) / 92; s = np.abs(u * 6 - np.round(u * 6)) / 6 * .58 * np.cos(v * 1.45); seam = np.exp(-(s / .0013) ** 2); st = np.exp(-((s - .0044) / .0009) ** 2); col = self.BRICK * (.92 + .16 * fbm(g['P'], 60, 3, 3))[:, None] * (1 - .30 * seam + .10 * st)[:, None]; col = tint(col, 1 - .10 * ss(.10, .03, v)); col = tint(col, 1 - .22 * np.exp(-(v / .05) ** 2) * ss(.55, .85, np.cos(TAU * u))); eye = np.hypot((np.abs(u * 6 - np.floor(u * 6) - .5)) * .095, (v - .60) * .14); col = tint(col, 1 - .5 * ss(.0034, .0022, eye))
         # Behind: the arch they all have, with the strap across the bottom of it and his hair in it.
         du = (u - .5) * .58 / .034; dv = (v - .055) * .20 / .040; arch = np.hypot(du, np.maximum(dv, 0)); hole = ss(1.02, .94, arch) * (v > .075); edge = np.exp(-((arch - 1.10) / .06) ** 2) * (v > .04); col = tint(col, 1 + .28 * edge); col = col * (1 - hole)[:, None] + mix(np.broadcast_to(hexc(0x1a120d), col.shape), hexc(0x5d5852), ss(.45, .8, noise(g['P'], (700, 110, 700), 6)) * .5) * (.7 + .6 * noise(g['P'], 500, 5))[:, None] * hole[:, None]
         return col, -.0012 * seam - .0005 * st - .0006 * np.exp(-((v - .13) / .012) ** 2) - .0030 * hole, None
 
+    BRICK = hexc(0x6b2a20)        # plain dark brick red, and the same all over it: what tells the peak from the crown is the light
+
     def do_brim(self, g, p):
-        # Seen from in front and a little above, a peak of the crown's own red lies against the crown and the whole thing is a knitted hat. So
-        # it is told apart by light, which needs no other shape: deep shadow where it is sewn on, lighter and lighter out to an edge that is bound
-        # and stitched, and nearly black underneath. Ten metres off all of it is two rows of a phone's pixels, and then that is what is left: one dark, one light.
-        x, y, w, h = BOX['extra']; v = (g['uv'][:, 1] - y - 96) / 68; under = ss(.510, .530, v); rows = np.abs(v * 14 - np.round(v * 14)); st = np.exp(-(rows / .12) ** 2) * (v < .46); edge = ss(.425, .448, v) * (1 - under); sewn = ss(.24, .07, v); up = hexc(0x56161f) * (.84 + .18 * noise(g['P'], 120, 4) + .20 * st + .50 * ss(.16, .46, v) ** 1.3)[:, None]; up = tint(up, 1 - .66 * sewn)
-        up = up * (1 - .8 * edge)[:, None] + hexc(0xa85f58) * (.75 * edge)[:, None]
-        return up * (1 - under)[:, None] + hexc(0x14070a) * under[:, None], -.0005 * st - .0006 * np.exp(-((v - .430) / .014) ** 2), None
+        x, y, w, h = BOX['extra']; v = (g['uv'][:, 1] - y - 96) / 68; under = ss(.515, .535, v); rows = np.abs(v * 12 - np.round(v * 12)); st = np.exp(-(rows / .10) ** 2) * (v < .44) * (v > .10); sewn = ss(.14, .05, v)
+        up = self.BRICK * (.96 + .14 * (fbm(g['P'], 60, 3, 3) - .5) - .05 * st - .30 * sewn)[:, None]
+        return up * (1 - under)[:, None] + hexc(0x1d0b09) * under[:, None], -.0003 * st, None
 
     def do_shoe(self, g, p):
         D = self.D; P, N = g['P'], g['N']; J = D.J; low = D.floor; f = J['toeL'] - J['footL']; f = unit(np.array([f[0], 0, f[2]])); r = P - J['footL']; z = r @ f; y = P[:, 1] - low; k = D.w['height'] / 1.75; n = fbm(P, 200, 5, 2)

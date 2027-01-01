@@ -61,7 +61,7 @@ def fq(fine): T = fine[1]; n = len(T) // 2; return np.stack([T[:n, 0], T[:n, 1],
 def fine_quads(X, fine): return fq(fine)
 
 
-BRIM = .092                        # how far it reaches out, metres: a real one is .07, and nobody sees a real one at ten metres
+BRIM = .076                        # how far it reaches out, metres
 
 
 def cap(D):
@@ -77,10 +77,12 @@ def cap(D):
         a = t * np.pi / 2; r = np.cos(a) ** (.78 - .30 * front); y = np.sin(a) ** (1.04 - .08 * front); rows.append(np.stack([R * r * np.sin(az), rim + (top + .026 - rim) * y + .010 * front * np.sin(2 * a) ** 2, cz + R * r * np.cos(az) - .006 * t], 1))
     G = np.array(rows).transpose(1, 0, 2); W1 = np.zeros((G.shape[0] * G.shape[1], len(BONES))); W1[:, B['head']] = 1; x, y, w, h = BOX['extra']
     D.strap('cap', G, (x, y, 180, 92), LAYER['CANVAS'], Wo=W1, rough=.86, count=(520, 350, 104, 52))
-    a = np.linspace(-1.16, 1.16, 17); base = np.stack([np.interp(a % (2 * np.pi), az, R) * np.sin(a), np.interp(a % (2 * np.pi), az, rim) + .002, cz + np.interp(a % (2 * np.pi), az, R) * np.cos(a)], 1); prof = []
-    for o, lift in ((-.06, .004), (.25, .001), (.55, 0), (.85, 0), (1, -.0015), (.985, -.0045), (.55, -.0040), (-.06, .0005)):
-        # It leaves the cap nearly level in the middle, turns down at the sides, and drops a little as it goes out.
-        L = BRIM * np.maximum(np.cos(a * 1.27), 0) ** .50; out = np.stack([np.sin(a) * .30, a * 0, np.ones(len(a))], 1); X = base + out * (L * o)[:, None]; X[:, 1] += lift - .20 * L * max(o, 0) - .80 * L * max(o, 0) * np.abs(a) ** 2; prof.append(X)
+    a = np.linspace(-1.20, 1.20, 17); ring = lambda q, v: np.interp(q % (2 * np.pi), az, v); base = np.stack([ring(a, R) * np.sin(a), ring(a, rim) + .002, cz + ring(a, R) * np.cos(a)], 1); prof = []
+    # Seen from above its edge is half an oval, a little wider than the cap is, so that from in front it stands out on both sides of the forehead;
+    # and it is bent over like a roof tile, highest in the middle.
+    f = a / a[-1] * np.pi / 2; s2 = np.sin(2 * np.abs(f)); edge = np.stack([np.sign(f) * (np.abs(base[0, 0]) * np.abs(np.sin(f)) ** .90 + .012 * s2), base[:, 1] - .010 * np.maximum(np.cos(f), 0) ** .5 - .019 * np.sin(f) ** 2 * ss(1.57, 1.05, np.abs(f)), base[0, 2] + .002 + (base[8, 2] + BRIM - base[0, 2]) * np.maximum(np.cos(f), 0) ** .62], 1)
+    for o, lift in ((-.08, .004), (.25, .002), (.55, .0015), (.85, .0005), (1, -.0012), (.985, -.0042), (.55, -.0035), (-.08, .0005)):
+        X = base + (edge - base) * o; X[:, 1] += lift; prof.append(X)
     G = np.array(prof).transpose(1, 0, 2); W1 = np.zeros((G.shape[0] * G.shape[1], len(BONES))); W1[:, B['head']] = 1
     # Four millimetres thick and bent: thinned out, its underside comes through the top. So close to it is left whole, and further off it is the top alone.
     p = D.strap('brim', G, (x, y + 96, 180, 68), LAYER['CANVAS'], Wo=W1, rough=.86, closed=True); p.levels = [p.T, p.T, coarse(p, G.shape[:2], range(0, 17, 2), (0, 2, 4)), coarse(p, G.shape[:2], (0, 4, 8, 12, 16), (0, 4))]
@@ -128,17 +130,17 @@ def hairline(D, front=.066, side=.02, nape=-.072, ear=(-.012, .012, -.022)):
     """Above 0 where hair grows: up the forehead, round the ears, down to the nape."""
     e = D.face.eye; k = D.w['height'] / 1.75 if D.kind != 'kid' else .93; cz = D.J['head'][2]
     def line(P):
-        z = P[:, 2] - cz; x = np.abs(P[:, 0]); a = np.arctan2(x, z); y = np.interp(a, [0, .5, .95, 1.25, 1.50, 1.75, 2.0, 2.5, 3.2], np.array([front, front - .002, front - .016, side - .004, *ear, nape + .01, nape]) * k); return P[:, 1] - e[1] - y
+        z = P[:, 2] - cz; x = np.abs(P[:, 0]); a = np.arctan2(x, z); y = np.interp(a, [0, .5, .95, 1.25, 1.50, 1.72, 1.90, 2.15, 2.6, 3.2], np.array([front, front - .002, front - .016, side - .004, *ear, nape + .014, nape + .004, nape]) * k); return P[:, 1] - e[1] - y
     return line
 
 
 def short_hair(D):
     """What shows of his hair under the cap: the sides, the sideburns and the back of the neck. Greyest at the temples."""
     rng = D.rng = np.random.default_rng(21); f = D.face; line = D.line = LINE['grownup'](D); e = f.eye; solid = H.Head(f.P, f.N); c = np.array([0, e[1] + .03, D.J['head'][2]])
-    P, N, h = scalp(D, line, .0062, rng); keep = (P[:, 1] < e[1] + .052); P, N, h = P[keep], N[keep], h[keep]; az = np.arctan2(np.abs(P[:, 0]), P[:, 2] - c[2]); comb = unit(np.stack([P[:, 0] * 0, -np.ones(len(P)), -.55 * ss(2.4, 1.2, az)], 1) + rng.normal(0, .10, (len(P), 3))); ln = np.clip(.017 + .26 * h, .012, .032) * rng.uniform(.8, 1.2, len(P))
-    L, O, s = H.grow(solid, P, N, comb, ln, rng, step=.006, gap=.0020 + .020 * np.clip(h, 0, .06) + .0022 * rng.random(len(P)), fall=.3, stiff=.8); L, _ = H.gather(L, P, rng, 110, .5, 1.3); wd = rng.uniform(.0065, .0110, len(P)); segs = np.full(len(P), 2)
-    lanes = np.clip(np.round(3.2 * H.grey(P, D) - .5 + rng.normal(0, .8, len(P))), 0, 3).astype(int); order = rng.permutation(len(P))
-    hair_part(D, 'hair', L, O, s, ln, wd, segs, lanes, order, [(2600, 1), (620, 2), (240, 2), (0, 1)], lambda P, S: head_only(len(P)), centre=c, root=.014, twist=.5, taper=(.75, 1.0, .45), edge=.45)
+    P, N, h = scalp(D, line, .0052, rng); keep = (P[:, 1] < e[1] + .052) & (h > .009); P, N, h = P[keep], N[keep], h[keep]; n = len(P); az = np.arctan2(np.abs(P[:, 0]), P[:, 2] - c[2]); comb = unit(np.stack([P[:, 0] * 0, -np.ones(n), -.60 * ss(2.4, 1.2, az)], 1) + rng.normal(0, .07, (n, 3))); ln = np.clip(.006 + .20 * h, .007, .019) * rng.uniform(.8, 1.15, n)
+    L, O, s = H.grow(solid, P, N, comb, ln, rng, step=.005, gap=.0012 + .050 * np.clip(h, 0, .045) + .0012 * rng.random(n), fall=.3, stiff=.8); wd = np.minimum(rng.uniform(.0050, .0085, n), .55 * ln); segs = np.full(n, 2)
+    lanes = np.clip(np.round(3.2 * H.grey(P, D) - .5 + rng.normal(0, .8, n)), 0, 3).astype(int); order = np.argsort(rng.random(n) - 6 * h)
+    hair_part(D, 'hair', L, O, s, ln, wd, segs, lanes, order, [(2600, 1), (620, 2), (240, 2), (0, 1)], lambda P, S: head_only(len(P)), centre=c, root=.022, twist=.3, taper=(.80, 1.0, .40), edge=.15)
 
 
 def boy_hair(D):
@@ -149,26 +151,27 @@ def boy_hair(D):
     What makes it untidy, and not a cap with a rough edge, is that hair is untidy by the LOCK: which way one goes,
     how far it stands off and where it bends is drawn once for all the strips in it, and its neighbour does something else.
     """
-    rng = D.rng = np.random.default_rng(23); f = D.face; e = f.eye; line = D.line = LINE['kid'](D); solid = H.Head(f.P, f.N); hz = D.J['head'][2]; c = np.array([0, e[1] + .03, hz]); part = .016
+    rng = D.rng = np.random.default_rng(23); f = D.face; e = f.eye; line = D.line = LINE['kid'](D); solid = H.Head(f.P, f.N); hz = D.J['head'][2]; c = np.array([0, e[1] + .03, hz]); part = .032
     P, N, h = scalp(D, line, .0066, rng)
     # It all runs away from the crown, a little behind the top and to one side. At the crown itself there would be a bald spot, so a few more start just beyond it and cross over.
     swirl, up, _ = solid.out(np.array([[.012, e[1] + .140, hz - .046]]), 0); swirl, up = swirl - up * (up * (swirl - solid.P[nearest(swirl, solid.P)[1][:, 0]])).sum(), up[0]; swirl = swirl[0]
     m = 26; a = np.arange(m) * 2.4; ring = np.stack([np.cos(a), np.zeros(m), np.sin(a)], 1); ring = unit(ring - up * (ring @ up)[:, None]); R = solid.lie(swirl - ring * np.linspace(.002, .012, m)[:, None], 0, 0)
     # And the fringe is thicker than the rest: it is the one place where it all comes together.
-    near = np.nonzero((P[:, 2] > hz + .030) & (h < .034) & (np.abs(P[:, 0]) < .060))[0]; more = rng.choice(near, min(90, len(near)), replace=False); n0 = len(P)
+    near = np.nonzero((P[:, 2] > hz + .030) & (h < .034) & (np.abs(P[:, 0]) < .060))[0]; more = rng.choice(near, min(150, len(near)), replace=False); n0 = len(P)
     P, N, h, way = np.concatenate([P, P[more], R]), np.concatenate([N, N[more], np.tile(up, (m, 1))]), np.concatenate([h, h[more], line(R)]), np.concatenate([P - swirl, P[more] - swirl, ring * .03]); n = len(P); high = P[:, 1] - e[1]; far = np.linalg.norm(P - swirl, axis=1); r = unit(way - N * (way * N).sum(1)[:, None])
     top = np.maximum(ss(.050, .076, high), ss(.030, .046, P[:, 2] - hz) * ss(.030, .050, high)); fr = ss(.022, .050, P[:, 2] - hz) * ss(.046, .016, h) * top; s_ = np.where(P[:, 0] < part, -1.0, 1.0)
-    flow = unit(r + .55 * np.cross(N, r) * ss(.06, .01, far)[:, None]); over = np.stack([np.full(n, -.62), np.full(n, .05), np.full(n, .62)], 1); front = np.stack([s_ * np.where(s_ < 0, .74, .62) , np.full(n, -.20), np.full(n, .60)], 1)
+    flow = unit(r + .55 * np.cross(N, r) * ss(.06, .01, far)[:, None]); over = np.stack([np.full(n, -.62), np.full(n, .05), np.full(n, .62)], 1); front = np.stack([np.full(n, -.84), np.full(n, -.10), np.full(n, .52)], 1)
+    front[s_ > 0] = (.60, .30, .42)      # (and what starts on the far side of the gap goes up and away from it)
     comb = flow * (1 - .5 * top * (1 - fr) - fr)[:, None] + over * (.5 * top * (1 - fr))[:, None] + front * fr[:, None]
     # The locks, and what each of them has in mind.
-    key = P + np.stack([s_ * fr * .02, top * .05, fr * 0], 1); lead, mine = H.locks(key, rng, 150); g = len(lead); turn = rng.normal(0, 1, g)[mine] * (.14 + .34 * top * (1 - fr) + .10 * fr); up_ = rng.random(g)[mine]; t_ = unit(comb - N * (comb * N).sum(1)[:, None]); comb = t_ * np.cos(turn)[:, None] + np.cross(N, t_) * np.sin(turn)[:, None] + rng.normal(0, .06, (n, 3)); each = rng.uniform(.80, 1.22, g)[mine] * rng.uniform(.88, 1.10, n)
-    az = np.arctan2(np.abs(P[:, 0]), P[:, 2] - hz); side = np.clip(.009 + .24 * h, .009, .024); ln = (side * (1 - top) + (.044 + .008 * ss(.10, .03, far)) * top * (1 - fr) + np.where(s_ < 0, .054, .038) * fr) * each
+    key = P + np.stack([s_ * fr * .02, top * .05, fr * 0], 1); lead, mine = H.locks(key, rng, 210); g = len(lead); turn = rng.normal(0, 1, g)[mine] * (.14 + .34 * top * (1 - fr) + .10 * fr); up_ = rng.random(g)[mine]; t_ = unit(comb - N * (comb * N).sum(1)[:, None]); comb = t_ * np.cos(turn)[:, None] + np.cross(N, t_) * np.sin(turn)[:, None] + rng.normal(0, .06, (n, 3)); each = rng.uniform(.80, 1.22, g)[mine] * rng.uniform(.88, 1.10, n)
+    az = np.arctan2(np.abs(P[:, 0]), P[:, 2] - hz); side = np.clip(.009 + .24 * h, .009, .024); ln = (side * (1 - top) + (.044 + .008 * ss(.10, .03, far)) * top * (1 - fr) + np.where(s_ < 0, .058, .028) * fr) * each * np.where(fr > .4, rng.uniform(.74, 1.08, n), 1)
     deep = rng.random(n); gap = .0016 + .0016 * deep + top * (.0016 + .0042 * up_ + .0040 * deep) + .0035 * ss(.10, .03, far); lift = (top * (.07 + .36 * up_ ** 2))[:, None]
-    L, O, s = H.grow(solid, P, N, comb, ln, rng, step=.006, gap=gap, fall=.75, stiff=.84, lift=lift, pull=lambda X, d: .15 * solid.down(X), wave=top * (.0016 + .0040 * rng.random(g)[mine]), pitch=.062, phase=rng.random(g)[mine] * 6.28 + rng.normal(0, .25, n), curls=(.008, .040))
-    L, _ = H.gather(L, key, rng, 0, .30 + .36 * top, 1.2, (lead, mine)); M = L.shape[1]; q = np.repeat(gap, M); hi = np.tile(s, n); loose = .0015 + np.repeat(top, M) * (.003 + .011 * ss(.012, .050, hi)) * np.repeat(.45 + .9 * up_, M); L = solid.lie(L.reshape(-1, 3), q * .7, q + loose).reshape(L.shape)
+    L, O, s = H.grow(solid, P, N, comb, ln, rng, step=.006, gap=gap, fall=np.where((s_ > 0) & (fr > .2), .15, .75), stiff=.84, lift=lift, pull=lambda X, d: .15 * solid.down(X), wave=top * (.0016 + .0040 * rng.random(g)[mine]), pitch=.062, phase=rng.random(g)[mine] * 6.28 + rng.normal(0, .25, n), curls=(.008, .040))
+    L, _ = H.gather(L, key, rng, 0, .18 + .22 * top * (1 - .7 * fr), 1.2, (lead, mine)); M = L.shape[1]; q = np.repeat(gap, M); hi = np.tile(s, n); loose = .0015 + np.repeat(top, M) * (.003 + .011 * ss(.012, .050, hi)) * np.repeat(.45 + .9 * up_, M); L = solid.lie(L.reshape(-1, 3), q * .7, q + loose).reshape(L.shape)
     # A strip as wide as it is long is a dab of paint: the short ones are narrow, and right at the edge, where it is clipped closest, there are none and the skin is painted.
-    wd = np.minimum(rng.uniform(.0070, .0110, n) * (1 + .18 * top), .30 * ln + .0012); segs = np.round(2 + 3 * top + fr).astype(int); lanes = rng.integers(0, 4, n); score = rng.random(n) + .45 * top + .25 * fr - 9 * ((top < .5) & (h < np.where(P[:, 1] < e[1] + .004, .014, .007))); score[-8:] = 9; order = np.argsort(-score); order = order[score[order] > -5]      # (the last few cover the crown, and are there from however far away)
-    hair_part(D, 'hair', L, O, s, ln, wd, segs, lanes, order, [(5600, 1), (1250, 2), (420, 3), (60, 4)], lambda P, S: head_only(len(P)), centre=c, root=.016, twist=.42, taper=(.70, 1.0, .24), edge=.14)
+    wd = np.minimum(rng.uniform(.0052, .0090, n) * (1 + .15 * top) * (1 - .30 * fr), .30 * ln + .0012); segs = np.round(2 + 3 * top + fr).astype(int); lanes = rng.integers(0, 4, n); score = rng.random(n) + .45 * top + .25 * fr - 9 * ((top < .5) & (h < np.where(P[:, 1] < e[1] + .004, .014, .007))); score[-8:] = 9; order = np.argsort(-score); order = order[score[order] > -5]      # (the last few cover the crown, and are there from however far away)
+    hair_part(D, 'hair', L, O, s, ln, wd, segs, lanes, order, [(7200, 1), (1250, 2), (420, 3), (60, 4)], lambda P, S: head_only(len(P)), centre=c, root=.016, twist=.36, taper=(.75, 1.0, .20), edge=.12)
 
 
 def head_only(n): W = np.zeros((n, len(BONES))); W[:, B['head']] = 1; return W
@@ -216,14 +219,16 @@ def long_hair(D):
     P, N, h = scalp(D, line, .0092, rng)
     # Two close rows along the parting, one going each way, or the head shows through a seam two fingers wide.
     t = np.repeat(np.linspace(.75, 2.35, 40), 2) + rng.normal(0, .015, 80); w = unit(np.stack([np.tile([-.0030, .0030], 40) + px, np.sin(t) * .1, np.cos(t) * .1], 1)); R = c + w * scalp_r(w)[:, None]; keep = line(R) > .002; R, w = R[keep], w[keep]; P, N = np.concatenate([P, R]), np.concatenate([N, w]); h = np.concatenate([h, line(R)])
-    mine = (P[:, 0] < px) & (P[:, 0] > px - .066) & (P[:, 2] - c[2] > .030); Pb, Nb = P[mine], N[mine]; P, N, h = P[~mine], N[~mine], h[~mine]; q = P - c; az0 = np.arctan2(q[:, 0], q[:, 2]); sd = np.where((P[:, 0] > px) | ((q[:, 2] < -.03) & (P[:, 0] > 0)), 1.0, -1.0); top = ss(.02, .085, q[:, 1]); front = ss(-.02, .06, q[:, 2])
+    mine = (P[:, 0] < px) & (P[:, 0] > px - .052) & (P[:, 2] - c[2] > .030); Pb, Nb = P[mine], N[mine]; P, N, h = P[~mine], N[~mine], h[~mine]; q = P - c; az0 = np.arctan2(q[:, 0], q[:, 2]); sd = np.where((P[:, 0] > px) | ((q[:, 2] < -.03) & (P[:, 0] > 0)), 1.0, -1.0); top = ss(.02, .085, q[:, 1]); front = ss(-.02, .06, q[:, 2])
+    # A parting stops at the crown. Behind that the two sides cross over each other, or from in front there is a notch in the top of her head.
+    over = (np.abs(P[:, 0] - px) < .026) & (q[:, 2] < .022) & (q[:, 1] > .05) & (rng.random(len(P)) < .55); sd = np.where(over, -sd, sd)
     # Where round the head it goes past the ears: the front of it goes back, to leave the face.
     az = sd * np.clip(np.maximum(np.abs(az0), 1.02 + .50 * front + rng.normal(0, .07, len(P))), 0, 3.05); az = az + np.where(np.abs(az0) > 2.35, rng.normal(0, .20, len(P)), 0); fan = 1.15 + 1.95 * ss(.085, -.07, q[:, 2]); az = az * (1 - top) + sd * (fan + rng.normal(0, .09, len(P))) * top     # what starts beside the parting fans out, neighbours together
     n = len(P); deep = np.clip(.78 * ss(-.055, .092, q[:, 1]) + .22 * rng.random(n), 0, 1)     # 0 next to the neck, 1 on the outside: what starts higher up lies on top
     d0 = unit(q); d3 = unit(polar(az, -.42)); out = .004 + .014 * deep
-    def arc(t): w = d0 * (1 - t) + d3 * t; w = w + np.array([0, .62, -.10]) * (t * (1 - t) * 4 * np.maximum(.20 * top, .24 * front))[:, None]; w = unit(w); return c + w * (scalp_r(w) + (.004 + (out + .006 * top + .003 * front) * min(1, t * 1.6)))[:, None]
+    def arc(t): w = d0 * (1 - t) + d3 * t; w = w + np.array([0, .62, -.10]) * (t * (1 - t) * 4 * np.maximum(.20 * top, .24 * front))[:, None]; w = unit(w); return c + w * (scalp_r(w) + (.004 + (out + .006 * top + .003 * front) * min(1, t * 1.6) + .012 * top * np.where(sd < 0, 1.0, .5) * np.sin(np.pi * min(1, t * 1.25))))[:, None]
     # Over the one shoulder nearly everything that starts in front of the ear and some from behind it; over the other, a lock or two.
-    s = np.sign(az); goes = np.where(s < 0, (np.abs(az) < rng.normal(1.95, .22, n)) & (rng.random(n) < .88), (np.abs(az) < 1.55) & (rng.random(n) < .03)); fr = np.where(goes, 1.0, 0.0)
+    s = np.sign(az); goes = np.where(s < 0, (np.abs(az) < rng.normal(1.95, .22, n)) & (rng.random(n) < .88), np.zeros(n, bool)); fr = np.where(goes, 1.0, 0.0)
     # Neighbours stay neighbours all the way down: what goes past her ear nearest the face hangs innermost. Dealt out by chance they crossed over each other at the shoulder like a dropped box of pencils.
     spread = np.clip(np.where(goes, (np.abs(az) - 1.0) / .95, (3.05 - np.abs(az)) / 1.45) + rng.normal(0, .085, n), 0, 1)
     neck = np.stack([s * np.where(goes, .064 + .034 * deep + .012 * (spread - .5), (.072 + .026 * deep) * np.sign(np.sin(np.abs(az))) * np.abs(np.sin(az)) ** .8), np.full(n, nk + .050) + rng.normal(0, .010, n), np.where(goes, c[2] + .004 + .034 * spread, c[2] - .030 - .058 * np.abs(np.cos(az)) - .022 * deep)], 1)
@@ -232,29 +237,31 @@ def long_hair(D):
     C = np.stack([P - N * .003, arc(.28), arc(.62), arc(1.0), neck, sh, tip], 1)
     # What falls across the forehead: a sheet of it, its near edge over the end of the brow and its far edge up where the rest begins.
     i = rng.permutation(len(Pb))[:78]; m = len(i); r = Pb[i]; v = ss(.085, .030, r[:, 2] - c[2]) * .75 + .25 * rng.random(m); one = np.ones(m); zc = surface(-.07, nk - .09, True); wide = np.clip(.10 + .75 * v + rng.normal(0, .10, m), 0, 1)
-    big = np.stack([r - Nb[i] * .003, r + np.stack([-.018 * one, .005 + .006 * v, .008 * (1 - v)], 1), np.stack([-.032 - .008 * v, e[1] + .056 + .030 * v, e[2] + .012 - .032 * v], 1), np.stack([-.066 - .010 * v, e[1] + .020 + .024 * v, e[2] - .004 - .040 * v], 1), np.stack([-.083 - .008 * v, chin + .046 + .004 * v, e[2] - .026 - .036 * v], 1), np.stack([-.050 - .070 * wide, (nk - .060) * one, max(zc + .012, e[2] - .038) + .010 * v], 1), np.stack([-.042 - .078 * wide, 1.175 * one, surface(-.07, 1.175, True) + .020 + .010 * v], 1)], 1)
+    # It stands up off the parting first, two fingers high, comes over in a curve, and is well clear of her cheek by the time it is beside it.
+    big = np.stack([r - Nb[i] * .003, r + np.stack([-.020 * one, .004 + .013 * v, .012 * (1 - v) + .004], 1), np.stack([-.036 - .008 * v, e[1] + .050 + .046 * v, e[2] + .018 - .036 * v], 1), np.stack([-.071 - .012 * v, e[1] + .014 + .038 * v, e[2] - .004 - .042 * v], 1), np.stack([-.094 - .010 * v, chin + .050 + .004 * v, e[2] - .026 - .036 * v], 1), np.stack([-.056 - .070 * wide, (nk - .060) * one, max(zc + .012, e[2] - .038) + .010 * v], 1), np.stack([-.046 - .078 * wide, 1.175 * one, surface(-.07, 1.175, True) + .020 + .010 * v], 1)], 1)
     big[:, 1:] += (rng.normal(0, 1, (m, 7, 3)) * np.array([.0050, .0060, .0045]))[:, 1:] * np.array([.5, .8, 1, 1.2, 1.3, 1.0])[None, :, None]; big[:, -1, 1] += rng.normal(0, .034, m)
     C = np.concatenate([C, big]); key = np.concatenate([np.stack([az * .9, fr * 2.5, deep * .8, spread * .7], 1), np.stack([9 + 0 * v, 0 * v, v * .9, wide * 1.1], 1)]); deep = np.concatenate([deep, .75 + .25 * v])
     # Sixty or so locks. Every strip in one leans toward the one in the middle of it, more and more, and lets go of it again at the end; and they all wave together.
-    lead, lock = H.locks(key, rng, 64); K = np.array([0, .05, .15, .30, .44, .50, .46])[None, :, None]; C = C * (1 - K) + C[lead[lock]] * K; STEPS = 52; g = len(lead)
+    lead, lock = H.locks(key, rng, 72); K = np.array([0, .04, .10, .18, .28, .34, .40])[None, :, None]; C = C * (1 - K) + C[lead[lock]] * K; STEPS = 52; g = len(lead)
     L, ln = H.through(C, STEPS); flat = L.reshape(-1, 3); gaps = np.repeat(.004 + .012 * deep, STEPS)
     for _ in range(2): flat = solid.out(flat, gaps)[0]; L = flat.reshape(L.shape); L[:, 1:-1] = (L[:, :-2] + 2 * L[:, 1:-1] + L[:, 2:]) / 4; flat = L.reshape(-1, 3)
     axis = lambda p: np.array([0, min(p[1], c[1]), c[2] - .01 if p[1] > nk else .0]); cen = np.stack([L[..., 0] * 0, np.minimum(L[..., 1], c[1]), np.where(L[..., 1] > nk, c[2] - .01, 0)], 2); O = unit(L - cen); O = unit(O * np.array([1, .6, 1.25])); T = unit(np.gradient(L, axis=1)); side = unit(np.cross(T, O)); u = np.linspace(0, 1, STEPS)[None] * ln[:, None]
     # Waves: hardly any over the head, and big loose ones by the time it is past the shoulder.
-    ph = rng.random(g)[lock] * 6.28 + rng.normal(0, .30, len(L)); wl = (.135 + .050 * rng.random(g))[lock]; am = (ss(.10, .24, u) * .45 + ss(.22, .42, u) * .55) * (.0150 + .0090 * rng.random(g)[lock])[:, None]; a = ph[:, None] + 2 * np.pi * u / wl[:, None]; L = L + side * (am * np.sin(a))[..., None] + O * (am * .62 * np.cos(a))[..., None]
+    # (Her whole head of hair waves together, each lock only a little before or after the next: dealt out by chance they cancel each other and it hangs straight.)
+    ph = 1.1 * np.sign(L[:, -1, 0]) + (rng.normal(0, .45, g))[lock] + rng.normal(0, .08, len(L)); wl = (.158 + .026 * rng.random(g))[lock]; am = (ss(.09, .20, u) * .55 + ss(.20, .36, u) * .45) * (.0190 + .0090 * rng.random(g)[lock])[:, None]; a = ph[:, None] + 2 * np.pi * u / wl[:, None]; L = L + side * (am * np.sin(a))[..., None] + O * (am * (.30 + .75 * np.abs(O[..., 0]) * ss(.02, -.05, L[..., 1] - e[1])) * np.cos(a))[..., None]
     L = solid.out(L.reshape(-1, 3), np.repeat(.003 + .010 * deep, STEPS))[0].reshape(L.shape)
     # Hair leaves a parting nearly flat and is at its full height only a few fingers on. Standing up at once it made a ditch of the parting, and
     # from in front of the other ear you looked along that and saw the mountain through her head.
-    F = L.reshape(-1, 3); most = .0050 + .022 * ss(.004, .055, np.abs(F[:, 0] - px)) + .2 * ss(e[1] + .060, e[1] + .030, F[:, 1]); L = solid.lie(F, .0025, most).reshape(L.shape)
+    F = L.reshape(-1, 3); most = .0050 + .036 * ss(.003, .046, np.abs(F[:, 0] - px)) + .007 * ss(.030, .004, F[:, 2] - c[2]) + .2 * ss(e[1] + .060, e[1] + .030, F[:, 1]); L = solid.lie(F, .0025, most).reshape(L.shape)
     # Each is given its own length along the same number of places. Those at the near edge of what crosses her forehead are fine ones, and no two of them lie along the same line.
-    N_ = len(L); wd = rng.uniform(.012, .021, N_); wd[n:] *= .42 + .58 * ss(.10, .45, v); segs = np.clip(np.round(ln / .029).astype(int), 5, 17); lanes = np.where(deep > .6, rng.integers(0, 4, N_), rng.integers(0, 3, N_)); score = rng.random(N_) * .8 + deep * 1.1 + np.r_[np.zeros(n), np.full(m, .45)]; order = np.argsort(-score)
+    N_ = len(L); wd = rng.uniform(.011, .019, N_); wd[:n] *= (.45 + .55 * ss(.003, .020, h)) * np.where(over, .6, 1); wd[n:] *= .42 + .58 * ss(.10, .45, v); segs = np.clip(np.round(ln / .025).astype(int), 5, 20); lanes = np.clip(np.floor(deep * 2.6 + rng.random(N_) * 1.6), 0, 3).astype(int); score = rng.random(N_) * .8 + deep * 1.1 + np.r_[np.zeros(n), np.full(m, .45)]; order = np.argsort(-score)
     # And the ones that will not lie down: a few fine hairs over the top of her head, that you see when the light is behind them.
     # (Each goes the way the hair under it goes, a finger's breadth above it, and comes away a little more toward its end.)
-    k = 30; i = rng.choice(np.nonzero(P[:, 1] > e[1] + .085)[0], k); t = np.linspace(0, 1, STEPS)[None, :, None]; Lf = L[i] * 1.0; cut_ = rng.uniform(.16, .34, k); Lf = np.stack([np.stack([np.interp(np.linspace(0, cut_[a] * (STEPS - 1), STEPS), np.arange(STEPS), Lf[a, :, b]) for b in range(3)], 1) for a in range(k)]); up_ = unit(Lf - c); bow = rng.uniform(.005, .012, k)[:, None, None]; Lf = Lf + up_ * (.003 + bow * np.sin(t * rng.uniform(1.6, 2.9, k)[:, None, None])) + rng.normal(0, .010, (k, 1, 3)) * t ** 2; Of = up_; lf = np.linalg.norm(np.diff(Lf, axis=1), axis=2).sum(1); L, O = np.concatenate([L, Lf]), np.concatenate([O, Of])
-    ln = np.r_[ln, lf]; wd = np.r_[wd, rng.uniform(.0030, .0050, k)]; segs = np.r_[segs, np.full(k, 5)]; lanes = np.r_[lanes, np.full(k, 3)]; at = int((np.cumsum(segs[order] * 2) <= 9000 - k * 10).sum()); order = np.r_[order[:at], np.arange(N_, N_ + k), order[at:]]
+    k = 26; i = rng.choice(np.nonzero(P[:, 1] > e[1] + .085)[0], k); t = np.linspace(0, 1, STEPS)[None, :, None]; Lf = L[i] * 1.0; cut_ = rng.uniform(.16, .34, k); Lf = np.stack([np.stack([np.interp(np.linspace(0, cut_[a] * (STEPS - 1), STEPS), np.arange(STEPS), Lf[a, :, b]) for b in range(3)], 1) for a in range(k)]); up_ = unit(Lf - c); bow = rng.uniform(.003, .008, k)[:, None, None]; Lf = Lf + up_ * (.002 + bow * np.sin(t * rng.uniform(1.6, 2.9, k)[:, None, None])) + rng.normal(0, .010, (k, 1, 3)) * t ** 2; Of = up_; lf = np.linalg.norm(np.diff(Lf, axis=1), axis=2).sum(1); L, O = np.concatenate([L, Lf]), np.concatenate([O, Of])
+    ln = np.r_[ln, lf]; wd = np.r_[wd, rng.uniform(.0030, .0050, k)]; segs = np.r_[segs, np.full(k, 5)]; lanes = np.r_[lanes, np.full(k, 3)]; at = int((np.cumsum(segs[order] * 2) <= 10000 - k * 10).sum()); order = np.r_[order[:at], np.arange(N_, N_ + k), order[at:]]
     def weigh(Q, along):
         y = Q[:, 1]; t = ss(nk + .060, nk - .055, y); W = np.zeros((len(Q), len(BONES))); W[:, B['head']] = 1 - t; fr = ss(-.01, .04, Q[:, 2] - .02); L_ = (Q[:, 0] > 0) * fr; R_ = (Q[:, 0] <= 0) * fr; W[:, B['swingL']] = t * L_; W[:, B['swingR']] = t * R_; W[:, B['swing']] = t * (1 - fr); return W
-    hair_part(D, 'hair', L, O, None, ln, wd, segs, lanes, order, [(9000, 1), (2500, 2), (900, 3), (150, 5)], weigh, centre=axis, twist=.16, taper=(.55, 1.0, .40), early=1.45)
+    hair_part(D, 'hair', L, O, None, ln, wd, segs, lanes, order, [(10000, 1), (2500, 2), (900, 3), (150, 5)], weigh, centre=axis, twist=.12, taper=(.55, 1.0, .22), early=1.45, edge=.14)
 
 
 PARTING = .034                     # how far over to one side it is, metres
@@ -331,7 +338,7 @@ def belt(D, X, Wf, fine):
     D.J['swingL'] = np.array([.010, by - .012, z]); D.J['swingR'] = np.array([-.010, by - .012, z])
 
 
-LINE = {'grownup': lambda D: hairline(D, nape=-.060), 'redhead': lambda D: hairline(D, front=.062, nape=-.060), 'kid': lambda D: hairline(D, front=.064, side=.024, nape=-.054, ear=(-.004, .020, -.012))}
+LINE = {'grownup': lambda D: hairline(D, side=.016, nape=-.046, ear=(-.014, .013, -.010)), 'redhead': lambda D: hairline(D, front=.066, side=.016, nape=-.060), 'kid': lambda D: hairline(D, front=.064, side=.024, nape=-.054, ear=(-.004, .020, -.012))}
 def under(D, P):
     """
     What is under the hair, as hair: the scalp itself, painted like it, and standing off the skull as far as the undermost hair does.
