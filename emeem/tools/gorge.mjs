@@ -77,7 +77,7 @@ async function open(q, { block = false, size = { width: 844, height: 390 } } = {
     const draw = E.engine.render;
     let now = performance.now() + 1e6;
     const T = window.__T = {
-      DT: 1 / 30, draw,
+      DT: 1 / 30, draw, met: new Set(),
       step(drawn) { E.engine.render = drawn ? draw : () => {}; now += T.DT * 1000; window.__held(now); E.engine.render = draw; },
       calm() { S.monster.pos.set(S.player.pos.x + 20, 0, S.player.pos.z + 130); },
       begin() { S.env.time = 'day'; S.env.weather = 'clear'; S.spawn.x = 0; S.spawn.z = -236; E.startRun(); S.spawn.x = S.spawn.z = 0; T.calm(); T.step(); },
@@ -104,13 +104,15 @@ async function open(q, { block = false, size = { width: 844, height: 390 } } = {
         const mats = [...new Set(T.named(...names).map((o) => o.material))];
         const a = T.shot();
         const back = mats.map((m) => {
-          const was = m.onBeforeCompile;
+          // The patch itself, and not the wrapper the sky puts round every one of them (engine/atmosphere.js).
+          const inner = Object.getOwnPropertySymbols(m).find((x) => x.description === 'inner');
+          const was = m[inner];
           const key = m.customProgramCacheKey;
           let hit = 0;
           m.onBeforeCompile = (s, r) => { was.call(m, s, r); for (const [from, to] of swaps) { const p = s.fragmentShader.split(from); hit += p.length - 1; s.fragmentShader = p.join(to); } };
-          m.customProgramCacheKey = () => `${key.call(m)}|${swaps.map((x) => x[0]).join()}`;
+          m.customProgramCacheKey = () => `${key.call(m)}|${swaps.join()}`;
           m.needsUpdate = true;
-          return () => { m.onBeforeCompile = was; m.customProgramCacheKey = key; m.needsUpdate = true; if (!hit) throw new Error(`not in the program: ${swaps[0][0]}`); };
+          return () => { m.onBeforeCompile = was; m.customProgramCacheKey = key; m.needsUpdate = true; const k = `${m.uuid}${swaps.join()}`; if (hit) T.met.add(k); if (!T.met.has(k)) throw new Error(`not in the program: ${swaps[0][0]}`); };
         });
         const b = T.shot();
         for (const f of back) f();
@@ -141,18 +143,23 @@ ok('what came with the game stands there until it has come', here.then === false
 }
 const edge = await page.evaluate(() => {
   const T = window.__T, E = window.__EMEEM__, I = E.engine.renderer.info;
+  // The boat is in the shadow map for the first time here, and was before there was any of this: that is not asked about.
+  const keys = () => I.programs.map((p) => p.cacheKey).filter((k) => !/^(depth|distance)/.test(k.replace(/^[^a-z]*/i, '')));
   T.over();
-  T.step(true); T.t += T.DT;           // everything but the gorge is as it would be in any run
-  const a = [I.programs.length, I.memory.geometries, I.memory.textures];
-  T.to(0.5); const g = T.to(3.5);
-  return { a, b: [I.programs.length, I.memory.geometries, I.memory.textures], g, left: [...E.falls.gorge().rocks()].length };
+  const a = keys(); const shapes = I.memory.geometries;
+  T.step(true); T.t += T.DT;
+  const b = keys(); const own = new Set(); E.falls.gorge().group.traverse((o) => { if (o.isMesh) own.add(o.geometry); });
+  for (const t of [1.5, 3, 4.5, 5.5, 6]) T.to(t);
+  return { first: b.filter((k) => !a.includes(k)).length, later: keys().filter((k) => !b.includes(k)).length, shapes: I.memory.geometries - shapes, own: own.size };
 });
 const first = await page.evaluate(() => { const E = window.__EMEEM__, R = E.engine.renderer, out = []; E.falls.gorge().group.traverse((o) => { if (o.isMesh) { const p = R.properties.get(o.material); out.push([o.name, !!p.currentProgram, !!(p.programs && p.programs.size > 1)]); } }); return out; });
-ok('no program is made after the first frame of the shot', edge.b[0] === edge.a[0], `${edge.a[0]} then ${edge.b[0]}`);
+ok('no program is made in the first frame of the shot, nor in any after it', edge.first === 0 && edge.later === 0, `${edge.first} in the first, ${edge.later} later`);
+ok('and of its shapes none has to be sent then', edge.shapes < edge.own, `${edge.shapes} shapes, and it has ${edge.own}`);
 ok('and none of its own had to be made twice', first.every((f) => f[1] && !f[2]), first.filter((f) => !f[1] || f[2]).map((f) => f[0]).join(', ') || `${first.length} meshes, one program each`);
 
 part('level 2: the thirteen, one at a time');
 const off = await page.evaluate(() => {
+  window.__T.begin(); window.__T.over(); window.__T.to(3.5);
   const T = window.__T, W = ['gorge-wall', 'gorge-stones'], o = {};
   o.again = T.apart(T.shot(), T.shot());
   o.noise = T.without([['float broad = texture2D( tNoise', 'float broad = 0.5 + 0.0 * texture2D( tNoise'], ['ragged = texture2D( tNoise', 'ragged = 0.5 + 0.0 * texture2D( tNoise']], ...W);
@@ -163,7 +170,7 @@ const off = await page.evaluate(() => {
   o.shadow = T.without([['gSun = wl.r;', 'gSun = 1.0;'], ['gSun = vLit.r;', 'gSun = 1.0;']], ...W);
   o.moss = T.without([['* moss * wl.r * 0.13', '* 0.0'], ['* moss * vLit.r * 0.09', '* 0.0']], ...W);
   o.runs = T.hide('gorge-runs'); o.beams = T.hide('gorge-beams');
-  o.green = T.hide('gorge-fern_a', 'gorge-fern_b', 'gorge-fern_c', 'gorge-fern_d', 'gorge-weed_a', 'gorge-weed_c', 'gorge-shrub_b', 'gorge-bush_a');
+  o.green = T.hide('gorge-fern_a', 'gorge-fern_b', 'gorge-fern_c', 'gorge-fern_d', 'gorge-shrub_a', 'gorge-shrub_b', 'gorge-shrub_c', 'gorge-bush_a');
   return o;
 });
 const near = await page.evaluate(() => {
@@ -172,14 +179,14 @@ const near = await page.evaluate(() => {
   o.window = T.without([['gGlint = MATTER_ON', 'gGlint = false']], ...W);
   o.fine = T.without([['float near = MATTER_ON', 'float near = false']], ...W);
   // With the lens on again: the same moment without one of its parts.
-  const P = E.engine.lens.post; const settle = () => { for (let i = 0; i < 16; i++) T.draw(); return T.grab(); };
+  const P = E.engine.lens.post; const settle = () => { for (let i = 0; i < 20; i++) T.draw(); return T.grab(); };
   const all = settle(); o.still = T.apart(all, settle(), 30); P.on.grade = false; o.grade = T.apart(all, settle()); P.on.grade = true;
   Object.assign(P.on, { film: false, grade: false, glow: false, ao: false, air: false });
   const THREE = E.ctx.THREE, R = E.engine.renderer, gl = R.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
   const up = settle(); P.on.stretch = true; P.on.sharpen = false; T.draw(); const plain = T.grab(); P.on.stretch = false; P.on.sharpen = true;
-  const t = new THREE.WebGLRenderTarget(w * 3, h * 3, { colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8' }); t.isXRRenderTarget = true;
-  R.setRenderTarget(t); R.render(E.engine.scene, E.engine.camera); const big = new Uint8Array(w * h * 36); R.readRenderTargetPixels(t, 0, 0, w * 3, h * 3, big); R.setRenderTarget(null); t.dispose();
-  const best = new Float32Array(w * h); for (let y = 0; y < h * 3; y++) for (let x = 0; x < w * 3; x++) { const i = (y * w * 3 + x) * 4; best[((y / 3) | 0) * w + ((x / 3) | 0)] += (big[i] * 0.3 + big[i + 1] * 0.59 + big[i + 2] * 0.11) / 9; }
+  const t = new THREE.WebGLRenderTarget(w * 4, h * 4, { colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8' }); t.isXRRenderTarget = true;
+  R.setRenderTarget(t); R.render(E.engine.scene, E.engine.camera); const big = new Uint8Array(w * h * 64); R.readRenderTargetPixels(t, 0, 0, w * 4, h * 4, big); R.setRenderTarget(null); t.dispose();
+  const best = new Float32Array(w * h); for (let y = 0; y < h * 4; y++) for (let x = 0; x < w * 4; x++) { const i = (y * w * 4 + x) * 4; best[((y / 4) | 0) * w + ((x / 4) | 0)] += (big[i] * 0.3 + big[i + 1] * 0.59 + big[i + 2] * 0.11) / 16; }
   // Only where there is rock and it stands still: the left third, above the water.
   const like = (a) => { let e = 0, n = 0; for (let y = Math.round(h * 0.42); y < h * 0.95; y++) for (let x = 2; x < w * 0.3; x++) { const i = y * w + x; const d = a[i * 4] * 0.3 + a[i * 4 + 1] * 0.59 + a[i * 4 + 2] * 0.11 - best[i]; e += d * d; n++; } return 10 * Math.log10(65025 / (e / n)); };
   o.up = like(up); o.plain = like(plain); o.small = [P.width, w]; o.black = T.black(all);

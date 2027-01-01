@@ -31,7 +31,8 @@ if (!existsSync(join(WORK, 'stamp_mountainside.raw'))) execFileSync(process.exec
 const W = quick ? 1024 : 2048; const H = W / 2;
 const first = makeWall(WORK, 1024, 512); const G = makeWall(WORK, W, H, evenOut(first, W, H)); const F = facing(G); say('wall');
 let extra = { trees: [], solids: [], save() {} };
-if (existsSync(join(HERE, 'stones.mjs'))) { const { dress } = await import('./stones.mjs'); extra = await dress({ G, F, scans: SCANS, work: WORK, quick }); say('stones and trees'); }
+const S = seen(G, quick ? 2 : 4); say(`${(S.share * 100).toFixed(0)}% of it is ever seen`);
+if (existsSync(join(HERE, 'stones.mjs'))) { const { dress } = await import('./stones.mjs'); extra = await dress({ G, F, scans: SCANS, work: WORK, quick, S }); say('stones and trees'); }
 const V = fill(G, F, extra.trees, extra.solids); const L = lightWall(G, F, V, quick); say('light');
 const pic = paint(G, F, L); say('paint');
 
@@ -41,7 +42,7 @@ if (has('looks')) {
 }
 
 /* the shape */
-const S = seen(G, quick ? 2 : 4); say(`${(S.share * 100).toFixed(0)}% of it is ever seen`);
+
 const lods = await thin(G, S, [66000]); const box = new Box();
 box.head.wall = lods.map((l) => { say(`${l.I.length / 3} triangles, ${l.P.length / 3} points, off by ${(l.err * 100).toFixed(1)} cm of ${60}`); const n = l.P.length / 3; return { p: box.add(pack3(l.P), n, 8), uv: box.add(l.UV, n, 4), i: box.index(l.I), few: box.index(l.less) }; })[0];
 box.head.grid = [W, H];

@@ -81,7 +81,7 @@ const put = (M, t) => {
   return { P, N, I: M.I };
 };
 
-export async function dress({ G, F, scans, work }) {
+export async function dress({ G, F, S: see, scans, work }) {
   const PH = process.env.STONES || scans; const prop = fromProps(); const S = [];
   const add = async (name, M, tris, few) => { const t = await thinShape(settle(M), tris, few); S.push({ name, ...t }); };
   // Cut ones first, by size of what is made of them; then the scans the game did not have.
@@ -139,17 +139,23 @@ export async function dress({ G, F, scans, work }) {
   for (let t = 0; t < 2500 && trees.length < rimmed + 15; t++) { const a = ledges[rnd() * ledges.length | 0]; const x = G.X[a]; const y = G.Y[a]; const z = G.Z[a]; if (trees.some((q) => Math.hypot(q.x - x, q.z - z) < 2.6) || y < -33) continue; let flat = 0; for (let d = -6; d <= 6; d++) { const q = a + d; if (F.N[q * 3 + 1] > 0.5) flat++; } if (flat < 9) continue; if ([0, 0.2, 0.4, 0.6, 0.8].some((u) => Math.hypot(...longShot(u).at.map((v, q) => v - [x, y + 2, z][q])) < 6)) continue; tree(x, y - 0.1, z, 2.6 + rnd() * 4.2, rnd() < 0.25 ? 1 : 0, (rnd() - 0.3) * 0.2); }
 
   /* ------------------------------------------------- what grows low down */
-  const KIND = ['fern_a', 'fern_b', 'fern_c', 'fern_d', 'weed_a', 'weed_c', 'shrub_b', 'bush_a']; const green = [];
-  for (let t = 0; t < 30000 && green.length < 360; t++) {
-    const edge = t % 5 === 0; let a; if (edge) a = (G.CAP - 1 - (rnd() * 8 | 0)) * W + (rnd() * W | 0); else { const i = 2 + (rnd() * (W - 4) | 0); const j = G.CAP + (rnd() * (H - G.CAP) | 0); a = j * W + i; }
+  /* ferns, scrub and young green, each as big as it has to be to be seen from where the lens passes: a fern a foot high is not there at thirty metres */
+  const KIND = ['fern_a', 'fern_b', 'fern_c', 'fern_d', 'shrub_a', 'shrub_b', 'shrub_c', 'bush_a']; const EXT = [0.31, 0.49, 0.44, 0.30, 1.69, 1.51, 1.31, 0.53]; const green = [];
+  const shots = [0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85].map(longShot).concat([shortShot(0), shortShot(1.2)]);
+  const largest = (p) => { let m = 0; let times = 0; for (const s of shots) { const f = s.to.map((v, q) => v - s.at[q]); const l = Math.hypot(...f); const d = p.map((v, q) => v - s.at[q]); const z = (d[0] * f[0] + d[1] * f[1] + d[2] * f[2]) / l; if (z < 1) continue; const g = Math.hypot(f[0], f[2]); const x = (d[2] * f[0] - d[0] * f[2]) / g; const y = (d[1] - f[1] / l * z) / (g / l); const k = 1 / (z * Math.tan(s.fov * Math.PI / 360)); if (Math.abs(x * k) < 2.1 && Math.abs(y * k) < 0.97) { m = Math.max(m, k); times++; } } return times > 3 ? m : 0; };
+  let ferns = 0; let scrub = 0;
+  for (let t = 0; t < 90000 && ferns + scrub < 196; t++) {
+    const edge = t % 4 === 0; let a; if (edge) a = (G.CAP - 1 - (rnd() * 5 | 0)) * W + (rnd() * W | 0); else { const i = 2 + (rnd() * (W - 4) | 0); const j = G.CAP + (rnd() * (H - G.CAP) | 0); a = j * W + i; }
     const ny = F.N[a * 3 + 1]; const y = G.Y[a]; const x = G.X[a]; const z = G.Z[a]; if (y < -DROP + 1.2 || (Math.abs(x) < 9 && z > -5)) continue;
+    if (!edge && !see.out[Math.min(see.h - 1, Math.round(((a / W) | 0) / see.k)) * see.w + Math.min(see.w - 1, Math.round((a % W) / see.k))]) continue;
     // On anything flat enough; and ferns in every crack that the spray reaches.
-    const damp = Math.exp(-Math.max(0, Math.abs(x) - 9) / 7 - Math.max(0, -z - 4) / 9); const steep = ny < 0.42; if (steep && !(ny > -0.15 && G.D[a] < -0.25 && y < -3 && rnd() < 0.05 + damp * 0.9)) continue;
-    if ([0, 0.15, 0.3, 0.45].some((u) => Math.hypot(...longShot(u).at.map((v, q) => v - [x, y, z][q])) < 4)) continue;
-    const q = rnd(); const k = steep ? rnd() * 4 | 0 : edge ? (q < 0.55 ? 4 + (rnd() * 2 | 0) : q < 0.72 ? 6 : q < 0.85 ? 7 : 1) : q < 0.72 ? rnd() * 4 | 0 : q < 0.95 ? 4 + (rnd() * 2 | 0) : 6; 
+    const damp = Math.exp(-Math.max(0, Math.abs(x) - 9) / 7 - Math.max(0, -z - 4) / 9); const steep = ny < 0.42; if (steep && !(ny > -0.15 && G.D[a] < -0.2 && y < -3 && rnd() < 0.05 + damp * 0.9)) continue;
+    if ([0, 0.15, 0.3, 0.45, 0.6, 0.75].some((u) => Math.hypot(...longShot(u).at.map((v, q) => v - [x, y, z][q])) < 6)) continue;
+    const k1 = largest([x, y, z]); if (!k1 || (!edge && rnd() > 0.25 + damp * 1.5)) continue; const size = clamp(0.07 / k1, 0.35, 1.35); const big = !steep && (edge ? rnd() < 0.5 : size > 0.7 && rnd() < 0.42); if (big ? scrub > 46 : ferns > 146) continue;
     // Never one by itself: a big one and its young beside it, on the same crack.
-    const many = k < 4 ? 2 + (rnd() * 4 | 0) : k < 6 ? 1 + (rnd() * 2 | 0) : 1; for (let m = 0; m < many; m++) { const b = m ? a + Math.round((rnd() - 0.5) * 14) + Math.round((rnd() - 0.5) * 5) * W : a; if (b < 0 || b >= W * H || F.N[b * 3 + 1] < (steep ? -0.3 : 0.25) || Math.hypot(G.X[b] - x, G.Y[b] - y, G.Z[b] - z) > 1.2) continue;
-      green.push({ k: m && k < 4 ? rnd() * 4 | 0 : k, x: G.X[b], y: G.Y[b] - 0.04, z: G.Z[b], r: (k < 4 ? 1.0 : k < 6 ? 1.25 : 0.9) * (m ? 0.45 + rnd() * 0.45 : 0.8 + rnd() * 0.5), yaw: rnd() * 6.283, nx: F.N[b * 3] * (steep ? 1.1 : 0.5), nz: F.N[b * 3 + 2] * (steep ? 1.1 : 0.5) }); }
+    const many = big ? 1 + (rnd() * 2 | 0) : 4 + (rnd() * 5 | 0); for (let m = 0; m < many; m++) { const b = m ? a + Math.round((rnd() - 0.5) * 22 * (1 + size)) + Math.round((rnd() - 0.5) * 7) * W : a; if (b < 0 || b >= W * H || F.N[b * 3 + 1] < (steep ? -0.3 : 0.25) || Math.hypot(G.X[b] - x, G.Y[b] - y, G.Z[b] - z) > 1 + size * 1.5) continue;
+      const k = big ? 4 + (rnd() * 4 | 0) : rnd() * 4 | 0; if (big) scrub++; else ferns++;
+      green.push({ k, x: G.X[b], y: G.Y[b] - 0.06, z: G.Z[b], r: size * (big ? 1.25 : 1) * (m ? 0.5 + rnd() * 0.45 : 0.85 + rnd() * 0.45) / EXT[k], yaw: rnd() * 6.283, nx: F.N[b * 3] * (steep ? 1.1 : 0.5), nz: F.N[b * 3 + 2] * (steep ? 1.1 : 0.5) }); }
   }
   /* a dead tree that came over the edge and never reached the water */
   const logs = [{ k: 'log1', x: -17.6, y: -24.0, z: -8.6, r: 2.3, yaw: 2.45, tip: 0.42 }];

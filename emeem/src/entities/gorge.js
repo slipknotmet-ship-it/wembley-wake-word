@@ -98,7 +98,7 @@ const MAP = /* glsl */`
 		if ( loose > 0.02 ) { t = vec3( 0.0 ); float k = loose * ( 1.0 - moss ); s += stoneAt( 4.0, vQ, g, 0.42, t ) * k; tip += t * k * 2.0; }
 		if ( moss > 0.02 ) { t = vec3( 0.0 ); s += stoneAt( 3.0, vQ, g, 0.55, t ) * moss; tip += t * moss * 2.0; }
 		float near = MATTER_ON ? 1.0 - smoothstep( 6.0, 11.0, away ) : 0.0;
-		if ( near > 0.01 && bare > 0.02 ) { t = vec3( 0.0 ); vec3 f = stoneAt( 2.0, vQ, g, 1.15, t ); s *= mix( 1.0, f.b * 2.0, near * bare * 0.7 ); tip += t * near * bare * 1.3; }
+		if ( near > 0.01 && bare > 0.02 ) { t = vec3( 0.0 ); vec3 f = stoneAt( 2.0, vQ, g, 1.15, t ); s *= mix( 1.0, f.b * 2.0, near * bare ); tip += t * near * bare * 2.0; }
 		// How wet: where it runs, and everywhere in the rain.
 		gDamp = clamp( ww.r * ( 1.0 - moss * 0.7 ) + uWet * 0.7, 0.0, 1.0 );
 		float l = clamp( s.b * 2.0, 0.25, 1.9 );
@@ -132,7 +132,7 @@ const LOOSE = /* glsl */`
 		}
 		if ( moss > 0.02 ) { t = vec3( 0.0 ); s += stoneAt( 3.0, vQ, g, 0.6, t ) * moss; tip += t * moss * 2.0; }
 		float near = MATTER_ON ? 1.0 - smoothstep( 7.0, 13.0, away ) : 0.0;
-		if ( near > 0.01 ) { t = vec3( 0.0 ); vec3 f = stoneAt( 2.0, vQ, g, 1.25, t ); s *= mix( 1.0, f.b * 2.0, near * ( 1.0 - moss ) * 0.7 ); tip += t * near * ( 1.0 - moss ) * 1.4; }
+		if ( near > 0.01 ) { t = vec3( 0.0 ); vec3 f = stoneAt( 2.0, vQ, g, 1.25, t ); s *= mix( 1.0, f.b * 2.0, near * ( 1.0 - moss ) ); tip += t * near * ( 1.0 - moss ) * 2.2; }
 		float l = clamp( s.b * 2.0, 0.22, 1.9 );
 		gDamp = clamp( max( low, smoothstep( 0.35, 0.75, spray + ( ragged - 0.5 ) * 0.5 ) ) + uWet * 0.7, 0.0, 1.0 ) * ( 1.0 - moss * 0.6 );
 		vec3 c = mix( vec3( 0.165, 0.150, 0.128 ), vec3( 0.205, 0.172, 0.130 ), broad ) * mix( 0.72, 1.2, ragged ) * ( 0.7 + 0.6 * vLit.a );
@@ -193,7 +193,7 @@ function createStone(tex, loose, DROP, lean) {
       .replace('#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>\n${loose ? '' : 'uniform sampler2D tWallD; uniform sampler2D tWallN; uniform sampler2D tWallW; uniform sampler2D tWallL;'}\n${lean ? PARS_LEAN : PARS}`)
       .replace('#include <map_fragment>', (loose ? (lean ? LOOSE_LEAN : LOOSE) : lean ? MAP_LEAN : MAP).replace(/POOL/g, DROP.toFixed(1)))
       .replace('#include <normal_fragment_maps>', `normal = normalize( ( viewMatrix * vec4( gN, 0.0 ) ).xyz );\n${grain('vPW', 'gN', '2.4', '0.9')}`)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\nreflectedLight.directDiffuse += gBounce * directionalLights[ 0 ].color;\n#endif\nreflectedLight.indirectSpecular += ambientLightColor * gGlint * 1.3;'))
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\nreflectedLight.directDiffuse += gBounce * directionalLights[ 0 ].color;\n#endif\n${lean ? '' : 'if ( gGlint > 0.0 ) reflectedLight.indirectSpecular += skyLight( vec3( 0.0, 1.0, 0.0 ), 0.9 ) * gGlint * 1.7;'}`))
       .replace('vec3 irradiance = dotNL * directLight.color;', 'vec3 irradiance = dotNL * directLight.color * gSun;');
   };
   m.customProgramCacheKey = () => `emeem-gorge${loose ? '-loose' : ''}${lean ? '-lean' : ''}`;
@@ -207,7 +207,7 @@ function createGreen(assets, tex) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aLit; varying vec3 vLit;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = aLit;');
     s.fragmentShader = giveLeaf(s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vLit;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vLit.b * vec3( 0.80, 0.72, 0.62 );')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vLit.b * vec3( 0.95, 0.90, 0.66 );')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vLit.r; reflectedLight.indirectDiffuse *= vLit.g * 0.9 + 0.2;'));
   };
@@ -218,7 +218,7 @@ function createGreen(assets, tex) {
 /** Water that finds its own way down beside the fall, and drips: threads that come apart where the rock falls back. */
 function createRun() {
   const m = new THREE.MeshLambertMaterial({
-    color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
     // Where frames are added up, this says that what was here a frame ago is not the same water: see world/water.js.
     ...(THREE.ShaderChunk.common.includes('mipRead') ? { blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor } : {}),
   });
@@ -551,7 +551,7 @@ export function createGorge(ctx, { DROP, old }) {
         const mesh = new THREE.InstancedMesh(g, mats[info.tex] || (mats[info.tex] = createGreen(assets, info.tex)), list.length);
         list.forEach((t, i) => {
           // It leans out of the wall, toward the light.
-          mesh.setMatrixAt(i, m4.compose(v.set(t[1], t[2], t[3]), q.setFromEuler(e.set(t[7] * 0.5, t[5], -t[6] * 0.5)), s3.setScalar(t[4])));
+          mesh.setMatrixAt(i, m4.compose(v.set(t[1], t[2], t[3]), q.setFromEuler(e.set(t[7] * 0.5, t[5], -t[6] * 0.5)), s3.set(t[4], t[4] * 1.35, t[4])));
           lit.set([t[8], t[9], 0.8 + 0.4 * ((i * 0.618) % 1)], i * 3);
         });
         g.setAttribute('aLit', new THREE.InstancedBufferAttribute(lit, 3));
@@ -646,39 +646,60 @@ export function createGorge(ctx, { DROP, old }) {
     });
   }
 
-  /** Sends a shape to the graphics chip without anybody seeing it: a few dots of a picture that is thrown away. */
+  /**
+   * Every piece of it is drawn once, where nobody sees it: eight dots of a picture that is thrown away. A graphics chip
+   * gets its shapes, and finishes its programs, when something is first drawn with them, and not when it is asked to.
+   */
   async function rehearse() {
     const gl = renderer();
-    const tiny = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
-    const plain = new THREE.MeshBasicMaterial({ colorWrite: false });
-    const hall = new THREE.Scene();
-    const eye = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
-    eye.position.set(0, -20, -30);
-    eye.updateMatrixWorld();
-    const apart = (fn) => { const was = gl.getRenderTarget(); gl.setRenderTarget(tiny); try { return fn(); } finally { gl.setRenderTarget(was); } };
-    for (const p of parts) {
-      const list = [];
-      p.traverse((x) => { if (x.isMesh && x !== beam) list.push(x); });
-      for (const x of list) {
-        const d = new THREE.Mesh(x.geometry, plain);
-        d.frustumCulled = false;
-        hall.add(d);
-        await step(`send ${p.name}`, () => apart(() => gl.render(hall, eye)));
-        hall.remove(d);
-      }
-    }
-    // The shaders, for the picture the scene is really drawn into.
+    const { scene, camera, lens } = ctx.engine;
     const root = new THREE.Group();
     root.add(...parts);
-    const into = ctx.engine.lens && ctx.engine.lens.on;
     await wait(60);
     const a = performance.now();
-    let p;
-    if (into) p = apart(() => gl.compileAsync(root, ctx.engine.camera, ctx.engine.scene)); else p = gl.compileAsync(root, ctx.engine.camera, ctx.engine.scene);
+    // With nothing set to draw into, because that is how the lens has its scenes drawn: in finished colours, as if straight
+    // to the glass. Made for any other kind of picture they would all be made once more in the first frame of the shot.
+    const made = gl.compileAsync(root, camera, scene);
     log.steps.push(['shaders', +(performance.now() - a).toFixed(1)]);
-    await p;
+    await made;
+    // Some browsers cannot say when a program is finished, and whoever asks for it before that stands still until it is.
+    if (!gl.extensions.has('KHR_parallel_shader_compile')) await wait(log.hurry ? 0 : 2500);
+    // The same kind of picture as the lens has: see post.js.
+    const post = lens && lens.post;
+    const tiny = new THREE.WebGLRenderTarget(8, 8, post ? { type: 'UNSIGNED_INT_2_10_10_10_REV', internalFormat: 'RGB10_A2', samples: post.upscaler ? 0 : 4, colorSpace: THREE.SRGBColorSpace } : { internalFormat: 'RGBA8', samples: 4, colorSpace: THREE.SRGBColorSpace });
+    tiny.isXRRenderTarget = true;
+    const hall = new THREE.Scene();
+    const eye = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+    eye.position.set(0, -20, -40);
+    eye.lookAt(0, -25, 0);
+    eye.updateMatrixWorld();
+    for (const p of parts) {
+      const list = [];
+      p.traverse((x) => { if (x.isMesh) list.push(x); });
+      for (const x of list) {
+        await step(`send ${p.name}`, () => {
+          // The same lamps as in the world, for a program is made for so and so many of them. They stay where they are: they
+          // are only put on this list as well.
+          const lamps = [];
+          scene.traverseVisible((o) => { if (o.isLight) lamps.push(o); });
+          hall.fog = scene.fog;
+          hall.environment = scene.environment;
+          hall.children = [x, ...lamps];
+          const was = gl.getRenderTarget();
+          const { autoUpdate, needsUpdate } = gl.shadowMap;
+          const culled = x.frustumCulled;
+          gl.shadowMap.autoUpdate = gl.shadowMap.needsUpdate = x.frustumCulled = false;
+          try { gl.setRenderTarget(tiny); gl.render(hall, eye); } finally {
+            gl.setRenderTarget(was);
+            gl.shadowMap.autoUpdate = autoUpdate;
+            gl.shadowMap.needsUpdate = needsUpdate;
+            x.frustumCulled = culled;
+            hall.children = [];
+          }
+        });
+      }
+    }
     tiny.dispose();
-    plain.dispose();
   }
 
   let begun = false;
