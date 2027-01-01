@@ -252,7 +252,7 @@ def long_hair(D):
     L = solid.out(L.reshape(-1, 3), np.repeat(.003 + .010 * deep, STEPS))[0].reshape(L.shape)
     # Hair leaves a parting nearly flat and is at its full height only a few fingers on. Standing up at once it made a ditch of the parting, and
     # from in front of the other ear you looked along that and saw the mountain through her head.
-    F = L.reshape(-1, 3); most = .0050 + .036 * ss(.003, .046, np.abs(F[:, 0] - px)) + .007 * ss(.030, .004, F[:, 2] - c[2]) + .2 * ss(e[1] + .060, e[1] + .030, F[:, 1]); L = solid.lie(F, .0025, most).reshape(L.shape)
+    F = L.reshape(-1, 3); most = .0050 + .036 * ss(.003, .046, np.abs(F[:, 0] - px)) + .002 * ss(.030, .004, F[:, 2] - c[2]) + .2 * ss(e[1] + .060, e[1] + .030, F[:, 1]); L = solid.lie(F, .0025, most).reshape(L.shape)
     # Each is given its own length along the same number of places. Those at the near edge of what crosses her forehead are fine ones, and no two of them lie along the same line.
     N_ = len(L); wd = rng.uniform(.011, .019, N_); wd[:n] *= (.45 + .55 * ss(.003, .020, h)) * np.where(over, .8, 1); wd[n:] *= .42 + .58 * ss(.10, .45, v); segs = np.clip(np.round(ln / .025).astype(int), 5, 20); lanes = np.clip(np.floor(deep * 2.6 + rng.random(N_) * 1.6), 0, 3).astype(int); score = rng.random(N_) * .8 + deep * 1.1 + np.r_[.40 * over, np.full(m, .45)]; order = np.argsort(-score)
     # And the ones that will not lie down: a few fine hairs over the top of her head, that you see when the light is behind them.
