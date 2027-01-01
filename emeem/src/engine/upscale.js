@@ -202,7 +202,7 @@ export function createUpscaler(fx, camera) {
     // Frames a pixel may remember: standing still, moving across the picture,
     // on something followed point by point, and on something followed as a lump.
     uLong: { value: 20 }, uShort: { value: 4 }, uBody: { value: 2.5 }, uQuick: { value: 2 },
-    uWave: { value: new THREE.Vector2(2.5, 7) },         // and on a wave, near and far
+    uWave: { value: new THREE.Vector2(4, 9) },           // and on a wave, near and far: fewer and it crawls, more and the surf smears
     // Where things open up so that the hand can be seen, and frames remembered there.
     // Few: he and the street go different ways, and a long memory of both is of neither.
     uSee: SEE, tMark: { value: fx.main.texture }, uGlass: { value: 2 },
