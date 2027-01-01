@@ -1,9 +1,10 @@
 import { LAYER, rng } from './friendsSkin.js';
 
 /**
- * entities/friendsBody.js  -  the grown-up and the kid, as surfaces.
+ * entities/friendsBody.js  -  the grown-up and the kid, as surfaces, and the
+ * tools they are made with. The third of them is in friendsRedhead.js.
  *
- * Two people in the manner of an animated film: heads a size too big, simple
+ * People in the manner of an animated film: heads a size too big, simple
  * warm faces, clothes cut from a few clear shapes. They are characters, not
  * portraits, and nothing in here was measured off anybody.
  *
@@ -16,7 +17,7 @@ import { LAYER, rng } from './friendsSkin.js';
  * skull with the eyes set lower in it, bigger irises, a button nose, a short
  * neck, narrow shoulders, and hands and feet he has not grown into yet.
  *
- * Metres, feet on y = 0, FACING +Z, so his left is +x. Arms are modelled held
+ * Metres, feet on y = 0, FACING +Z, so the left hand is at +x. Arms are modelled held
  * off the body, so that the armpit is real; the rig lowers them.
  *
  * This file knows no three.js. It returns plain typed arrays.
@@ -27,13 +28,13 @@ import { LAYER, rng } from './friendsSkin.js';
 export const ARM_BIND = 0.62;
 const AX = Math.sin(ARM_BIND), AY = -Math.cos(ARM_BIND);
 
-const srgb = (hex) => [16, 8, 0].map((s) => {
+export const srgb = (hex) => [16, 8, 0].map((s) => {
   const c = ((hex >> s) & 255) / 255;
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 });
 
-/** The two of them in colour. The belt is one word to change. */
-const COLOUR = {
+/** The first two of them in colour. The belt is one word to change. */
+export const COLOUR = {
   // Mixed a shade darker and greyer than they should look: the sun in this game
   // is strong, and the film curve it goes through adds colour of its own.
   skin: srgb(0xd89c7d), blush: srgb(0xc8604c), kidSkin: srgb(0xdfaa88),
@@ -59,7 +60,7 @@ export const GROWNUP = {
   eye: [0.0385, 1.700, 0.0690], eyeR: 0.0238,
   // Heads a size too big, both of them. It is how a film makes a face readable
   // from across a wood, and his has a cap and a beard to be read through.
-  headScale: 1.12, height: 1.92,
+  headScale: 1.12, height: 1.92, hand: 1,
 };
 
 export const KID = {
@@ -69,7 +70,7 @@ export const KID = {
   shoulder: [0.112, 0.894, -0.006], upperArm: 0.178, foreArm: 0.166,
   heel: 0.050, ball: 0.082, toe: 0.146, footW: 0.036,
   eye: [0.0400, 1.103, 0.0620], eyeR: 0.0248,
-  headScale: 1.08, height: 1.30,
+  headScale: 1.08, height: 1.30, hand: 0.64,
 };
 
 /** Bones, parents first. Left before right, always: see `mirror`. */
@@ -77,25 +78,27 @@ export const BONES = [
   'pelvis', 'spine', 'chest', 'neck', 'head', 'jaw', 'lids', 'brows',
   'eyeL', 'eyeR', 'clavL', 'clavR', 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR',
   'fingL', 'fingR', 'tipL', 'tipR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR',
-  'toeL', 'toeR', 'swingL', 'swingR',
+  'toeL', 'toeR', 'swingL', 'swingR', 'swing',
 ];
 export const PARENT = {
   pelvis: null, spine: 'pelvis', chest: 'spine', neck: 'chest', head: 'neck', jaw: 'head', lids: 'head', brows: 'head',
   eyeL: 'head', eyeR: 'head', clavL: 'chest', clavR: 'chest', armL: 'clavL', armR: 'clavR', foreL: 'armL', foreR: 'armR',
   handL: 'foreL', handR: 'foreR', fingL: 'handL', fingR: 'handR', tipL: 'fingL', tipR: 'fingR',
   thighL: 'pelvis', thighR: 'pelvis', shinL: 'thighL', shinR: 'thighR', footL: 'shinL', footR: 'shinR',
-  toeL: 'footL', toeR: 'footR', swingL: null, swingR: null,
+  toeL: 'footL', toeR: 'footR', swingL: null, swingR: null, swing: null,
 };
 const B = Object.fromEntries(BONES.map((n, i) => [n, i]));
 /** The same bone on the other side of him. */
 const OTHER = BONES.map((n, i) => (n.endsWith('L') ? i + 1 : i));
-/** The swinging cloth: the jacket's open fronts on him, the belt's ends on the boy. */
-export const SWING_PARENT = { grownup: 'chest', kid: 'pelvis' };
+/** What swings: the jacket's open fronts on him, the belt's ends on the boy, long
+ *  hair on the third - which hangs from the neck, or it would turn with the head
+ *  like a board. `swing`, the one in the middle, is only the fall of hair behind. */
+export const SWING_PARENT = { grownup: 'chest', kid: 'pelvis', redhead: 'chest' };
 
 /** Where each bone turns, in the bind pose. */
 export function jointsOf(K) {
   const [sx, sy, sz] = K.shoulder;
-  const adult = K.name === 'grownup';
+  const adult = K.name !== 'kid';
   const arm = (d, n) => [sx + AX * d + -AY * n, sy + AY * d + AX * n, sz];
   const J = {
     pelvis: [0, K.hip[1], 0], spine: [0, K.spine, -0.004], chest: [0, K.chest, -0.008],
@@ -103,33 +106,34 @@ export function jointsOf(K) {
     jaw: [0, K.eye[1] - 0.030, 0.008], lids: [0, K.eye[1], K.eye[2]], brows: [0, K.eye[1] + 0.03, K.eye[2]],
     eyeL: K.eye.slice(), clavL: [0.03, sy + 0.02, -0.01], armL: K.shoulder.slice(),
     foreL: arm(K.upperArm, 0), handL: arm(K.upperArm + K.foreArm, 0),
-    fingL: arm(K.upperArm + K.foreArm + (adult ? 0.088 : 0.056), 0),
-    tipL: arm(K.upperArm + K.foreArm + (adult ? 0.124 : 0.080), 0),
+    fingL: arm(K.upperArm + K.foreArm + 0.088 * K.hand, 0),
+    tipL: arm(K.upperArm + K.foreArm + 0.124 * K.hand, 0),
     thighL: K.hip.slice(), shinL: [K.hip[0], K.knee, 0.004], footL: [K.hip[0], K.ankle, 0],
     toeL: [K.hip[0], 0.018, K.ball],
-    swingL: adult ? [0.125, 1.300, 0.105] : [0.010, 0.704, 0.098],
+    swingL: K.swing || (adult ? [0.125, 1.300, 0.105] : [0.010, 0.704, 0.098]),
+    swing: [0, K.neck + 0.05, -0.060],
   };
   for (const n of BONES) if (n.endsWith('R')) { const l = J[n.slice(0, -1) + 'L']; J[n] = [-l[0], l[1], l[2]]; }
   return J;
 }
 
 // ------------------------------------------------------------------- helpers
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const clamp01 = (v) => clamp(v, 0, 1);
-const mix = (a, b, t) => a + (b - a) * t;
-const ss = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const gauss = (d, s) => Math.exp(-(d * d) / (s * s));
-const mix3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
-const scale3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+export const clamp01 = (v) => clamp(v, 0, 1);
+export const mix = (a, b, t) => a + (b - a) * t;
+export const ss = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+export const gauss = (d, s) => Math.exp(-(d * d) / (s * s));
+export const mix3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+export const scale3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
 /** n + 1 evenly spaced samples. */
-const steps = (n, a = 0, b = 1) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
+export const steps = (n, a = 0, b = 1) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
 
 /**
  * Smooth curve through [t, a, b, c...] rows. Writes into `out`. A ring of the
  * body asks for the same t at every point round it, and for one a hair further
  * on to find which way the surface faces, so the last two answers are kept.
  */
-function curve(rows) {
+export function curve(rows) {
   const n = rows.length, c = rows[0].length - 1;
   const kept = [[], []], keptT = [NaN, NaN];
   let next = 0;
@@ -152,20 +156,20 @@ function curve(rows) {
 }
 
 /** Radius of a rounded box in direction (s, c): a across, b front or back. */
-function box(s, c, a, b, p) {
+export function box(s, c, a, b, p) {
   return Math.pow(Math.pow(Math.abs(s) / a, p) + Math.pow(Math.abs(c) / b, p), -1 / p);
 }
 
 // ------------------------------------------------------------------- builder
-/** Room for the larger of the two, so that nothing has to grow while it fills:
+/** Room for the largest of them, so that nothing has to grow while it fills:
  *  half the time this once took went on clearing up after itself. */
 const ROOM = 5600;
 
-function createBuilder() {
+export function createBuilder() {
   const pos = new Float32Array(ROOM * 3), nor = new Float32Array(ROOM * 3), col = new Float32Array(ROOM * 3);
-  const uv = new Float32Array(ROOM * 2), surf = new Float32Array(ROOM * 4), lit = new Float32Array(ROOM * 2);
+  const uv = new Float32Array(ROOM * 2), surf = new Float32Array(ROOM * 4), lit = new Float32Array(ROOM * 4);
   const bi = new Uint8Array(ROOM * 4), bw = new Float32Array(ROOM * 4);
-  const idx = [], shade = [];
+  const idx = [], mid = [], shade = [];
   const mu = new Float32Array(64), mv = new Float32Array(64);
   let count = 0;
   const _a = [0, 0, 0], _b = [0, 0, 0], _c = [0, 0, 0], _p = [0, 0, 0], _n = [0, 0, 0];
@@ -194,10 +198,15 @@ function createBuilder() {
    *   surf     [layer, roughness, relief, crease] or a function giving one
    *   lit      0..1 of the sky it sees, multiplied into the general occlusion
    *   glow     how much it shines by itself, in units of the light around it
+   *   flesh    1 for skin: light goes a little way in and comes out red
+   *   thin     1 where the light comes right through, which is only in an ear
    *   bones    bone name, or (w, u, v, p) pushing name, weight pairs
    *   swapUV   turn the relief a quarter turn
+   *   fit      metres in one repeat of the pattern, for a pattern that must meet itself
    *   mirror   build the other side too, on the right-hand bones
    *   shade    0 no shadow, 1 a coarse one, 2 every triangle
+   *   far      [rows, columns] to stride over in the version seen from a distance,
+   *            or 0 for something too small to be seen from there at all
    */
   function patch(o) {
     const nu = o.us.length, nv = o.vs.length;
@@ -221,8 +230,8 @@ function createBuilder() {
       const f = typeof o.surf === 'function' ? o.surf(u, v, _p) : o.surf;
       for (let k = 0; k < 3; k++) { pos[at * 3 + k] = _p[k]; nor[at * 3 + k] = _n[k]; col[at * 3 + k] = c[k]; }
       for (let k = 0; k < 4; k++) surf[at * 4 + k] = f[k];
-      lit[at * 2] = typeof o.lit === 'function' ? o.lit(u, v, _p, _n) : (o.lit === undefined ? 1 : o.lit);
-      lit[at * 2 + 1] = o.glow || 0;
+      lit[at * 4] = typeof o.lit === 'function' ? o.lit(u, v, _p, _n) : (o.lit === undefined ? 1 : o.lit);
+      lit[at * 4 + 1] = o.glow || 0; lit[at * 4 + 2] = o.flesh || 0; lit[at * 4 + 3] = o.thin ? o.thin(u, v) : 0;
       W.length = 0;
       if (typeof o.bones === 'string') W.push(o.bones, 1); else o.bones(W, u, v, _p);
       let total = 0;
@@ -233,6 +242,8 @@ function createBuilder() {
     // cuff as it is across the back.
     const jm = nv >> 1, im = nu >> 1;
     for (let i = 1; i < nu; i++) mu[i] = mu[i - 1] + apart(base + jm * nu + i, base + jm * nu + i - 1);
+    // Stretched so that a whole number of repeats goes round: no seam up the back.
+    if (o.fit) { const k = (Math.max(1, Math.round(mu[nu - 1] / o.fit)) * o.fit) / mu[nu - 1]; for (let i = 1; i < nu; i++) mu[i] *= k; }
     for (let j = 1; j < nv; j++) mv[j] = mv[j - 1] + apart(base + j * nu + im, base + (j - 1) * nu + im);
     // Counting from the middle keeps a pattern symmetrical about the spine.
     at = base;
@@ -245,8 +256,8 @@ function createBuilder() {
     if (!o.mirror) return;
     for (let a = base, b = count; a < base + size; a++, b++) {
       for (let k = 0; k < 3; k++) { const m = k ? 1 : -1; pos[b * 3 + k] = pos[a * 3 + k] * m; nor[b * 3 + k] = nor[a * 3 + k] * m; col[b * 3 + k] = col[a * 3 + k]; }
-      for (let k = 0; k < 4; k++) { surf[b * 4 + k] = surf[a * 4 + k]; bw[b * 4 + k] = bw[a * 4 + k]; bi[b * 4 + k] = OTHER[bi[a * 4 + k]]; }
-      for (let k = 0; k < 2; k++) { uv[b * 2 + k] = uv[a * 2 + k]; lit[b * 2 + k] = lit[a * 2 + k]; }
+      for (let k = 0; k < 4; k++) { surf[b * 4 + k] = surf[a * 4 + k]; lit[b * 4 + k] = lit[a * 4 + k]; bw[b * 4 + k] = bw[a * 4 + k]; bi[b * 4 + k] = OTHER[bi[a * 4 + k]]; }
+      uv[b * 2] = uv[a * 2]; uv[b * 2 + 1] = uv[a * 2 + 1];
     }
     count += size;
     weave(o, base + size, nu, nv, true);
@@ -266,6 +277,7 @@ function createBuilder() {
       }
     };
     quads(idx, 1, 1);
+    if (o.far) quads(mid, o.far[0], o.far[1]); else if (o.far !== 0) quads(mid, nv > 4 ? 2 : 1, nu > 7 ? 2 : 1);
     if (o.shade) quads(shade, o.shade === 1 ? Math.max(2, Math.round(nv / 5)) : 1, o.shade === 1 ? Math.max(2, Math.round(nu / 7)) : 1);
   }
   /** A cap's last ring is a point; the triangles that vanish into it are dropped. */
@@ -298,18 +310,18 @@ function createBuilder() {
         open *= 1 - 0.75 * c * Math.min(1, r2 / d2);
       }
       open *= 0.80 + 0.20 * ss(0.0, 0.16, y);     // the ground takes a little of it too
-      lit[i * 2] *= Math.max(0.16, open);
+      lit[i * 4] *= Math.max(0.16, open);
     }
   }
 
   function finish() {
-    const all = new Uint16Array(idx.length + shade.length);
-    all.set(idx); all.set(shade, idx.length);
+    const all = new Uint16Array(idx.length + mid.length + shade.length);
+    all.set(idx); all.set(mid, idx.length); all.set(shade, idx.length + mid.length);
     return {
       position: pos.slice(0, count * 3), normal: nor.slice(0, count * 3), color: col.slice(0, count * 3), uv: uv.slice(0, count * 2),
-      surf: surf.slice(0, count * 4), lit: lit.slice(0, count * 2),
+      surf: surf.slice(0, count * 4), lit: lit.slice(0, count * 4),
       skinIndex: bi.slice(0, count * 4), skinWeight: bw.slice(0, count * 4),
-      index: all, count: idx.length, shadeCount: shade.length,
+      index: all, count: idx.length, midCount: mid.length, shadeCount: shade.length,
     };
   }
   return { patch, occlude, finish };
@@ -323,7 +335,7 @@ function createBuilder() {
  * sits forward. `face` adds height toward the viewer at a point on the face, so
  * a feature is written where it is seen: x across, y up from the eyes.
  */
-function makeSkull(K, rows, face) {
+export function makeSkull(K, rows, face) {
   const at = curve(rows);
   const r = [0, 0, 0, 0];
   const y0 = rows[0][0], y1 = rows[rows.length - 1][0];
@@ -364,10 +376,10 @@ function makeSkull(K, rows, face) {
 }
 
 /** Longitudes round a head: tight across the face, loose round the back. */
-const headUs = (n) => steps(n, -1, 1).map((t) => Math.PI * (0.36 * t + 0.64 * t * t * t));
+export const headUs = (n) => steps(n, -1, 1).map((t) => Math.PI * (0.36 * t + 0.64 * t * t * t));
 
-/** The parts of a face both of them have. */
-function addFace(b, K, H, F) {
+/** The parts of a face all of them have. */
+export function addFace(b, K, H, F) {
   const [ex, ey, ez] = K.eye;
   const r = K.eyeR;
   const plain = (rough, d = 0) => [LAYER.SKIN, rough, d, 0];
@@ -375,9 +387,10 @@ function addFace(b, K, H, F) {
   // --- eyeballs: rings round the line of sight, so that the edge of the iris
   // is an edge and not a blur. Each ring is doubled where the colour changes.
   const ringA = [0, F.pupil, F.pupil, F.iris * 0.86, F.iris * 0.86, F.iris, F.iris, 0.95, 1.5];
-  const ringC = [COLOUR.pupil, COLOUR.pupil, scale3(COLOUR.iris, 0.75), scale3(COLOUR.iris, 1.45), COLOUR.irisRim, COLOUR.irisRim, COLOUR.white, COLOUR.white, scale3(COLOUR.white, 0.8)];
+  const iris = F.irisColour || COLOUR.iris, rim = F.irisRim || COLOUR.irisRim;
+  const ringC = [COLOUR.pupil, COLOUR.pupil, scale3(iris, 0.75), scale3(iris, 1.45), rim, rim, COLOUR.white, COLOUR.white, scale3(COLOUR.white, 0.8)];
   b.patch({
-    us: steps(16), vs: steps(ringA.length - 1), wrap: true, mirror: true, flip: true, bones: 'eyeL', shade: 0,
+    us: steps(14), vs: steps(ringA.length - 1), wrap: true, mirror: true, flip: true, bones: 'eyeL', shade: 0,
     fn: (u, v, o) => {
       const i = Math.min(ringA.length - 2, Math.floor(v * (ringA.length - 1) + 1e-9));
       const a = mix(ringA[i], ringA[i + 1], v * (ringA.length - 1) - i);
@@ -400,7 +413,7 @@ function addFace(b, K, H, F) {
   for (const [ox, oy, s] of [[-0.24, 0.27, 0.165], [0.22, -0.20, 0.085]]) {
     for (const side of [1, -1]) {
       b.patch({
-        us: steps(9), vs: [0, 1], wrap: true, flip: true, bones: 'head', shade: 0, color: [1, 1, 1], surf: plain(0.3), glow: 2.2,
+        us: steps(8), vs: [0, 1], wrap: true, flip: true, bones: 'head', shade: 0, far: 0, color: [1, 1, 1], surf: plain(0.3), glow: 2.2,
         fn: (u, v, o) => {
           const t = u * Math.PI * 2;
           const x = ox + Math.cos(t) * s * v, y = oy + Math.sin(t) * s * 1.15 * v;
@@ -419,11 +432,11 @@ function addFace(b, K, H, F) {
   // Outer corners a touch higher than the inner ones, and the lower lid pushed up
   // in the middle by the cheek: that is a smile, seen without the mouth.
   const upEdge = (l) => F.lidUp - 0.24 * l * l + 0.05 * l, loEdge = (l) => -F.lidLo + 0.20 * l * l + 0.05 * l;
-  const lam = steps(10, -1.28, 1.28);
+  const lam = steps(9, -1.28, 1.28);
   b.patch({
     us: lam, vs: [0, 0.35, 1], mirror: true, bones: 'lids', shade: 0,
     fn: (u, v, o) => lid(u, mix(upEdge(u), 2.1, v), r * 1.095, o),
-    color: (u, v) => mix3(F.skin, F.lidTint, 0.55 * (1 - v)), surf: plain(0.55, 0.5), lit: 0.92,
+    color: (u, v) => mix3(F.skin, F.lidTint, 0.55 * (1 - v)), surf: plain(0.55, 0.5), lit: 0.92, flesh: 1,
   });
   b.patch({
     us: lam, vs: [0, 0.5, 1], mirror: true, bones: 'lids', shade: 0, color: COLOUR.lash, surf: plain(0.6),
@@ -432,7 +445,7 @@ function addFace(b, K, H, F) {
   b.patch({
     us: lam, vs: [0, 0.4, 1], mirror: true, bones: 'head', shade: 0, flip: true,
     fn: (u, v, o) => lid(u, mix(loEdge(u), -2.0, v), r * 1.090, o),
-    color: (u, v) => mix3(F.skin, COLOUR.blush, 0.32 * (1 - v)), surf: plain(0.55, 0.5), lit: 0.95,
+    color: (u, v) => mix3(F.skin, COLOUR.blush, 0.32 * (1 - v)), surf: plain(0.55, 0.5), lit: 0.95, flesh: 1,
   });
 
   // --- brows
@@ -475,10 +488,11 @@ function addFace(b, K, H, F) {
       onFace(v * 1.04, edge(v) + Math.sin(t) * w * k, 0, o);
       o[2] += 0.0010 + Math.cos(t) * h * k;
     },
-    color: tint, surf: plain(0.34), lit: 0.95,
+    color: tint, surf: plain(0.34), lit: 0.95, flesh: 1,
   });
-  lip(up, M.lipU, 0.0030, 'head', mix3(F.skin, COLOUR.lip, 0.75));
-  lip(dn, M.lipL, 0.0042, 'jaw', COLOUR.lip);
+  const rose = F.lip || COLOUR.lip;
+  lip(up, M.lipU, 0.0030, 'head', mix3(F.skin, rose, 0.75));
+  lip(dn, M.lipL, 0.0042, 'jaw', rose);
 
   // --- ears: a flattened shell with a hollow in it
   const E = F.ear;
@@ -493,29 +507,31 @@ function addFace(b, K, H, F) {
       o[0] = E.x + rim - cz * 0.62; o[1] = ey + E.y + cy; o[2] = E.z + cz * 0.80 - 0.10 * cy;
     },
     color: (u, v) => mix3(F.skin, COLOUR.blush, v < 0.4 ? 0.42 : 0.22), surf: plain(0.55, 0.5), lit: (u, v) => (v < 0.4 ? 0.6 : 0.95),
+    // Gristle and skin, with nothing in it to stop the light: all but the root.
+    flesh: 1, thin: (u, v) => 1 - ss(0.62, 1, v),
   });
 }
 
 // --------------------------------------------------------------------- limbs
 /** Weights that hand over from one bone to the next round a hinge. */
-function hinge(w, a, b, t, half) { const k = ss(-half, half, t); w.push(a, 1 - k, b, k); }
+export function hinge(w, a, b, t, half) { const k = ss(-half, half, t); w.push(a, 1 - k, b, k); }
 
 /** Point on an arm: d metres down the bone, angle t round it (0 outside, +90 forward). */
-function armPoint(K, d, t, rx, rz, o, oz = 0) {
+export function armPoint(K, d, t, rx, rz, o, oz = 0) {
   const [sx, sy, sz] = K.shoulder;
   const n = Math.cos(t) * rx;
   o[0] = sx + AX * d - AY * n; o[1] = sy + AY * d + AX * n; o[2] = sz + Math.sin(t) * rz + oz;
 }
 
 /** A hand, open and a little cupped. `S` is its size against a grown man's. */
-function addHand(b, K, skin, S, thick) {
+export function addHand(b, K, skin, S, thick) {
   const L0 = K.upperArm + K.foreArm;
   const surf = [LAYER.SKIN, 0.52, 0.6, 0];
   const warm = (k) => mix3(skin, COLOUR.blush, k);
   const palm = curve([[-0.030, 0.0215, 0.0235, 0], [0.000, 0.0195, 0.0265, 0.001], [0.030, 0.0190, 0.0370, 0.002], [0.062, 0.0178, 0.0425, 0.001], [0.088, 0.0150, 0.0410, 0], [0.100, 0.0070, 0.0340, 0]]);
   const _r = [0, 0, 0];
   b.patch({
-    us: steps(8), vs: [-0.030, 0.0, 0.034, 0.066, 0.090, 0.101], wrap: true, mirror: true, shade: 0,
+    us: steps(8), vs: [-0.030, 0.0, 0.034, 0.066, 0.090, 0.101], wrap: true, mirror: true, shade: 0, flesh: 1,
     fn: (u, v, o) => { palm(v, _r); armPoint(K, L0 + v * S, u * Math.PI * 2, _r[0] * S * thick, _r[1] * S, o, _r[2] * S); },
     bones: (w, u, v) => hinge(w, 'foreL', 'handL', v * S, 0.016 * S),
     color: (u, v) => warm(0.10 + 0.16 * ss(0.05, 0.10, v)), surf,
@@ -525,7 +541,7 @@ function addHand(b, K, skin, S, thick) {
   const FING = [[0.0300, 0.074, 0.115, 0.0100], [0.0100, 0.082, 0.030, 0.0104], [-0.0105, 0.076, -0.055, 0.0101], [-0.0300, 0.061, -0.165, 0.0092]];
   for (const [z0, len, fan, R] of FING) {
     b.patch({
-      us: steps(6), vs: [-0.12, 0.34, 0.72, 0.94, 1], wrap: true, mirror: true, shade: 0,
+      us: steps(5), vs: [-0.12, 0.34, 0.72, 0.94, 1], wrap: true, mirror: true, shade: 0, far: [2, 2], flesh: 1,
       fn: (u, v, o) => {
         const k = (v > 0.72 ? Math.sqrt(Math.max(0, 1 - ((v - 0.72) / 0.28) ** 2)) : 1) * (1 - 0.14 * v) * thick;
         armPoint(K, L0 + (0.088 + v * len * Math.cos(fan)) * S, u * Math.PI * 2, R * S * k, R * S * k, o, (z0 + v * len * Math.sin(fan)) * S);
@@ -538,7 +554,7 @@ function addHand(b, K, skin, S, thick) {
     });
   }
   b.patch({
-    us: steps(6), vs: [-0.10, 0.36, 0.76, 0.95, 1], wrap: true, mirror: true, shade: 0,
+    us: steps(5), vs: [-0.10, 0.36, 0.76, 0.95, 1], wrap: true, mirror: true, shade: 0, far: [2, 2], flesh: 1,
     fn: (u, v, o) => {
       const k = (v > 0.76 ? Math.sqrt(Math.max(0, 1 - ((v - 0.76) / 0.24) ** 2)) : 1) * (1.12 - 0.20 * v) * thick;
       const d = 0.018 + v * 0.050, z = 0.026 + v * 0.045 - 0.012 * v * v;
@@ -551,7 +567,7 @@ function addHand(b, K, skin, S, thick) {
 }
 
 /** A shoe on a white or black sole, with a toe that can bend. */
-function addShoe(b, K, o) {
+export function addShoe(b, K, o) {
   const { heel, toe, ball } = K, x0 = K.hip[0], W = K.footW, len = toe + heel;
   const outline = (t, grow, out) => {
     // Plan view: round at the heel, widest across the ball, turned in at the toe.
@@ -566,7 +582,7 @@ function addShoe(b, K, o) {
   // The curl of the toe off the ground, there on every shoe ever made.
   const spring = (z) => 0.010 * (len / 0.29) * Math.pow(clamp01((z - ball) / (toe - ball)), 2);
   b.patch({
-    us: steps(14), vs: [0, 0.18, 0.82, 1], wrap: true, mirror: true, shade: 0, bones,
+    us: steps(12), vs: [0, 0.18, 0.82, 1], wrap: true, mirror: true, shade: 0, far: [3, 2], bones,
     fn: (u, v, p) => {
       const t = u * Math.PI * 2;
       // Up the side with a softened edge at the bottom and the top.
@@ -578,7 +594,7 @@ function addShoe(b, K, o) {
   const top = curve(o.top);
   const _h = [0];
   b.patch({
-    us: steps(10), vs: [-1, -0.90, -0.60, -0.15, 0.22, 0.48, 0.68, 0.83, 0.93, 1], mirror: true, shade: 1, bones,
+    us: steps(8), vs: [-1, -0.90, -0.60, -0.15, 0.22, 0.48, 0.70, 0.88, 1], mirror: true, shade: 1, bones,
     fn: (u, v, p) => {
       // Slices across the foot, each an arch from one edge of the sole to the other.
       // The first and last have no width at all, or there is a slot up the heel.
@@ -599,7 +615,7 @@ function addShoe(b, K, o) {
   if (o.laces) {
     for (const z of [0.052, 0.078, 0.104]) {
       b.patch({
-        us: [0, 0.5, 1], vs: [0.28, 0.39, 0.5, 0.61, 0.72], mirror: true, shade: 0, bones: 'footL', flip: true, color: COLOUR.rubber, surf: [LAYER.WEB, 0.8, 0.6, 0],
+        us: [0, 0.5, 1], vs: [0.28, 0.5, 0.72], mirror: true, shade: 0, far: 0, bones: 'footL', flip: true, color: COLOUR.rubber, surf: [LAYER.WEB, 0.8, 0.6, 0],
         fn: (u, v, p) => {
           top(z / toe, _h);
           const s = Math.sin(v * Math.PI), k = Math.cos(v * Math.PI);
@@ -648,7 +664,7 @@ export function buildGrownup() {
   });
   const faceRows = [-0.142, -0.137, -0.120, -0.100, -0.082, -0.070, -0.060, -0.052, -0.045, -0.036, -0.024, -0.010, 0.004, 0.018, 0.032, 0.052, 0.090];
   b.patch({
-    us: headUs(26), vs: faceRows, wrap: true, shade: 0,
+    us: headUs(24), vs: faceRows, wrap: true, shade: 0, flesh: 1,
     fn: (u, v, o) => H.point(u, v, o),
     bones: (w, u, v, p) => { const j = ss(-0.070, -0.105, v) * ss(-0.01, 0.05, p[2]); w.push('jaw', j, 'head', 1 - j); },
     color: (u, v, p) => {
@@ -745,17 +761,17 @@ export function buildGrownup() {
     o[0] = R * s; o[1] = ey + tilt(z) + _c[0] * (c > 0 ? 1 + 0.10 * c * (1 - v) : 1); o[2] = z;
   };
   b.patch({
-    us: steps(30, -Math.PI, Math.PI), vs: [0, 0.05, 0.13, 0.30, 0.46, 0.62, 0.78, 0.90, 1], wrap: true, shade: 1, bones: 'head',
+    us: steps(24, -Math.PI, Math.PI), vs: [0, 0.05, 0.13, 0.30, 0.50, 0.70, 0.88, 1], wrap: true, shade: 1, bones: 'head',
     fn: capPoint, color: (u, v) => scale3(COLOUR.cap, v < 0.10 ? 0.84 : 1), surf: [LAYER.TWILL, 0.86, 1, 0.10],
   });
   b.patch({                                       // the button on top
-    us: steps(6), vs: [0, 0.6, 1], wrap: true, shade: 0, bones: 'head', color: scale3(COLOUR.cap, 0.8), surf: [LAYER.TWILL, 0.85, 0.5, 0],
+    us: steps(6), vs: [0, 0.6, 1], wrap: true, shade: 0, far: 0, bones: 'head', color: scale3(COLOUR.cap, 0.8), surf: [LAYER.TWILL, 0.85, 0.5, 0],
     fn: (u, v, o) => { const t = u * Math.PI * 2, r = 0.0085 * Math.sin(v * Math.PI * 0.5); o[0] = Math.cos(t) * r; o[2] = Math.sin(t) * r - 0.002; o[1] = ey + 0.1600 + 0.006 * Math.cos(v * Math.PI * 0.5); },
   });
   // The brim: a curved bill, bent down at the sides and tipped up enough that
   // the eyes are never in the dark.
   b.patch({
-    us: steps(16, -1.12, 1.12), vs: [0, 0.35, 0.72, 0.96, 1.04, 1.28, 1.65, 2], shade: 1, flip: true, bones: 'head',
+    us: steps(12, -1.12, 1.12), vs: [0, 0.40, 0.75, 0.96, 1.04, 1.40, 2], shade: 1, flip: true, bones: 'head',
     fn: (u, v, o) => {
       const under = v > 1;
       const t = under ? 2 - v : v;                  // 0 at the band, 1 at the lip
@@ -774,7 +790,7 @@ export function buildGrownup() {
 
   // ------------------------------------------------------------------- neck
   b.patch({
-    us: steps(12), vs: steps(3), wrap: true, shade: 0,
+    us: steps(10), vs: steps(3), wrap: true, shade: 0, flesh: 1,
     fn: (u, v, o) => {
       const t = u * Math.PI * 2, y = mix(1.440, 1.640, v), r = mix(0.060, 0.054, v) + 0.012 * ss(0.3, 0, v);
       o[0] = Math.sin(t) * r; o[1] = y; o[2] = Math.cos(t) * r * 1.02 + mix(-0.020, -0.004, v);
@@ -811,7 +827,7 @@ export function buildGrownup() {
   // shirt front right up to its top edge and then tucks in all at once: lying in
   // the same surface, two sets of facets wander through each other.
   b.patch({
-    us: steps(16, -Math.PI, Math.PI), vs: [0, 0.12, 0.30, 0.86, 1], wrap: true, shade: 0, bones: 'pelvis', color: (u, v) => scale3(COLOUR.shirt, v < 0.05 ? 0.5 : 1), surf: [LAYER.KNIT, 0.92, 1, 0.30],
+    us: steps(14, -Math.PI, Math.PI), vs: [0, 0.12, 0.40, 0.86, 1], wrap: true, shade: 0, bones: 'pelvis', color: (u, v) => scale3(COLOUR.shirt, v < 0.05 ? 0.5 : 1), surf: [LAYER.KNIT, 0.92, 1, 0.30],
     fn: (u, v, o) => {
       teePoint(u, 0.888 + 0.060 * (v < 0.05 ? 0.2 : v), o);
       const k = v < 0.05 ? 0.95 : v > 0.95 ? 0.97 : 1.026 + 0.012 * Math.sin(u * 6 + 1) * (1 - v);
@@ -916,7 +932,7 @@ export function buildGrownup() {
   // from twelve metres away: the two bright edges are what say "open jacket".
   const zipSurf = [LAYER.WEB, 0.55, 1.4, 0];
   b.patch({
-    us: steps(6), vs: [0.914, 0.96, 1.02, 1.10, 1.18, 1.26, 1.34, 1.42, 1.49, 1.53, 1.566], wrap: true, mirror: true, shade: 0, color: COLOUR.zip, surf: zipSurf, glow: 0.35,
+    us: steps(5), vs: [0.914, 0.96, 1.03, 1.12, 1.21, 1.30, 1.40, 1.49, 1.53, 1.566], wrap: true, mirror: true, shade: 0, color: COLOUR.zip, surf: zipSurf, glow: 0.35,
     bones: (w, u, v, p) => (v > 1.50 ? neckBones(w, u, v, p) : jacketBones(w, 1, v, p)),
     fn: (u, v, o) => {
       const t = u * Math.PI * 2;
@@ -952,12 +968,12 @@ export function buildGrownup() {
     armPoint(K, d, t, _s[0] + lift + ruck, _s[1] + lift + ruck, o, 0.004 * gauss(d - LA, 0.1) * -1);
   };
   b.patch({
-    us: steps(12), vs: [-0.038, -0.031, -0.014, 0.012, 0.045, 0.090, 0.145, 0.205, 0.250, 0.286, 0.325, 0.385, 0.445, 0.505], wrap: true, mirror: true, shade: 1,
+    us: steps(11), vs: [-0.038, -0.031, -0.014, 0.012, 0.045, 0.095, 0.160, 0.230, 0.286, 0.335, 0.420, 0.505], wrap: true, mirror: true, shade: 1,
     fn: (u, d, o) => sleevePoint(u, d, 0, o), bones: (w, u, d) => armBones(w, d), color: COLOUR.jacket,
     surf: (u, d) => [LAYER.QUILT, 0.40, 1.0, 0.12 + 0.20 * gauss(d - LA, 0.08)],
   });
   b.patch({                                       // plain cuff, turned in at the end
-    us: steps(12), vs: [0.496, 0.502, 0.538, 0.546, 0.547, 0.520], wrap: true, mirror: true, shade: 0, bones: 'foreL', color: scale3(COLOUR.jacket, 0.92), surf: [LAYER.GRAIN, 0.40, 0.5, 0],
+    us: steps(10), vs: [0.496, 0.502, 0.538, 0.547, 0.520], wrap: true, mirror: true, shade: 0, bones: 'foreL', color: scale3(COLOUR.jacket, 0.92), surf: [LAYER.GRAIN, 0.40, 0.5, 0],
     fn: (u, d, o) => {
       // The last ring goes back up inside, so the end of the sleeve is a hole.
       sleevePoint(u, d, d === 0.496 || (d > 0.495 && d < 0.499) ? -0.002 : d < 0.545 && d > 0.53 ? 0.004 : 0.0040, o);
@@ -988,11 +1004,11 @@ export function buildGrownup() {
   };
   const cloth = (u, y) => [LAYER.TWILL, 0.90, 1, 0.13 + 0.22 * gauss(y - K.knee, 0.09) + 0.26 * ss(0.22, 0.08, y)];
   b.patch({
-    us: steps(12), vs: [0.034, 0.075, 0.125, 0.190, 0.290, 0.390, 0.455, 0.505, 0.555, 0.630, 0.740, 0.850, 0.930], wrap: true, mirror: true, shade: 1,
+    us: steps(10), vs: [0.034, 0.075, 0.125, 0.200, 0.320, 0.430, 0.505, 0.580, 0.700, 0.830, 0.930], wrap: true, mirror: true, shade: 1,
     fn: (u, y, o) => legPoint(u, y, 0, o), bones: legBones, color: COLOUR.trousers, surf: cloth,
   });
   b.patch({                                       // the hem, turned up inside
-    us: steps(12), vs: [0, 1], wrap: true, mirror: true, shade: 0, flip: true, bones: 'shinL', color: scale3(COLOUR.trousers, 0.5), surf: [LAYER.TWILL, 0.9, 0.5, 0], lit: 0.4,
+    us: steps(10), vs: [0, 1], wrap: true, mirror: true, shade: 0, far: 0, flip: true, bones: 'shinL', color: scale3(COLOUR.trousers, 0.5), surf: [LAYER.TWILL, 0.9, 0.5, 0], lit: 0.4,
     fn: (u, v, o) => { legPoint(u, 0.034, -0.012 * v, o); o[1] += 0.030 * v; },
   });
   // The seat closes the top of the two legs, and stays up above the hem of the
@@ -1000,7 +1016,7 @@ export function buildGrownup() {
   // shows as a shape of its own.
   const hips = curve([[0.897, 0.150, 0.060, 0.080], [0.915, 0.172, 0.096, 0.112], [0.950, 0.174, 0.112, 0.130], [1.020, 0.160, 0.106, 0.112]]);
   b.patch({
-    us: steps(16, -Math.PI, Math.PI), vs: [0.897, 0.907, 0.930, 1.020], wrap: true, shade: 1, bones: 'pelvis', color: COLOUR.trousers, surf: [LAYER.TWILL, 0.9, 1, 0.25],
+    us: steps(14, -Math.PI, Math.PI), vs: [0.897, 0.910, 0.930, 1.020], wrap: true, shade: 1, bones: 'pelvis', color: COLOUR.trousers, surf: [LAYER.TWILL, 0.9, 1, 0.25],
     fn: (u, y, o) => { hips(y, _j); const s = Math.sin(u), c = Math.cos(u), R = box(s, c, _j[0], c > 0 ? _j[1] : _j[2], 2.3); o[0] = R * s; o[1] = y; o[2] = R * c - 0.002; },
   });
 
@@ -1053,7 +1069,7 @@ export function buildKid() {
     return nose + wing + ridge + socket + cheek + muzzle + chin;
   });
   b.patch({
-    us: headUs(26), vs: [-0.108, -0.104, -0.091, -0.077, -0.064, -0.054, -0.045, -0.038, -0.031, -0.022, -0.010, 0.004, 0.020, 0.040, 0.070, 0.105], wrap: true, shade: 0,
+    us: headUs(24), vs: [-0.108, -0.104, -0.091, -0.077, -0.064, -0.054, -0.045, -0.038, -0.031, -0.022, -0.010, 0.004, 0.020, 0.040, 0.070, 0.105], wrap: true, shade: 0, flesh: 1,
     fn: (u, v, o) => H.point(u, v, o),
     bones: (w, u, v, p) => { const j = ss(-0.052, -0.082, v) * ss(-0.01, 0.05, p[2]); w.push('jaw', j, 'head', 1 - j); },
     color: (u, v, p) => {
@@ -1113,7 +1129,7 @@ export function buildKid() {
       return f;
     };
     b.patch({
-      us: steps(5), vs: [0, 0.20, 0.45, 0.68, 0.87, 1], wrap: true, shade: 0, bones: 'head', color: (u, v) => scale3(col, 0.74 + 0.40 * v), surf: [LAYER.HAIR, 0.52, 0.55, 0], flip: true,
+      us: steps(5), vs: [0, 0.24, 0.52, 0.80, 1], wrap: true, shade: 0, far: [2, 2], bones: 'head', color: (u, v) => scale3(col, 0.74 + 0.40 * v), surf: [LAYER.HAIR, 0.52, 0.55, 0], flip: true,
       lit: (u, v) => 0.85 + 0.15 * v,
       fn: (u, v, o) => {
         const f = frame(v), t = u * Math.PI * 2;
@@ -1140,10 +1156,11 @@ export function buildKid() {
 
   // -------------------------------------------------------------- neck, shirt
   b.patch({
-    us: steps(10), vs: steps(3), wrap: true, shade: 0,
+    us: steps(9), vs: steps(3), wrap: true, shade: 0, flesh: 1,
     fn: (u, v, o) => {
-      const t = u * Math.PI * 2, y = mix(0.945, 1.075, v), r = mix(0.0385, 0.0375, v);
-      o[0] = Math.sin(t) * r; o[1] = y; o[2] = Math.cos(t) * r + mix(-0.003, -0.002, v);
+      // Opening out at the bottom into what shows where the jacket crosses over.
+      const t = u * Math.PI * 2, y = mix(0.868, 1.075, v), k = ss(0.955, 0.870, y), r = 0.0380 + 0.024 * k;
+      o[0] = Math.sin(t) * r; o[1] = y; o[2] = Math.cos(t) * r * (1 + 0.10 * k) - 0.003 + 0.004 * k;
     },
     bones: (w, u, v, p) => { const k = ss(0.99, 1.04, p[1]), c = 1 - ss(0.955, 0.99, p[1]); w.push('chest', c, 'neck', (1 - c) * (1 - k), 'head', (1 - c) * k); },
     color: skin, surf: [LAYER.SKIN, 0.5, 0.6, 0], lit: 0.85,
@@ -1160,12 +1177,14 @@ export function buildKid() {
     [0.780, 0.114, 0.091, 0.084], [0.850, 0.119, 0.086, 0.086], [0.900, 0.122, 0.077, 0.082], [0.925, 0.115, 0.068, 0.072], [0.944, 0.082, 0.058, 0.060], [0.968, 0.050, 0.047, 0.049],
   ]);
   const _t = [0, 0, 0];
+  /** How far the neck of it is cut down in front. */
+  const teeDrop = (u, y) => 0.072 * ss(0.905, 0.968, y) * gauss(u, 0.52);
   const teePoint = (u, y, o) => {
     tee(y, _t);
     const s = Math.sin(u), c = Math.cos(u);
     const wave = 1 + 0.030 * Math.sin(u * 7 + 0.8) * ss(0.66, 0.57, y);
     const R2 = box(s, c, _t[0], c > 0 ? _t[1] : _t[2], 2.35) * wave;
-    o[0] = R2 * s; o[1] = y - 0.010 * ss(0.94, 0.968, y) * Math.max(0, c); o[2] = R2 * c - 0.003;
+    o[0] = R2 * s; o[1] = y - teeDrop(u, y); o[2] = R2 * c - 0.003;
   };
   b.patch({
     us: steps(16, -Math.PI, Math.PI), vs: [0.566, 0.605, 0.655, 0.688, 0.720, 0.750, 0.800, 0.855, 0.895, 0.916, 0.932, 0.946, 0.968], wrap: true, shade: 1,
@@ -1175,16 +1194,29 @@ export function buildKid() {
     us: steps(16, -Math.PI, Math.PI), vs: [0, 1], wrap: true, shade: 0, flip: true, bones: 'pelvis', color: scale3(COLOUR.blackKnit, 0.6), surf: [LAYER.KNIT, 0.9, 0, 0], lit: 0.4,
     fn: (u, v, o) => { teePoint(u, 0.566 + 0.03 * v, o); o[0] *= 1 - 0.10 * v; o[2] *= 1 - 0.10 * v; },
   });
-  b.patch({
-    us: steps(14), vs: [0, 0.4, 0.8, 1, 1.8], wrap: true, shade: 0, bones: trunkBones, color: scale3(COLOUR.blackKnit, 0.85), surf: [LAYER.WEB, 0.9, 0.8, 0], swapUV: true,
-    fn: (u, v, o) => {
-      const t = u * Math.PI * 2;
-      teePoint(t, 0.964, o);
-      const h = Math.min(1, v), back = Math.max(0, v - 1);
-      const out = Math.sin(h * Math.PI) * 0.0050 - h * 0.004 - back * 0.005;
-      o[0] += Math.sin(t) * out; o[2] += Math.cos(t) * out; o[1] += h * 0.010 - back * 0.012;
-    },
-  });
+  // The jacket's edges: from behind the neck, over the collar bones, one across
+  // the other and down under the belt.
+  const lapel = curve([[0, 3.1416, 0.972], [0.16, 2.25, 0.974], [0.30, 1.38, 0.966], [0.44, 0.78, 0.930], [0.60, 0.40, 0.878], [0.78, 0.06, 0.806], [1, -0.36, 0.708]]);
+  const _p = [0, 0], _p2 = [0, 0];
+  for (const side of [-1, 1]) {
+    const over = side > 0 ? 0.0095 : 0.0055;
+    b.patch({
+      us: [-1, -0.82, 0, 0.82, 1], vs: [0, 0.09, 0.18, 0.28, 0.38, 0.48, 0.60, 0.74, 0.88, 1], shade: 0, flip: side > 0, far: [2, 2], bones: trunkBones,
+      color: (u) => scale3(COLOUR.blackKnit, Math.abs(u) > 0.9 ? 1.2 : 2.1), surf: [LAYER.WEB, 0.80, 0.7, 0], swapUV: true,
+      fn: (u, v, o) => {
+        lapel(v, _p); lapel(Math.min(1, v + 0.01), _p2);
+        if (v > 0.985) lapel(v - 0.01, _p2);
+        tee(clamp(_p[1], 0.566, 0.968), _t);
+        const way = v > 0.985 ? -1 : 1, r = (_t[0] + _t[1]) * 0.5;
+        const da = (_p2[0] - _p[0]) * r * way, dy = (_p2[1] - _p[1]) * way, l = Math.hypot(da, dy) || 1, w = 0.0150 * u;
+        const at = (_p[0] + (-dy / l) * w / r) * side, y = _p[1] + (da / l) * w;
+        teePoint(at, Math.min(y, 0.968), o);
+        const drop = teeDrop(at, Math.min(y, 0.968));
+        const out = (Math.abs(u) > 0.9 ? 0.0005 : over) * (1 - 0.9 * ss(0.90, 1, v));
+        o[0] += Math.sin(at) * out; o[2] += Math.cos(at) * out; o[1] += drop + Math.max(0, y - 0.968);
+      },
+    });
+  }
 
   // ------------------------------------------------------------------- arms
   const LA = K.upperArm, LF = K.foreArm;
@@ -1204,7 +1236,7 @@ export function buildKid() {
   });
   const arm = curve([[0.050, 0.0330, 0.0350, 0], [0.110, 0.0310, 0.0330, 0], [0.160, 0.0280, 0.0290, -0.001], [0.186, 0.0285, 0.0295, -0.002], [0.222, 0.0285, 0.0300, 0], [0.270, 0.0255, 0.0270, 0], [0.325, 0.0195, 0.0225, 0], [0.352, 0.0180, 0.0215, 0]]);
   b.patch({
-    us: steps(9), vs: [0.060, 0.120, 0.160, 0.186, 0.215, 0.255, 0.305, 0.345], wrap: true, mirror: true, shade: 1,
+    us: steps(8), vs: [0.060, 0.120, 0.160, 0.186, 0.215, 0.255, 0.305, 0.345], wrap: true, mirror: true, shade: 1, flesh: 1,
     fn: (u, d, o) => { arm(d, _s); armPoint(K, d, u * Math.PI * 2 + Math.PI, _s[0], _s[1], o, _s[2]); },
     bones: (w, u, d) => armBones(w, d), color: (u, d) => mix3(skin, COLOUR.blush, 0.16 * gauss(d - LA, 0.025)), surf: [LAYER.SKIN, 0.5, 0.6, 0],
   });
@@ -1285,7 +1317,7 @@ export function buildKid() {
   };
   const shank = (w, u, v, p) => hinge(w, 'shinL', 'thighL', p[1] - K.knee, 0.038);
   b.patch({
-    us: steps(10), vs: [0.170, 0.225, 0.280, 0.312, 0.340, 0.372, 0.440], wrap: true, mirror: true, shade: 0,
+    us: steps(9), vs: [0.170, 0.225, 0.280, 0.312, 0.340, 0.372, 0.440], wrap: true, mirror: true, shade: 0, flesh: 1,
     fn: (u, y, o) => calfPoint(u, y, 0, o), bones: shank, color: (u, y, p) => mix3(skin, COLOUR.blush, 0.30 * gauss(y - 0.338, 0.022) * (p[2] > 0 ? 1 : 0)), surf: [LAYER.SKIN, 0.5, 0.6, 0],
   });
   b.patch({                                       // the socks, with a ribbed top

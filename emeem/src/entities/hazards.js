@@ -946,6 +946,7 @@ export function createHazards(ctx) {
       return null;
     },
     ventPower,
+    spots, rocks,                                         // [friends] what the walkers go round
     debug: () => ({
       spots: spots.filter((s) => s.active).map((s) => ({ kind: s.kind, x: s.x, z: s.z, r: s.r })),
       rocks: rocks.filter((k) => k.state).map((k) => ({ state: k.state, x: k.x, z: k.z, t: k.t })),
