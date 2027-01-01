@@ -11,8 +11,8 @@
  * whoever can do more gets more; what was missed comes back when it should.
  */
 import { isDeepStrictEqual } from 'node:util';
-import { makeLearn, tidy, homeOf, STEPS, KINDS, CHOICES, AGAIN, MINUTES, MOST_SIGNS, LEARN_KEY, LEARN_VERSION } from '../src/core/learn.js';
-import { WORDS, PICTURES, SHORT, LONG, TEAM, TEAMS, pieces, mirrored, alike, fair } from '../src/learn/words.js';
+import { makeLearn, tidy, homeOf, factOf, STEPS, KINDS, CHOICES, AGAIN, MINUTES, MOST_SIGNS, LEARN_KEY, LEARN_VERSION } from '../src/core/learn.js';
+import { WORDS, PICTURES, SHORT, LONG, TEAM, TEAMS, pieces, mirrored, alike, fair, seemly } from '../src/learn/words.js';
 import { lay, inkAt, svgOf, turns, SHAPE_NAMES, PEN } from '../src/learn/glyphs.js';
 
 const fails = [];
@@ -26,6 +26,14 @@ const section = (s) => console.log(`\n== ${s} ==`);
 const shelf = (init = {}) => { const m = { ...init }; return { m, getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } }; };
 const words = (s) => s.replace(/[+\u2212\u00d7=?!:,.\u201c\u201d]/g, ' ').trim().split(/\s+/).filter(Boolean).length;
 const value = (q) => { const [w, a, b] = q.id.split(':'); return { add: +a + +b, take: a - b, times: a * b, more: Math.max(a, b) }[w]; };
+
+/** Is a line of the card so? "3 + 2 + 5 = 10", "8 is more", "4, 6, 8". */
+function so(line, q) {
+  const [, a, b] = q.id.split(':').map(Number), n = line.match(/\d+/g).map(Number);
+  if (/ = /.test(line)) { const r = n.pop(); return r === (/\u2212/.test(line) ? n[0] - n[1] : /\u00d7/.test(line) ? n[0] * n[1] : n.reduce((x, y) => x + y, 0)); }
+  if (/is more/.test(line)) return n[0] > a && n[0] === b;
+  return n.every((v, i) => !i || v - n[i - 1] === (q.what === 'by' ? a : 1));
+}
 
 /* ------------------------------------------------------------- 1. the signs */
 section('the signs');
@@ -89,19 +97,20 @@ section('every question there is');
       if (q.kind === 'words' && q.more.includes(b) && alike(a, b)) tell(q, `${a} and ${b} look alike`);
       if (q.kind === 'numbers' && a.length === 2 && a === [...b].reverse().join('')) tell(q, `${a} and ${b}`);
     }
-    if (q.what === 'miss') for (const m of q.more) { const w = q.word.slice(0, q.hole) + m + q.word.slice(q.hole + 1); if (WORDS.includes(w)) tell(q, `${w} is a word as well`); }
+    if (!seemly(q.field)) tell(q, 'reads as something');
+    if (q.what === 'miss') for (const m of q.more) { const w = q.word.slice(0, q.hole) + m + q.word.slice(q.hole + 1); if (WORDS.includes(w)) tell(q, `${w} is a word as well`); if (!seemly([w])) tell(q, `${w} is no word for a child`); }
   }
   ok(`${n} questions, and every one can be answered with what lies about`, !wrong.length, wrong.length ? wrong.slice(0, 5).join('; ') + ` and ${wrong.length} in all` : `signs about: ${Object.entries(sizes).map(([k, v]) => `${k} in ${(v / n * 100).toFixed(0)}%`).join(', ')}`);
 }
 
 /* ------------------------------------------------------------ 4. children */
 section('children');
-const SCOLD = /wrong|bad|no!|fail|lose|lost|stupid|\u2717|\u00d7$|smart|clever|genius|streak|tomorrow/i;
+const SCOLD = /good looking|took your time|did not|wrong|bad|no!|fail|lose|lost|stupid|\u2717|\u00d7$|smart|clever|genius|streak|tomorrow/i;
 /** A child plays. `knows(q)` is how likely it is to take a sign that fits. */
 function play({ seed = 1, choice = 'mix', rounds = 100, knows, store = shelf(), day = () => 0, each = () => {} }) {
   let t = 1.8e12;
   const L = makeLearn({ storage: store, seed, now: () => t + day() * 864e5 });
-  const o = { L, store, asked: 0, right: 0, last: [], picks: 0, most: 0, stuck: 0, said: new Set(), brave: {}, steps: [], tooMuch: 0, bad: 0 };
+  const o = { L, store, asked: 0, right: 0, last: [], picks: 0, most: 0, stuck: 0, said: new Set(), brave: {}, steps: [], tooMuch: 0, bad: 0, facts: new Set(), lies: [] };
   let s = seed * 7919 + 13; const rnd = () => { s = (s * 48271) % 2147483647; return s / 2147483647; };
   L.start(choice);
   for (let r = 0; r < rounds; r++) {
@@ -122,11 +131,12 @@ function play({ seed = 1, choice = 'mix', rounds = 100, knows, store = shelf(), 
         if (q.field.length > MOST_SIGNS + 1) o.tooMuch++;
       }
       o.most = Math.max(o.most, tries);
+      const f = factOf(q); if (f) { o.facts.add(f); if (!so(f, q) || f.length > 30) o.lies.push(`${q.id}: ${f}`); } else if (q.kind === 'numbers' && q.what !== 'only') o.lies.push(`${q.id} says nothing`);
       o.asked++; if (!q.misses) o.right++;
       o.last.push(q.misses ? 0 : 1);
       each(q, R, L);
     }
-    const e = L.endRound(); o.said.add(e.line); for (const b of e.brave) o.brave[b] = (o.brave[b] || 0) + 1;
+    const e = L.endRound(); o.said.add(e.line); o.mostBrave = Math.max(o.mostBrave || 0, e.brave.length); if (new Set(e.brave).size !== e.brave.length) o.bad++; for (const b of e.brave) o.brave[b] = (o.brave[b] || 0) + 1;
     o.steps.push({ ...L.data.step });
     t += 40e3;
   }
@@ -141,6 +151,10 @@ const tops = Object.fromEntries(KINDS.map((k) => [k, STEPS[k].length - 1]));
   const z = play({ rounds: 1500, knows: () => 0, seed: 4 });
   ok('a child who always misses is never stuck', !z.stuck && !z.bad && z.most <= 24, `${z.asked} questions, all of them answered in the end, the longest after ${z.most} tries`);
   ok('stays at the first step, and has been brave', KINDS.every((k) => z.L.data.step[k] === 0) && z.brave.again > 1000, JSON.stringify(z.brave));
+  // Running into everything gets you to the end, and that is meant; but it must not be the bravest way there.
+  const m = play({ rounds: 300, knows: () => 0.25, seed: 6, each: (q, R, L) => { if (q.what === 'make') L.caught(); } });
+  ok('running into everything is worth no more than one honest second try', m.mostBrave <= 4 && m.brave.again <= 300 && (m.brave.caught || 0) <= 300 && m.right / m.asked < 0.45, `${m.asked - m.right} of ${m.asked} missed, ${m.brave.again} of 300 rounds with a brave point for it`);
+  const facts = new Set([...a.facts, ...z.facts, ...m.facts]), lies = [...a.lies, ...z.lies, ...m.lies];
   const seen = new Set(), kinds = new Set();
   let asked = 0, right = 0, stuck = 0, bad = 0, over = 0; const shares = [], said = new Set([...a.said, ...z.said]);
   for (let c = 0; c < 60; c++) {
@@ -150,10 +164,12 @@ const tops = Object.fromEntries(KINDS.map((k) => [k, STEPS[k].length - 1]));
     asked += o.asked; right += o.right; stuck += o.stuck; bad += o.bad; over += o.tooMuch;
     shares.push(o.last.slice(60).reduce((x, y) => x + y, 0) / (o.last.length - 60));
     for (const x of o.said) said.add(x);
+    for (const x of o.facts) facts.add(x); lies.push(...o.lies);
   }
   shares.sort((x, y) => x - y);
   ok(`60 children in between, 12,000 rounds, ${asked} questions: nobody stuck`, stuck === 0 && bad === 0 && over === 0, `${stuck} stuck, ${bad} that could not be answered, ${over} times too much lying about`);
   ok('about four out of five go right, whoever it is', right / asked > 0.76 && right / asked < 0.86 && shares[6] > 0.70 && shares[53] < 0.93, `${(right / asked * 100).toFixed(1)}% over all, nine children in ten between ${(shares[3] * 100).toFixed(0)}% and ${(shares[56] * 100).toFixed(0)}%`);
+  ok('what the card says when it is found is so', facts.size > 200 && !lies.length, lies.length ? lies.slice(0, 5).join('; ') : `${facts.size} lines, such as "${[...facts].filter((_, i) => i % 41 === 0).slice(0, 6).join('", "')}"`);
   ok('every step there is was reached by somebody', KINDS.every((k) => STEPS[k].every((_, i) => seen.has(`${k}${i}`))), `${seen.size} steps, ${kinds.size} ways of asking`);
   ok('nothing that is said scolds, flatters or is long', [...said].every((x) => !SCOLD.test(x) && words(x) <= 4), `${said.size} different lines, such as ${[...said].filter((x) => !/^That is/.test(x)).slice(0, 8).map((x) => `"${x}"`).join(', ')}`);
 }

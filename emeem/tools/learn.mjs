@@ -10,7 +10,7 @@
  * here: every frame is the real frame, and only the ones something is measured in
  * are drawn. All times are GAME time.
  *
- * Usage: node tools/learn.mjs [--url http://127.0.0.1:4199/] [--q 1] [--only door,rounds,over,caught,break,signs,stuck,same,cost,thirteen]
+ * Usage: node tools/learn.mjs [--url http://127.0.0.1:4199/] [--q 1] [--only door,rounds,over,after,caught,break,signs,sizes,stuck,same,cost,thirteen]
  */
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
@@ -108,6 +108,17 @@ await page.evaluate(() => {
       const g = E.engine.gpu, r = { at, own: !T.own || T.own === own, calls: g.calls, tris: g.triangles, emeems: E.emeems.group.children.filter((c) => c.visible).length, pos: [S.player.pos.x, S.player.pos.z, S.monster.pos.x, S.monster.pos.z].map((v) => v.toFixed(3)).join() };
       T.own = own; T.unseeded(); return r;
     },
+    /** Every sign as it is in the picture: middle and half size in dots, and what of it is not as it should be. */
+    seen() {
+      const V = E.ctx.THREE.Vector3, c = E.engine.camera, w = innerWidth / 2, h = innerHeight / 2;
+      const pad = [...document.querySelectorAll('.emtc-btn, .emhud-port, .emln-card')].map((b) => b.getBoundingClientRect()).filter((b) => b.width);
+      const list = L.lying.map((o) => { const s = L.signs.find(o.key), mid = new V(s.x, s.y + s.half[1] * s.size * 0.95, s.z), m = mid.clone().project(c), e = mid.clone().setX(mid.x + s.half[0] * s.size).project(c), u = mid.clone().setY(mid.y + s.tall * s.size * 0.5).project(c); return { t: o.text, x: (m.x + 1) * w, y: (1 - m.y) * h, w: (e.x - m.x) * w, h: (u.y - m.y) * h }; });
+      return {
+        n: list.length, text: list.map((s) => s.t).join(' '),
+        out: list.filter((s) => s.x - s.w < 0 || s.x + s.w > w * 2 || s.y < 0 || s.y > h * 2).map((s) => s.t),
+        under: list.filter((s) => pad.some((b) => s.x + s.w * 0.6 > b.left && s.x - s.w * 0.6 < b.right && s.y + s.h * 0.8 > b.top && s.y - s.h * 0.8 < b.bottom)).map((s) => s.t),
+      };
+    },
     level() { T.halt(); T.seeded(7); E.campaign.start('shore-1'); const at = T.state(); T.step(20); T.step(1, true); const g = E.engine.gpu, r = { at, calls: g.calls, tris: g.triangles, title: S.mode }; T.unseeded(); return r; },
   };
 });
@@ -132,7 +143,7 @@ if (doing('door')) {
   await page.mouse.down(); await page.waitForTimeout(2250); await page.mouse.up();
   ok('two seconds do', await page.isVisible('.emln-parents'));
   const txt = await page.innerText('.emln-parents');
-  ok('it says how long, how it goes, and that nothing is sent', /Minutes of play/.test(txt) && /Make 10/.test(txt) && /on this phone only/.test(txt) && /Start over/.test(txt));
+  ok('it says how long, how it goes, and that nothing is sent', /Minutes of play/.test(txt) && /Make 10/.test(txt) && /on this device only/.test(txt) && /Start over/.test(txt));
   await page.click('.emln-mins button:has-text("10")');
   ok('the time a parent sets is kept', await T(() => JSON.parse(localStorage.getItem('emeem.learn')).minutes === 10));
   await page.click('.emln-mins button:has-text("20")');
@@ -141,6 +152,11 @@ if (doing('door')) {
 }
 await page.click('.emln-tile[data-kind=numbers]');
 ok('a tap on a picture and the round is on', await T(() => { const L = __EMEEM__.learn, n = __EMEEM__.engine.renderer.info.programs.length; __T.until(() => L.stage === 'play', 120); __T.step(25, false); __T.step(1, true); window.__new = __EMEEM__.engine.renderer.info.programs.length - n; window.__names = __EMEEM__.engine.renderer.info.programs.slice(n).map((p) => p.name + ' ' + p.cacheKey.slice(0, 60)); return L.on && __EMEEM__.state.mode === 'learn' && __EMEEM__.state.phase === 'playing' && L.lying.length > 0; }));
+
+if (doing('door')) {
+  const first = await T(() => { const L = __EMEEM__.learn, q = L.view.q && L.view.q.id; __T.halt(); const say = __T.until(() => L.view.say === 'Run to one!', 200); __T.fetch(L.fits()[0]); __T.until(() => L.stage === 'play'); let again = 0; for (let i = 0; i < 240; i++) { __T.step(); if (L.view.say === 'Run to one!') again++; } return [q, say, again]; });
+  ok('the first question ever: who stands there is told to run to one, and never again after that', first[1] && !first[2], first.join());
+}
 
 /* --------------------------------------------------------------- the rounds */
 if (doing('rounds')) {
@@ -173,6 +189,39 @@ if (doing('over')) {
   ok('it says what it is', r.say === `That is ${r.was + +r.sign}` && r.card.includes(r.say), `${r.was} and ${r.sign}: "${r.say}"`);
   ok('nothing is taken away, and the last one hops out again on to the grass', r.total === r.was && r.back && r.hops > 5);
   ok('the round goes on to its end, and going on was brave', r.end === 'cheer' && r.brave.includes('again'), `"${r.line}" ${r.brave}`);
+}
+
+/* ------------------------------------------ after a miss, and when it is done */
+if (doing('after')) {
+  console.log('== after one that was not wanted, and when it is found ==');
+  const r = await T(() => {
+    const E = __EMEEM__, L = E.learn, o = { n: 0, out: [], under: [], same: 0, gone: 0, slow: [] };
+    for (const [kind, step, place] of [['remember', 0, 'forest'], ['words', 1, 'beach'], ['numbers', 4, 'city'], ['numbers', 7, 'forest'], ['words', 0, 'city']]) for (let k = 0; k < 2; k++) {
+      __T.at(kind, step); L.start(kind, place); __T.until(() => L.stage === 'play'); __T.step(20);
+      const q = L.view.q, was = L.lying.map((l) => l.text).join(), no = L.lying.find((l) => !L.fits().includes(l.text)); if (!no) continue;
+      __T.fetch(no.text); if (q.misses !== 1) continue;
+      __T.step(3); o.gone += L.lying.length === 0; const t = __T.time; __T.until(() => L.lying.length === q.field.length, 90); o.slow.push(__T.time - t); __T.step(22);
+      // All of them are there again, and as well to be seen as the first time.
+      const s = __T.seen(); o.n++; o.out.push(...s.out); o.under.push(...s.under); o.same += s.text.split(' ').join() === was; o.short = o.short || (s.n !== q.field.length && `${s.n} of ${q.field.length}`);
+    }
+    return o;
+  });
+  ok('the others go under for a breath, and come up again, all of them', r.n >= 7 && r.gone === r.n && !r.short && Math.max(...r.slow) < 1.5, `${r.n} times, after ${Math.max(...r.slow).toFixed(1)} s ${r.short || ''}`);
+  ok('in front of you: none at the edge of the picture, none under a thumb', !r.out.length && !r.under.length, `${r.out.join(' ')} ${r.under.join(' ')}`);
+  ok('and in another order, so that there is no row to run along', r.same <= 2, `${r.same} times the same`);
+  const f = await T(() => {
+    const E = __EMEEM__, L = E.learn, o = {}; __T.at('numbers', 3); L.start('numbers', 'forest');
+    for (let k = 0; k < 30 && L.stage !== 'done'; k++) { __T.until(() => L.stage === 'play'); __T.fetch(L.fits()[0]); }
+    const q = L.view.q; __T.step(2); o.card = document.querySelector('.emln-title').innerText; o.sum = [...(q.start ? [q.start] : []), ...q.got].join(' + ') + ' = 10'; const t = __T.time; __T.until(() => document.querySelector('.emln-title') && document.querySelector('.emln-title').innerText !== o.card, 200); o.stood = __T.time - t;
+    __T.play(); let most = 0, low = 1e9; const t1 = __T.time; while (L.stage === 'cheer') { __T.step(); const s = L.signs.all.filter((x) => x.sweet === 'merry' && x.st > 0.1); most = Math.max(most, s.length); for (const x of s) low = Math.min(low, x.at.y - x.y); } o.most = most; o.low = low; o.cheer = __T.time - t1;
+    __T.step(4); o.left = L.signs.all.filter((x) => x.sweet === 'merry').length; return o;
+  });
+  ok('what was found stands on the card, long enough to be read', f.card === f.sum && f.stood >= 1.3, `"${f.card}" for ${f.stood.toFixed(1)} s`);
+  ok('at the end of a round the sweets jump for joy, and are gone when it goes on', f.most >= 10 && f.left === 0 && f.low > -0.4 && f.cheer >= 2.8, `${f.most} of them, ${f.cheer.toFixed(1)} s`);
+  const slow = await T(() => { const E = __EMEEM__, S = E.state, L = E.learn; __T.at('numbers', 9); L.start('numbers', 'beach'); __T.until(() => L.stage === 'play'); S.monster.pos.z = S.player.pos.z + 15; __T.halt(); __T.step(40); const a = L.cap; __T.key('KeyD', true); __T.step(40); const b = L.cap; __T.halt(); return [a, b]; });
+  ok('he only creeps while you stand there and think', slow[0] < slow[1] * 0.6, `${slow[0].toFixed(1)} m/s, and ${slow[1].toFixed(1)} while you run`);
+  const quick = await T(() => { const L = __EMEEM__.learn, t = [0, 0]; for (const all of [0, 1]) for (const [k, s] of [['numbers', 4], ['words', 0], ['words', 1]]) { __T.at(k, s); L.core.data.due = {}; L.start(k, 'forest'); const r = __T.play(all ? () => false : () => true); t[all] += r.time / r.asked.length; } return t; });
+  ok('running into everything takes far longer than looking first', quick[1] > quick[0] * 1.8, `${(quick[1] / 3).toFixed(1)} s a question against ${(quick[0] / 3).toFixed(1)}`);
 }
 
 /* ------------------------------------------------------------- being caught */
@@ -230,6 +279,33 @@ if (doing('signs')) {
   const shot = (await page.screenshot({ clip: { x: Math.round(box[0]) - 24, y: Math.round(box[1]) - 30, width: 48, height: 60 } })).toString('base64');
   const high = await T(async (b64) => { const im = new Image(); im.src = `data:image/png;base64,${b64}`; await im.decode(); const c = document.createElement('canvas'); c.width = 48; c.height = 60; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, 48, 60).data, lum = (x, y) => d[(y * 48 + x) * 4] + d[(y * 48 + x) * 4 + 1] + d[(y * 48 + x) * 4 + 2]; let hi = 0; for (let y = 0; y < 60; y++) for (let x = 8; x < 40; x++) hi = Math.max(hi, lum(x, y)); let a = 60, b = 0; for (let y = 8; y < 52; y++) for (let x = 14; x < 34; x++) if (lum(x, y) < hi * 0.5) { a = Math.min(a, y); b = Math.max(b, y); } return [b - a + 1, Math.round(hi / 3)]; }, shot);
   ok('and so it is in the picture', high[0] >= 25 && high[0] <= 46, `${high[0]} px of dark on white`);
+}
+
+/* ------------------------------------------------- other sizes of screen */
+if (doing('sizes')) {
+  console.log('== an old small phone, a very wide one, a tablet ==');
+  for (const [w, h] of [[667, 375], [568, 320], [1000, 360], [1024, 768]]) {
+    await page.setViewportSize({ width: w, height: h });
+    const r = await T(() => {
+      const L = __EMEEM__.learn, o = { n: 0, out: [], under: [], over: [] }; __T.step(3);
+      for (const [kind, step] of [['numbers', 3], ['numbers', 9], ['words', 2], ['numbers', 7], ['remember', 2]]) {
+        __T.at(kind, step); L.start(kind, 'forest');
+        if (kind === 'remember') __T.until(() => L.stage === 'look');
+        const card = () => {
+          const c = document.querySelector('.emln-card').getBoundingClientRect();
+          for (const q of ['.empz-btn', '.emhud-portframe']) { const b = document.querySelector(q).getBoundingClientRect(); if (b.width && c.right > b.left && c.left < b.right && c.bottom > b.top && c.top < b.bottom) o.over.push(`${kind} ${step + 1} on ${q}`); }
+          for (const x of document.querySelectorAll('.emln-card *')) { const b = x.getBoundingClientRect(); if (b.width && !x.closest('svg svg') && (b.right > c.right + 1 || b.left < c.left - 1)) { o.over.push(`${kind} ${step + 1}: ${x.className.baseVal || x.className || x.tagName} sticks out`); break; } }
+          if (c.left < 0 || c.right > innerWidth) o.over.push('off the screen');
+        };
+        card(); __T.until(() => L.stage === 'play'); __T.step(26); card();
+        const s = __T.seen(); o.n += s.n; o.out.push(...s.out); o.under.push(...s.under);
+      }
+      return o;
+    });
+    ok(`${w} x ${h}: the card keeps clear of the pause button and of his picture`, !r.over.length, [...new Set(r.over)].slice(0, 4).join(', '));
+    ok(`${w} x ${h}: every sign is there to be seen`, !r.out.length && !r.under.length, `${r.n} signs${r.out.length ? `, off the picture: ${r.out.join(' ')}` : ''}${r.under.length ? `, under something: ${r.under.join(' ')}` : ''}`);
+  }
+  await page.setViewportSize({ width: WIDE, height: HIGH }); await T(() => __T.step(3));
 }
 
 /* ------------------------------------------------------ nobody can be stuck */
@@ -295,6 +371,8 @@ if (doing('cost')) {
 if (doing('same')) {
   console.log('== the ordinary game, before and after ==');
   await T(() => { const L = __EMEEM__.learn; if (!L.on) { __T.at('numbers', 3); L.start('numbers', 'forest'); __T.until(() => L.stage === 'play'); } __EMEEM__.bus.emit('nav', { to: 'menu' }); __T.step(3); });
+  const kept = await T(() => { const L = __EMEEM__.learn, all = () => JSON.stringify(Object.keys(localStorage).filter((k) => k !== 'emeem.learn').sort().map((k) => [k, localStorage.getItem(k)])), was = all(); L.start('numbers', 'forest'); __T.play(); __EMEEM__.bus.emit('nav', { to: 'menu' }); __T.step(3); return [was, all()]; });
+  ok('a round of Learn leaves the scores and the levels alone', kept[0] === kept[1], kept[0] === kept[1] ? '' : kept.join('\n        '));
   const after = await T(() => [__T.ordinary(), __T.level()]);
   ok('endless: the same state', before[0].at === after[0].at && after[0].own, before[0].at === after[0].at ? '' : `${before[0].at}\n        ${after[0].at}`);
   ok('endless: the same picture to draw', before[0].calls === after[0].calls && before[0].tris === after[0].tris && before[0].pos.split(',').every((v, i) => Math.abs(v - after[0].pos.split(',')[i]) < 0.1), `${before[0].calls} and ${after[0].calls} draws, ${before[0].tris} and ${after[0].tris} triangles, ${before[0].pos} and ${after[0].pos}`);

@@ -1,6 +1,6 @@
 import { svgOf } from '../learn/glyphs.js';
 import { pieces } from '../learn/words.js';
-import { MINUTES } from '../core/learn.js';
+import { MINUTES, factOf } from '../core/learn.js';
 import { pictureOf, IDEAS, PLATE, BRAVE } from './learnPictures.js';
 
 /**
@@ -128,6 +128,14 @@ body.${PRE}-open #edition{ visibility:hidden; }
   .${PRE}-rest{ align-items:end; background:linear-gradient(180deg, rgba(8,10,14,0) 30%, rgba(8,10,14,.8) 64%); }
   .${PRE}-rest > div{ width:min(360px,88vw); }
 }
+/* A small phone: the card keeps off the pause button and his picture, and gets narrower instead. */
+@media (max-width:759px) and (orientation:landscape){
+  .${PRE}-top{ left:calc(var(--safe-l,0px) + 8px); right:calc(var(--safe-r,0px) + 126px); transform:none; }
+  .${PRE}-card{ max-width:100%; gap:10px; padding:8px 12px; } .${PRE}-main{ min-width:0; } .${PRE}-line{ width:min(300px,36vw); }
+  .${PRE}-title{ font-size:21px; } .${PRE}-title.${PRE}-sum{ font-size:27px; } .${PRE}-chip{ min-width:31px; padding:0 5px; } .${PRE}-shape{ min-width:44px; }
+  .${PRE}-frame{ grid-template-columns:repeat(5,18px); } .${PRE}-frame i{ width:18px; height:18px; } .${PRE}-frame i.${PRE}-on::after{ width:14px; height:14px; }
+  .${PRE}-cheer b{ font-size:22px; } .${PRE}-brave{ font-size:17px; }
+}
 @media (max-height:359px){ .${PRE}-card{ min-height:66px; } .${PRE}-pic{ width:54px; height:54px; } }
 @media (prefers-reduced-motion:reduce){ .${PRE} *{ animation:none !important; } }
 `;
@@ -172,33 +180,36 @@ const title = (s, big) => saying ? `<div class="${PRE}-say${big ? ` ${PRE}-sum` 
 
 /** The card for a question, as it stands now. */
 export function cardOf(q, { look = false, peek = false, say = '' } = {}) {
-  saying = say;
+  // Once it is found the card says what is so, and not any more what was asked.
+  const head = (q.done && factOf(q)) || q.title;
+  saying = q.done ? '' : say;
   const [what, a, b] = q.id.split(':'), A = +a, B = +b, n = q.got.length, main = (...x) => `<div class="${PRE}-main">${x.join('')}</div>`;
-  if (what === 'count') return main(title(q.title), numberLine(1, 10, 1, [...Array(q.from + n).keys()].map((i) => [i + 1, i + 1, 'on']).concat(q.done ? [] : [[q.from + n + 1, '', 'ask']])));
-  if (what === 'by') { const top = A * 10, all = []; for (let v = A; v <= B + n * A; v += A) all.push([v, v, 'on']); return main(title(q.title), numberLine(0, top, A, all.concat(q.done ? [] : [[B + (n + 1) * A, '', 'ask']]))); }
-  if (what === 'more') { const top = B > 10 ? 20 : 10; return main(title(q.title), numberLine(0, top, 1, q.done ? [[A, A, ''], [B, B, 'on']] : [[A, A, ''], [B, B, '']], q.hint || q.done ? { full: q.done ? B : 0 } : {})); }
+  if (what === 'count') return main(title(head), numberLine(1, 10, 1, [...Array(q.from + n).keys()].map((i) => [i + 1, i + 1, 'on']).concat(q.done ? [] : [[q.from + n + 1, '', 'ask']])));
+  if (what === 'by') { const top = A * 10, all = []; for (let v = A; v <= B + n * A; v += A) all.push([v, v, 'on']); return main(title(head), numberLine(0, top, A, all.concat(q.done ? [] : [[B + (n + 1) * A, '', 'ask']]))); }
+  if (what === 'more') { const top = B > 10 ? 20 : 10; return main(title(head), numberLine(0, top, 1, q.done ? [[A, A, ''], [B, B, 'on']] : [[A, A, ''], [B, B, '']], q.hint || q.done ? { full: q.done ? B : 0 } : {})); }
   if (what === 'add' || what === 'take') {
     const r = what === 'add' ? A + B : A - B, hops = q.hint || q.done ? [A, r, 1] : null;
-    return main(title(q.done ? q.title.replace('?', r) : q.title, 1), numberLine(0, 20, 1, [[A, A, 'on'], q.done ? [r, r, 'on'] : hops ? [r, '', 'ask'] : [0, 0, '']], { hops }));
+    return main(title(head, 1), numberLine(0, 20, 1, [[0, 0, ''], [10, 10, ''], [20, 20, ''], [A, A, 'on'], ...(q.done ? [[r, r, 'on']] : hops ? [[r, '', 'ask']] : [])], { hops }));
   }
   if (what === 'times') {
-    const d = Math.min(9, Math.floor(58 / A) - 2, Math.floor(110 / B) - 2), gap = 2;
+    const d = Math.min(15, Math.floor(60 / A) - 2, Math.floor(110 / B) - 2), gap = 2;
     const dots = `<div class="${PRE}-dots" style="grid-template-columns:repeat(${B},${d}px);gap:${gap}px">${`<i style="width:${d}px;height:${d}px"></i>`.repeat(A * B)}</div>`;
     const marks = []; if (q.hint) for (let i = 1; i < A; i++) marks.push([i * B, i * B, '']);
-    return dots + main(title(q.done ? q.title.replace('?', A * B) : q.title, 1), numberLine(0, A * B, B, [...marks, [A * B, A * B, q.done ? 'on' : 'ask']], { hops: [0, A * B, B] }));
+    return dots + main(title(head, 1), numberLine(0, A * B, B, [...marks, [A * B, A * B, q.done ? 'on' : 'ask']], { hops: [0, A * B, B] }));
   }
   if (what === 'only') {
     const lo = [1, 2, 3].map((k) => k * A), top = (B + 6) * A, chip = (v, c = '') => `<div class="${PRE}-chip ${c}">${v === '' ? '' : glyph(String(v), 30)}</div>`;
     return `<div class="${PRE}-chips">${q.got.map((v) => chip(v)).join('')}${[...Array(q.need - n)].map((_, i) => chip('', `${PRE}-empty${i ? '' : ` ${PRE}-here`}`)).join('')}</div>`
       + main(title(q.title), numberLine(0, top, A, [...lo.map((v) => [v, v, '']), ...q.got.map((v) => [+v, v, 'on'])]));
   }
-  if (what === 'make') return frame(q.total, q.start, q.goal) + main(title(q.title), numberLine(0, q.goal, 1, [[0, 0, ''], [q.goal, q.goal, q.done ? 'on' : ''], ...(q.total && !q.done ? [[q.total, q.total, 'on']] : [])], { full: q.total }));
+  if (what === 'make') return frame(q.total, q.start, q.goal) + main(title(head), numberLine(0, q.goal, 1, [[0, 0, ''], [q.goal, q.goal, q.done ? 'on' : ''], ...(q.total && !q.done ? [[q.total, q.total, 'on']] : [])], { full: q.total }));
   const chips = (list, cls = '') => `<div class="${PRE}-chips">${list.map(([s, how]) => `<div class="${PRE}-chip ${cls} ${how ? how.split(' ').map((c) => `${PRE}-${c}`).join(' ') : ''}">${s}</div>`).join('')}</div>`;
   if (what === 'miss') return pic(q.word) + main(title(q.title), chips([...q.word].map((c, i) => (i !== q.hole ? [glyph(c)] : q.done ? [glyph(c), 'new'] : [q.hint ? glyph(c, 30, 'rgba(236,231,222,.45)') : glyph('?', 30, 'rgba(236,231,222,.0)'), 'empty here']))));
   if (what === 'spell') {
-    // A word nobody has met yet can be copied. So can the next letter, when there was trouble.
+    // A word nobody has met yet is there to be looked at until the first letter has been
+    // found; the rest is from memory, or it would be copying. After a miss the next one shows.
     const all = pieces(q.word);
-    return pic(q.word) + main(title(q.title), chips(all.map((c, i) => (i < n ? [glyph(c), i === n - 1 ? 'new' : ''] : [glyph(c, 30, `rgba(236,231,222,${q.first ? 0.42 : i === n && q.hint ? 0.5 : 0})`), `empty${i === n ? ' here' : ''}`]))));
+    return pic(q.word) + main(title(q.title), chips(all.map((c, i) => (i < n ? [glyph(c), i === n - 1 ? 'new' : ''] : [glyph(c, 30, `rgba(236,231,222,${q.first && !n ? 0.42 : i === n && q.hint ? 0.5 : 0})`), `empty${i === n ? ' here' : ''}`]))));
   }
   const show = look || peek;
   return main(title(look ? 'Look!' : q.title), chips(q.want.map((c, i) => (i < n ? [glyph(c, 36, INK, false)] : show ? [glyph(c, 36, INK, false), i === n ? 'here' : ''] : ['', `empty${i === n ? ' here' : ''}`])), `${PRE}-shape`));
@@ -269,7 +280,7 @@ export function createLearnUI(root, ctx, learn) {
     }
     el('p', '', c, 'The arrow shows where your child is now. It gets a little harder after three right in a row and a little easier after two that were missed, and your child is never told. Brave points are for going on after a miss, and for trying something new or harder.');
     const foot = el('div', `${PRE}-row`, c);
-    el('p', '', foot, 'All of this is kept on this phone only. Nothing is sent anywhere.');
+    el('p', '', foot, 'All of this is kept on this device only. Nothing is sent anywhere.');
     const wipe = button(foot, 'Start over', () => {
       if (performance.now() - sureT < 4000 && sureT) { sureT = 0; core.startOver(); open(parents()); return; }
       sureT = performance.now(); wipe.textContent = 'Forget everything?'; setTimeout(() => { sureT = 0; if (wipe.isConnected) wipe.textContent = 'Start over'; }, 4000);

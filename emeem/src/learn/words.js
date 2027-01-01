@@ -17,7 +17,7 @@ pizza🍕 apple🍎 lemon🍋 bread🍞 horse🐴 mouse🐭 tiger🐯 zebra🦓 
 plane✈️ tulip🌷 candy🍬 clock⏰ spoon🥄 house🏠 heart❤️ crown👑 scarf🧣 smile🙂 cloud☁️ melon🍉 onion🧅 salad🥗 honey🍯
 juice🧃 bacon🥓 donut🍩 eagle🦅 otter🦦 skunk🦨 medal🥇 skate⛸️
 fish🐟 ship🚢 shell🐚 sheep🐑 shoe👟 shirt👕 brush🖌️ chair🪑 cheese🧀 chick🐤 cherry🍒 beach🏖️ watch⌚ couch🛋️ tooth🦷
-bath🛀 three* thumb👍 sloth🦥 mouth👄 earth🌍 shorts🩳 church⛪ shower🚿 shrimp🦐 chess♟️ dish* bench*`;
+bath🛀 three* thumb👍 sloth🦥 mouth👄 earth🌍 shorts🩳 church⛪ shower🚿 shrimp🦐 bench*`;
 
 /** word -> its picture, or '' where the picture is one of ours. */
 export const PICTURES = new Map(LIST.trim().split(/\s+/).map((s) => {
@@ -47,6 +47,10 @@ export const mirrored = (a, b) => a !== b && a.length === 1 && b.length === 1 &&
 export const alike = (a, b) => any(ALIKE, a, b);
 /** Words with both b and d in them are not spelled out of stones: see MIRRORS. */
 export const fair = (w) => { const p = pieces(w); return !p.some((a, i) => p.some((b, j) => j > i && mirrored(a, b))); };
+
+/** What a row of letters must not happen to spell, read from left to right. */
+const RUDE = /shit|piss?|ass|tit|cum|bum|butt|fag|gay|sex|poo|pee|fart|crap|damn|hell|hate|die|dead|kill|gun|god|nig|fuk|fuc|coc|cok|dik|dic|slut|suc|nud|rape|wtf/;
+export const seemly = (row) => !RUDE.test(row.join(''));
 
 const plain = WORDS.filter((w) => !teamed(w));
 export const SHORT = plain.filter((w) => w.length === 3);

@@ -1,4 +1,4 @@
-import { SHORT, LONG, TEAM, WORDS, fair, pieces, alike, mirrored, TEAMS } from '../learn/words.js';
+import { SHORT, LONG, TEAM, WORDS, fair, pieces, alike, mirrored, seemly, TEAMS } from '../learn/words.js';
 import { SHAPE_NAMES } from '../learn/glyphs.js';
 
 /**
@@ -35,6 +35,22 @@ const cross = (a, b, f) => a.flatMap((x) => b.map((y) => f(x, y))).filter(Boolea
 const flip = (n) => (n > 9 ? +String(n).split('').reverse().join('') : n);
 const by = (f) => (a, b) => f(a) - f(b);
 const split = (id) => id.split(':');
+
+/**
+ * What is so, now that it has been found: "4 + 6 = 10". This is the line that is to
+ * be taken home, so it stands on the card when the question is done. '' where what
+ * was found stands there anyway.
+ */
+export function factOf(q) {
+  const [what, a, b] = split(q.id), A = +a, B = +b;
+  if (what === 'make') return `${[...(B ? [b] : []), ...q.got].join(' + ')} = ${a}`;
+  if (what === 'more') return `${b} is more`;
+  if (what === 'add') return `${a} + ${b} = ${A + B}`;
+  if (what === 'take') return `${a} \u2212 ${b} = ${A - B}`;
+  if (what === 'times') return `${a} \u00d7 ${b} = ${A * B}`;
+  if (what === 'count' || what === 'by') return [...(q.from ? [q.from] : []), ...q.want].join(', ');
+  return '';
+}
 
 /* ------------------------------------------------------------------ steps
  * In the order they are learnt at school. `pool` is everything a step can ask,
@@ -185,7 +201,7 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
       // Three of them, past the ones on the card, and nothing that only has the digit in it.
       q.title = `Find the ${a}s`; q.way = 'any'; q.from = A;
       const lo = B, all = range(lo, lo + 5).map((k) => k * A);
-      q.want = []; for (const v of mix(all)) if (q.want.length < 4 && !q.want.some((w) => NO_LOOK(w, v))) q.want.push(String(v));
+      q.want = []; for (const v of mix(all)) if (q.want.length < 3 && !q.want.some((w) => NO_LOOK(w, v))) q.want.push(String(v));
       q.need = 3;
       q.more = others(q.want, 3, (v) => v % A !== 0 && !String(v).includes(a), 1, 100);
     } else if (what === 'make') {
@@ -195,13 +211,16 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
       q.title = 'Find the letter'; q.word = a; q.hole = B; q.want = [a[B]];
       // Nothing else that would make a word, or the picture would have to settle it.
       const taken = WORDS.filter((w) => w.length === a.length && w !== a && [...w].every((c, i) => i === B || c === a[i])).map((w) => w[B]);
-      q.more = letters([...q.want, ...taken], 3).slice(0, 3);
+      const rude = LETTERS.filter((c) => !seemly([...a].map((x, i) => (i === B ? c : x))));
+      q.more = letters([...q.want, ...taken, ...rude], 3).slice(0, 3);
     } else if (what === 'spell') { q.title = 'Spell it'; q.word = a; q.want = pieces(a); q.more = letters(q.want, q.want.length < 5 ? 3 : 2, q.want.some((p) => p.length > 1)); }
     else if (what === 'mem') { q.title = 'Find them'; const all = mix(SHAPE_NAMES); q.want = all.slice(0, A); q.more = all.slice(A, A + (A < 5 ? 3 : 2)); }
     if (!q.need) q.need = q.want.length;
-    q.field = mix([...q.want, ...q.more]);
+    q.field = row([...q.want, ...q.more]);
     return q;
   }
+  /** Any order, but not one that reads as something nobody wants to read out to a child. */
+  function row(list) { let o = mix(list); for (let i = 0; i < 30 && !seemly(o); i++) o = mix(list); return o; }
 
   /** Numbers that lie about for a sum: some that fit, and some that are too much. */
   function pile(goal, total, n) {
@@ -337,8 +356,9 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
       if (q.want.includes(sign)) { out.ok = true; q.got.push(sign); q.field.splice(at, 1); out.done = q.got.length >= q.need; }
     } else if (q.want[q.got.length] === sign) { out.ok = true; q.got.push(sign); q.field.splice(at, 1); out.done = q.got.length === q.need; }
     if (out.ok) {
-      if (q.misses && !q.braved) { q.braved = true; R.brave.push('again'); }
-      if (R.freed) { R.freed = false; R.brave.push('caught'); }
+      // Once a round for each, or running into everything would be the bravest way to play.
+      if (q.misses) brave('again');
+      if (R.freed) { R.freed = false; brave('caught'); }
       if (out.done) {
         finish(q);
         // For the dinner table: the hardest thing of today that went well.
@@ -374,11 +394,12 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
     return [q.want[q.got.length]];
   }
 
+  function brave(why) { if (!R.brave.includes(why)) R.brave.push(why); }
   /** He had you, and you got away. Going on after that is brave. */
   function caught() { if (R) { R.caught++; R.freed = true; } }
 
-  const TRIED = ['You kept trying!', 'You did not stop!', 'You tried again!'];
-  const FOUND = ['You worked hard!', 'Good looking!', 'You thought about it!', 'You took your time!'];
+  const TRIED = ['You kept trying!', 'You kept going!', 'You tried again!'];
+  const FOUND = ['You worked hard!', 'You worked it out!', 'You thought hard!', 'You looked with care!'];
   /** The end of a round: what to say about it, and what it was worth in bravery. */
   function endRound() {
     if (!R || R.over) return null;
@@ -435,7 +456,7 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
 
   return {
     get data() { return data; }, get round() { return R; }, get choice() { return choice; },
-    start, nextRound, ask, take, fits, caught, endRound, question, recent,
+    start, nextRound, ask, take, fits, caught, endRound, question, recent, row,
     tick, breakDue, oneMore, rested, get isLast() { return lastOne; },
     dinner, report, startOver, keep,
     setMinutes(m) { if (MINUTES.includes(m)) { data.minutes = m; keep(); } },

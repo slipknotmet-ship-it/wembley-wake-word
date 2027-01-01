@@ -16,9 +16,8 @@ const OWN = {
   jam: svg('<rect x="15" y="9" width="34" height="10" rx="3" fill="#e9d9b6"/><path d="M17 19h30c5 4 6 8 6 12v19a8 8 0 0 1-8 8H19a8 8 0 0 1-8-8V31c0-4 1-8 6-12z" fill="#c22f45"/><rect x="17" y="31" width="30" height="18" rx="2" fill="#fbf3df"/><path d="M32 46c-7-5-7-11-3-11 2 0 3 1 3 2 0-1 1-2 3-2 4 0 4 6-3 11z" fill="#c22f45"/>'),
   lamp: svg('<path d="M20 8h24l9 24H11z" fill="#f2b84b"/><path d="M32 32v20" ' + L + ' stroke="#7c6a58" stroke-width="5"/><path d="M18 56c0-6 28-6 28 0z" fill="#7c6a58"/>'),
   sock: svg('<path d="M22 6h20v26c0 4 3 6 8 9 7 4 7 16-3 16-12 0-25-7-25-17z" fill="#e06a4e"/><path d="M22 6h20v8H22zM22 20h20v5H22z" fill="#fff"/><path d="M41 42c7 2 12 8 9 15" ' + L + ' stroke="#fff" stroke-width="4"/>'),
-  dish: svg('<ellipse cx="32" cy="34" rx="28" ry="20" fill="#dfe8ee"/><ellipse cx="32" cy="32" rx="28" ry="20" fill="#f8fbfd"/><ellipse cx="32" cy="32" rx="17" ry="11.500" fill="#e3edf3"/><ellipse cx="32" cy="32" rx="23.500" ry="16.300" fill="none" stroke="#4b8ec2" stroke-width="2.500"/>'),
   bench: svg('<path d="M8 18h48M8 27h48M6 39h52" ' + L + ' stroke="#b07a3f" stroke-width="6"/><path d="M14 14v44M50 14v44" ' + L + ' stroke="#4a4f57" stroke-width="5"/>'),
-  three: svg('<circle cx="20" cy="42" r="12" fill="#e06a4e"/><circle cx="44" cy="42" r="12" fill="#4b8ec2"/><circle cx="32" cy="20" r="12" fill="#f2b84b"/>'),
+  three: svg('<path d="M19 14c3-6 9-9 15-8 13 1 15 18 1 22 17 2 18 25 1 29-8 2-15-2-18-9" ' + L + ' stroke="#3f8fca" stroke-width="8"/>'),
 };
 /** A picture of a word. */
 export const pictureOf = (w) => OWN[w] || `<span class="emln-emoji">${PICTURES.get(w) || ''}</span>`;

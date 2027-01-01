@@ -42,6 +42,7 @@ const TALL = 1.47;                  // metres of writing, if it fits
 const UP_TIME = 0.55, DOWN_TIME = 0.28, JUMP_TIME = 0.16;
 const SWEET = 1.75;                 // the emeem on top, against one that lies in the grass
 const BACK = -0.19;                 // radians it leans away from you
+const MERRY = 12, MERRY_TIME = 2.3; // sweets at the end of a round, and seconds of them
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const ease = (t) => t * t * (3 - 2 * t);
@@ -244,7 +245,7 @@ export function createSigns(ctx, sweets) {
 
   const all = Array.from({ length: MANY }, (_, i) => ({
     key: 0, text: '', x: 0, z: 0, y: 0, mode: 'off', t: 0, wait: 0, layer: -1, em: 1, tall: 1, half: SIZE[0], yaw: 0, size: 1, up: 0, nudge: 0, spin: i * 2.1, tone: i % tones.length,
-    sweet: 'off', st: 0, at: new THREE.Vector3(), from: new THREE.Vector3(), top: new THREE.Vector3(), copy: copies[i], ball: balls[i],
+    sweet: 'off', st: 0, at: new THREE.Vector3(), from: new THREE.Vector3(), vel: new THREE.Vector3(), top: new THREE.Vector3(), copy: copies[i], ball: balls[i],
   }));
   let keys = 0, next = 0;
 
@@ -276,6 +277,24 @@ export function createSigns(ctx, sweets) {
     o.sweet = hop ? 'over' : 'wait'; o.st = 0;
     return o.key;
   }
+  /**
+   * A round is done: a dozen sweets jump out of the ground in front of the hand, all
+   * at once, and hop away over the grass. They are worth nothing. They are glad.
+   */
+  function shower(at, run) {
+    let n = 0;
+    for (const o of all) {
+      if (n >= MERRY) break;
+      if (o.mode !== 'off' || o.sweet !== 'off') continue;
+      const a = n * 2.4, r = 1.3 + (n % 4) * 0.45, c = Math.cos(a), s = Math.sin(a);
+      // Ahead of somebody who is running, and it runs along with him.
+      o.at.set(at.x + run.x * 0.5 + c * r * 1.5, 0, at.z + run.z * 0.5 - 4.2 + s * r);
+      o.y = ctx.world.sampleGroundY(o.at.x, o.at.z); o.at.y = o.y - 0.3;
+      o.vel.set(run.x * 0.7 + c * 1.5, 6.4 + ((n * 7) % 5) * 0.55, run.z * 0.7 + s * 0.9);
+      o.sweet = 'merry'; o.st = -0.045 * n; o.tone = n % tones.length; o.key = 0; o.text = ''; o.dusty = false;
+      n++;
+    }
+  }
   const find = (key) => all.find((a) => a.key === key && a.mode !== 'off');
   /** The emeem jumps into the hand and the stone goes under. */
   function give(key) { const o = find(key); if (!o) return; o.mode = 'down'; o.dusty = false; o.t = 0; o.sweet = 'hand'; o.st = 0; o.from.copy(o.at); }
@@ -290,6 +309,20 @@ export function createSigns(ctx, sweets) {
     for (const o of all) {
       o.copy.visible = o.ball.visible = false;
       if (o.mode === 'off' && o.sweet === 'off') continue;
+      if (o.sweet === 'merry') {
+        o.st += dt;
+        if (o.st < 0) continue;
+        if (o.st > MERRY_TIME) { o.sweet = 'off'; continue; }
+        if (!o.dusty) { o.dusty = true; ctx.world.stir(o.at.x, o.at.z + 0.1, 0.7, 1); }
+        o.vel.y -= 15 * dt; o.at.addScaledVector(o.vel, dt); o.spin += dt * 5;
+        // Every hop is half as high as the last.
+        if (o.vel.y < 0 && o.at.y < o.y + 0.2) { o.y = ctx.world.sampleGroundY(o.at.x, o.at.z); o.at.y = Math.max(o.at.y, o.y + 0.2); o.vel.y *= -0.62; }
+        _m.compose(o.at, _q.setFromEuler(_e.set(0.25 + o.st * 3, o.spin, 0)), _s.setScalar(1.25 * clamp01(o.st * 9) * clamp01((MERRY_TIME - o.st) * 4) + 1e-4));
+        tray.setMatrixAt(sweet, _m); tray.setColorAt(sweet, tones[o.tone]);
+        o.ball.matrixWorld.copy(_m); o.ball.visible = true;
+        sweet++;
+        continue;
+      }
       if (o.wait > 0) { o.wait -= dt; continue; }
       if (o.mode !== 'off') {
         if (o.layer < 0 || drawn[o.layer].text !== o.text) { o.layer = picture(o.text, spare); if (o.layer < 0) continue; spare = false; }
@@ -356,7 +389,7 @@ export function createSigns(ctx, sweets) {
   }
 
   return {
-    group, all, put, give, sink, clear, update, find,
+    group, all, put, give, sink, clear, update, find, shower,
     nudge(key, on) { const o = find(key); if (o) o.nudge = on ? 1 : 0; },
     /** For main.js to build the shaders from, behind the loading card. */
     swatch(at = null) { _m.makeScale(0.1, 0.1, 0.1); if (at) _m.setPosition(at.x, at.y - 4, at.z); for (const o of [stones, foot, tray]) { o.count = 1; o.visible = true; o.setMatrixAt(0, _m); o.instanceMatrix.needsUpdate = true; } },
