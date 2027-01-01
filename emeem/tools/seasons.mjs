@@ -10,6 +10,7 @@
  * As in ground.mjs the frame loop is held and handed its clock by this file.
  *
  * Usage: node tools/seasons.mjs [--url http://127.0.0.1:4199/] [--only parts]
+ *        --save dir   a picture of every place where the ground lit up, and where in it
  *        parts: there,each,light,glide,prints,cost,start,levels,poor
  */
 import { chromium } from 'playwright';
@@ -17,6 +18,7 @@ import { existsSync } from 'node:fs';
 
 const arg = (n) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : ''; };
 const URL_ = arg('--url') || 'http://127.0.0.1:4199/';
+const SAVE = arg('--save');
 const ONLY = arg('--only') ? arg('--only').split(',') : null;
 const part = (n) => !ONLY || ONLY.includes(n);
 const PINNED = '/opt/pw-browsers/chromium';
@@ -108,11 +110,16 @@ if (part('each')) {
   const eye = (x, z, off, on, least) => page.evaluate(({ x, z, off, on, least }) => {
     const T = window.__T, E = window.__EMEEM__, M = E.engine.matter, P = E.engine.lens.post; T.stand(x, z);
     const G = T.snow().userData.snow.value; const a = [T, M, E, P, G];
-    return T.without(new Function('T', 'M', 'E', 'P', 'G', off).bind(null, ...a), new Function('T', 'M', 'E', 'P', 'G', on).bind(null, ...a), least);
+    // The upscaler never draws the same picture twice. What changes when NOTHING is taken
+    // away is its doing, and proves nothing.
+    const idle = T.without(() => {}, () => {}, least);
+    return [T.without(new Function('T', 'M', 'E', 'P', 'G', off).bind(null, ...a), new Function('T', 'M', 'E', 'P', 'G', on).bind(null, ...a), least), idle];
   }, { x, z, off, on, least });
-  const seen = async (label, least, x, z, off, on, how) => { const v = await eye(x, z, off, on, how); ok(label, v >= least, `${v}% of the picture`); };
+  const seen = async (label, least, x, z, off, on, how) => { const [v, idle] = await eye(x, z, off, on, how); ok(label, v - idle >= least && v > idle * 1.5, `${v}% of the picture, ${idle}% with nothing taken away`); };
   await seen('1, 2  the shape the wind gave the snow', 6, ...WINTER, 'G.w = 0;', 'G.w = 1;');
-  await seen('3, 5  the sky it sends back', 8, ...WINTER, 'T.k = M.uMatter.value.x; M.uMatter.value.x = 0;', 'M.uMatter.value.x = T.k;');
+  await seen('3, 5  the sky it sends back: snow', 1, ...WINTER, 'T.k = M.uSkyL.value.clone(); M.uSkyL.value.set(0, 0, 0);', 'M.uSkyL.value.copy(T.k);');
+  await seen('3, 5  the sky it sends back: a wet street', 5, 0, -1144, 'T.k = M.uSkyL.value.clone(); M.uSkyL.value.set(0, 0, 0);', 'M.uSkyL.value.copy(T.k);');
+  await seen('      all of its fine work together', 5, ...WINTER, 'T.k = M.uMatter.value.x; M.uMatter.value.x = 0;', 'M.uMatter.value.x = T.k;');
   await seen('4     the shade in its corners', 1, ...WINTER, 'P.on.ao = false;', 'P.on.ao = true;', 6);
   await seen('6     soft shadows on it', 0.2, 0, -1380, 'T.k = E.engine.sun.castShadow; T.i = E.engine.sun.intensity; M.uPenumbra.value.w = 0;', 'M.uPenumbra.value.w = 1;', 6);
   await seen('7     the town standing in the wet street', 1, 0, -1144, 'M.uMirrorOn.value = 0;', 'M.uMirrorOn.value = 1;');
@@ -133,10 +140,10 @@ if (part('each')) {
   await seen('      crystals', 0.01, 0, -1380, 'G.y = 0;', 'G.y = 1;');
   const veil = await page.evaluate(({ x, z }) => {
     const T = window.__T, M = window.__EMEEM__.engine.matter; T.stand(x, z); const G = T.snow().userData.snow.value; let most = 0;
-    for (let i = 0; i < 6; i++) { for (let k = 0; k < 20; k++) { T.him(); T.step(); } most = Math.max(most, T.without(() => { G.z = 0; }, () => { G.z = 1; }, 4)); }
+    for (let i = 0; i < 6; i++) { for (let k = 0; k < 20; k++) { T.him(); T.step(); } most = Math.max(most, T.without(() => { G.z = 0; }, () => { G.z = 1; }, 4) - T.without(() => {}, () => {}, 4)); }
     return { most, wind: M.uWind.value.z };
   }, { x: WINTER[0], z: WINTER[1] });
-  ok('      a breath of blown snow along the ground', veil.most > 0.3, `up to ${veil.most}% of the picture`);
+  ok('      a breath of blown snow along the ground', veil.most > 0.3, `up to ${veil.most.toFixed(2)}% of the picture more than with nothing taken away`);
 }
 
 /* ------------------------------------------------------ nothing crosses the ground */
@@ -144,7 +151,7 @@ if (part('light')) {
   console.log('\n== nothing crosses the ground as a light ==');
   for (const [name, x, z] of [['deep winter', ...WINTER], ['first snow', 4, -952], ['the frozen shore', 23, -1380], ['a snowy street at dusk', 0, -1528], ['the storm', 6, -1048]]) {
     const r = await page.evaluate(({ x, z }) => {
-      const T = window.__T, E = window.__EMEEM__, S = E.state; T.stand(x, z);
+      const T = window.__T, E = window.__EMEEM__, S = E.state; T.stand(x, z); T.shot();
       const hide = ['weather', 'motes', 'puffs', 'emeems', 'pickups', 'boats', 'friends', 'cars'].map(T.named).filter(Boolean);
       for (const o of hide) if (o.material && !Array.isArray(o.material)) o.material.visible = false; else o.traverse((q) => { if (q.isMesh) { q.userData.was = q.layers.mask; q.layers.mask = 0; } });
       const C = E.engine.matter.uMatter.value, W = T.w, H = T.h, y1 = Math.floor(H * 0.42), n = 14;
@@ -158,24 +165,25 @@ if (part('light')) {
       }
       for (const o of hide) if (o.material && !Array.isArray(o.material)) o.material.visible = true; else o.traverse((q) => { if (q.isMesh && q.userData.was !== undefined) q.layers.mask = q.userData.was; });
       // Brighter for a moment than it mostly is, in patches the size of a hand or more.
-      const B = 8, bw = Math.floor(W / B), bh = Math.floor(y1 / B); let worst = 0, spots = 0;
+      const B = 8, bw = Math.floor(W / B), bh = Math.floor(y1 / B); let worst = 0, spots = 0; const list = [];
       const v = new Float32Array(n);
       for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
         if (bx * B > W * 0.38 && bx * B < W * 0.62 && by * B > H * 0.1) continue;      // the hand, and his shadow
         for (let k = 0; k < n; k++) { let s = 0; for (let y = 0; y < B; y++) for (let x2 = 0; x2 < B; x2++) s += all[k][(by * B + y) * W + bx * B + x2]; v[k] = s / (B * B); }
         const sorted = Array.from(v).sort((a, b) => a - b), up = sorted[n - 1] - sorted[n >> 1];
-        if (up > worst) worst = up; if (up > 7) spots++;
+        if (up > worst) worst = up; if (up > 7) { spots++; list.push([bx * B, H - by * B - B, Math.round(up), Array.from(v, (q) => Math.round(q)).join(' ')]); }
       }
-      return { worst, spots, blocks: bw * bh };
+      return { worst, spots, blocks: bw * bh, list: list.sort((a, b) => b[2] - a[2]).slice(0, 12) };
     }, { x, z });
+    if (r.spots && SAVE) { await page.screenshot({ path: `${SAVE}/${name.replace(/ /g, '-')}.png`, timeout: 120000 }); for (const l of r.list) console.log('        ', l.join(' | ')); }
     ok(`${name}: no patch of ground lights up and goes dark again`, r.spots <= r.blocks * 0.002, `brightest moment ${r.worst.toFixed(1)} of 255 above the usual, ${r.spots} of ${r.blocks} patches over 7`);
   }
   const only = await page.evaluate(({ x, z }) => {
     const T = window.__T; T.stand(x, z); const G = T.snow().userData.snow.value, up = [];
-    for (let i = 0; i < 5; i++) { for (let k = 0; k < 25; k++) { T.him(); T.step(); } for (let k = 0; k < 3; k++) T.shot(); const a = T.shot(); G.z = 0; for (let k = 0; k < 3; k++) T.shot(); const b = T.shot(); G.z = 1; let n = 0; for (let j = 0; j < a.length * 0.42; j += 4) if (a[j + 1] - b[j + 1] > 6) n++; up.push(n / a.length * 400); }
+    for (let i = 0; i < 5; i++) { for (let k = 0; k < 25; k++) { T.him(); T.step(); } for (let k = 0; k < 3; k++) T.shot(); const a = T.shot(); for (let k = 0; k < 3; k++) T.shot(); const c = T.shot(); G.z = 0; for (let k = 0; k < 3; k++) T.shot(); const b = T.shot(); G.z = 1; let n = 0, idle = 0; for (let j = 0; j < a.length * 0.42; j += 4) { if (a[j + 1] - b[j + 1] > 6) n++; if (a[j + 1] - c[j + 1] > 6) idle++; } up.push((n - idle) / a.length * 400); }
     return Math.max(...up);
   }, { x: WINTER[0], z: WINTER[1] });
-  ok('blown snow never makes the ground brighter than it is without', only < 0.05, `${only.toFixed(3)}% of the picture`);
+  ok('blown snow never makes the ground brighter than it is without', only < 0.05, `${only.toFixed(3)}% of the picture, past what it flickers anyway`);
 }
 
 /* --------------------------------------------------------------- it glides */
@@ -217,13 +225,13 @@ if (part('prints')) {
     // Back to where they can be seen: they lie in front of you now.
     for (let i = 0; i < 40; i++) { S.player.pos.z += 0.25; S.player.pos.x += 0.02; T.him(); T.step(); }
     T.step(1 / 30, true);
-    out.seen = T.without(() => { tr.mesh.visible = false; }, () => { tr.mesh.visible = true; });
+    out.seen = T.without(() => { tr.mesh.visible = false; }, () => { tr.mesh.visible = true; }, 30); out.idle = T.without(() => {}, () => {}, 30);
     const n = fresh(); const at = S.player.pos.clone();
     for (let i = 0; i < 25 * 20; i++) { S.player.pos.copy(at); T.him(); T.step(1 / 20); }
     out.later = fresh() / n; out.tint = 0;
     return out;
   }, { x: WINTER[0], z: WINTER[1] });
-  ok('the hand leaves prints in the snow, and you see them', t.made >= 10 && t.seen > 0.05, `${t.made} prints, ${t.seen}% of the picture`);
+  ok('the hand leaves prints in the snow, and you see them', t.made >= 10 && t.seen - t.idle > 0.05 && t.seen > t.idle * 1.5, `${t.made} prints, ${t.seen}% of the picture, ${t.idle}% with nothing taken away`);
   ok('and they are as deep half a minute later', t.later > 0.8, `${(t.later * 100).toFixed(0)}% of them`);
 }
 

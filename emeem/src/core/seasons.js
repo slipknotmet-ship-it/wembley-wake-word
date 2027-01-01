@@ -223,7 +223,7 @@ export function skyOver(env, x, z, out) {
   const half = edge <= FINE - 1 ? 0 : DISSOLVE;
   if (half && Math.abs(s) < half) {
     const q = (s + half) / (2 * half);
-    out.w = ease(q);
+    out.w = q * 0.65 + ease(q) * 0.35;            // flatter in the middle, where a bright sky meets a black one
     out.skyA = bandRow(edge - 1).sky; out.skyB = bandRow(edge).sky;
     out.biomeA = (edge - 1) % BIOME_COUNT; out.biomeB = edge % BIOME_COUNT;
   } else if (half) {
