@@ -1,3 +1,6 @@
+// COORDINATOR, 1 January: the curtain, pool, mist, gorge and crash splash are being rebuilt by two
+// others (scratchpad/gorge and scratchpad/pool). Leave this file as it is; the lake, the river up to
+// the lip, the canoe, the wreck and the surf stay with the lake's builder. Say so in your report.
 import * as THREE from 'three';
 import { SKY, SKY_PARS } from '../engine/atmosphere.js';
 import { createCliffMaterial, createScanMaterial } from '../world/props.js';

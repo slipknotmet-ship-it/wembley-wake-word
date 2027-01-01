@@ -43,7 +43,7 @@ function instanced(geo, names, n) {
 
 export function createWakes(ctx, tier) {
   const size = tier === 0 ? 128 : 256;
-  const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
   target.texture.name = 'wakes';
   const uMap = { value: new THREE.Vector4(0, 0, 1 / MAP, 0) };        // middle, one over its width, and whether there is one
   const uNow = { value: 0 };
@@ -78,7 +78,7 @@ export function createWakes(ctx, tier) {
         float age = uNow - mix( aC.x, aC.y, end ), str = mix( aC.z, aC.w, end );
         float open = mix( aD.x, aD.y, end ), late = mix( aD.z, aD.w, end ), beam = aE.x;
         vec2 n = vec2( - d.y, d.x );
-        float w = side == 0.0 ? beam * 0.95 + 0.24 * age : beam * 0.34 + 0.16 + 0.13 * age * ( 0.6 + 0.4 * open );
+        float w = side == 0.0 ? beam * 0.95 + 0.24 * age : beam * 0.40 + 0.18 + 0.14 * age * ( 0.6 + 0.4 * open );
         p += n * ( side * ( beam * 0.18 + open * age ) + ( side == 0.0 ? u : u * side ) * w );
         vQ = vec4( age, u, aE.y + end * distance( aA.xy, aB.xy ), str );
         vR = vec2( side, late );
@@ -98,7 +98,7 @@ export function createWakes(ctx, tier) {
           float c = ( u - 0.42 ) * 3.3, t = ( u - 0.02 ) * 3.6, c2 = ( u + 0.38 ) * 3.8;
           float top = exp( - c * c );
           gl_FragColor = vec4( top * a + exp( - c2 * c2 ) * a * 0.5 * smoothstep( 0.1, 0.7, age ), exp( - t * t ) * a * 0.55,
-            top * str * 2.0 * row * exp( - age * 0.95 ), top * str * exp( - age * 1.2 ) ) * in_;
+            top * str * 2.6 * row * exp( - age * 0.85 ), top * str * exp( - age * 1.2 ) ) * in_;
         } else {
           float late = max( age - vR.y, 0.0 );
           float a = str * smoothstep( vR.y * 0.85, vR.y * 1.15 + 0.05, age ) * in_;
@@ -316,7 +316,7 @@ export function createWakes(ctx, tier) {
       const hx = -Math.sin(yaw), hz = -Math.cos(yaw);
       if (boat) {
         const k = Math.min(1, you.speed / 5);
-        go(you, x + hx * 1.95, z + hz * 1.95, hx, hz, 0.62 * k, 0.52, 0.31 * you.speed, 3.7 / Math.max(you.speed, 0.6), 0.5);
+        go(you, x + hx * 1.95, z + hz * 1.95, hx, hz, 0.78 * k, 0.52, 0.31 * you.speed, 3.7 / Math.max(you.speed, 0.6), 0.5);
         if (k < 0.5) lap(you, dt, x, z, yaw, 0.42, 1.5, 0.10);
         oar(x, z, hx, hz);
         // The bow cuts, and throws a little of it aside.
@@ -324,7 +324,7 @@ export function createWakes(ctx, tier) {
         if (k > 0.6 && you.beat <= 0) {
           you.beat = 0.8 + rnd() * 0.9;
           const d = rnd() < 0.5 ? -1 : 1;
-          splash(x + hx * 1.7 - hz * d * 0.22, z + hz * 1.7 + hx * d * 0.22, hx * you.speed * 0.55 - hz * d * 1.5, hz * you.speed * 0.55 + hx * d * 1.5, 1.5, 2, 0.085, 0.3);
+          splash(x + hx * 1.7 - hz * d * 0.22, z + hz * 1.7 + hx * d * 0.22, hx * you.speed * 0.55 - hz * d * 1.5, hz * you.speed * 0.55 + hx * d * 1.5, 1.7, 3, 0.15, 0.4, 1);
         }
       } else {
         const k = Math.min(1, you.speed / 1.7) * Math.min(1, wet * 1.8);
@@ -336,7 +336,7 @@ export function createWakes(ctx, tier) {
           you.beat = 0.42 + rnd() * 0.16;
           you.side = -you.side;
           const fx = x + hx * 0.34 - hz * you.side * 0.16, fz = z + hz * 0.34 + hx * you.side * 0.16;
-          splash(fx, fz, hx * 1.1 - hz * you.side * 0.5, hz * 1.1 + hx * you.side * 0.5, 1.5 + 1.1 * wet, 5, 0.075, 0.55);
+          splash(fx, fz, hx * 1.1 - hz * you.side * 0.5, hz * 1.1 + hx * you.side * 0.5, 2.1 + 1.0 * wet, 7, 0.13, 0.7, 2);
           stamp(fx, fz, 0.34, 1, 1.5, 0.75 * k);
         }
       }
@@ -358,7 +358,7 @@ export function createWakes(ctx, tier) {
         him.beat = now2;
         const d = now2 ? 1 : -1;
         const fx = x + hx * 1.15 * big - hz * d * 0.62 * big, fz = z + hz * 1.15 * big + hx * d * 0.62 * big;
-        splash(fx, fz, hx * 1.9, hz * 1.9, 3.6 + big * 0.5, 15, 0.17 * big, 1.5, 4);
+        splash(fx, fz, hx * 1.9, hz * 1.9, 4.0 + big * 0.5, 22, 0.30 * big, 1.8, 7);
         stamp(fx, fz, 0.95 * big, 1, 2.6, 1.0);
       }
       him.lx = x; him.lz = z;
@@ -383,10 +383,10 @@ export function createWakes(ctx, tier) {
     if (inWater === wasIn) return;
     const ox = x - hz * o.side * 0.86 + hx * (inWater ? 0.75 : -0.55), oz = z + hx * o.side * 0.86 + hz * (inWater ? 0.75 : -0.55);
     if (inWater) {
-      splash(ox, oz, hx * 1.2 - hz * o.side * 0.7, hz * 1.2 + hx * o.side * 0.7, 1.7, 6, 0.085, 0.6);
+      splash(ox, oz, hx * 1.2 - hz * o.side * 0.7, hz * 1.2 + hx * o.side * 0.7, 2.1, 7, 0.13, 0.7, 2);
       stamp(ox, oz, 0.42, 1, 1.4, 0.8);
     } else {
-      splash(ox, oz, -hx * 1.5, -hz * 1.5, 2.0, 8, 0.085, 0.5);
+      splash(ox, oz, -hx * 1.5, -hz * 1.5, 2.3, 9, 0.13, 0.6, 2);
       stamp(ox, oz, 0.48, 0, 2.6, 1.0);
       stamp(ox - hx * 0.5 - hz * o.side * 0.22, oz - hz * 0.5 + hx * o.side * 0.22, 0.34, 0, 2.2, 0.8);
     }
