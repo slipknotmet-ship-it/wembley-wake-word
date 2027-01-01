@@ -37,10 +37,10 @@ const _m = new THREE.Matrix4(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 
 /** How each of them walks. Small legs take more steps to cover the same path. */
 const GAIT = {
-  grownup: { cyc0: 0.72, cyc1: 0.250, side: 0.086, toeOut: 0.13, lift: 0.045, sway: 0.021, roll: 1, armOut: 0.17, armSwing: 0.40, hop: 0.030, bounce: 0.0, bend: 0.20 },
+  grownup: { cyc0: 0.72, cyc1: 0.250, side: 0.086, toeOut: 0.19, ahead: 0.034, lift: 0.045, sway: 0.021, roll: 1, armOut: 0.17, armSwing: 0.40, hop: 0.030, bounce: 0.0, bend: 0.20 },
   // Feet nearly on one line, hips that go with them, arms that swing easily.
-  redhead: { cyc0: 0.80, cyc1: 0.285, side: 0.056, toeOut: 0.06, lift: 0.040, sway: 0.030, roll: 1.9, armOut: 0.13, armSwing: 0.46, hop: 0.030, bounce: 0.0, bend: 0.20 },
-  kid: { cyc0: 0.92, cyc1: 0.420, side: 0.056, toeOut: 0.07, lift: 0.045, sway: 0.014, roll: 1, armOut: 0.18, armSwing: 0.58, hop: 0.045, bounce: 0.060, bend: 0.22 },
+  redhead: { cyc0: 0.80, cyc1: 0.285, side: 0.056, toeOut: 0.13, ahead: -0.030, lift: 0.040, sway: 0.030, roll: 1.9, armOut: 0.13, armSwing: 0.46, hop: 0.030, bounce: 0.0, bend: 0.20 },
+  kid: { cyc0: 0.92, cyc1: 0.420, side: 0.056, toeOut: 0.14, ahead: 0.018, lift: 0.045, sway: 0.014, roll: 1, armOut: 0.18, armSwing: 0.58, hop: 0.045, bounce: 0.060, bend: 0.22 },
 };
 
 /** Whose bone hangs off whose. Left and right are the same but for the letter. */
@@ -91,11 +91,13 @@ export function createFriend(kind, material, ground = () => 0) {
   // real pixels tall he is, and the plainest is also what throws his shadow: at
   // five centimetres to a shadow texel nobody can count the fingers.
   let far = false, tall = 400, level = 1;
-  const plain = body && body.detail > 0 ? 54 : 74;                 // the oldest phones go over to it sooner
+  const plain = body && body.detail > 0 ? 54 : 140;                // the oldest phones go over to it much sooner: there they may cost no more than the people before them did
+  const rich = !!body && body.detail > 0.8;                        // a computer has triangles to spare, so there they keep their fingers and the folds of their clothes for longer
   const usual = () => { geo.setDrawRange(LEVELS[level].start, LEVELS[level].count); };
   function choose() {
     const was = level;
-    if (far) level = tall < (level === 3 ? plain + 8 : plain) ? 3 : 2; else level = tall > (level === 0 ? 190 : 210) ? 0 : 1;
+    if (rich) level = tall > (level === 0 ? 92 : 102) ? 0 : tall > (level < 2 ? 62 : 68) ? 1 : tall > (level < 3 ? 40 : 44) ? 2 : 3;
+    else if (far) level = tall < (level === 3 ? plain + 8 : plain) ? 3 : 2; else level = tall > (level === 0 ? 190 : 210) ? 0 : 1;
     if (level !== was) usual();
   }
   usual();
@@ -111,7 +113,14 @@ export function createFriend(kind, material, ground = () => 0) {
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, K.height * 0.52, 0), K.height * 0.78);
 
   const bone = {};
-  for (const n of BONES) bone[n] = Object.assign(new THREE.Bone(), { name: n });
+  for (const n of BONES) {
+    bone[n] = Object.assign(new THREE.Bone(), { name: n });
+    // three.js works a bone's three angles out again every time its quaternion is
+    // written, in case somebody asks. Here nobody does: a bone that is given angles
+    // keeps them, and one that is given a quaternion is never asked for any. It was
+    // a quarter of all the time these three took.
+    bone[n].quaternion._onChange(() => {});
+  }
   for (const n of BONES) {
     const parent = parentOf(n, kind);
     bone[n].position.copy(at(n));
@@ -138,6 +147,8 @@ export function createFriend(kind, material, ground = () => 0) {
     k.addScaledVector(d, -k.dot(d)).normalize();
     o.palm = new THREE.Vector3().crossVectors(k, d); if (o.palm.x * s > 0) o.palm.negate();
     o.curl = new THREE.Vector3().crossVectors(d, o.palm).normalize();
+    // He was made with his thumb stuck out. This brings it in beside the palm, where a thumb lives.
+    o.thumbIn = between('hand' + L, 'thumb' + L).normalize().cross(d).normalize();
     o.thumbTurn = o.along.clone().multiplyScalar(-s).addScaledVector(o.curl, 0.6).normalize();
     // The leg: the knee folds the other way, so its frame looks out of the front of it.
     const th = between('thigh' + L, 'shin' + L), sh = between('shin' + L, 'foot' + L);
@@ -172,9 +183,10 @@ export function createFriend(kind, material, ground = () => 0) {
   let fear = 0, puffNow = 0, pointNow = 0, chatNow = 0, hipsNow = 0, balNow = 0, bothNow = 0;
   let fallA = 0, fallV = 0, sideA = 0, sideV = 0, headWas = 0;                    // the long hair, on two springs
 
-  /** Where a foot rests under a body at (x, z) facing h. */
-  const restX = (f, x, h) => x + Math.cos(h) * G.side * (1 - 0.75 * balNow + 0.5 * puffNow) * f.s;
-  const restZ = (f, z, h) => z - Math.sin(h) * G.side * (1 - 0.75 * balNow + 0.5 * puffNow) * f.s;
+  /** Where a foot rests under a body at (x, z) facing h. Nobody waits with his toes in line, like a tin soldier: one foot is always a little in front. */
+  const apart = () => G.side * (1 - 0.75 * balNow + 0.5 * puffNow), ahead = () => G.ahead * (1 - clamp01(m.v * 3)) * (1 - balNow);
+  const restX = (f, x, h) => x + (Math.cos(h) * apart() + Math.sin(h) * ahead()) * f.s;
+  const restZ = (f, z, h) => z - (Math.sin(h) * apart() - Math.cos(h) * ahead()) * f.s;
 
   /** Sand is not level: how high it is under this foot, and which way it leans. */
   function tread(f) {
@@ -187,7 +199,7 @@ export function createFriend(kind, material, ground = () => 0) {
   function place(x, z, h) {
     m.x = x; m.y = ground(x, z); m.z = z; m.h = h; m.v = 0;
     for (const k of POSES) m[k] = 0;
-    for (const f of foot) { f.x = restX(f, x, h); f.z = restZ(f, z, h); f.h = h; f.air = false; f.pitch = f.toe = 0; tread(f); }
+    for (const f of foot) { f.x = restX(f, x, h); f.z = restZ(f, z, h); f.h = h + G.toeOut * f.s; f.air = false; f.pitch = f.toe = 0; tread(f); }
     phase = 0; standing = true; hipNow = hipY; yawNow = pitchNow = turnNow = waveNow = waveT = stepAmp = lean = bounceNow = 0;
     swingA = swingV = fallA = fallV = sideA = sideV = headWas = 0;
     fear = puffNow = pointNow = chatNow = hipsNow = balNow = bothNow = 0; hopT = -1;
@@ -333,7 +345,8 @@ export function createFriend(kind, material, ground = () => 0) {
   function poseArm(i, swing, breathe) {
     const o = side[i], s = o.s;
     const mine = m.waveSide === s;
-    const waving = waveNow * (mine ? 1 : bothNow);
+    // Two arms up is not one arm twice over: the second is lower, later and not so sure of itself.
+    const second = mine ? 0 : bothNow, waving = waveNow * (mine ? 1 : 0.92 * bothNow);
     // Hanging and swinging.
     const out = G.armOut + 0.06 * m.jog + 0.10 * m.skip;
     const a = swing * mix(1, 1.25, m.jog) + 0.06;
@@ -342,7 +355,7 @@ export function createFriend(kind, material, ground = () => 0) {
     frame(_q, _d, _b);
     flex = G.bend + 0.26 * Math.max(0, swing) * (stepAmp + 0.2) + (1.20 + 0.35 * swing) * m.jog + 0.30 * m.skip + breathe * 0.015;
     // A hand with nothing to do is never flat: each finger a little more than the last.
-    bendHand = 0.05 - 0.10 * swing * stepAmp; curl = 0.46 + 0.63 * m.jog; tipCurl = 0.54 + 0.58 * m.jog; finger = 0.32 + 0.63 * m.jog; twistHand = 0; turnHand = 0.10;
+    bendHand = 0.05 - 0.10 * swing * stepAmp; curl = 0.40 + 0.69 * m.jog; tipCurl = 0.50 + 0.62 * m.jog; finger = 0.24 + 0.71 * m.jog; twistHand = 0; turnHand = -0.12;
     let shrug = 0;
     if (balNow > 0.01) {
       // Along an edge only the kid can see, arms out like wings.
@@ -368,28 +381,28 @@ export function createFriend(kind, material, ground = () => 0) {
       shrug += 0.16 * pointNow;
     }
     if (waving > 0.001) {
-      const w = Math.sin(waveT * TAU), k = ss(0, 1, waving);
+      const w = Math.sin((waveT - 0.16 * second) * TAU) * (1 - 0.35 * second), k = ss(0, 1, waving);
       if (kid) {
         // As high as it goes without going through his hair, and the whole arm shakes.
         _d.set(s * (0.86 + 0.16 * w), 1.0, 0.24); _b.set(-s * 0.4, 1, 0.1);
         over(s, k, 0.42 - 0.24 * w); open(waving, 0.05, 0.08, -0.12, 0.30 * w);
       } else if (long) {
         // The whole arm, straight up and over like a wiper, fingers trailing.
-        _d.set(s * (0.92 + 0.14 * w), 0.62 + 0.10 * w, 0.30); _b.set(-s * 0.35, 1, 0.15);
-        over(s, k, 0.98 - 0.34 * w); open(waving, 0.10, 0.14, -0.08, -0.34 * Math.cos(waveT * TAU));
+        _d.set(s * (0.90 + 0.14 * w), 0.42 + 0.10 * w - 0.46 * second, 0.36 + 0.16 * second); _b.set(-s * 0.30, 1, 0.15);
+        over(s, k, 1.16 - 0.36 * w + 0.42 * second); open(waving, 0.10, 0.14, -0.08, -0.34 * Math.cos(waveT * TAU));
       } else {
         // Out and up, elbow leading, the forearm sweeping a broad arc.
-        _d.set(s * 0.94, 0.24 + 0.10 * w, 0.30); _b.set(-s * 0.10, 1, 0.12);
-        over(s, k, 1.30 - 0.40 * w); open(waving, 0.06, 0.10, -0.10, -0.24 * Math.sin(waveT * TAU - 0.7));
+        _d.set(s * 0.90, 0.08 + 0.08 * w, 0.40); _b.set(-s * 0.06, 1, 0.10);
+        over(s, k, 1.46 - 0.42 * w); open(waving, 0.06, 0.10, -0.10, -0.24 * Math.sin(waveT * TAU - 0.7));
       }
       shrug += waving * (kid ? 0.40 : long ? 0.26 : 0.16);
     }
     if (puffNow > 0.01) {
-      // Hands on knees. The knee is wherever the leg has just put it.
+      // Hands on knees: a palm's width up the thigh, resting ON it. The knee is wherever the leg has just put it.
       const pel = bone.pelvis;
-      _x.copy(_kneeOff[i]).applyQuaternion(o.thigh.quaternion); _x.x += K.hip.x * s; _x.y += K.hip.y; _x.z += K.hip.z; _x.applyQuaternion(pel.quaternion).add(pel.position);
-      reachTo(s, ss(0, 1, puffNow), _x.x + s * 0.015, _x.y + 0.075 * scale, _x.z + 0.065 * scale, -s * 0.55, 0.1, 1);
-      open(puffNow, 0.45, 0.35, 0.1, 0);
+      _x.copy(_kneeOff[i]); _x.y += 0.066 * scale; _x.z += 0.094 * scale; _x.applyQuaternion(o.thigh.quaternion); _x.x += K.hip.x * s; _x.y += K.hip.y; _x.z += K.hip.z; _x.applyQuaternion(pel.quaternion).add(pel.position);
+      reachTo(s, ss(0, 1, puffNow), _x.x + s * 0.010, _x.y, _x.z, -s * 0.75, 0.1, 1);
+      open(puffNow, 0.34, 0.34, 0.22, 0); turnHand = mix(turnHand, 0.75, puffNow);
     }
     if (fear > 0.01) {
       // Running for it he pumps his arms like anybody in a hurry; then it all gets
@@ -411,7 +424,7 @@ export function createFriend(kind, material, ground = () => 0) {
     o.hand.quaternion.copy(o.twist.quaternion).multiply(_q2.setFromAxisAngle(o.across, twistHand)).multiply(_q2.setFromAxisAngle(o.curl, bendHand));
     o.fing.quaternion.setFromAxisAngle(o.curl, curl); o.tip.quaternion.setFromAxisAngle(o.curl, tipCurl);
     o.idx.quaternion.setFromAxisAngle(o.curl, finger); o.idy.quaternion.setFromAxisAngle(o.curl, finger * 1.2);
-    o.thumb.quaternion.setFromAxisAngle(o.thumbTurn, 0.18 + 0.28 * curl);
+    o.thumb.quaternion.setFromAxisAngle(o.thumbIn, 0.14 + 0.34 * ss(0.05, 0.4, curl)).multiply(_q2.setFromAxisAngle(o.thumbTurn, 0.10 + 0.24 * curl));
     // The shoulder shrugs up to let the arm over.
     o.clav.quaternion.setFromAxisAngle(Z, s * (0.012 * breathe + Math.min(0.42, shrug)));
   }
@@ -465,8 +478,8 @@ export function createFriend(kind, material, ground = () => 0) {
     // in a crouch, which from the side is all you see.
     const stretch = whole * whole * mix(0.9990, 0.986, stepAmp);
     
-    pel.rotation.set(lean * 0.35 + 0.34 * puffNow, -0.085 * cos1 * stepAmp * (long ? 1.35 : 1) - 0.06 * m.jog * cos1, (0.040 * sin1 * stepAmp) * mix(G.roll, 1, m.jog) + 0.052 * rest * (long ? 1.25 : 1) + 0.05 * hipSway);
-    pel.position.x = G.sway * sin1 * stepAmp + 0.030 * scale * rest + 0.028 * hipSway;
+    pel.rotation.set(lean * 0.35 + 0.34 * puffNow, -0.085 * cos1 * stepAmp * (long ? 1.35 : 1) - 0.06 * m.jog * cos1, (0.040 * sin1 * stepAmp) * mix(G.roll, 1, m.jog) + 0.070 * rest * (long ? 1.25 : 1) + 0.05 * hipSway);
+    pel.position.x = G.sway * sin1 * stepAmp + 0.038 * scale * rest + 0.028 * hipSway;
     pel.position.z = 0.012 * m.jog - (kid ? 0.055 : 0.105) * puffNow;
     // Never higher than the straighter leg can reach the ground from. This is
     // where the rise and fall of a walk comes from: nobody animated it.
@@ -500,7 +513,7 @@ export function createFriend(kind, material, ground = () => 0) {
     // ------------------------------------------------------------ the trunk
     const twist = 0.095 * cosLate * stepAmp + 0.10 * m.jog * cosLate;
     const pant = puffNow * Math.sin(clock * 9.2);
-    bone.spine.rotation.set(lean * 0.65 + 0.006 * breathe + 0.40 * puffNow - 0.03 * fear * (1 - m.jog), twist * 0.6 + turnNow * 0.45, -0.030 * sin1 * stepAmp * (long ? 1.5 : 1) - 0.042 * rest * (long ? 1.25 : 1) - 0.05 * hipSway);
+    bone.spine.rotation.set(lean * 0.65 + 0.006 * breathe + 0.40 * puffNow - 0.03 * fear * (1 - m.jog), twist * 0.6 + turnNow * 0.45, -0.030 * sin1 * stepAmp * (long ? 1.5 : 1) - 0.056 * rest * (long ? 1.25 : 1) - 0.05 * hipSway);
     const toArm = waveNow * -m.waveSide * (1 - bothNow);
     bone.chest.rotation.set(-0.014 * breathe - 0.03 * waveNow + 0.30 * puffNow + 0.045 * pant - 0.06 * fear * (1 - m.jog), twist + turnNow * 0.55, -0.022 * sin1 * stepAmp - 0.026 * rest + toArm * (kid ? 0.10 : 0.06) + 0.06 * fear * Math.sin(clock * 8.5));
     if (puffNow > 0.01 || hipsNow > 0.01) {
@@ -537,9 +550,11 @@ export function createFriend(kind, material, ground = () => 0) {
     // Four shapes of the face, and how much of each. A smile takes the lower lids up
     // with it; looking down takes the upper ones down.
     smile = damp(smile, clamp01((0.85 + 0.15 * Math.sin(clock * 1.3)) * waveNow + 0.30 * m.joy + 0.28 * chatNow * ss(-0.2, 0.6, Math.sin(clock * 0.9)) + 0.22) * (1 - fear) * (1 - 0.7 * puffNow), waveNow > smile ? 7 : 2.5, dt);
-    jaw = damp(jaw, waveNow * (0.10 + 0.10 * Math.sin(clock * 9) * Math.sin(clock * 2.3)) + 0.06 * m.jog * (1 - fear) + chatNow * (0.13 + 0.13 * Math.sin(clock * 11) * Math.sin(clock * 3.7))
-      + fear * (0.62 + 0.08 * Math.sin(clock * 23)) + puffNow * (0.28 + 0.08 * Math.sin(clock * 9.2)), 14, dt);
-    face.set(smile, clamp01(jaw), clamp01(clamp01(shut) * (1 - 0.6 * fear) + 0.9 * Math.max(0, ey) + 0.10 * puffNow - 0.05 * fear), fear);
+    // (A wave is a smile with a word or two in it. Wider than this and from across the road it is a scream.)
+    jaw = damp(jaw, waveNow * (0.035 + 0.055 * Math.sin(clock * 9) * Math.sin(clock * 2.3)) + 0.06 * m.jog * (1 - fear) + chatNow * (0.13 + 0.13 * Math.sin(clock * 11) * Math.sin(clock * 3.7))
+      + fear * (0.46 + 0.09 * Math.sin(clock * 23)) + puffNow * (0.28 + 0.08 * Math.sin(clock * 9.2)), 14, dt);
+    // Across the road there are no teeth to see, only a hole: so there he smiles with his mouth shut.
+    face.set(smile, clamp01(jaw) - (far ? 0.07 * smile * (1 - fear) : 0), clamp01(clamp01(shut) * (1 - 0.6 * fear) + 0.9 * Math.max(0, ey) + 0.10 * puffNow - 0.05 * fear), fear);
 
     // ------------------------------------------------- what hangs and swings
     // A damped spring shaken by the steps: the jacket's fronts, the belt's ends.

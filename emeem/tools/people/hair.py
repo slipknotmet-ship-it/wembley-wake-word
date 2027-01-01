@@ -19,6 +19,10 @@ class Head:
         """The way in toward it."""
         return -unit(self.N[nearest(X, self.P, 4)[1]].sum(1))
 
+    def lie(self, X, least, most):
+        """The same, and no further off than `most` either: nothing stands up at the crown, where hair sets off every way at once."""
+        Y, n, h = self.out(X, least); return Y - n * np.maximum(h - most, 0)[:, None]
+
     def out(self, X, gap):
         D, I = nearest(X, self.P, 4 if len(self.P) <= 4000 else 1); w = np.exp(-(D - D[:, :1]) / 0.006); w /= w.sum(1, keepdims=True)
         c, n = (self.P[I] * w[..., None]).sum(1), unit((self.N[I] * w[..., None]).sum(1)); h = ((X - c) * n).sum(1)
@@ -51,16 +55,16 @@ def through(C, n):
     L = np.concatenate(out, 1); s = np.concatenate([np.zeros((len(C), 1)), np.cumsum(np.linalg.norm(np.diff(L, axis=1), axis=2), 1)], 1); G = np.stack([np.stack([np.interp(np.linspace(0, s[i, -1], n), s[i], L[i, :, a]) for a in range(3)], 1) for i in range(len(C))]); return G, s[:, -1]
 
 
-def resample(line, out, s, length, segs):
-    """One lock cut to its length, as segs + 1 points."""
-    s = np.linspace(0, length, len(line)) if s is None else s; t = np.linspace(0, min(length, s[-1]), segs + 1); return np.stack([np.interp(t, s, line[:, k]) for k in range(3)], 1), unit(np.stack([np.interp(t, s, out[:, k]) for k in range(3)], 1)), t
+def resample(line, out, s, length, segs, early=1.0):
+    """One lock cut to its length, as segs + 1 points: closer together where it goes over the head, if `early` is more than 1, for there it bends most."""
+    s = np.linspace(0, length, len(line)) if s is None else s; t = np.linspace(0, 1, segs + 1) ** early * min(length, s[-1]); return np.stack([np.interp(t, s, line[:, k]) for k in range(3)], 1), unit(np.stack([np.interp(t, s, out[:, k]) for k in range(3)], 1)), t
 
 
-def ribbons(L, O, s, length, width, segs, lanes, box, rng, taper=(0.55, 1.0, 0.35), twist=0.0, round_=0.6, centre=None):
+def ribbons(L, O, s, length, width, segs, lanes, box, rng, taper=(0.55, 1.0, 0.35), twist=0.0, round_=0.6, centre=None, early=1.0):
     """Strips along the locks: points, which way they face, quads, where on the sheet, how far along."""
     x, y, w, h = box; P, N, Q, UV, S, K = [], [], [], [], [], []; nl = 4; lw = w / nl; k = 0
     for i in range(len(L)):
-        pts, out, t = resample(L[i], O[i], s, length[i], segs[i]); tan = unit(np.gradient(pts, axis=0)); side = unit(np.cross(tan, out)); a = twist * (rng.random() - 0.5) * 2
+        pts, out, t = resample(L[i], O[i], s, length[i], segs[i], early); tan = unit(np.gradient(pts, axis=0)); side = unit(np.cross(tan, out)); a = twist * (rng.random() - 0.5) * 2
         side = side * np.cos(a) + np.cross(tan, side) * np.sin(a); f = t / t[-1]; wd = width[i] * np.interp(f, [0, 0.35, 1], taper); lane = lanes[i]; flip = rng.random() < 0.5
         u0, u1 = x + lane * lw + 1.5, x + (lane + 1) * lw - 1.5
         if flip: u0, u1 = u1, u0
@@ -74,11 +78,45 @@ def ribbons(L, O, s, length, width, segs, lanes, box, rng, taper=(0.55, 1.0, 0.3
     return np.array(P), np.array(N), np.array(Q), np.array(UV), np.array(S), np.array(K)
 
 
-def strands(w, h, rng, dense, tips, fine=1.0, shade=0.0, gather=0.0, ragged=0.13, late=0.13):
-    """One lane of the sheet: hundreds of fine strands, each a little lighter or darker, running out unevenly at the tip. Returns tone and cover."""
-    tone = np.zeros((h, w), np.float32); cover = np.zeros((h, w), np.float32); Y = np.arange(h) / h; X = np.arange(w)
-    for i in range(dense):
-        c = rng.normal(0.5, 0.20) if i % 3 else rng.random(); c = np.clip(c, 0.12, 0.88); end = np.clip(rng.normal(tips, ragged), 0.35, 1.02); amp = rng.normal(0, 0.05); ph = rng.random() * 6.28; fr = rng.uniform(0.4, 1.4)
-        x = np.clip(c + amp * np.sin(Y * 6.28 * fr + ph) * ss(0, .3, Y) + (c - 0.5) * (0.22 * (0.5 - Y) - gather * Y ** 1.5), .05, .95) * w; r = rng.uniform(0.55, 1.15) * fine; t = np.clip(rng.normal(0.5 + shade, 0.14), 0.05, 1); on = rng.uniform(0, late); a = ss(end, end - 0.10, Y) * ss(on - .2 * late, on + .08 * late, Y)     # nor do they all start in one line, or every strip would show where it begins
-        d = np.clip(1.25 - np.abs(X[None] + 0.5 - x[:, None]) / r, 0, 1) * a[:, None]; tone = tone * (1 - d) + t * d; cover = np.maximum(cover, d)
+def inside(x):
+    """A hair that would leave the strip turns back. Stopped at the edge instead, they pile up there into a dead straight line, and every lock has an outline."""
+    x = .03 + np.abs(x - .03); return np.clip(.97 - np.abs(.97 - x), .03, .97)
+
+
+def strands(w, h, rng, clumps=5, each=26, tips=.90, ragged=.10, late=.16, fine=.8, sway=.05, stray=8, shade=0.0, point=2.2, root=.35, soft=.07, mixed=.085):
+    """
+    One lane of the sheet. Hair does not hang as a comb of separate lines: it keeps
+    together in little bundles, each thick in the middle and drawn out to a point,
+    with dark between them. So that is what is drawn, back bundles first; and a few
+    hairs that will not be told. Returns tone and cover.
+    """
+    tone = np.full((h, w), .36, np.float32); cover = np.zeros((h, w), np.float32); Y = np.arange(h) / h; X = np.arange(w)[None] + .5
+    def draw(x, r, t, a):
+        nonlocal tone, cover
+        d = np.clip(1.25 - np.abs(X - x[:, None]) / r, 0, 1) * a[:, None]; tone = tone * (1 - d) + t * d; cover = np.maximum(cover, d)
+    for k in rng.permutation(clumps):
+        c = (k + .5 + rng.normal(0, .16)) / clumps; wide = .5 / clumps * rng.uniform(1.05, 1.75); end = np.clip(rng.normal(tips, ragged), .45, 1.0); on = rng.uniform(0, late); light = rng.normal(0, mixed); f = np.clip((Y - on) / (end - on), 0, 1)
+        # A spindle: narrow where it starts, or every strip would show where it begins; and a point at the end.
+        girth = (root + (1 - root) * ss(0, .22, f)) * (1 - f ** point) ** .75; mid = c + sway * np.sin(Y * 6.28 * rng.uniform(.5, 1.3) + rng.random() * 6.28) * ss(0, .35, Y) + rng.normal(0, .05) * f ** 2
+        off = np.sort(rng.uniform(-1, 1, each))[rng.permutation(each)]
+        for i, o in enumerate(off):
+            deep = i / each; e = end * (1 - .16 * rng.random() * abs(o)) - .02 * rng.random(); s0 = on * (1 - .5 * rng.random()); a = ss(e, e - .07, Y) * ss(s0 - .3 * soft, s0 + soft, Y)
+            # Round, and lit from outside: its middle is the lightest, and what was drawn first lies at the back.
+            t = np.clip(.50 + shade + light + .20 * (deep - .5) - .26 * o * o + rng.normal(0, .085), .03, 1); x = inside(mid + o * wide * girth + .012 * np.sin(Y * 9 + o * 7)) * w; draw(x, rng.uniform(.6, 1.1) * fine, t, a)
+    for _ in range(stray):
+        c = rng.uniform(.06, .94); e = np.clip(rng.normal(tips + .04, ragged), .4, 1.0); on = rng.uniform(0, .4); x = inside(c + rng.normal(0, .07) * np.sin(Y * 6.28 * rng.uniform(.4, 1.1) + rng.random() * 6.28)) * w; draw(x, .55 * fine, np.clip(rng.normal(.62 + shade, .12), .05, 1), ss(e, e - .2, Y) * ss(on, on + .1, Y) * .85)
+    # Frayed down both sides. One hair that keeps to the edge all the way, with a gap beside it, is an outline round every lock.
+    for side in (X, w - X):
+        m = np.interp(np.arange(h), np.linspace(0, h, h // 26), rng.uniform(.5, w * .17, h // 26))[:, None]; cover = cover * ss(m - 1.2, m + 1.2, side)
     return tone, cover
+
+
+def gather(L, key, rng, many, k=.55, late=1.6):
+    """
+    Locks. Every strip finds the nearest of `many` leaders and leans toward its line,
+    more and more the further out it gets, so that the ends come together in points.
+    """
+    n = len(L); many = min(many, n); lead = [int(rng.integers(n))]; d = np.linalg.norm(key - key[lead[0]], axis=1)
+    for _ in range(many - 1): j = int(d.argmax()); lead.append(j); d = np.minimum(d, np.linalg.norm(key - key[j], axis=1))
+    lead = np.array(lead); mine = np.argmin(np.linalg.norm(key[:, None] - key[lead][None], axis=2), 1); f = np.linspace(0, 1, L.shape[1])[None, :, None] ** late * k
+    return L + (L[lead[mine]] - L) * f, mine

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { waterNear, inFallsVoid, fallsLipZ, biomeAt, BEACH, LAKE_Z0, LAKE_HALF_Z } from '../world/biome.js';
 import { createFriendsMaterial } from './friendsSkin.js';
 import { createFriend, wrapPi } from './friendsRig.js';
+import { createShade } from './friendsShade.js';
 
 /**
  * entities/friends.js  -  three people who live here.
@@ -72,7 +73,8 @@ export function createFriends(ctx) {
   const { state, world } = ctx;
   const skin = createFriendsMaterial(THREE, ctx.renderer);
   const ground = (x, z) => world.sampleGroundY(x, z);
-  const group = new THREE.Group();
+  const group = new THREE.Group(), shade = createShade();
+  group.add(shade.mesh);
   group.name = 'friends';
   group.visible = false;
 
@@ -1088,6 +1090,7 @@ export function createFriends(ctx) {
       w.f.mesh.visible = !(d > fogFrom + 1);
       w.f.update(dt);
     }
+    shade.update(folk);
   }
   const gone = (w) => hidden(w.m.x, w.m.z) || covered(w.m.x, w.m.z);
 
