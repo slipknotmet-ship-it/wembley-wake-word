@@ -49,7 +49,7 @@ async function open(query, { game = false, before } = {}) {
 console.log('\n== the newest one ==');
 let p = await open('?q=0');
 ok('the newest page stays where it is', pages === 1 && p.url() === `${URL_}?q=0`, p.url());
-ok('and says which update it is', (await p.textContent('#edition')) === `Update ${mine.update}`, await p.textContent('#edition'));
+ok('and says which update it is', (await p.textContent('#edition')) === `Update ${mine.update} · low graphics`, await p.textContent('#edition'));
 await p.close();
 
 says = JSON.stringify({ build: 'newer', update: 99 });

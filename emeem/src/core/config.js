@@ -676,7 +676,7 @@ export const CONFIG = {
 
   // --------------------------------------------------------------- feature
   render: {
-    maxPixelRatio: 2,      // S25U is 3.0+ DPR; cap it or we burn fill rate
+    maxPixelRatio: 3,      // the last word; each level has its own, see quality.js
     shadows: true,
     shadowMapSize: 1024,
     targetFps: 60,
