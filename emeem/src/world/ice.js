@@ -118,7 +118,7 @@ float bubblesAt( vec2 p, float layer, float foot, float some ) {
 	float h = hash2( c + 0.37 );
 	if ( h > some * 0.50 ) return 0.0;
 	float h2 = hash2( c + 5.1 ), h3 = hash2( c + 9.7 + layer );
-	float r = ( 0.045 + 0.22 * pow( fract( h * 31.7 ), 2.0 ) ) * ( 0.45 + 0.75 * h3 );
+	float r = ( 0.035 + 0.25 * pow( fract( h * 31.7 ), 3.0 ) ) * ( 0.45 + 0.75 * h3 );      // many small ones, and a large one here and there
 	vec2 q = fract( g ) - 0.5 - ( vec2( h2, fract( h2 * 17.3 ) ) - 0.5 ) * ( 0.94 - 2.2 * r );
 	float e = clamp( foot * 3.1 / r, 0.05, 1.0 ), far = length( q );
 	// No pocket is round: each is pulled out of shape in a way of its own.
@@ -236,19 +236,22 @@ export function createIceMaterial(cracks) {
             wall *= field * ( 0.25 + 0.75 * run ); top *= field * ( 0.35 + 0.65 * run );
             // The few great ones that run from shore to shore: open once, and frozen again.
             vec3 k = crackAt( p + vec2( 11.0, 4.0 ), ${f(WIDE)}, foot );
-            float gap = 0.015 + 0.085 * smoothstep( 0.25, 0.85, noise2( p * 0.55 + 5.0 ) );
-            float ref = ( 1.0 - smoothstep( gap * 0.55, gap + foot, k.x + ( noise2( p * 5.0 ) - 0.5 ) * 0.045 ) ) * ( 0.35 + 0.65 * noise2( p * 3.2 + 9.0 ) );
-            ref *= 0.10 / ( 0.10 + foot ) * step( 0.5, k.z + 0.2 );
-            float white = clamp( max( wall, top * 0.95 ) + ref * 0.50, 0.0, 1.0 ) * uIceIs.x;
+            // It opened here and stayed shut there, it is rough at both sides, and what froze in it
+            // is slush: cloudy here and clear there.
+            float gap = 0.10 * smoothstep( 0.34, 0.80, noise2( p * 0.31 + 5.0 ) * 0.65 + noise2( p * 1.3 + 2.0 ) * 0.35 );
+            float at = k.x + ( noise2( p * 5.0 ) - 0.5 ) * 0.045 + ( noise2( p * 19.0 ) - 0.5 ) * 0.016 * ( 1.0 - smoothstep( 0.02, 0.05, foot ) );
+            float ref = ( 1.0 - smoothstep( gap * 0.45, gap + 0.004 + foot, at ) ) * ( 0.14 + 1.25 * noise2( p * 2.7 + 9.0 ) * noise2( p * 7.0 ) + 0.16 * smoothstep( gap * 0.30, gap * 0.90, at ) );
+            ref *= 0.10 / ( 0.10 + foot ) * smoothstep( 0.0, 0.012, gap );
+            float white = clamp( max( wall, top * 0.95 ) + ref * 0.62, 0.0, 1.0 ) * uIceIs.x;
             #ifndef LEAN
             if ( foot < 0.09 ) {
               // BUBBLES, in patches where the bottom gives off gas, and leaves near the shore.
               float some = smoothstep( 0.44, 0.74, textureLod( tNoise, p * 0.031 + 0.7, 0.0 ).a );
               float b = 0.0;
               if ( some > 0.0 && uMatter.x > 0.5 ) {
-                b = bubblesAt( p + o * 0.03, 0.0, foot, some ) * 0.72;
-                b = max( b, bubblesAt( p + o * 0.09, 1.0, foot, some ) * 0.50 );
-                if ( uMatter.x > 1.5 ) { b = max( b, bubblesAt( p + o * 0.17, 2.0, foot, some ) * 0.34 ); b = max( b, bubblesAt( p + o * 0.28, 3.0, foot, some ) * 0.21 ); }
+                b = bubblesAt( p + o * 0.03, 0.0, foot, some ) * 0.58;
+                b = max( b, bubblesAt( p + o * 0.09, 1.0, foot, some ) * 0.42 );
+                if ( uMatter.x > 1.5 ) { b = max( b, bubblesAt( p + o * 0.17, 2.0, foot, some ) * 0.30 ); b = max( b, bubblesAt( p + o * 0.28, 3.0, foot, some ) * 0.20 ); }
               }
               white = max( white, b * uIceIs.y * smoothstep( 0.09, 0.04, foot ) );
               vec4 l = leafAt( p + o * 0.09, foot );

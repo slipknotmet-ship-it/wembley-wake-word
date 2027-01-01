@@ -881,7 +881,7 @@ export function createHand(threeArg, configArg, assets) {
       // [ice] Two in their boots, two folded away, and the thumb out for balance.
       if (i === 1 || i === 2) { skating.inside(i - 1, skin.pad[i], _tip).applyMatrix4(_invRig); load += (0.25 - load) * onSkates; curl *= 1 - onSkates; } else {
         _tip.copy(skin.fingers[i].hip);
-        if (i === 0) { _tip.x -= 0.46 * U; _tip.y -= 0.16 * U; _tip.z -= 0.22 * U; } else { _tip.add(f.hang); curl += (0.82 - curl) * onSkates; }
+        if (i === 0) { _tip.x -= 0.46 * U; _tip.y -= 0.16 * U; _tip.z -= 0.22 * U; } else { _tip.add(f.hang); _tip.x += 0.2 * U; _tip.y += 0.2 * U; curl += (0.96 - curl) * onSkates; }      // folded beside the palm, clear of the boot
         load *= 1 - onSkates;
       }
       _foot.lerp(_tip, onSkates);
