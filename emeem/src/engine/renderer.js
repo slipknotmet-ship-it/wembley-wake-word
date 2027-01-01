@@ -680,20 +680,30 @@ export function createRenderer(canvasEl, quality) {
   /** How round his frame's corners are, in CSS pixels: .emhud-porthole in hud.js. */
   const PORTRAIT_CORNER = 12;
   let portraitFrame = null;
+  const CORNER = 'max( abs( vUv - 0.5 ) * uBox.xy - uBox.xy * 0.5 + uBox.z, 0.0 )';
   function createPortraitFrame() {
-    const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8' });
-    target.isXRRenderTarget = true;               // tone mapped as it is drawn; see post.js
+    // Where the screen itself is multisampled he needs no picture of his own, and
+    // one would be a fifth of a frame on the lowest level. A rounded hole in the
+    // depth is enough: nothing passes outside it.
+    const target = lensed ? new THREE.WebGLRenderTarget(1, 1, { samples: 4, colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8' }) : null;
+    if (target) target.isXRRenderTarget = true;   // tone mapped as it is drawn; see post.js
     const tri = new THREE.BufferGeometry();
-    tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 1, 3, -1, 1, -1, 3, 1], 3));
     const m = new THREE.Mesh(tri, new THREE.ShaderMaterial({
-      name: 'portrait', depthTest: false, depthWrite: false, toneMapped: false, transparent: true,
-      uniforms: { tA: { value: target.texture }, uBox: { value: new THREE.Vector4(1, 1, 0, 1) } },   // width, height, corner, pixels to each
-      vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+      name: 'portrait', toneMapped: false, depthFunc: THREE.AlwaysDepth,
+      depthTest: !target, depthWrite: !target, transparent: !!target,
+      uniforms: { tA: { value: target && target.texture }, uBack: { value: portraitBg }, uBox: { value: new THREE.Vector4(1, 1, 0, 1) } },   // width, height, corner, pixels to each
+      vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4( position, 1.0 ); }',
       // Cut to the shape of the frame laid over it, whose corners he used to stick out of.
-      fragmentShader: `varying vec2 vUv; uniform sampler2D tA; uniform vec4 uBox;
+      fragmentShader: target ? `varying vec2 vUv; uniform sampler2D tA; uniform vec4 uBox;
         void main() {
-          vec2 d = max( abs( vUv - 0.5 ) * uBox.xy - uBox.xy * 0.5 + uBox.z, 0.0 );
+          vec2 d = ${CORNER};
           gl_FragColor = vec4( texture2D( tA, vUv ).rgb, clamp( 0.5 - ( length( d ) - uBox.z ) * uBox.w, 0.0, 1.0 ) );
+        }` : `varying vec2 vUv; uniform vec3 uBack; uniform vec4 uBox;
+        void main() {
+          if ( length( ${CORNER} ) > uBox.z ) discard;
+          gl_FragColor = vec4( uBack, 1.0 );
+          #include <colorspace_fragment>
         }`,
     }));
     m.frustumCulled = false;
@@ -784,7 +794,7 @@ export function createRenderer(canvasEl, quality) {
     renderer.autoClear = false;
 
     renderer.setClearColor(portraitBg, 1);
-    if (portraitFrame) {
+    if (portraitFrame && portraitFrame.target) {
       // The screen is not multisampled while the lens is on, because the scene
       // never touches it. This does, so it is smoothed in a small picture of its
       // own first and then laid down, with its corners off.
@@ -802,7 +812,14 @@ export function createRenderer(canvasEl, quality) {
       renderer.setScissorTest(true);
       renderer.setViewport(px, py, pw, ph);
       renderer.setScissor(px, py, pw, ph);
-      renderer.clear(true, true, false);
+      if (portraitFrame) {
+        const depth = renderer.state.buffers.depth;
+        depth.setClear(0);                       // as near as can be: nothing gets in front
+        renderer.clear(false, true, false);
+        depth.setClear(1);
+        portraitFrame.box.set(pw, ph, PORTRAIT_CORNER, 1);
+        renderer.render(portraitFrame.scene, portraitCam);
+      } else renderer.clear(true, true, false);
       renderer.render(scene, portraitCam);
       renderer.setScissorTest(false);
     }
@@ -922,7 +939,7 @@ export function createRenderer(canvasEl, quality) {
   /** Back to drawing straight to the screen, for good. Nothing on screen is worth a black one. */
   function dropLens(why) {
     console.warn('Lens effects off: ' + why);
-    if (portraitFrame) portraitFrame.target.dispose();
+    if (portraitFrame && portraitFrame.target) portraitFrame.target.dispose();
     portraitFrame = null;                        // he is drawn the plain way too
     if (!post) return;
     renderer.setRenderTarget(null);
