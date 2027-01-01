@@ -107,6 +107,15 @@ const UNSTICK_TURN = 1.1;
 const RUBBER_START = 55;
 const RUBBER_RANGE = 45;
 const RUBBER_MAX = 1.35;
+/**
+ * And he is never left behind for good. You cross a lake in a canoe at 8.6 m/s and
+ * he swims it at 2.5 to 5, so by the far shore he was 130 m back and stayed there
+ * for a minute: nobody was being chased, and the card said 99 the whole time.
+ * From LEASH_FROM on he goes by your pace instead of his own, whatever is under
+ * him, a little slower than you at first and a quarter faster by LEASH_TO, so the
+ * gap settles at about seventy metres. He is far out of the picture all that time.
+ */
+const LEASH_FROM = 55, LEASH_TO = 85, LEASH_SLACK = 0.7, LEASH_PULL = 1.25;
 
 /** Speed multiplier while swimming. See the derivation at its use site. */
 const SWIM_FACTOR = (() => {
@@ -356,6 +365,8 @@ export function createMonster(ctx) {
   let stuckTimer = 0;
   let unstickTimer = 0;
   let unstickSign = 1;
+  /** How fast you have been going lately, m/s. */
+  let prey = 0, preyX = 0, preyZ = 0;
   let caught = false;
   let perchTime = 0;   // seconds the hand has stood on something with him against it
   let roarTimer = M.roarInterval;
@@ -657,6 +668,12 @@ export function createMonster(ctx) {
       m.stunT = Math.max(0, m.stunT - dt);
       target *= 0.3;   // it comes round slowly; it does not spring out of it
     }
+    // Left far behind: see LEASH_FROM. Not while something you did is holding him.
+    // (By where you are and not by player.vel, which a canoe leaves at nothing.)
+    prey = damp(prey, Math.min(14, Math.hypot(p.x - preyX, p.z - preyZ) / dt), 1.2, dt);
+    preyX = p.x; preyZ = p.z;
+    const far = lured || stunned || powerF < 1 ? 0 : clamp01((dist - LEASH_FROM) / (LEASH_TO - LEASH_FROM));
+    if (far > 0) target = Math.max(target, prey * lerp(LEASH_SLACK, LEASH_PULL, far));
     if (powerF < wasPowerF) {
       // INSTANT on the way in. m.speed damps toward its target at SPEED_LERP
       // 1.6, so easing into the slow would take 1.44s to reach 90% - a quarter
@@ -714,7 +731,7 @@ export function createMonster(ctx) {
     const scrapeDist = Math.min(r * SCRAPE_RADII, probeLen);
     scrapeSteps++;
     if (scraping || directClear < scrapeDist || clearAhead < scrapeDist) {
-      speed *= M.obstacleSlowdown;
+      speed *= lerp(M.obstacleSlowdown, 1, far);     // nobody weaves from seventy metres off
       scrapeHits++;
     }
 
@@ -963,6 +980,7 @@ export function createMonster(ctx) {
     stuckTimer = 0;
     unstickTimer = 0;
     unstickSign = 1;
+    prey = 0; preyX = state.player.pos.x; preyZ = state.player.pos.z;
     planTimer = 0;
     clearAhead = PROBE_MAX;
     directClear = PROBE_MAX;

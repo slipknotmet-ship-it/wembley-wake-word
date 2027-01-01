@@ -105,6 +105,12 @@ tools/
   smoke.mjs            headless playtest: boots the game, drives it, asserts
   overfalls.mjs        the whole trip over the falls, in the boat and without
   lens.mjs             the picture: rebuilt against the truth, cost, ways out
+  friends.mjs          the three walkers: when they come, how they move, what they cost
+  ground.mjs           the ground and what lies on it, in all four places
+  cars.mjs             the cars, standing and driven
+  edition.mjs          the update's number, the graphics badge, and that an update
+                       reaches whoever opens the game (needs --dist <folder>)
+  bake-people.py       makes the three people out of a CC0 body library
   inline.mjs           collapses the build into one self-contained .html
 ```
 

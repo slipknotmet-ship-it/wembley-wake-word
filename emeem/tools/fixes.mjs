@@ -330,6 +330,47 @@ const turned = await page.evaluate(() => {
 });
 ok('he turns to face what he has caught', turned < 0.2, `${turned.toFixed(2)} radians off`);
 
+// 384 high at 2.6 dots each is 998.4, a canvas of 998, and the picture was put back 997
+// high after his portrait: a black line along the top. Tried at the sizes that did it.
+const edges = await page.evaluate(() => {
+  const E = window.__EMEEM__, R = E.engine.renderer, was = R.getPixelRatio(), W = window.innerWidth, H = window.innerHeight, out = [];
+  window.T.at(0, -60);
+  for (const r of [1.6, 2.35, 2.6, 2.625]) {
+    let n = 0;
+    for (let h = 300; h < 430 && n < 3; h++) {
+      const c = Math.floor(h * r); if (Math.floor((c / r) * r) === c) continue;
+      n++; R.setPixelRatio(r); R.setSize(60, h, false); E.engine.render();
+      const v = R.getViewport({ copy(a) { return [a.z, a.w]; } });
+      out.push([r, h, c, R.domElement.height, Math.floor(v[1] * r), Math.floor(v[0] * r) === R.domElement.width]);
+    }
+  }
+  R.setPixelRatio(was); R.setSize(W, H, false); return out;
+});
+ok('the picture reaches all four edges, whatever the size of the screen', edges.length > 3 && edges.every((e) => e[2] === e[3] && e[3] === e[4] && e[5]), JSON.stringify(edges.slice(0, 4)));
+
+// Over the second lake in a canoe and on through the city, with him swimming after you:
+// he used to be 130 m back for a minute, and the card under his face said 99 all along.
+const behind = await page.evaluate(async () => {
+  const E = window.__EMEEM__; const S = E.state; const m = S.monster, P = S.player.pos, out = {};
+  const L = E.world.lakeZ0 + 1152, half = E.world.lakeHalfZ;
+  for (const lv of [0, 2, 5]) {
+    window.T.at(0, -(L - half - 60)); E.monster.reset(); S.level = E.CONFIG.levels[lv]; m.pos.set(2, 0, P.z + 26);
+    let most = 0, wet = 0, slow = 0, swam = 0; const dt = 1 / 120;
+    for (let t = 0; t < 60; t += dt) {
+      S.level = E.CONFIG.levels[lv]; P.z -= (Math.abs(-P.z - L) < half ? 8.6 : 7.2) * dt; E.monster.fixedUpdate(dt, E.ctx);
+      most = Math.max(most, m.distanceToPlayer); if (m.wet > 0.5) { wet += dt; swam += Math.hypot(m.vel.x, m.vel.z) * dt; }
+    }
+    out[lv] = { most: Math.round(most), end: Math.round(m.distanceToPlayer), swam: +(swam / Math.max(wet, 0.01)).toFixed(1) };
+  }
+  // Near you he still pays for every metre of water.
+  window.T.at(0, -(L - 10)); E.monster.reset(); m.pos.set(0, 0, P.z + 20); for (let t = 0; t < 4; t += 1 / 120) { S.level = E.CONFIG.levels[0]; E.monster.fixedUpdate(1 / 120, E.ctx); } out.near = +m.speed.toFixed(2);
+  window.T.at(0, -60); m.pos.set(0, 0, P.z + 130); const f = E.monster.fixedUpdate; E.monster.fixedUpdate = () => {}; for (let n = 0; n < 4; n++) await new Promise((r) => requestAnimationFrame(r));
+  out.card = document.querySelector('.emhud-portdist').textContent; E.monster.fixedUpdate = f; return out;
+});
+ok('he is never left behind for good, whatever you cross', [0, 2, 5].every((k) => behind[k].most < 95 && behind[k].end < 80), JSON.stringify(behind));
+ok('and close behind you he still swims at his own slow pace', behind.near < 2.8, `${behind.near} m/s`);
+ok('the card says how far off he really is', /^1(29|3\d)m$/.test(behind.card), behind.card);
+
 const card = await page.evaluate(() => {
   const el = document.createElement('div'); el.id = 'x'; const before = document.getElementById('loading'); return { gone: !before, script: [...document.scripts].some((s) => !s.src && /Try again|location\.reload/.test(s.textContent)) };
 });

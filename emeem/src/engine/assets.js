@@ -12,6 +12,7 @@ import { fresh } from './fresh.js';
  * URLs are relative to the page: the game is served from a sub-folder on
  * GitHub Pages and from the file system inside the Android wrapper.
  */
+import { isComputer } from './quality.js';
 const BASE = 'assets/';
 export const SKY_NAMES = ['forest', 'mountain', 'beach', 'city', 'dusk'];
 // In the order of GROUNDS in world/ground.js. The smallest phones stop after the fifth.
@@ -180,7 +181,10 @@ export async function loadAssets(o) {
 
   /** All the grounds in one array texture, so a boundary is a blend and not a second draw. */
   const groundArray = async (suffix, srgb) => {
-    const size = max <= 1024 ? Math.min(768, max) : 1024;
+    // Nine of these weigh twice what four did, and a phone closes a page that weighs
+    // too much. Its lens sees about 130 dots to the metre close by, and the smaller
+    // size still has more than 300: only a computer can show the difference.
+    const size = max <= 1024 || !isComputer() ? Math.min(768, max) : 1024;
     const imgs = await Promise.all(GROUND.slice(0, max <= 512 ? 5 : 9).map((n) => image(`ground/${n}_${suffix}.webp`, srgb ? [110, 105, 90] : NORMAL)));
     const c = document.createElement('canvas');
     c.width = c.height = size;
