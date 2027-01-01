@@ -477,7 +477,16 @@ export function createGorge(ctx, { DROP, old }) {
       const list = Array.from(size, (n) => new Uint32Array(n));
       const fill = new Uint32Array(PIECES);
       const box = Array.from(size, () => new THREE.Box3());
-      for (let i = 0; i < index.length; i += 3) {
+      // What is near the lens first, in strips two metres deep: it looks up the gorge all the way through, and stone
+      // that is hidden by a rib in front of it is not worked out at all when the rib is there already.
+      const STRIPS = 36;
+      const strip = (i) => Math.min(STRIPS - 1, Math.max(0, Math.floor((pos[index[i] * 3 + 2] + 64) / 2)));
+      const begins = new Uint32Array(STRIPS + 1);
+      for (let i = 0; i < index.length; i += 3) begins[strip(i) + 1]++;
+      for (let s = 0; s < STRIPS; s++) begins[s + 1] += begins[s];
+      const order = new Uint32Array(index.length / 3);
+      for (let i = 0; i < index.length; i += 3) order[begins[strip(i)]++] = i;
+      for (const i of order) {
         const k = which[i / 3];
         for (let q = 0; q < 3; q++) { const v = index[i + q]; list[k][fill[k]++] = v; box[k].expandByPoint(_p.fromArray(pos, v * 3)); }
       }
@@ -490,6 +499,8 @@ export function createGorge(ctx, { DROP, old }) {
         g.boundingSphere = box[k].getBoundingSphere(new THREE.Sphere());
         const wall = new THREE.Mesh(g, stone);
         wall.name = 'gorge-wall';
+        // The two ends of it stand beside the lens, the middle is behind the fall.
+        wall.renderOrder = -0.1 * Math.abs(k - (PIECES - 1) / 2);
         rocks.push(wall);
         parts.push(wall);
       });
@@ -547,6 +558,7 @@ export function createGorge(ctx, { DROP, old }) {
     heap.setIndex(new THREE.BufferAttribute(I.subarray(0, ii), 1));
     const stones = new THREE.Mesh(heap, createStone(grit, true, DROP, lean));
     stones.name = 'gorge-stones';
+    stones.renderOrder = -0.3;       // they lie in front of the wall, at the bottom of it
     await step('bounds', () => heap.computeBoundingSphere());
     rocks.push(stones);
     parts.push(stones);

@@ -384,6 +384,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
       ...(sharp ? { blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor } : {}),
     }));
     m.name = 'falls-pool';
+    m.renderOrder = -0.4;        // before the rock: what is under water need not be worked out
     m.frustumCulled = false;
     return m;
   }
