@@ -250,6 +250,8 @@ function createRun() {
 			a = ( one * smoothstep( 0.45, 0.76, n ) + two * smoothstep( 0.46, 0.76, f ) * 0.8 ) * ( 0.35 + 0.9 * f );
 			a = min( a, 1.0 ) * smoothstep( 1.0, 0.75, abs( x ) ) * smoothstep( 0.0, 1.6, d ) * 0.62;
 		}
+		// Right at the lens a thread of water is a scratch on it.
+		if ( vRun.w < 1.5 ) a *= smoothstep( 7.0, 17.0, 1.0 / gl_FragCoord.w );
 		if ( a < 0.03 ) discard;
 		diffuseColor = vec4( c, a );
 	}`)

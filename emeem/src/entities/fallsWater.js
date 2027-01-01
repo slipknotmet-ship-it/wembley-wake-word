@@ -320,13 +320,16 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           // FOAM. Where there is plenty it is a skin; as it wears thin it opens into a net, and then into threads.
           float much = r.z, air = r.w;
           float lap = ( 1.0 - smoothstep( 0.0, 0.25 + 0.75 * f.r, shore ) ) * ( 0.34 + 0.7 * smoothstep( 0.18, 0.70, f.r * 0.5 + f2.r * 0.5 ) );
-          much = max( much, lap );
-          float net = f.g * 0.58 + f2.g * 0.42 + ( f.r - 0.5 ) * 0.35;
-          float foam = smoothstep( 1.02 - much * 1.02, 1.32 - much * 0.86, net + 0.10 );
         #ifdef LEAN
           float patchy = f2.r;
         #else
           float patchy = mix( texture2D( tFoam, t.xy / 17.0 + 0.4 ).r, texture2D( tFoam, t.zw / 17.0 + 0.1 ).r, w );
+        #endif
+          // What the fall has beaten up drifts about for a long time after: threads and rags of it all over the quiet water.
+          much = max( max( much, lap ), smoothstep( 0.30, 0.62, patchy ) * 0.44 );
+          float net = f.g * 0.58 + f2.g * 0.42 + ( f.r - 0.5 ) * 0.35;
+          float foam = smoothstep( 1.02 - much * 1.02, 1.32 - much * 0.86, net + 0.10 );
+        #ifndef LEAN
           float near = 1.0 - smoothstep( 4.0, 16.0, far );
           float fizz = near > 0.0 ? ( mix( texture2D( tFoam, t.xy / 0.83 ).r, texture2D( tFoam, t.zw / 0.83 + 0.2 ).r, w ) - 0.45 ) * near : 0.0;
           f.r = clamp( f.r + fizz * 0.55, 0.0, 1.0 );
@@ -347,7 +350,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           vec3 nw = normalize( vec3( - slope.x + ( f.b - 0.5 ) * 2.2 + ( f2.b - 0.5 ) * 1.1, 1.0, - slope.y + ( f.a - 0.5 ) * 2.2 + ( f2.a - 0.5 ) * 1.1 ) );
           // THE WATER. Clear and green where it is quiet, milk where there is air in it, the bed where it is shallow.
           float nv = max( dot( n, - e ), 0.02 ), fr = 0.02 + 0.98 * pow( 1.0 - nv, 5.0 );
-          float down = max( shore, 0.0 ) * 0.75 + 0.06;
+          float down = max( shore, 0.0 ) * 1.5 + 0.06;
           vec3 look = refract( e, n, 0.752 );
           float through = down / max( - look.y, 0.25 );
           vec2 floorAt = vP.xz + look.xz * through;
@@ -356,7 +359,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
         #else
           float st = texture2D( tNoise, floorAt * 0.31 ).a * 0.6 + texture2D( tNoise, floorAt * 1.05 ).a * 0.4;
         #endif
-          vec3 bed = mix( vec3( 0.055, 0.050, 0.040 ), vec3( 0.36, 0.32, 0.23 ), smoothstep( 0.30, 0.75, st ) ) * uShadeC;
+          vec3 bed = mix( vec3( 0.10, 0.092, 0.068 ), vec3( 0.29, 0.255, 0.18 ), smoothstep( 0.15, 0.95, st ) ) * uShadeC;
           vec3 pass = exp( - through * vec3( 0.95, 0.26, 0.36 ) );
           vec3 dark = vec3( 0.042, 0.142, 0.116 ), jade = vec3( 0.27, 0.47, 0.43 );
           float milk = clamp( air * 1.05 + much * 0.25, 0.0, 1.0 );

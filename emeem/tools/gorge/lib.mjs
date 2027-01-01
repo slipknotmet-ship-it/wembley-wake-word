@@ -67,7 +67,7 @@ export const S0 = onLine(20, -37.5); export const S1 = onLine(-21.5, -37.5);
 /** As entities/falls.js moves it: u from 0 to 0.93 is the long shot; k >= 0 is seconds into the short one. */
 export function longShot(u) {
   const e = u * u * (3 - 2 * u); const py = -DROP * (u * u * u * 0.30 + u * u * 0.56 + u * 0.14);
-  return { at: [14 * Math.cos(e * Math.PI * 0.5), py - 6 + e * 24, -14 - e * 30], to: [0, py * (1 - 0.55 * e) - 4 - e * 6, -1.5], fov: 62 + e * 20 };
+  return { at: [14 * Math.cos(e * Math.PI * 0.5), py - 6 + e * 24, -14 - e * 30], to: [0, py * (1 - 0.55 * e) - 4 - e * 9.2, -1.5], fov: 62 + e * 20 };
 }
 export const ROCK = [2.1, 0.9, -7.7];
 export function shortShot(k) {

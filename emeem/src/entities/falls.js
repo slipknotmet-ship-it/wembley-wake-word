@@ -421,7 +421,8 @@ export function createFalls(ctx) {
     // the frame keeps the waterfall in it instead of chasing one small thing.
     // It starts just under the lip, which puts the hand near the top of frame
     // with the drop opening below it.
-    const aimY = py * (1 - 0.55 * ease) - 4.0 - ease * 6.0;
+    // And ends low enough to have the pool in it: what boils down there is half of what there is to see.
+    const aimY = py * (1 - 0.55 * ease) - 4.0 - ease * 9.2;
     _camLook.set(lipX, GY + aimY, lipZ - 1.5);
     if (ctx.engine && ctx.engine.setCinematic) ctx.engine.setCinematic(_camPos, _camLook, cineFov);
   }
