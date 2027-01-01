@@ -34,7 +34,9 @@ Foam foamOf( vec2 q, float k ) {
 		o.sl += vec2( b.x * 0.80 + b.y * 0.60, b.y * 0.80 - b.x * 0.60 ) * 1.2;
 	#endif
 	#ifdef LEAN
-		// (Nobody adds frames together there: a softer rim, or it is scissors.)
+		// (One scale of holes alone is chicken wire. The bubbles gnaw at its walls, and they were
+		// looked up already. And nobody adds frames together there: a softer rim, or it is scissors.)
+		t = t * 0.66 + A.y * 0.34;
 		o.a = smoothstep( lo - 0.06, lo + 0.20 + 0.25 * k, t ) * smoothstep( 0.0, 0.12, k );
 	#else
 		o.a = smoothstep( lo - 0.04, lo + 0.10 + 0.22 * k, t ) * smoothstep( 0.0, 0.12, k );

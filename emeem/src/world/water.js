@@ -186,7 +186,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
       ${RAIN_PARS}
       ${WIND_PARS}
       ${WAVE_PARS}
-      vec2 rip( vec2 p, vec3 when ) { return ( mix( film( vec3( p, when.x ) ).xy, film( vec3( p, when.y ) ).xy, when.z ) - 0.5 ) * 8.0; }
+      vec2 rip( vec2 p, vec3 when ) { vec4 two = film( vec3( p, when.x ) ); return ( mix( two.xy, two.zw, when.z ) - 0.5 ) * 8.0; }   // (this frame and the next, see ripples.js)
       ${SHADE_PARS}
       ${FOAM_PARS}
       void main() {
@@ -211,8 +211,6 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         float flow = uLake.z * smoothstep( 30.0, 2.0, lip );
         if ( uLake.z > 0.5 ) f = min( near, ${LAKE_HALF_X.toFixed(1)} - abs( q.x ) );
         float ruffle = vG;
-        // Two noises that lie on this lake: where things happen on it, and where they do not.
-        float nb = textureLod( tNoise, q / 11.0, 0.0 ).b, na = textureLod( tNoise, q / 4.7 + 0.3, 0.0 ).a;
         // ---- the small waves, on the backs of the big ones
         float far = smoothstep( 10.0, 70.0, dist );
         vec2 r1 = rip( vec2( 0.956 * p.x - 0.292 * p.y, 0.292 * p.x + 0.956 * p.y ) * 0.25, uRip );
@@ -242,10 +240,18 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
           float in_ = smoothstep( 0.5, 0.45, max( e.x, e.y ) );
           if ( in_ > 0.0 ) {
             // Most of the map is empty water. A small copy of it says where, in one look.
-            vec4 any_ = textureLod( tTrail, t, 3.0 );
+            #ifdef LEAN
+              vec4 any_ = textureLod( tTrail, t, 0.0 );       // (or the thing itself, which is then not looked up again)
+            #else
+              vec4 any_ = textureLod( tTrail, t, 3.0 );
+            #endif
             if ( any_.x + any_.y + any_.z + any_.w > 0.004 ) {
             float one = 1.0 / float( textureSize( tTrail, 0 ).x );
-            mark = textureLod( tTrail, t, 0.0 ) * in_;
+            #ifdef LEAN
+              mark = any_ * in_;
+            #else
+              mark = textureLod( tTrail, t, 0.0 ) * in_;
+            #endif
             vec2 a = textureLod( tTrail, t + vec2( one, 0.0 ), 0.0 ).xy, b = textureLod( tTrail, t + vec2( 0.0, one ), 0.0 ).xy;
             #ifdef LEAN
               // Two looks and not four: measured from here, and not from the other side of here.
@@ -262,6 +268,18 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
             }
           }
         }
+        // Two noises that lie on this lake: where white water is thick, and where it is torn. Out
+        // in the open there is none to lay about, and nobody looks them up.
+        float nb = 0.5, na = 0.5;
+        if ( f < 9.0 || vE > 0.06 || mark.b > 0.01 ) {
+          #ifdef LEAN
+            vec4 two = textureLod( tNoise, q / 7.0, 0.0 );       // (one look for the two of them)
+            nb = two.b; na = two.a;
+          #else
+            nb = textureLod( tNoise, q / 11.0, 0.0 ).b;
+            na = textureLod( tNoise, q / 4.7 + 0.3, 0.0 ).a;
+          #endif
+        }
         vec2 sl = vS.xy + small + wake;
         vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y ) );
 
@@ -273,12 +291,14 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         for ( int i = 0; i < 2; i ++ ) {
           vec4 o = uFeet[ i ];
           if ( o.w <= 0.0 ) continue;
-          float d = distance( p, o.xy ) - o.z;
-          dark *= 1.0 - 0.74 * exp( - max( d, 0.0 ) * 1.9 / max( o.z * 2.0, 0.6 ) );
+          float d = distance( p, o.xy ) - o.z, size = max( o.z * 2.0, 0.6 );
+          if ( d > 3.2 * size ) continue;        // (most of the lake is nowhere near him)
+          dark *= 1.0 - 0.74 * exp( - max( d, 0.0 ) * 1.9 / size ) * smoothstep( 3.2, 2.2, d / size );
           #ifndef LEAN
           // A wet, torn line where it goes in, and never all the way round.
-          float e = ( d - 0.05 * na ) * 7.0 / max( o.z * 2.0, 0.6 );
-          stir.x = max( stir.x, o.w * exp( - e * e ) * smoothstep( 0.28, 0.62, textureLod( tNoise, p * 0.55 + uSeaD.w * vec2( 0.031, 0.017 ), 0.0 ).a ) );
+          vec4 tear = textureLod( tNoise, p * 0.55 + uSeaD.w * vec2( 0.031, 0.017 ), 0.0 );
+          float e = ( d - 0.05 * tear.b ) * 7.0 / size;
+          stir.x = max( stir.x, o.w * exp( - e * e ) * smoothstep( 0.28, 0.62, tear.a ) );
           #endif
         }
         float open = openTo( vW, sl * 0.45, 0.34 );
@@ -336,10 +356,11 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
           float sig = 0.105 + 0.10 * rough + 0.04 * far;
           vec2 off = - hv.xz / max( hv.y, 0.05 ) - ( vS.xy * 0.85 + wake * 0.7 + small * 0.9 );
           off.x *= 1.7;                          // (a low sun's path is long, and not wide)
-          float like = exp( - dot( off, off ) / ( 3.2 * sig * sig ) );
-          vec3 sunW = sqrt( max( uSunC, 0.0 ) ) * smoothstep( 0.0, 0.3, uSunC.r );
-          col += sunW * like * ( 0.10 + 0.10 * far ) * much;
-          if ( like > 0.004 ) {
+          float aside = dot( off, off ) / ( 3.2 * sig * sig );
+          if ( aside < 5.5 ) {                   // (beside the path there is nothing to work out)
+            float like = exp( - aside );
+            vec3 sunW = sqrt( max( uSunC, 0.0 ) ) * smoothstep( 0.0, 0.3, uSunC.r );
+            col += sunW * like * ( 0.10 + 0.10 * far ) * much;
             // (Squares of a size that doubles, so that they stay where they are while you move.)
             vec2 cell = exp2( ceil( log2( clamp( vec2( foot, min( deepf, foot * 7.0 ) ) * 1.3, 0.008, 4.0 ) ) ) );
             vec2 g = q / cell + 4096.0, id = floor( g );
@@ -419,7 +440,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
             if ( f > - 2.0 && f < 5.0 && sheet > 0.0 ) {
               vec2 cq = q * 0.62 + sl * 1.3;
               float net = lace( cq + uSeaD.w * vec2( 0.021, 0.013 ) ).x * 0.5 + lace( vec2( cq.y, - cq.x ) * 1.31 - uSeaD.w * vec2( 0.017, 0.023 ) ).x * 0.5;
-              col += uSunC * vec3( 0.26, 0.25, 0.18 ) * smoothstep( 0.62, 0.95, net ) * open * sheet * smoothstep( 5.0, 1.0, f ) * ( 1.0 - fk ) * exp( - dist / 13.0 );
+              col += uSunC * vec3( 0.52, 0.50, 0.36 ) * smoothstep( 0.60, 0.96, net ) * open * sheet * smoothstep( 5.0, 1.0, f ) * ( 1.0 - fk ) * exp( - dist / 13.0 );
             }
           #endif
         }

@@ -149,7 +149,8 @@ export function createSurf(ctx) {
         hx = max( hx, 0.075 * smoothstep( ${STAYS.toFixed(1)}, ${(STAYS - 1.5).toFixed(1)}, p.y ) );
         float fall = ( hx - hy ) / 0.12;              // how steeply the front goes down toward the land
         vec2 run = vec2( p.x, p.y - max( a0, b0 ) * 0.8 );
-        vec2 rip = ( mix( film( vec3( run * 0.31, uRip.x ) ).xy, film( vec3( run * 0.31, uRip.y ) ).xy, uRip.z ) - 0.5 ) * 8.0;
+        vec4 two = film( vec3( run * 0.31, uRip.x ) );                 // (this frame of the ripples and the next)
+        vec2 rip = ( mix( two.xy, two.zw, uRip.z ) - 0.5 ) * 8.0;
         vec2 sl = rip * mix( 0.050, 0.10, smoothstep( 0.03, 0.12, hx ) ) * ( 1.0 - 0.6 * smoothstep( 8.0, 30.0, dist ) );
 
         vec3 wa = white( uA, a0, p, na, nb ), wb = white( uB, b0, p, na, nb );

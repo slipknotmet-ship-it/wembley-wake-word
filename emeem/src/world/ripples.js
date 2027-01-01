@@ -10,6 +10,8 @@ import * as THREE from 'three';
  *            water the long ones overtake the short ones and no shape lasts. So
  *            this is a few hundred waves, each going at the speed its length gives
  *            it, added up frame by frame. Red and green are the slope along x and z.
+ *            Blue and alpha are the same a frame later: what is shown lies between two
+ *            frames, and this way one look at the picture finds them both.
  *
  *   foam     A raft of bubbles: thin walls between holes of every size, a few big ones
  *            and very many small ones in what those leave over. Red is how far a spot is
@@ -88,8 +90,12 @@ export function makeRipples(N, FRAMES) {
   }
   // One unit is the usual slope; four of them either way fit in a byte.
   const k = 127 / (4 * Math.sqrt(sum / all.length));
-  const data = new Uint8Array(all.length);
-  for (let i = 0; i < all.length; i++) data[i] = Math.max(0, Math.min(255, Math.round(127.5 + all[i] * k)));
+  const data = new Uint8Array(all.length * 2);
+  for (let i = 0; i < all.length; i += 2) {
+    const was = ((i + all.length - N * N * 2) % all.length) * 2;      // this spot, a frame ago
+    data[i * 2] = data[was + 2] = Math.max(0, Math.min(255, Math.round(127.5 + all[i] * k)));
+    data[i * 2 + 1] = data[was + 3] = Math.max(0, Math.min(255, Math.round(127.5 + all[i + 1] * k)));
+  }
   return data;
 }
 
@@ -179,13 +185,13 @@ export function makeFoam(N) {
 export function createRipples(lean) {
   const n = lean ? 64 : 128, frames = lean ? 40 : 64;
   const film = new THREE.DataArrayTexture(makeRipples(n, frames), n, n, frames);
-  film.format = THREE.RGFormat;
+  film.format = THREE.RGBAFormat;
   film.type = THREE.UnsignedByteType;
   film.wrapS = film.wrapT = THREE.RepeatWrapping;
   film.minFilter = THREE.LinearMipmapLinearFilter;
   film.magFilter = THREE.LinearFilter;
   film.generateMipmaps = true;
-  film.anisotropy = lean ? 1 : 4;
+  film.anisotropy = lean ? 1 : 2;      // (every pixel of the lake looks here twice or more: four would cost more than it shows)
   film.unpackAlignment = 1;
   film.needsUpdate = true;
   const m = lean ? 128 : 256;

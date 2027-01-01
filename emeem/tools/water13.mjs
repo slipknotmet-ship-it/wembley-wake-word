@@ -87,7 +87,7 @@ const LZ = -280;
 const SEEN = 0.08;
 /** Each point, and what is taken out of the lake's shader. */
 const CUTS = {
-  '1 procedural noise: where foam lies and how ragged it is': { at: 'canoe', cuts: [['float nb = textureLod[^;]*;', 'float nb = 0.5, na = 0.5;']] },
+  '1 procedural noise: where foam lies and how ragged it is': { at: 'canoe', cuts: [['if \\( f < 9\\.0 \\|\\| vE > 0\\.06 \\|\\| mark\\.b > 0\\.01 \\)', 'if ( false )']] },
   '2 normal map: small ripples on the backs of the waves': { at: 'canoe', cuts: [['vec2 small = ', 'vec2 small = 0.0 * ']] },
   '3 roughness: glass in the lee, ruffled in a gust and far away': { at: 'canoe', cuts: [['float rough = clamp\\(', 'float rough = 0.0 * clamp(']] },
   '4 ambient occlusion: dark in the troughs and round whatever stands in it': { at: 'hand', cuts: [['float open = openTo\\(', 'dark = 1.0; float open = openTo('], ['0\\.66 \\+ 0\\.42 \\* smoothstep', '1.0 + 0.0 * smoothstep']] },
@@ -95,7 +95,7 @@ const CUTS = {
   // (In the shallows. On deep clear water there is next to nothing for a shadow to lie on.)
   '6 soft shadows: the canoe, he, the trees and the clouds lie on it': { at: 'shore', cuts: [['float open = openTo\\([^;]*;', 'float open = 1.0;']] },
   '8 subsurface: green light through a crest': { at: 'hand', cuts: [['body \\+= vec3\\( 0\\.026', 'body += 0.0 * vec3( 0.026']] },
-  '10 volumetric light: what the ripples gather lies on the bed': { at: 'shore', cuts: [['smoothstep\\( 0\\.62, 0\\.95, net \\)', '0.0']] },
+  '10 volumetric light: what the ripples gather lies on the bed': { at: 'shore', cuts: [['smoothstep\\( 0\\.60, 0\\.96, net \\)', '0.0']] },
 };
 const SURF = {
   'surf, 1 noise': { cuts: [['float nb = textureLod[^;]*;', 'float nb = 0.5, na = 0.5;']] },
