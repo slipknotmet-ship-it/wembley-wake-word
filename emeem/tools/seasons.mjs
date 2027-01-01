@@ -121,6 +121,15 @@ if (part('each')) {
   await seen('9     rain', 0.3, 0, -1048, "T.named('weather').material.visible = false;", "T.named('weather').material.visible = true;");
   await seen('10    lit air in the thaw', 3, 0, -1624, 'P.on.air = false;', 'P.on.air = true;');
   await seen('11    the film it is printed on', 20, ...WINTER, 'P.on.grade = false;', 'P.on.grade = true;');
+  await seen('13    the small picture made large, and not just stretched', 2, ...WINTER, 'P.on.stretch = true;', 'P.on.stretch = false;');
+  const still = await page.evaluate(({ x, z }) => {
+    const T = window.__T, E = window.__EMEEM__; T.stand(x, z); const m = T.named('weather').material; m.visible = false;
+    for (let i = 0; i < 10; i++) E.engine.render();
+    let worst = 0, a = T.shot();
+    for (let k = 0; k < 6; k++) { const b = T.shot(); let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i + 1] - b[i + 1]) > 16) n++; worst = Math.max(worst, n / a.length * 400); a = b; }
+    m.visible = true; return worst;
+  }, { x: WINTER[0], z: WINTER[1] });
+  ok('12    with the clock held, snow, twigs and needles do not shimmer', still < 0.6, `at most ${still.toFixed(2)}% of the picture from one frame to the next`);
   await seen('      crystals', 0.01, 0, -1380, 'G.y = 0;', 'G.y = 1;');
   const veil = await page.evaluate(({ x, z }) => {
     const T = window.__T, M = window.__EMEEM__.engine.matter; T.stand(x, z); const G = T.snow().userData.snow.value; let most = 0;

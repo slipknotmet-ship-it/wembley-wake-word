@@ -128,9 +128,11 @@ float buried( vec2 at, float size ) {
 	float under = clamp( lyingAt( at ).x * 2.3 - 0.20 - 0.55 * luck, 0.0, 1.0 );
 	return 1.0 - under * ( luck > 0.985 ? 0.25 : mix( 1.0, 0.75, smoothstep( 0.45, 1.0, size ) ) );
 }
-// What something small takes from the light around it is less on snow, which lights it from below.
-float shadeLeft( vec2 at, float size ) {
+// What something takes from the light around it is less on snow, which lights it from below;
+// and a pebble that has gone under takes nothing. wide: how big it is.
+float shadeLeft( vec2 at, float wide ) {
 	float s = lyingAt( at ).x;
-	return ( s > 0.01 ? smoothstep( 0.05, 0.85, buried( at, size ) ) : 1.0 ) * ( 1.0 - 0.55 * smoothstep( 0.1, 0.7, s ) );
+	float big = smoothstep( 0.14, 0.40, wide );
+	return ( s > 0.01 ? max( big, smoothstep( 0.35, 1.0, buried( at, 0.0 ) ) ) : 1.0 ) * ( 1.0 - mix( 0.80, 0.50, big ) * smoothstep( 0.1, 0.6, s ) );
 }
 `;

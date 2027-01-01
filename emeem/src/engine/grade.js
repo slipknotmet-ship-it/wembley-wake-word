@@ -113,14 +113,16 @@ export function createGrade() {
     const B = PLACE[_m.b];
     const cold = sum(S4, S, 'cool');
     const open = sum(H4, H, 'gamma');
+    // Under snow every place is printed the way the mountain is: warm whites are for sand.
+    const white = T.road ? 0.8 * Math.min(1, T.cover * 1.25) * (1 - 0.8 * H[1]) : 0;
     for (let i = 0; i < 3; i++) {
       const cool = 1 + cold * (i === 2 ? 0.05 : i === 0 ? -0.05 : 0);
       uniforms.uLift.value.setComponent(i, mix(A.lift[i], B.lift[i], w));
       uniforms.uGamma.value.setComponent(i, (mix(A.gamma[i], B.gamma[i], w) * open - 1) * BOW);
-      uniforms.uGain.value.setComponent(i, mix(A.gain[i], B.gain[i], w));
+      uniforms.uGain.value.setComponent(i, mix(mix(A.gain[i], B.gain[i], w), PLACE[1].gain[i], white));
       uniforms.uShade.value.setComponent(i, mix(A.shade[i], B.shade[i], w) * sum3(H4, H, 'shade', i) * cool);
       // As he gets angrier the highlights go to ember and the greens drain out.
-      uniforms.uShine.value.setComponent(i, mix(A.shine[i], B.shine[i], w) * sum3(H4, H, 'shine', i) * cool * mix(1, i === 0 ? 1.05 : i === 1 ? 0.96 : 0.92, dread));
+      uniforms.uShine.value.setComponent(i, mix(mix(A.shine[i], B.shine[i], w), PLACE[1].shine[i], white) * sum3(H4, H, 'shine', i) * cool * mix(1, i === 0 ? 1.05 : i === 1 ? 0.96 : 0.92, dread));
     }
     uniforms.uTone.value.x = mix(A.sat, B.sat, w) * sum(H4, H, 'sat') * sum(S4, S, 'sat') * mix(1, 0.92, dread);
     uniforms.uTone.value.y = Math.max(0, mix(A.curve, B.curve, w) + sum(H4, H, 'curve') + sum(S4, S, 'curve') + 0.08 * dread);

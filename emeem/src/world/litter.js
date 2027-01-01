@@ -269,7 +269,7 @@ function createShadeMaterial(uniforms) {
         vec3 transformed = vec3( iA.x + o.x * c - o.y * n, iA.y, iA.z + o.x * n + o.y * c );
         transformed.xz += run * 0.42;
         // A pebble the size of a nut hardly darkens the sand under it.
-        vDark = ( 0.35 + 0.65 * smoothstep( 0.03, 0.16, iA.w ) ) * ( iB.w > 0.99 ? 0.62 : 1.0 ) * shadeLeft( iA.xz, 0.0 );
+        vDark = ( 0.35 + 0.65 * smoothstep( 0.03, 0.16, iA.w ) ) * ( iB.w > 0.99 ? 0.62 : 1.0 ) * shadeLeft( iA.xz, iA.w );
         vC = vec3( q, 1.0 - smoothstep( iB.y * 0.72, iB.y * 0.95, distance( uEye, iA.xyz ) ) );`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vC;\nvarying float vDark;\nuniform float uSunny;')
       .replace('#include <opaque_fragment>', /* glsl */`#include <opaque_fragment>

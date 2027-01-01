@@ -22,12 +22,12 @@ import { LYING } from './field.js';
  */
 
 /**
- * Per biome. `amb` scales the ambient light measured from that sky's HDR, `cloud`
+ * Per biome. `pale` is the most sun its snow can take. `amb` scales the ambient light measured from that sky's HDR, `cloud`
  * is how much of the sun a passing cloud takes, `canopy` how much of it a roof of
  * branches does, `wind` how hard the gusts lean.
  */
 const BIOME = [
-  { sky: 'forest', sun: 0xfff0d6, sunI: 5.8, amb: 1.0, haze: 0.62, near: 16, far: 106, beams: 1.0, cloud: 0.22, wind: 0.75, canopy: 0.90 },
+  { sky: 'forest', sun: 0xfff0d6, sunI: 5.8, amb: 1.0, haze: 0.62, near: 16, far: 106, beams: 1.0, cloud: 0.22, wind: 0.75, canopy: 0.90, pale: 1.35 },
   { sky: 'mountain', sun: 0xfff2de, sunI: 5.0, amb: 1.0, haze: 0.34, near: 26, far: 112, beams: 0.35, cloud: 0.42, wind: 1.1 },
   { sky: 'beach', sun: 0xffecc8, sunI: 5.2, amb: 1.0, haze: 0.30, near: 30, far: 112, beams: 0.15, cloud: 0.30, wind: 1.15 },
   { sky: 'city', sun: 0xe9eef6, sunI: 1.7, amb: 1.12, haze: 0.50, near: 20, far: 108, beams: 0.4, cloud: 0.40, wind: 0.6 },
@@ -214,15 +214,17 @@ export function createLook(skies) {
     // Snow sends nearly all of it back, and the eye closes a little. (No level has sun on snow.)
     if (S.road && S.cover > 0) {
       const c = Math.min(1, S.cover * 1.25);
-      out.sunI = mix(out.sunI, Math.min(out.sunI, 2.5), c) * (1 - 0.3 * c * H[1]);
+      out.sunI = mix(out.sunI, Math.min(out.sunI, mix(A.pale || 2.5, B.pale || 2.5, w)), c) * (1 - 0.3 * c * H[1]);
       out.sun.r *= 1 - 0.07 * c;
       out.sun.b *= 1 + 0.08 * c;
     }
     // Between dusk and dark the sky is the first to go. The ground must not stay behind.
     if (S.road) out.sunI *= 1 - 1.7 * H[1] * H[2];
 
-    const ka = norm[sa] * mix(A.amb, B.amb, w) * dim * (1 - w);
-    const kb = norm[sb] * mix(A.amb, B.amb, w) * dim * w;
+    // A wood is lit from straight above, where the gap is, and snow looks straight up.
+    const bowl = S.road ? 1 - 0.18 * Math.min(1, S.cover * 1.25) * ((sa === 'forest' ? 1 - w : 0) + (sb === 'forest' ? w : 0)) : 1;
+    const ka = norm[sa] * mix(A.amb, B.amb, w) * dim * (1 - w) * bowl;
+    const kb = norm[sb] * mix(A.amb, B.amb, w) * dim * w * bowl;
     const da = skies[sa].sh;
     const db = skies[sb].sh;
     for (let i = 0; i < 3; i++) _t[i] = sum3(T4, H, 'amb', i) * mix(1, DREAD.amb[i], dread);

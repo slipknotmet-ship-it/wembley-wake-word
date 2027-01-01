@@ -19,12 +19,12 @@ import { WIND_DIR, WIND_PARS, gustAt } from '../engine/matter.js';
  * shower ever switches on.
  */
 /** Side, height, share of them all. The sides divide each other: see `drift`. */
-const LAYERS = [[12, 10, 0.20], [24, 14, 0.46], [72, 24, 0.34]];
+const LAYERS = [[12, 10, 0.16], [24, 14, 0.50], [72, 24, 0.34]];
 const WRAP = 72;
 /** Once in so many seconds the clock starts again, and every drop is then where it was. */
 const ROUND = 900;
 /** How many at each setting. The lowest has fewer than it used to. */
-const MANY = [1000, 1500, 2600, 4200];
+const MANY = [1000, 2200, 4000, 6000];
 const WHITE = new THREE.Color(1, 1, 1);
 
 export function createWeather(tier = 2) {
@@ -119,7 +119,7 @@ export function createWeather(tier = 2) {
         vec3 along = past / fast;
         vec3 side = cross( v, along );
         // Small ones and large ones, and now and then one that is three stuck together.
-        float size = aKind.x < 0.5 ? mix( 0.010, 0.034, luck * luck ) : aKind.x < 1.5 ? mix( 0.018, 0.054, luck * luck * luck ) : mix( 0.036, 0.066, luck * luck );
+        float size = aKind.x < 0.5 ? mix( 0.012, 0.042, luck * luck ) : aKind.x < 1.5 ? mix( 0.024, 0.072, luck * luck * luck ) : mix( 0.050, 0.095, luck * luck );
         float wid = flake ? size : 0.0055;
         float len = flake ? size + fast * 0.0032 : 0.31;
         // No thinner than a pixel can show: it is made wider and fainter by as much.
