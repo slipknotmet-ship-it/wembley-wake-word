@@ -1193,9 +1193,9 @@ export function createWorld(ctx) {
   const DRY = ['bush_a', 'bush_b', 'bush_c'];
 
   /**
-   * ONE BLOCK OF THE CITY per chunk: two or three houses (world/buildings.js) in a
-   * row, with an avenue nineteen metres wide on either side of it and an alley at
-   * the end. The avenues run the way you run, so there is always a street ahead.
+   * ONE BLOCK OF THE CITY per chunk (world/buildingBlocks.js says what stands on it), with
+   * an avenue nineteen metres wide on either side of it and an alley at the end. The
+   * avenues run the way you run, so there is always a street ahead.
    *
    * The Protector has no pathfinding beyond an obstacle slowdown, so blocks keep
    * their distance and the gaps between two houses of one block are no gaps at all.
@@ -1205,23 +1205,18 @@ export function createWorld(ctx) {
   function placeBlock(cx, cz, originX, originZ, bucket) {
     const H = props.buildings;
     const rng = mulberry32(hashChunk(cx, cz) ^ 0x5bd1e995);
-    const mid = originX + CS / 2 + range(rng, -0.7, 0.7);
+    const mid = originX + CS / 2;
     const stand = (p, x, zc, yaw) => {
       const turned = Math.abs(Math.sin(yaw)) > 0.5;
       const hx = (turned ? p.d : p.w) / 2;
       const hz = (turned ? p.w : p.d) / 2;
-      if (!buildable(x - hx, x + hx, zc - hz, zc + hz)) return;
       H.put(items, x, zc, yaw, p, W.groundY);
       for (const c of H.colliders(p, x, zc, yaw)) pushCollider(bucket, c.x, c.z, c.hx, c.hz, c.top);
       lots.push([x - hx, x + hx, zc - hz, zc + hz]);
       contact(x, zc, hx * 1.34, hz * 1.34, 0);
       litter(rng, x, zc, hx, hz);
     };
-    // The side of the street you start on gets the fronts; further out, the dice say.
-    const face = cx === 0 ? -1 : cx === -1 ? 1 : rng() < 0.5 ? 1 : -1;
     const seed = Math.floor(rng() * 1e9);
-    const first = rng();
-    const wide = range(rng, 11.6, 13.6);
     // From the end nearest the camera to the far one, leaving out what cannot be built on.
     const end = originZ + 4;
     for (let z = originZ + CS - 4, n = 0; z > end + 5; n++) {
@@ -1229,16 +1224,8 @@ export function createWorld(ctx) {
       let to = z;
       while (to > end && buildable(mid - 6.6, mid + 6.6, to - 1, to)) to -= 1;
       to = Math.max(to, end);
-      if (z - to < 5.2) { z = to - 0.5; continue; }
-      if (n === 0 && first < 0.42 && z - to > 13) {
-        // The first house looks down the street at you, the rest stand behind it.
-        const p = H.plan(seed, { width: wide });
-        if (p.d < z - to) { stand(p, mid, z - p.d / 2, 0); z -= p.d + 0.02; }
-      }
-      for (const p of H.row(seed + 1 + n, z - to)) {
-        const side = rng() < 0.82 ? face : -face;
-        stand(p, mid + side * (6.6 - p.d / 2), z - p.at, (side * Math.PI) / 2);
-      }
+      const near = z;
+      if (z - to >= 5.4) for (const b of H.block(seed + n, { cx, cz, length: z - to, free: (x0, x1, a, b) => buildable(mid + x0, mid + x1, near - b, near - a) })) stand(b.p, mid + b.x, near - b.z, b.yaw);
       z = to - 0.5;
     }
   }
@@ -1377,7 +1364,7 @@ export function createWorld(ctx) {
     if (bi === 3) {
       const spare = mulberry32(hashChunk(cx, cz) ^ 0x2f6b1c3d);
       const low = bucket.filter((c) => c.max.y >= PERCH_TOP_MIN && c.max.y <= PERCH_TOP_MAX && c.max.x - c.min.x >= PERCH_HALF_MIN * 2 && c.max.z - c.min.z >= PERCH_HALF_MIN * 2).length;
-      for (let i = low; i < 2; i++) placeStreetSlab(spare, originX, originZ, bucket);
+      for (let i = low; i < 4; i++) placeStreetSlab(spare, originX, originZ, bucket);
     }
 
     // SCATTER. A second, unconditional pass of collider-free clutter: pebbles

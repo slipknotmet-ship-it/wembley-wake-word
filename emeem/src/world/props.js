@@ -456,10 +456,10 @@ export function createProps(ctx, assets, groundMaterial) {
   }
   kind('dune', duneGeometry(), duneGeometry(5, 18), groundMaterial, { cap: 200, nearCap: 80 });
   kind('block', blockGeometry(), null, M.concrete, { cap: 120, lod: 1.6 });
-  const buildings = createBuildings({ batch, kinds, tex: assets.tex.city, night: NIGHT });
+  const buildings = createBuildings({ kinds, tex: assets.tex.city, night: NIGHT, group });
   const disc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   kind('contact', disc, null, M.contact, { cap: 700, nearCap: 8, lod: 0, cast: false, receive: false, order: 0.5 });
-  kind('pool', disc, null, M.pool, { cap: 60, nearCap: 8, lod: 0, cast: false, receive: false, order: 0.6, max: 80 });
+  kind('pool', disc, null, M.pool, { cap: 120, nearCap: 8, lod: 0, cast: false, receive: false, order: 0.6, max: 80 });
 
   const CROWNS = {
     fir_a: { top: 18.845, R: 3.576, y0: 5.088, bark: 'fir' },
@@ -531,6 +531,7 @@ export function createProps(ctx, assets, groundMaterial) {
   function fill(chunks, px, pz, view) {
     for (let i = 0; i < batches.length; i++) batches[i].n = 0;
     const camZ = pz + 5.4;
+    buildings.begin(px, pz, view);
     for (const chunk of chunks) {
       const items = chunk.items;
       for (let i = 0; i < items.length; i++) {
@@ -548,9 +549,10 @@ export function createProps(ctx, assets, groundMaterial) {
           if (ahead + it.r < -17) continue;
           if (Math.abs(dx) - it.r > 11 + Math.max(0, ahead) * view.tan) continue;
         }
+        // Houses are not batched with the rest: see world/buildings.js.
+        if (k.house) { buildings.draw(it, camZ - it.z); continue; }
         const near = d - it.r * 0.5 < view.near * k.lod;
-        // Houses have a shape for the middle distance too.
-        let b = near ? k.near : k.mid && d - it.r * 0.5 < view.near * k.midLod ? k.mid : k.far;
+        let b = near ? k.near : k.far;
         if (b.n >= b.cap) { b = k.far; if (b.n >= b.cap) continue; }
         const j = b.n++;
         b.mesh.instanceMatrix.array.set(it.m, j * 16);
@@ -558,6 +560,7 @@ export function createProps(ctx, assets, groundMaterial) {
         if (it.c) { c[j * 3] = it.c[0]; c[j * 3 + 1] = it.c[1]; c[j * 3 + 2] = it.c[2]; } else { c[j * 3] = c[j * 3 + 1] = c[j * 3 + 2] = 1; }
       }
     }
+    buildings.end();
     for (let i = 0; i < batches.length; i++) {
       const b = batches[i];
       const m = b.mesh;

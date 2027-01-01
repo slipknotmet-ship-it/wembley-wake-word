@@ -22,15 +22,20 @@
  *   aWin   on glass: how big that room is, a die for what is in it, the bars
  */
 
-/** Tiling surfaces, in the order of WALLS in tools/bake-city.py. */
-export const S = { RED: 0, STOCK: 1, DARK: 2, PALE: 3, ASHLAR: 4, PLASTER: 5, PEEL: 6, PATCH: 7, CONCRETE: 8, METAL: 9, TILES: 10, SLATE: 11, BLOCK: 12, GLAZED: 13,
+/** Tiling surfaces, in the order of WALLS in tools/bake-city.py. Six of them are brick. */
+export const S = { RED: 0, STOCK: 1, DARK: 2, CLINK: 3, ASHLAR: 4, PLASTER: 5, CLAP: 6, SHINGLE: 7, CONCRETE: 8, METAL: 9, WORN: 10, SLATE: 11, BLOCK: 12, WASH: 13,
   LOOK: 16,        // whichever surface this house wears in that colour slot
-  PAINT: 32, GLASS: 33, SHOP: 34, BITS: 35, CLOTH: 36, LAMP: 37 };
+  PAINT: 32, GLASS: 33, SHOP: 34, BITS: 35, CLOTH: 36, LAMP: 37, SIGN: 38, MIRROR: 39, GILT: 40 };
 /** Colour slots. The first ten are dealt out per house, the rest are the same for all. */
-export const C = { WALL: 0, BASE: 1, TRIM: 2, FRAME: 3, DOOR: 4, IRON: 5, ACCENT: 6, ROOF: 7, PARTY: 8, ODDS: 9, STONE: 10, BLACK: 11, WHITE: 12, CLAY: 13, ZINC: 14, WOOD: 15 };
+export const C = { WALL: 0, BASE: 1, TRIM: 2, FRAME: 3, DOOR: 4, IRON: 5, ACCENT: 6, ROOF: 7, PARTY: 8, COPPER: 9, STONE: 10, BLACK: 11, WHITE: 12, CLAY: 13, ZINC: 14, WOOD: 15 };
+/** Who is behind a pane. OLD is a home whose windows kept some of their first glass, which the sun has turned violet. */
+export const LIFE = { HOME: 0, OFFICE: 1, HALL: 2, OLD: 3, CHURCH: 4, BAR: 5 };
 
 /** The picture of parts, 2048 x 1024: x, y, width, height from the top left. */
-export const BITS = { castle: [0, 0, 256, 380], town: [256, 0, 176, 380], double: [432, 0, 272, 380], steel: [704, 0, 176, 380], roller: [880, 0, 400, 380], louvre: [1282, 0, 124, 380], aircon: [1408, 0, 250, 188], scroll: [1664, 0, 192, 188], bars: [1856, 0, 192, 188], washing: [1408, 190, 380, 188], planter: [1792, 190, 256, 184], letters: [0, 962, 128, 60], grille: [130, 962, 60, 60], bells: [196, 962, 26, 60], poster0: [226, 962, 48, 60], poster1: [276, 962, 48, 60], poster2: [326, 962, 48, 60], poster3: [376, 962, 48, 60], poster4: [426, 962, 48, 60] };
+export const BITS = { six: [0, 0, 168, 380], four: [170, 0, 168, 380], double: [340, 0, 268, 380], shopdoor: [610, 0, 168, 380], steel: [780, 0, 176, 380], roller: [958, 0, 300, 380], louvre: [1260, 0, 124, 380], board: [1386, 0, 150, 380],
+  scroll: [1538, 0, 192, 188], bars: [1732, 0, 192, 188], curl: [1538, 190, 192, 188], lace: [1732, 190, 192, 188],
+  letters: [1926, 0, 120, 60], grille: [1926, 62, 60, 60], bells: [1988, 62, 26, 60], vent: [1926, 124, 120, 60],
+  ivy: [0, 578, 380, 380], winbox: [382, 578, 300, 188], winbox2: [382, 768, 300, 188], pots: [684, 578, 256, 188], geranium: [684, 768, 256, 188], rose: [942, 578, 188, 188], sign: [942, 768, 96, 96] };
 
 export function dice(seed) {
   let a = seed >>> 0;
@@ -43,30 +48,109 @@ export function dice(seed) {
 }
 const byte = (v) => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255));
 
+/** A list of whole numbers that grows. Plain arrays took twice as long to fill. */
+class Ints {
+  constructor() { this.a = new Uint32Array(3072); this.n = 0; }
+  push(a, b, c, d, e, f) {
+    if (this.n + 6 > this.a.length) { const t = new Uint32Array(this.a.length * 2); t.set(this.a); this.a = t; }
+    const { a: q, n } = this;
+    q[n] = a; q[n + 1] = b; q[n + 2] = c;
+    if (d === undefined) { this.n += 3; return; }
+    q[n + 3] = d; q[n + 4] = e; q[n + 5] = f;
+    this.n += 6;
+  }
+}
+
+/** The one heap every part is piled on: all houses are drawn out of one set of buffers. */
+export class Yard {
+  constructor(n = 1 << 18) {
+    this.cap = n; this.count = 0; this.I = new Uint32Array(n * 3); this.n = 0;
+    this.P = new Float32Array(n * 3); this.N = new Int8Array(n * 4); this.U = new Float32Array(n * 2); this.K = new Uint8Array(n * 4); this.D = new Uint8Array(n * 4); this.W = new Uint8Array(n * 4);
+  }
+  grow() {
+    this.cap *= 2;
+    for (const k of 'PNUKDW') { const t = new this[k].constructor(this[k].length * 2); t.set(this[k]); this[k] = t; }
+  }
+  /**
+   * Takes what a mason has built. Every group of it becomes two runs of corners: one as
+   * it stands and one wound the other way, for the house that is its mirror image.
+   * @returns {Object<string, number[]>} group -> [first, first of the mirrored, how many]
+   */
+  take(M) {
+    const out = {};
+    for (const name in M.groups) {
+      const { a, n } = M.groups[name];
+      if (!n) continue;
+      while (this.n + n * 2 > this.I.length) { const t = new Uint32Array(this.I.length * 2); t.set(this.I); this.I = t; }
+      this.I.set(a.subarray(0, n), this.n);
+      const r = this.n + n;
+      for (let i = 0; i < n; i += 3) { this.I[r + i] = a[i]; this.I[r + i + 1] = a[i + 2]; this.I[r + i + 2] = a[i + 1]; }
+      out[name] = [this.n, r, n];
+      this.n += n * 2;
+    }
+    return out;
+  }
+}
+
 export class Mason {
   /** @param {number} lod 0 near, 1 middle, 2 far. @param {boolean} fine every bar its own piece: a computer's near */
-  constructor(lod, fine) {
+  constructor(lod, fine, yard = new Yard(4096)) {
     this.lod = lod; this.fine = !!fine && lod === 0;
-    this.P = []; this.N = []; this.U = []; this.K = []; this.D = []; this.W = []; this.I = [];
-    this.count = 0;
+    this.yard = yard;
+    this.groups = { core: new Ints() };
+    this.I = this.groups.core;
     this.floor = 0; this.mat = S.PLASTER; this.slot = C.WALL;
     this.room = [0, 0, 3, 3]; this.die = 0; this.life = 0;
+    this.turn = null; this.stack = [];
     this.side(0, 0, 0, 1, 0);
+  }
+
+  /** What is built inside `f` can be left off a house: shutters, flower boxes, ivy. */
+  as(name, f) {
+    const was = this.I;
+    this.I = this.groups[name] || (this.groups[name] = new Ints());
+    f();
+    this.I = was;
+    return this;
   }
 
   /** Stand in front of another wall: its lower left corner as seen from outside, and the way it faces. */
   side(ox, oz, nx, nz, along = 0) { this.ox = ox; this.oz = oz; this.nx = nx; this.nz = nz; this.along = along; return this; }
   use(mat, slot) { this.mat = mat; this.slot = slot; return this; }
+  /**
+   * Stand in front of a piece of wall that leaves the one you stand at: from a to b, both
+   * [s, o] of the old one. back() returns to it. `turn` bends the light round a wall that
+   * is built flat but meant round: how far it has turned at its left and right end.
+   */
+  piece(a, b, along = a[0], turn = null) {
+    const { nx, nz } = this;
+    this.stack.push([this.ox, this.oz, nx, nz, this.along, this.turn]);
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), c = (b[0] - a[0]) / L, d = (b[1] - a[1]) / L;
+    const ox = this.ox + a[0] * nz + a[1] * nx, oz = this.oz - a[0] * nx + a[1] * nz;
+    this.side(ox, oz, nx * c - nz * d, nz * c + nx * d, this.along + along);
+    this.turn = turn ? [turn[0], turn[1], L] : null;
+    return L;
+  }
+  back() { [this.ox, this.oz, this.nx, this.nz, this.along, this.turn] = this.stack.pop(); return this; }
 
   vert(s, y, o, n0, n1, n2, u, v, d, w) {
-    const { nx, nz } = this;
-    this.P.push(this.ox + s * nz + o * nx, y, this.oz - s * nx + o * nz);
-    this.N.push(Math.round((n0 * nz + n2 * nx) * 127), Math.round(n1 * 127), Math.round((-n0 * nx + n2 * nz) * 127), 0);
-    this.U.push(u, v);
-    this.K.push(this.mat, this.slot, this.floor, this.life);
-    if (typeof d === 'number') this.D.push(byte(d), 0, 0, 0); else this.D.push(byte(d[0]), byte(d[1] || 0), byte(d[2] || 0), byte(d[3] || 0));
-    if (w) this.W.push(w[0], w[1], w[2], w[3]); else this.W.push(0, 0, 0, 0);
-    return this.count++;
+    const { nx, nz, yard: Y } = this;
+    const i = Y.count++;
+    if (i >= Y.cap) Y.grow();
+    if (this.turn) {
+      const a = this.turn[0] + (this.turn[1] - this.turn[0]) * Math.min(1, Math.max(0, s / this.turn[2])), c = Math.cos(a), e = Math.sin(a), t = n0 * c + n2 * e;
+      n2 = n2 * c - n0 * e; n0 = t;
+    }
+    let j = i * 3;
+    const { P, N, U, K, D, W } = Y;
+    P[j] = this.ox + s * nz + o * nx; P[j + 1] = y; P[j + 2] = this.oz - s * nx + o * nz;
+    j = i * 2; U[j] = u; U[j + 1] = v;
+    j = i * 4;
+    N[j] = Math.round((n0 * nz + n2 * nx) * 127); N[j + 1] = Math.round(n1 * 127); N[j + 2] = Math.round((-n0 * nx + n2 * nz) * 127);
+    K[j] = this.mat; K[j + 1] = this.slot; K[j + 2] = this.floor; K[j + 3] = this.life;
+    if (typeof d === 'number') D[j] = byte(d); else { D[j] = byte(d[0]); D[j + 1] = byte(d[1] || 0); D[j + 2] = byte(d[2] || 0); D[j + 3] = byte(d[3] || 0); }
+    if (w) { W[j] = w[0]; W[j + 1] = w[1]; W[j + 2] = w[2]; W[j + 3] = w[3]; }
+    return i;
   }
 
   /**
@@ -84,7 +168,7 @@ export class Mason {
       nn = [x / l, y / l, z / l];
     }
     const q = [a, b, c, d];
-    const i = this.count;
+    const i = this.yard.count;
     for (let k = 0; k < 4; k++) {
       const p = q[k];
       const s = p[0] + this.along;
@@ -93,6 +177,19 @@ export class Mason {
       this.vert(p[0], p[1], p[2], n[0], n[1], n[2], uv[0], uv[1], Array.isArray(D) && D.length === 4 && (Array.isArray(D[0]) || D.corners) ? D[k] : D, w);
     }
     this.I.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    return this;
+  }
+
+  /**
+   * A wall from the ground to the eaves in one piece. Its foot belongs to floor `f0` and its
+   * head to `f1`, so when storeys are left out (CUT in buildingSkin.js) the head comes down.
+   */
+  sheer(s0, y0, f0, s1, y1, f1, o = 0, D = 1) {
+    const was = this.floor, i = this.yard.count, a = this.along;
+    this.floor = f0; this.vert(s0, y0, o, 0, 0, 1, s0 + a, y0, D); this.vert(s1, y0, o, 0, 0, 1, s1 + a, y0, D);
+    this.floor = f1; this.vert(s1, y1, o, 0, 0, 1, s1 + a, y1, D); this.vert(s0, y1, o, 0, 0, 1, s0 + a, y1, D);
+    this.I.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    this.floor = was;
     return this;
   }
 
@@ -243,6 +340,20 @@ export class Mason {
       }
       if (prev) for (let j = 0; j < n; j++) this.I.push(prev[j], prev[j + 1], ring[j + 1], prev[j], ring[j + 1], ring[j]);
       prev = ring;
+    }
+    return this;
+  }
+
+  /** The same moulding along a line of [s, o] points: round a bay, its corners mitred. `turns` as in piece(), one pair to each stretch. */
+  runAlong(p, pts, { l = 'c', r = 'c', ao = 1, turns = null } = {}) {
+    const n = pts.length - 1, way = [];
+    for (let i = 0; i < n; i++) way.push(Math.atan2(pts[i + 1][1] - pts[i][1], pts[i + 1][0] - pts[i][0]));
+    let along = 0;
+    for (let i = 0; i < n; i++) {
+      const L = this.piece(pts[i], pts[i + 1], along, turns && turns[i]);
+      this.run(p, 0, L, i ? Math.tan((way[i - 1] - way[i]) / 2) : l, i < n - 1 ? Math.tan((way[i] - way[i + 1]) / 2) : r, ao);
+      along += L;
+      this.back();
     }
     return this;
   }
@@ -464,39 +575,7 @@ export function shutters(M, h0, v0, h1, v1, ajar = 0, slot = C.ACCENT) {
   M.mat = was[0]; M.slot = was[1];
 }
 
-export function aircon(M, s, y) {
-  const w = 0.82, h = 0.56, d = 0.34;
-  M.bit('aircon', s, y, s + w, y + h, 0.08 + d);
-  const was = [M.mat, M.slot];
-  M.use(S.PAINT, C.WHITE);
-  M.box(s + 0.02, y + 0.05, 0.08, s + w - 0.02, y + h - 0.01, 0.08 + d - 0.005, M.lod ? 'LRB' : 'LRTB', 0.9);
-  if (M.lod === 0) {
-    M.use(S.PAINT, C.IRON);
-    for (const q of [s + 0.14, s + w - 0.16]) { M.box(q, y - 0.02, 0, q + 0.035, y + 0.05, 0.46, 'FLRB', 0.7); M.quad([q + 0.02, y - 0.3, 0.01], [q + 0.02, y - 0.02, 0.40], [q + 0.05, y - 0.02, 0.40], [q + 0.05, y - 0.3, 0.01], 0, 0.6); }
-    M.use(S.PAINT, C.WHITE);
-    M.tube([[s + w - 0.06, y + 0.1, 0.12], [s + w + 0.07, y + 0.06, 0.06], [s + w + 0.08, y - 0.5, 0.03], [s + w + 0.07, y - 1.1, 0.03]], 0.016, 4, 0.8);
-  }
-  M.mat = was[0]; M.slot = was[1];
-}
 
-/** A dish for the television, looking up at the southern sky like all the others. */
-export function dish(M, s, y, r = 0.38) {
-  if (M.lod === 2) return;
-  const was = [M.mat, M.slot];
-  M.use(S.PAINT, C.STONE);
-  const n = M.lod ? 7 : 14, o = 0.42, tx = 0.5, ty = 0.42, tz = 0.76;
-  const ux = -tz, uz = tx, ul = Math.hypot(ux, uz);
-  const U = [ux / ul, 0, uz / ul], V = [ty * U[2], tz * U[0] - tx * U[2], -ty * U[0]];
-  const pt = (a, q, k) => [s + (U[0] * Math.cos(a) + V[0] * Math.sin(a)) * q - tx * k, y + (U[1] * Math.cos(a) + V[1] * Math.sin(a)) * q * 1.06 - ty * k, o + (U[2] * Math.cos(a) + V[2] * Math.sin(a)) * q - tz * k];
-  for (let i = 0; i < n; i++) {
-    const a = (-i / n) * Math.PI * 2, b = (-(i + 1) / n) * Math.PI * 2;
-    M.quad(pt(a, r * 0.5, 0.05), pt(a, r, 0), pt(b, r, 0), pt(b, r * 0.5, 0.05), 0, [[0.7], [1], [1], [0.7]]);
-    M.quad(pt(0, 0, 0.07), pt(a, r * 0.5, 0.05), pt(b, r * 0.5, 0.05), pt(0, 0, 0.07), 0, 0.7);
-    M.quad(pt(a, r, 0.005), pt(a, r * 0.3, 0.075), pt(b, r * 0.3, 0.075), pt(b, r, 0.005), 0, 0.6);
-  }
-  if (M.lod === 0) { M.use(S.PAINT, C.IRON); M.tube([[s - 0.05, y - 0.3, 0], [s - 0.05, y - 0.1, 0.25], [s - tx * 0.07, y - ty * 0.07, o - tz * 0.07]], 0.018, 4); M.tube([[s + V[0] * r * 0.9, y - r * 0.9, o + V[2] * r * 0.9], [s + tx * 0.3, y + ty * 0.24, o + tz * 0.3]], 0.01, 3); M.box(s + tx * 0.3 - 0.03, y + ty * 0.24 - 0.03, o + tz * 0.3 - 0.03, s + tx * 0.3 + 0.03, y + ty * 0.24 + 0.05, o + tz * 0.3 + 0.03, 'FLRTB'); }
-  M.mat = was[0]; M.slot = was[1];
-}
 
 /** One storey of downpipe, with its collar. */
 export function downpipe(M, s, y0, y1, r = 0.055, slot = C.IRON, shoe = false) {
@@ -510,26 +589,7 @@ export function downpipe(M, s, y0, y1, r = 0.055, slot = C.IRON, shoe = false) {
   M.mat = was[0]; M.slot = was[1];
 }
 
-/** Cables that go along a wall, as they do everywhere nobody drew them on a plan. */
-export function cable(M, s0, s1, y, sag = 0.06, slot = C.BLACK) {
-  if (M.lod > 0) return;
-  const was = [M.mat, M.slot];
-  M.use(S.PAINT, slot);
-  const n = Math.max(2, Math.round((s1 - s0) / 1.4));
-  const p = [];
-  for (let i = 0; i <= n * 2; i++) p.push([s0 + ((s1 - s0) * i) / (n * 2), y - (i % 2 ? sag : 0), 0.025]);
-  M.tube(p, 0.011, 3, 0.8);
-  M.mat = was[0]; M.slot = was[1];
-}
 
-export function planter(M, s0, s1, y, o) {
-  if (M.lod === 2) return;
-  const was = [M.mat, M.slot];
-  M.bit('planter', s0, y, s1, y + (s1 - s0) * 0.72, o + 0.2, {});
-  M.use(S.PAINT, C.WOOD);
-  if (M.lod === 0) { M.box(s0 + 0.02, y, o, s1 - 0.02, y + (s1 - s0) * 0.21, o + 0.19, 'LRB', 0.8); M.bit('planter', s0 + 0.05, y + 0.02, s1 + 0.03, y + (s1 - s0) * 0.74, o + 0.07, { flip: true, ao: 0.7, part: [0, 0.3, 1, 1] }); }
-  M.mat = was[0]; M.slot = was[1];
-}
 
 /** One storey of a fire escape: landing, rail and the stair up to the next. `up` -1 or 1, 0 for the top landing. */
 export function fireEscape(M, s0, s1, y, H, out, up, last) {
