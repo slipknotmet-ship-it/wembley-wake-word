@@ -149,10 +149,12 @@ if (part('each')) {
 /* ------------------------------------------------------ nothing crosses the ground */
 if (part('light')) {
   console.log('\n== nothing crosses the ground as a light ==');
+  // What grows is hidden too: it sways in the wind, and what is behind it shows. Leaves and stones stay.
   for (const [name, x, z] of [['deep winter', ...WINTER], ['first snow', 4, -952], ['the frozen shore', 23, -1380], ['a snowy street at dusk', 0, -1528], ['the storm', 6, -1048]]) {
     const r = await page.evaluate(({ x, z }) => {
       const T = window.__T, E = window.__EMEEM__, S = E.state; T.stand(x, z); T.shot();
       const hide = ['weather', 'motes', 'puffs', 'emeems', 'pickups', 'boats', 'friends', 'cars'].map(T.named).filter(Boolean);
+      E.engine.scene.traverse((q) => { if (q.isMesh && /^(bush|grass|marram|fern|rosette|celandine|alpine|sprigs)/.test(q.name)) hide.push({ traverse: (f) => f(q) }); });
       for (const o of hide) if (o.material && !Array.isArray(o.material)) o.material.visible = false; else o.traverse((q) => { if (q.isMesh || q.isSprite) { q.userData.was = q.layers.mask; q.layers.mask = 0; } });
       const C = E.engine.matter.uMatter.value, W = T.w, H = T.h, y1 = Math.floor(H * 0.42), n = 14;
       // A cloud's shadow may pass over: that is shade, and slow. For this the sky is clear.

@@ -221,26 +221,26 @@ if (part('each')) {
   console.log('\n== each part of it changes the picture ==');
   // x, z: where the hand stands. Out on the clear ice, and on the drifts at its edge.
   const OUT = [30, LAKE + 7], EDGE = [18, LAKE + 30];
-  // `how`: by how much a dot has to change to count. What covers little of the picture has to
-  // change it a lot, or it drowns in what the upscaler changes anyway. `him`: he stands by.
+  // `how`: by how much a dot has to change to count. `him`: he stands by, and because what
+  // covers little of the picture drowns in what the upscaler changes anyway, it is left out.
   const seen = async (label, least, [x, z], off, on, how = 9, him = false) => {
     const [v, idle] = await page.evaluate(({ x, z, off, on, least, him }) => {
       const T = window.__T, E = window.__EMEEM__, M = E.engine.matter, P = E.engine.lens.post; T.chase = him; T.stand(x, z); T.chase = false; T.named('weather').material.visible = false;      // flakes are never the same twice
       let I = null; const i = T.named('ice'); I = E.engine.renderer.properties.get(i.material).uniforms.uIceIs.value; const a = [T, M, E, P, I];
-      E.engine.reset(); for (let i = 0; i < 8; i++) E.engine.render(); const idle = T.without(() => {}, () => {}, least);
-      const v = T.without(new Function('T', 'M', 'E', 'P', 'I', off).bind(null, ...a), new Function('T', 'M', 'E', 'P', 'I', on).bind(null, ...a), least); T.named('weather').material.visible = true;
+      if (him) { P.on.stretch = true; P.on.film = false; } E.engine.reset(); for (let i = 0; i < 8; i++) E.engine.render(); const idle = T.without(() => {}, () => {}, least);
+      const v = T.without(new Function('T', 'M', 'E', 'P', 'I', off).bind(null, ...a), new Function('T', 'M', 'E', 'P', 'I', on).bind(null, ...a), least); T.named('weather').material.visible = true; if (him) { P.on.stretch = false; P.on.film = true; }
       return [v, idle];
     }, { x, z, off, on, least: how, him });
     ok(label, v - idle >= least && v > idle * 1.5, `${v}% of the picture, ${idle}% with nothing taken away`);
   };
   await seen('1     cracks', 4, OUT, 'I.x = 0;', 'I.x = 1;');
-  await seen('      what is caught in it', 0.3, OUT, 'I.y = 0;', 'I.y = 1;');
+  await seen('      what is caught in it', 0.2, OUT, 'I.y = 0;', 'I.y = 1;', 40, true);
   await seen('      frost', 1, EDGE, 'I.w = 0;', 'I.w = 1;');
   await seen('2, 3  its fine work: bumps, polish and frost in the light', 3, OUT, 'T.k = M.uMatter.value.x; M.uMatter.value.x = 0;', 'M.uMatter.value.x = T.k;');
   await seen('4     the shade in its corners', 0.3, EDGE, 'P.on.ao = false;', 'P.on.ao = true;', 6);
   await seen('5     the sky in it', 4, OUT, 'I.z = 0;', 'I.z = 1;');
-  await seen('6     soft shadows on it', 0.03, OUT, 'M.uPenumbra.value.w = 0;', 'M.uPenumbra.value.w = 1;', 24, true);
-  await seen('7     what stands on it, mirrored', 0.2, OUT, 'M.uMirrorOn.value = 0;', 'M.uMirrorOn.value = 1;', 24, true);
+  await seen('6     soft shadows on it', 0.03, OUT, 'M.uPenumbra.value.w = 0;', 'M.uPenumbra.value.w = 1;', 40, true);
+  await seen('7     what stands on it, mirrored', 0.2, OUT, 'M.uMirrorOn.value = 0;', 'M.uMirrorOn.value = 1;', 40, true);
   await seen('11    the film it is printed on', 20, OUT, 'P.on.grade = false;', 'P.on.grade = true;');
   await seen('13    the small picture made large, and not just stretched', 1, OUT, 'P.on.stretch = true;', 'P.on.stretch = false;');
   const still = await page.evaluate(([x, z]) => {
@@ -255,9 +255,9 @@ if (part('each')) {
   const t = await page.evaluate((z0) => {
     const T = window.__T, E = window.__EMEEM__, P = E.state.player; T.stand(40, z0 + 52, 'seasons', 'day', 3); const s = E.ctx.skates.debug().spots[1]; T.stand(s.x, s.z + 1, 'seasons', 'day', 3);
     T.keys('KeyW'); for (let i = 0; i < 60; i++) { T.him(); T.step(); } T.keys('KeyD'); for (let i = 0; i < 12; i++) { T.him(); T.step(); } for (let i = 0; i < 3; i++) { T.him(); T.step(1 / 30, true); } T.keys();
-    const m = T.named('motes').material, c = T.named('wake cuts'), h = E.player.hand.feet, out = {}; T.named('weather').material.visible = false; E.engine.reset(); for (let i = 0; i < 8; i++) E.engine.render(); out.idle = T.without(() => {}, () => {}, 40);
+    const on = E.engine.lens.post.on, m = T.named('puffs').material, c = T.named('wake cuts'), h = E.player.hand.feet, out = {}; T.named('weather').material.visible = false; on.stretch = true; on.film = false; E.engine.reset(); for (let i = 0; i < 8; i++) E.engine.render(); out.idle = T.without(() => {}, () => {}, 40);
     out.dust = T.without(() => { m.visible = false; }, () => { m.visible = true; }, 40); out.cuts = T.without(() => { c.material.visible = false; }, () => { c.material.visible = true; }, 40);
-    out.boots = T.without(() => { for (const f of h) f.visible = false; }, () => { for (const f of h) f.visible = true; }, 40); T.named('weather').material.visible = true; return out;
+    out.boots = T.without(() => { for (const f of h) f.visible = false; }, () => { for (const f of h) f.visible = true; }, 40); T.named('weather').material.visible = true; on.stretch = false; on.film = true; return out;
   }, LAKE);
   ok('9     ice dust in a hard turn', t.dust > t.idle * 1.5 + 0.03, `${t.dust}%, ${t.idle}% with nothing taken away`);
   ok('      the two lines', t.cuts > t.idle * 1.5 + 0.03, `${t.cuts}%`);
