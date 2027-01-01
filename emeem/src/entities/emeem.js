@@ -481,7 +481,7 @@ let _glowTexture = null;
 function softFoot(sh, hover) {
   sh.uniforms.uHover = { value: hover };
   sh.vertexShader = 'uniform float uHover;\nvarying float vRise;\n' + sh.vertexShader.replace('mvPosition.xy += rotatedPosition;',
-    'mvPosition.xy += rotatedPosition;\n\tvRise = 1.0 + rotatedPosition.y * viewMatrix[ 1 ][ 1 ] / uHover;');
+    'mvPosition.xy += rotatedPosition;\n\tvRise = ( length( modelMatrix[ 2 ].xyz ) + rotatedPosition.y * viewMatrix[ 1 ][ 1 ] ) / uHover;');
   sh.fragmentShader = 'varying float vRise;\n' + sh.fragmentShader.replace('#include <map_fragment>',
     '#include <map_fragment>\n\tdiffuseColor.a *= smoothstep( 0.05, 0.95, vRise );');
 }
@@ -714,7 +714,7 @@ export function createEmeems(ctx) {
       fog: false,
       toneMapped: false,
     }));
-    for (const m of halo) m.onBeforeCompile = (sh) => softFoot(sh, k.hoverY - k.bobHeight);
+    for (const m of halo) m.onBeforeCompile = (sh) => softFoot(sh, k.hoverY);
 
     art[k.id] = { geo: buildKindGeometry(k), disc, halo };
   }
@@ -1565,6 +1565,7 @@ export function createEmeems(ctx) {
       e.glow.scale.setScalar(
         size * k.glowScale * (1 + k.haloPulse * Math.sin(t * k.haloRate + e.phase)),
       );
+      e.glow.scale.z = Math.max(0.02, y - bp.y + k.hoverY);   // how high it is now, for softFoot: a sprite has no other use for it
     }
 
     // --- publish the nearest PRIZE for the claw ---------------------------

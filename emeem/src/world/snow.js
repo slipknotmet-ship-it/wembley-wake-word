@@ -108,15 +108,13 @@ export const SNOW_GLINT = 'reflectedLight.directDiffuse *= 1.0 + 4.0 * gGlint;';
  * is what makes a rock stand IN the snow. Not under an overhang, though.
  * @param {string} w world position  @param {string} n world normal, one long
  * @param {number} from  how far it has to face up to hold any, on the worst of days
- * @param {boolean|string} leaf  a crown holds it in tufts, and not in sheets; 'far': a crown that is one
- *   picture and does not know which way its needles face. There only the noise makes the tufts, and
- *   taken fine it repeats across every crown like print: so it is two, wide ones, that never meet again.
+ * @param {boolean} leaf  a crown holds it in tufts, and not in sheets; a wide noise goes with the fine
+ *   one, which alone repeats across every crown like print
  */
 export const settle = (w, n, from, leaf = false) => /* glsl */`
 	vec2 sq = ${leaf ? `vec2( ( ${w}.x + ${w}.z * 0.7 ) * 0.85, ${w}.y * 1.90 + ${w}.z * 0.11 )` : `${w}.xz * 0.37 + ${w}.y * vec2( 0.21, 0.13 )`};
 	float sr = textureLod( tNoise, sq, max( 0.0, log2( distance( ${w}, cameraPosition ) * ${leaf ? '0.60' : '0.17'} ) ) ).a - 0.5;
-	${leaf === 'far' ? `sq = vec2( dot( ${w}, vec3( 0.193, 0.047, 0.131 ) ), dot( ${w}, vec3( -0.061, 0.431, 0.037 ) ) );
-	{ float l = max( 0.0, log2( distance( ${w}, cameraPosition ) * 0.17 ) ); sr = ( textureLod( tNoise, sq, l ).a + textureLod( tNoise, sq.yx * vec2( 0.63, 1.37 ) + 0.31, l ).a - 1.0 ) * 0.85; }` : ''}
+	${leaf ? 'sr = sr * 0.5 + ( textureLod( tNoise, sq.yx * 0.23, 2.0 ).a - 0.5 ) * 0.9;' : ''}
 	float sAt = mix( 1.12, ${from.toFixed(2)}, sqrt( clamp( uSnow, 0.0, 1.0 ) ) );
 	float sn = smoothstep( 0.0, 0.10, uSnow ) * smoothstep( sAt, sAt + ${leaf ? '0.34' : '0.24'}, ${n}.y + sr * ${leaf ? '1.0' : '0.62'} + ( vHash - 0.5 ) * 0.18 );
 	${leaf ? 'sn *= 0.90;' : `sn = max( sn, smoothstep( 0.0, 0.05, uSnow * 0.20 - 0.04 + sr * 0.16 * uSnow - ${w}.y ) * smoothstep( 0.25, 0.6, uSnow ) * smoothstep( -0.35, 0.05, ${n}.y ) );`}`;

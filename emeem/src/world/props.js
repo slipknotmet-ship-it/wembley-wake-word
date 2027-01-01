@@ -157,7 +157,9 @@ function buildMaterials(assets) {
   const M = {};
   const lambert = (o) => new THREE.MeshLambertMaterial(o);
   for (const k of ['rockA', 'rockB', 'rockC', 'rockD', 'log1', 'log2', 'stump', 'branch', 'car', 'barrier1', 'barrier2', 'barrel', 'tyre', 'bin', 'hydrant', 'bench', 'trash', 'carton', 'crate', 'buoy', 'roots']) {
-    M[k] = patch(lambert({ map: T[`${k}_d`], normalMap: T[`${k}_n`] }), { key: 'solid', ao: 0.40, aoH: 0.5 });
+    // The cover over a parked car is black, and black has no folds.
+    const cloth = k === 'car';
+    M[k] = patch(lambert({ map: T[`${k}_d`], normalMap: T[`${k}_n`] }), { key: cloth ? 'cloth' : 'solid', afterMap: cloth ? 'diffuseColor.rgb *= 1.8;' : '', ao: 0.40, aoH: 0.5 });
   }
   for (const k of ['fern', 'weed', 'shrub', 'bush', 'flower']) {
     M[k] = patch(lambert({ map: T[`${k}_d`], alphaTest: 0.38, side: THREE.DoubleSide, alphaToCoverage: true }), {
@@ -290,6 +292,7 @@ function duneGeometry(R = 9, S = 26) {
  * by their thickness, one end touched and the rest hung in the air, which brown earth
  * hides and snow does not. So every stretch of it is let down to where the ground is.
  * `fat` is how much thicker than its collider it is drawn: see placeLog in world.js.
+ * These are copies: the dead tree at the falls is the same scan, and that one leans.
  */
 function settleLog(log, fat) {
   const N = 24, [L, h, d] = log.size, low = new Float32Array(N + 1).fill(Infinity);
@@ -299,12 +302,14 @@ function settleLog(log, fat) {
   // It bends, it does not break: what one stretch does the next ones follow.
   for (let n = 0; n < 6; n++) { const was = low.slice(); for (let k = 0; k <= N; k++) low[k] = (was[Math.max(0, k - 1)] + was[k] * 2 + was[Math.min(N, k + 1)]) / 4; }
   const floor = -0.92 * ((h + d) / 4) / fat - 0.06 * h;      // and a little way into it
-  for (const g of log.lods) {
+  const lods = log.lods.map((g) => g.clone());
+  for (const g of lods) {
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const u = bin(p.getX(i)), k = Math.min(N - 1, Math.floor(u)); p.setY(i, p.getY(i) + floor - (low[k] + (low[k + 1] - low[k]) * (u - k))); }
     p.needsUpdate = true;
     g.computeBoundingSphere(); g.computeBoundingBox();
   }
+  return lods;
 }
 
 /** A building: `bx` by `bz` window bays, four storeys, a cornice and a flat roof. */
@@ -416,8 +421,6 @@ export function createProps(ctx, assets, groundMaterial) {
     kinds[name] = k;
   }
 
-  settleLog(G.log1, 1.06);
-  settleLog(G.log2, 1);
   for (const [key, p] of Object.entries(G)) {
     const o = { cap: 96 };
     if (p.mode === 'rock') { o.cap = 160; }
@@ -429,7 +432,8 @@ export function createProps(ctx, assets, groundMaterial) {
     if (/^branch/.test(key)) { o.max = 42; o.lod = 0.8; }
     if (key === 'log1') o.lod = 1.4;
     if (key === 'car') o.lod = 1.5;
-    kind(key, p.lods[0], p.lods[1], M[p.tex], o);
+    const lods = key === 'log1' ? settleLog(p, 1.06) : key === 'log2' ? settleLog(p, 1) : p.lods;
+    kind(key, lods[0], lods[1], M[p.tex], o);
   }
   kind('dune', duneGeometry(), duneGeometry(5, 18), groundMaterial, { cap: 200, nearCap: 80 });
   kind('block', blockGeometry(), null, M.concrete, { cap: 120, lod: 1.6 });
