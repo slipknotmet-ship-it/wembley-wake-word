@@ -178,10 +178,10 @@ const collected = await page.evaluate(() => new Promise((res) => {
   const s = g.state;
   s.monster.pos.set(s.player.pos.x, s.monster.pos.y, s.player.pos.z + 60);
   const start = s.score;
-  const t0 = performance.now();
+  const t0 = performance.now(), g0 = s.time;      // the game's own seconds: at one frame a second they are few
   const tick = () => {
     if (s.score > start) return res({ ok: true, score: s.score });
-    if (performance.now() - t0 > 30000 || s.phase !== 'playing') return res({ ok: false, score: s.score, phase: s.phase });
+    if (s.time - g0 > 40 || performance.now() - t0 > 300000 || s.phase !== 'playing') return res({ ok: false, score: s.score, phase: s.phase });
     // Drive straight at whatever emeem.js currently reports as nearest.
     if (s.player.hasNearestEmeem) {
       const dx = s.player.nearestEmeem.x - s.player.pos.x;
