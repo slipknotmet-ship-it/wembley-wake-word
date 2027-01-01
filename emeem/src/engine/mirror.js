@@ -73,6 +73,7 @@ export function createMirror(renderer, scene, camera) {
   const list = [];
   let age = 0;
   let water = null;
+  let ice = null;                    // a lake frozen over: world/ice.js
   let kinds = null;                  // the props the pairs in `thin` were made from
   let strength = 0;                  // 0 not there, 1 all of it
   let until = -1;
@@ -83,9 +84,9 @@ export function createMirror(renderer, scene, camera) {
   /** What to leave out, looked up now and then: cars and walkers come and go. */
   function scan() {
     list.length = 0;
-    water = null;
+    water = ice = null;
     scene.traverse((o) => {
-      if (o.name === 'water') water = o;
+      if (o.name === 'water') water = o; else if (o.name === 'ice') ice = o;
       if (o.name && LEAVE.test(o.name)) list.push(o);
       else if (o.userData && o.userData.noMirror) list.push(o);
     });
@@ -109,9 +110,10 @@ export function createMirror(renderer, scene, camera) {
 
   /** Is any of the lake, or any puddle, in the picture? */
   function reflecting(look) {
-    if (water && water.visible && camera.position.z > water.position.z - 60 && camera.position.z - water.position.z < 95) {
+    const at = water && water.visible ? water.position : ice && ice.parent.visible ? ice.parent.position : null;
+    if (at && camera.position.z > at.z - 60 && camera.position.z - at.z < 95) {
       camera.getWorldDirection(_dir);
-      if (_dir.z < 0.2 || camera.position.z < water.position.z + 40) return true;
+      if (_dir.z < 0.2 || camera.position.z < at.z + 40) return true;
     }
     if (!look || look.gorge) return false;
     if (look.skyA !== 'city' && look.skyB !== 'city' && look.biome !== 3) return false;

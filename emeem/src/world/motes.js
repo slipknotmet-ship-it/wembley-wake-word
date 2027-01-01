@@ -295,6 +295,8 @@ export function createMotes(tier = 2) {
     air,
     puffs,
     setTier(level) { geo.instanceCount = COUNT[level] || 0; on = level > 0; },
+    /** [ice] Shaved off by a blade, or by somebody sitting down hard. */
+    dust(x, y, z, vx, vz, size, much) { if (on) puff(x, y, z, vx, vz, size, 0, 0.84, 0.90, 0.97, much); },
     /**
      * @param {number} clock seconds, the world's own
      * @param {object} s state, @param {object} L look.js's answer

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createSlip } from './monsterSlip.js';
 import { CONFIG as DEFAULT_CONFIG } from '../core/config.js';
 import {
   BONES, BONE, HIP_X, HIP_Y, KNEE_Y, ANKLE_Y, SHOULDER_X, SHOULDER_Y, UPPER_ARM, FOREARM, ARM_BIND, HAND_S,
@@ -836,6 +837,11 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
       chest.rotation.y = lerp(chest.rotation.y, sw * 0.16, k);
     }
 
+    // ------------------------------------------------------------- [ice]
+    // And over all of that, his feet going from under him: monsterSlip.js.
+    const sat = onIce.update(step, num(o.slip, 0), num(o.sit, 0));
+    if (sat > 0.01) group.userData.portraitDrop = -rig.position.y;
+
     // It comes out of a lake soaked and dries over about half a minute.
     wet = swimAmt > 0.02 ? damp(wet, 1, 3.5, step) : damp(wet, 0, 0.09, step);
     sweat = damp(sweat, clamp01(0.10 + 0.85 * smoothstep(0.10, 0.90, anger)), 0.8, step);
@@ -844,12 +850,15 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
     applyExpression();
   }
 
+  const onIce = createSlip(limbs, B, rig, plant);
+
   /** A fresh run: dry, calm, upright and looking ahead. Everything that eases
    *  or remembers goes back to where it started, or he turns up at the far end
    *  of the next run still dripping from the lake he caught you in. */
   function reset() {
     anger = mouthOpen = lastProx = 0;
     gaitSpeed = swimAmt = wet = 0;
+    onIce.reset();
     sweat = 0.1;
     gaze.yaw = gaze.pitch = gaze.toYaw = gaze.toPitch = gaze.next = gaze.away = 0;
     blink.t = 1; blink.next = 2.0;

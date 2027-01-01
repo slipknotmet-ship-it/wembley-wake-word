@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { createHand, SEATED } from './hand.js';
+import { newGlide, walkOn, skateOn, iceGrip } from '../core/glide.js';      // [ice]
 
 /**
  * EMEEM - the player controller.
@@ -166,7 +167,7 @@ export function createPlayer(ctx) {
   if (ctx.scene) ctx.scene.add(group);
 
   // Reused every frame - hand.update() must not keep a reference to it.
-  const handOpts = { speed: 0, grounded: false, dread: 0, time: 0, boat: 0, car: 0, wheel: 0 };
+  const handOpts = { speed: 0, grounded: false, dread: 0, time: 0, boat: 0, car: 0, wheel: 0, skates: 0, push: 0, edge: 0, stop: 0, slip: 0 };
 
   // ---------------------------------------------------------------- timers
   let coyote = 0;        // >0 = a jump is still legal after walking off an edge
@@ -182,6 +183,7 @@ export function createPlayer(ctx) {
   // Current reach glance, radians, held separately from p.yaw so it stays a
   // bounded offset on the facing rather than accumulating into it.
   let glance = 0;
+  let across = 0;          // [ice] turned sideways to brake on the blades, radians
 
   // Working copies for the collision helpers, so they can mutate position and
   // velocity without out-params or per-step object churn.
@@ -342,6 +344,30 @@ export function createPlayer(ctx) {
     }
   }
 
+  // ----------------------------------------------------------------- [ice]
+  const ICE = CONFIG.ice;
+  const _glide = newGlide();
+  let skid = 0;             // just off the ice, and still faster than you can run
+  /** The velocity for this step on a frozen lake, or running out on the shore of it. */
+  function onIce(ice, dt, dx, dz, push, feet) {
+    const p = state.player;
+    const boost = state.power.boostT > 0 ? CONFIG.pickups.boots.speedMul : 1;
+    const mul = state.hazards.playerMul * boost;
+    const run = P.walkSpeed * mul * (1 - P.reachSlowdown * p.reach * (1 - ice));
+    if (!feet) {
+      // A hop keeps the way you have, and is no brake.
+      if (!push) return;
+      const top = Math.max(run, Math.hypot(wvx, wvz));
+      walkOn(ICE, 0, ICE.air, wvx, wvz, dx * top, dz * top, true, dt, _glide);
+    } else if (ice <= 0) {
+      walkOn(ICE, 0, ICE.landing, wvx, wvz, dx * run, dz * run, true, dt, _glide);
+    } else if (p.skates > 0.5) {
+      skateOn(ICE, wvx, wvz, dx, dz, Math.min(13.5, ICE.skate.speed * mul), dt, _glide);
+      p.edge = _glide.edge; p.stop = _glide.stop;
+    } else walkOn(ICE, ice, P.accel, wvx, wvz, dx * run, dz * run, push, dt, _glide);
+    wvx = _glide.x; wvz = _glide.z;
+  }
+
   // ------------------------------------------------------------- physics
   /**
    * Fixed-step physics. Called at 120Hz while state.phase === 'playing'.
@@ -400,7 +426,16 @@ export function createPlayer(ctx) {
     wSupport = -Infinity;
 
     // -- horizontal acceleration -----------------------------------------
-    if (wantMove) {
+    // [ice] On a frozen lake you only change the speed you have: core/glide.js.
+    const ice = world && world.iceAt ? iceGrip(world.iceAt(wx, wz)) : 0;
+    p.ice = ice;
+    if (ice > 0) skid = 0.9;
+    else if (skid > 0) skid -= dt;
+    p.edge = p.stop = 0;
+    if (ice > 0 || (skid > 0 && wantMove && grounded0 && Math.hypot(wvx, wvz) > P.walkSpeed + 0.1)) {
+      p.wet = 0;
+      onIce(ice, dt, dx, dz, wantMove, grounded0);
+    } else if (wantMove) {
       // Accelerate toward the target velocity at a capped rate; air control
       // trims how much authority you keep once your feet leave the ground.
       const accel = P.accel * (grounded0 ? 1 : P.airControl);
@@ -562,12 +597,20 @@ export function createPlayer(ctx) {
     const speed = Math.hypot(p.vel.x, p.vel.z);
     // [cars] At the wheel it faces where the car does, and car.js says where that is.
     const seat = p.car && ctx.cars ? ctx.cars.seat : null;
-    if (speed > YAW_MIN_SPEED && !seat) {
+    // [ice] On foot out there it faces where it WANTS to go and slides where it must;
+    // letting go, it glides on the way it stands. On skates it faces where it goes.
+    const live = state.phase === 'playing';
+    const wish = live ? Math.min(1, Math.hypot(state.input.x, state.input.z)) : 0;
+    const scrabble = p.ice * (1 - p.skates) * (seat ? 0 : 1);
+    const byWish = scrabble > 0.5;
+    if ((byWish ? wish > 0.1 : speed > YAW_MIN_SPEED) && !seat) {
       // Yaw that points the model's forward axis along the velocity. Damp
       // along the SHORTEST path or it unwinds the long way at the +/-PI seam.
+      const ax = byWish ? state.input.x : p.vel.x;
+      const az = byWish ? -state.input.z : p.vel.z;      // +1 is up the screen, which is -Z
       const target = HAND_FACES_NEG_Z
-        ? Math.atan2(-p.vel.x, -p.vel.z)
-        : Math.atan2(p.vel.x, p.vel.z);
+        ? Math.atan2(-ax, -az)
+        : Math.atan2(ax, az);
       const diff = wrapPi(target - p.yaw);
       p.yaw = wrapPi(p.yaw + diff * (1 - Math.exp(-P.turnLerp * step)));
     }
@@ -631,7 +674,9 @@ export function createPlayer(ctx) {
     // the instant the emeem is taken and hasNearestEmeem drops to false.
     glance = dampTo(glance, glanceTarget, P.turnLerp, step);
     if (glance < 1e-4 && glance > -1e-4) glance = 0;
-    const faceYaw = wrapPi(p.yaw + glance);
+    across = dampTo(across, p.stop * p.skates * 1.2, 13, step);
+    if (across < 0.002) across = 0;
+    const faceYaw = wrapPi(p.yaw + glance * (1 - p.skates) + across);
 
     writeGrabPoint(faceYaw);
 
@@ -667,7 +712,14 @@ export function createPlayer(ctx) {
       // whatever it was - 7.2 m/s for a running death - and the hand sprinted
       // on the spot under the game-over card while the Protector standing over
       // it correctly settled into an idle.
-      handOpts.speed = state.phase === 'playing' && !seat ? speed : 0;
+      // [ice] Its feet do what it wants, not what it gets: running on the spot to get
+      // going, and next to still while it only glides.
+      handOpts.speed = live && !seat ? speed + (wish * P.walkSpeed * 1.1 - speed) * scrabble : 0;
+      handOpts.skates = p.skates;
+      handOpts.push = wish * clamp01(1.25 - speed / (CONFIG.ice.skate.speed * 1.35));
+      handOpts.edge = p.edge;
+      handOpts.stop = p.stop;
+      handOpts.slip = live ? scrabble * clamp01((Math.hypot(state.input.x * P.walkSpeed - p.vel.x, state.input.z * P.walkSpeed + p.vel.z) - 1.5) / 5) * (wish > 0.1 ? 1 : 0.35) : 0;
       handOpts.grounded = p.grounded;
       handOpts.dread = state.dread;
       handOpts.time = clock;
@@ -756,6 +808,8 @@ export function createPlayer(ctx) {
 
     grabHold = 0;
     glance = 0;
+    across = 0;
+    skid = 0;
     aboard = false;
     hopT = 0;
     if (handHasReach) hand.setReach(0);
@@ -774,5 +828,5 @@ export function createPlayer(ctx) {
 
   reset();
 
-  return { object3D: group, fixedUpdate, update, reset };
+  return { object3D: group, fixedUpdate, update, reset, hand };
 }

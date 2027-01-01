@@ -153,7 +153,7 @@ if (part('light')) {
     const r = await page.evaluate(({ x, z }) => {
       const T = window.__T, E = window.__EMEEM__, S = E.state; T.stand(x, z); T.shot();
       const hide = ['weather', 'motes', 'puffs', 'emeems', 'pickups', 'boats', 'friends', 'cars'].map(T.named).filter(Boolean);
-      for (const o of hide) if (o.material && !Array.isArray(o.material)) o.material.visible = false; else o.traverse((q) => { if (q.isMesh) { q.userData.was = q.layers.mask; q.layers.mask = 0; } });
+      for (const o of hide) if (o.material && !Array.isArray(o.material)) o.material.visible = false; else o.traverse((q) => { if (q.isMesh || q.isSprite) { q.userData.was = q.layers.mask; q.layers.mask = 0; } });
       const C = E.engine.matter.uMatter.value, W = T.w, H = T.h, y1 = Math.floor(H * 0.42), n = 14;
       // A cloud's shadow may pass over: that is shade, and slow. For this the sky is clear.
       const all = []; const at = S.player.pos.clone();
@@ -163,7 +163,7 @@ if (part('light')) {
         for (let i = 0; i < g.length; i++) g[i] = px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11;
         all.push(g);
       }
-      for (const o of hide) if (o.material && !Array.isArray(o.material)) o.material.visible = true; else o.traverse((q) => { if (q.isMesh && q.userData.was !== undefined) q.layers.mask = q.userData.was; });
+      for (const o of hide) if (o.material && !Array.isArray(o.material)) o.material.visible = true; else o.traverse((q) => { if (q.userData.was !== undefined) q.layers.mask = q.userData.was; });
       // Brighter for a moment than it mostly is, in patches the size of a hand or more.
       const B = 8, bw = Math.floor(W / B), bh = Math.floor(y1 / B); let worst = 0, spots = 0; const list = [];
       const v = new Float32Array(n);
@@ -293,7 +293,7 @@ if (part('start')) {
 /* ------------------------------------------------------------------- the poor */
 if (part('poor')) {
   console.log('\n== a small phone, and lost pictures ==');
-  const p = await open(0, { block: /sky\/grey_/ });
+  const p = await open(0, { block: /sky\/grey_(front|pano)/ });
   const v = await p.evaluate(() => { const E = window.__EMEEM__, T = window.__T, out = []; for (const z of [-952, -1048, -1336, -1912]) { T.stand(0, z); const px = T.shot(); let s = 0; for (let i = 0; i < px.length; i += 4) s += px[i + 1]; out.push(Math.round(s / px.length * 4)); } return { out, phase: E.state.phase, flakes: T.named('weather').geometry.instanceCount }; });
   ok('without the storm sky, on the smallest setting, there is a picture everywhere', v.phase === 'playing' && v.out.every((m) => m > 12), JSON.stringify(v));
   ok('and no more flakes than it ever drew', v.flakes <= 1100, `${v.flakes}`);

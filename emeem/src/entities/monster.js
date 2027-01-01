@@ -2,6 +2,7 @@ import { seeThrough } from '../engine/see.js';
 import * as THREE from 'three';
 import { buildFace } from './monsterFace.js';
 import { CONFIG } from '../core/config.js';
+import { newGlide, slipOn, slideOn, iceGrip } from '../core/glide.js';      // [ice]
 
 /**
  * EMEEM - the Protector of Emeem Land.
@@ -573,6 +574,44 @@ export function createMonster(ctx) {
     clearAhead = bestClear;
   }
 
+  // ----------------------------------------------------------------- [ice]
+  /**
+   * HIM ON A FROZEN LAKE. He runs at you as ever; his feet do not. What he had keeps
+   * him going, so he shoots past when you turn. All the while he works himself towards
+   * a fall - slowly when he only walks, fast when his feet go from under him - and then
+   * he sits, slides on his behind as far as it takes him, and gets up. He never falls
+   * with his hands on you in a straight line: that would be luck, and not your doing.
+   */
+  const ICE = CONFIG.ice.protector;
+  const _glide = newGlide();
+  let fallAt = 1;           // where it happens, a little different every time
+  let tired = 0;
+  let sure = 0;             // seconds he still minds his step
+  let spin = 0;             // radians a metre, sitting
+  function onIce(m, ice, dt, vx, vz, dist, far) {
+    if (m.sitT > 0) {
+      m.sitT = Math.max(0, m.sitT - dt);
+      slideOn(CONFIG.ice, m.vel.x, m.vel.z, ice <= 0 ? dt * 8 : m.sitT > ICE.rise ? dt : dt * 3, _glide);
+      if (m.sitT > ICE.rise) heading = wrapPi(heading + spin * Math.hypot(m.vel.x, m.vel.z) * dt);      // round he goes
+      m.speed = Math.min(m.speed, 1.5);      // and then he has to get going again
+      m.slip = 0;
+      return;
+    }
+    slipOn(CONFIG.ice, ice, m.vel.x, m.vel.z, vx, vz, far, dt, _glide);
+    m.slip = damp(m.slip, _glide.edge, 7, dt);
+    if (sure > 0) { sure -= dt; return; }
+    const going = Math.hypot(m.vel.x, m.vel.z);
+    if (ice < 1 || going < 2 || far > 0.3) return;
+    tired += dt * (m.slip * ICE.slip + (dist > 9 ? ICE.tire : 0));
+    if (tired < fallAt) return;
+    tired = 0;
+    fallAt = 0.8 + Math.random() * 0.6;
+    sure = ICE.sure;
+    spin = (Math.random() < 0.5 ? -1 : 1) * (0.12 + Math.random() * 0.2);
+    m.sitT = ICE.sit + ICE.rise;
+    bus.emit('sat', { x: m.pos.x, z: m.pos.z });
+  }
+
   /**
    * The chase. Fixed 120Hz step from main.js, so collision response and the
    * speed ramp are frame-rate independent.
@@ -708,7 +747,7 @@ export function createMonster(ctx) {
     // Rate-limited turn. This is what makes it bank around a corner instead of
     // snapping onto the new heading like a turret.
     const turn = wrapPi(wanted - heading);
-    const maxTurn = stunned ? 0 : M.turnRate * dt;
+    const maxTurn = stunned || m.sitT > ICE.rise ? 0 : M.turnRate * dt;
     heading = wrapPi(heading + (turn > maxTurn ? maxTurn : turn < -maxTurn ? -maxTurn : turn));
 
     // -------------------------------------------------------------- motion
@@ -739,6 +778,11 @@ export function createMonster(ctx) {
     const fz = -Math.cos(heading);
     let vx = fx * speed;
     let vz = fz * speed;
+    // [ice] On a frozen lake that is only what he wants: see onIce().
+    const ice = world.iceAt ? iceGrip(world.iceAt(m.pos.x, m.pos.z)) : 0;
+    if ((ice > 0 || m.sitT > 0) && !stunned) { onIce(m, ice, dt, vx, vz, dist, far); vx = _glide.x; vz = _glide.z; }
+    else if (m.sitT > 0) m.sitT = Math.max(0, m.sitT - dt);
+    else if (m.slip > 0) m.slip = Math.max(0, m.slip - dt * 3);
 
     if (stunned) {
       // [pickups/hazards] Stopped dead, except for the shove that stopped it.
@@ -750,7 +794,7 @@ export function createMonster(ctx) {
       m.knockX *= k;
       m.knockZ *= k;
       stuckTimer = 0;
-    } else if (unstickTimer > 0) {
+    } else if (unstickTimer > 0 && !(m.sitT > 0)) {
       // Shove it sideways out of the corner it wedged itself into. The
       // perpendicular of (fx,fz) is (fz,-fx); sign picks the open flank.
       const w = (unstickTimer / UNSTICK_TIME) * M.stuckUnstickForce * unstickSign;
@@ -815,7 +859,7 @@ export function createMonster(ctx) {
 
     // ------------------------------------------------------------- unstick
     const moved = Math.hypot(nx - ox, nz - oz);
-    const expected = speed * dt;
+    const expected = (ice > 0 ? Math.hypot(vx, vz) : speed) * dt;      // [ice] slow to start is not stuck
     if (!stunned && unstickTimer <= 0 && moved < expected * STUCK_RATIO) {
       stuckTimer += dt;
       if (stuckTimer > STUCK_TRIGGER) {
@@ -871,7 +915,7 @@ export function createMonster(ctx) {
     } else if (perchTime > 0) {
       perchTime = Math.max(0, perchTime - dt * (state.player.grounded && verticalGap > 0.45 ? 0.5 : 2));
     }
-    if (!caught && !stunned && state.phase === 'playing' && dist < catchDist && canReach) {
+    if (!caught && !stunned && !(m.sitT > 0) && state.phase === 'playing' && dist < catchDist && canReach) {
       if (pw.shield > 0) {
         // [pickups] THE SHIELD. Spent on this one catch: the Protector is thrown
         // back along the line it came in on and stands there stunned while you
@@ -957,6 +1001,8 @@ export function createMonster(ctx) {
       // Deep water only. The shallows are a wade, and a creature doing an
       // overarm stroke through ankle-deep water is a comedy, not a threat.
       swim: m.wet > 0.55 ? 1 : 0,
+      // [ice] Arms going like a windmill, and sitting: entities/monsterSlip.js.
+      slip: m.slip, sit: m.sitT,
     });
   }
 
@@ -976,6 +1022,7 @@ export function createMonster(ctx) {
 
     caught = false;
     perchTime = 0;
+    tired = sure = 0;
     scraping = false;
     stuckTimer = 0;
     unstickTimer = 0;
