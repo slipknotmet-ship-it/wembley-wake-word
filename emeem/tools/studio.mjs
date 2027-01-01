@@ -252,20 +252,35 @@ if (part('--level')) {
     look(); look();
     const all = look(), again = look(), out = { same: apart(all, again), things: all.n };
     lens.studio = false; out.lens = apart(all, look()); lens.studio = true;
+    const on = E.engine.lens.post.on; on.rays = false; out.rays = apart(all, look()); on.rays = true;
+    const M = E.ctx.meadow.group, where = M.parent; out.blades = E.ctx.meadow.stats.triangles; where.remove(M); out.meadow = apart(all, look()); where.add(M);
+    const lit = E.engine.relit; E.engine.relight(null); out.light = apart(all, look()); E.engine.relight(lit);
     L.setDetail(3, 1); const thin = look(); out.strewn = apart(all, thin); out.then = thin.n; L.setDetail(3, strewn);
     return out;
   }, { v: VIEWS.forest, strewn: TIERS[STUDIO].strewn });
   ok('the same moment twice is the same picture', without.same < 1, `${without.same}% of it differs`);
   ok('farther beams and full-size contact shade: switched off, it is another picture', without.lens > Math.max(3, without.same * 3), `${without.lens}% of it differs`);
   ok('more on the ground: likewise', without.strewn > 10 && without.things > without.then * 1.5, `${without.strewn}% of it differs, ${without.things} things instead of ${without.then}`);
+  ok('every leaf has a shadow of its own: likewise', without.rays > Math.max(2, without.same * 3), `${without.rays}% of it differs`);
+  ok('the meadow: likewise', without.meadow > 10 && without.blades > 1e5, `${without.meadow}% of it differs, ${without.blades} triangles`);
+  ok('studio\'s own light: likewise', without.light > 50, `${without.light}% of it differs`);
+  const street = await page.evaluate((v) => {
+    const E = window.__EMEEM__, T = window.__T; T.stand(v[0], v[1], { ...v[2], drawn: 1 });
+    const look = () => { for (let i = 0; i < 8; i++) T.step(0, true); return T.screen().px; }, town = E.engine.relit.places[3], wet = town.wet;
+    look(); const a = look(); town.wet = 0; const b = look(); town.wet = wet; let n = 0;
+    for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++;
+    return { off: +(400 * n / a.length).toFixed(1) };
+  }, VIEWS.city);
+  ok('the street shines: dried, it is another picture', street.off > 8, `${street.off}% of it differs`);
+  await page.evaluate((v) => { window.__T.stand(...v); }, VIEWS.forest);
   // Stepping down in the middle of a run builds nothing: a hitch is what it is there to stop.
   const down = await page.evaluate((v) => {
     const E = window.__EMEEM__, T = window.__T, R = E.ctx.renderer, out = {}; const n = R.info.programs.length, s = window.__src.length;
     E.engine.setTier(3); E.world.setGrass(); E.world.refreshProps(); for (let i = 0; i < 3; i++) { T.him(); T.step(1 / 30, true); }
     const sun = E.engine.sun.shadow; out.map = sun.mapSize.x; out.wide = sun.camera.right * 2; out.soft = E.engine.matter.uPenumbra.value.w; out.scale = E.engine.lens.scale;
-    out.shaders = window.__src.length - s; out.programs = R.info.programs.length - n; out.studio = E.engine.studio; out.things = E.world.litter.stats.things; return out;
+    out.shaders = window.__src.length - s; out.programs = R.info.programs.length - n; out.studio = E.engine.studio; out.things = E.world.litter.stats.things; out.meadow = E.ctx.meadow.group.visible; return out;
   }, VIEWS.forest);
-  ok('stepping down to ultra goes back to the old box, soft edges and all, and builds no shader', down.map === 2048 && down.wide === 48 && down.soft === 1 && !down.studio && down.shaders === 0 && down.things < r.things * 0.7, JSON.stringify(down));
+  ok('stepping down to ultra goes back to the old box, soft edges and all, and builds no shader', down.map === 2048 && down.wide === 48 && down.soft === 1 && !down.studio && down.shaders === 0 && !down.meadow && down.things < r.things * 0.7, JSON.stringify(down));
 
   console.log('\n== the two keys ==');
   const meters = () => page.files.filter((f) => /meter-/.test(f)).length;
@@ -340,15 +355,18 @@ if (part('--secret')) {
   console.log('\n== the secret ==');
   const page = await open('q=4', 'pc', { size: [640, 360] });
   const r = await page.evaluate(() => {
-    const T = window.__T, E = window.__EMEEM__, out = [];
+    const T = window.__T, E = window.__EMEEM__, out = []; let beyond = 0;
     const houses = () => { let n = 0; E.ctx.scene.traverse((o) => { if (/^bld/.test(o.name) && o.visible && (o.count === undefined || o.count > 0)) n += o.count || 1; }); return n; };
     for (const [x, z] of [[0, -236], [-60, -250], [60, -262], [0, -280], [-40, -296], [40, -296], [0, -314], [-30, -309], [30, -315]]) {
       T.stand(x, z, { steps: 3, drawn: 1 }); E.world.refreshProps(); out.push([x, z, houses()]);
+      // Nor one blade of grass on the far side of the edge.
+      for (const m of E.ctx.meadow.group.children) for (let i = 0; i < m.geometry.instanceCount; i++) if (m.geometry.attributes.aWhere.array[i * 2 + 1] < -322) beyond++;
     }
     T.stand(6, -400, { steps: 3, drawn: 1 }); E.world.refreshProps();
-    return { out, city: houses() };
+    return { out, beyond, city: houses() };
   });
   ok('not one house is drawn, in the picture or in the shadow map, from nine places before the falls', r.out.every((v) => v[2] === 0), r.out.map((v) => v.join('/')).join(' '));
+  ok('nor does any grass stand beyond the edge', r.beyond === 0, `${r.beyond} pieces`);
   ok('and in the city there are some, so the question means something', r.city > 5, `${r.city}`);
   await page.shut();
 }

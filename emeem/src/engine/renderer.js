@@ -125,6 +125,7 @@ export function createRenderer(canvasEl, quality) {
   lens.studio = studio;
   // A phone that starts at the bottom stays there, and gets shaders to match.
   BUILD.lean = tier === TIERS[0];
+  BUILD.studio = studio;
   const level = () => (BUILD.lean ? 0 : grade(TIERS.indexOf(tier)));
 
   // ------------------------------------------------------------- renderer
@@ -268,6 +269,8 @@ export function createRenderer(canvasEl, quality) {
   let skyMean = null;
   let skies = null;
   let envName = '';
+  /** Studio's own light: engine/studio/light.js. Nothing anywhere else. */
+  let relit = null;
 
   function setSky(assets) {
     skies = assets.skies;
@@ -293,6 +296,7 @@ export function createRenderer(canvasEl, quality) {
   function setDread(t, x, z) {
     if (!look) return;
     const L = look.resolve(clamp01(t), Number.isFinite(x) ? x : 0, Number.isFinite(z) ? z : 0, globalState.env);
+    if (relit) relit.light(L, SKY);
     const A = skies[L.skyA];
     const B = skies[L.skyB];
     SKY.skyPA.value = A.pano;
@@ -875,7 +879,7 @@ export function createRenderer(canvasEl, quality) {
     renderer.getDrawingBufferSize(_buf);
     camera.updateMatrixWorld();
     // Before the picture itself: what the water mirrors, and how soft the shadows are.
-    mirror.render(level(), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map, elapsed);
+    mirror.render(tier === TIERS[STUDIO] ? STUDIO : level(), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map, elapsed);
     shade.prepare(level());
     const finishing = post;
     if (finishing) {
@@ -924,7 +928,7 @@ export function createRenderer(canvasEl, quality) {
   const mirror = createMirror(renderer, scene, camera);
   /** Balls round the hand and the Protector, as the camera sees them: their skin is left as it is. */
   const _keep = [new THREE.Vector4(), new THREE.Vector4()];
-  const finishing = { time: 0, focus: 6, blur: 0, dread: 0, x: 0, z: 0, env: null, keep: _keep, floor: new THREE.Vector2() };
+  const finishing = { time: 0, focus: 6, blur: 0, dread: 0, x: 0, z: 0, env: null, keep: _keep, floor: new THREE.Vector2(), relit: null };
   function ball(out, p, r) {
     out.set(p.x, p.y + r * 0.5, p.z, 1).applyMatrix4(camera.matrixWorldInverse);
     out.w = r;
@@ -946,6 +950,7 @@ export function createRenderer(canvasEl, quality) {
     ball(_keep[0], S.player.pos, HAND_BALL);
     ball(_keep[1], S.monster.pos, HIM_BALL * (S.monster.scale || 1));
     finishing.floor.set(S.player.pos.y, S.monster.pos.y);
+    finishing.relit = relit;
     post.finish(spend, look ? look.out : null, f);
   }
 
@@ -1010,7 +1015,7 @@ export function createRenderer(canvasEl, quality) {
     try {
       render();
       renderer.getDrawingBufferSize(_buf);
-      mirror.render(level(), _buf, look ? look.out : null, false, elapsed, true);
+      mirror.render(tier === TIERS[STUDIO] ? STUDIO : level(), _buf, look ? look.out : null, false, elapsed, true);
       render();
     } finally { portraitRect = keep; }
   }
@@ -1068,6 +1073,9 @@ export function createRenderer(canvasEl, quality) {
     get level() { return level(); },
     /** The fifth level, for a computer with power to spare. `level` says 3 then, as on any good computer. */
     get studio() { return tier === TIERS[STUDIO]; },
+    /** Studio's own light, for as long as the page is open. */
+    relight(l) { relit = l; setDread(globalState.dread || 0, globalState.player.pos.x, globalState.player.pos.z); },
+    get relit() { return relit; },
     /** The reflection pass, and the map behind the soft shadows. Read only. */
     mirror, shade, matter: MATTER,
     /** Average brightness of each sky's own light, against which look.js's ambient is checked. */

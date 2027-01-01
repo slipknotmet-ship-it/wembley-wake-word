@@ -1,4 +1,5 @@
 import { rng, FACE_UV, MOUTH_Y, EYE_X, EYE_Y, EYE_R } from './monsterHead.js';
+import { BUILD } from '../engine/matter.js';
 
 /**
  * entities/monsterSkin.js  -  what the Protector is made of.
@@ -698,7 +699,7 @@ export function buildMaterials(T, PAL, aniso) {
     color: new T.Color().setRGB(0.695, 0.530, 0.450, T.SRGBColorSpace), vertexColors: true,
     roughness: 0.55, metalness: 0, ior: 1.40, specularIntensity: 1,
   }), 'skin', { tPores: { value: tPores }, tMacro: { value: tMacro }, tFace: { value: tFace } },
-  SKIN_PARS, SKIN_BODY, SKIN_LIGHT, 'vec3( 0.78, 1.10, 1.22 )');
+  SKIN_PARS, BUILD.text ? SKIN_BODY + BUILD.text.SKIN_CLOSE : SKIN_BODY, SKIN_LIGHT, 'vec3( 0.78, 1.10, 1.22 )');
 
   // The palette colour was chosen for a surface that lit itself. As cloth it
   // would be blacker than coal, so it is let out to the darkest a dye gets.

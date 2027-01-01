@@ -31,8 +31,11 @@ import * as THREE from 'three';
  * off it gets shaders without any of this in them, exactly as long as they were.
  * Everyone else gets switches, because they may have to step down in mid-run and
  * building shaders then would be the hitch they are stepping down to escape.
+ *
+ * `studio` is a page that begins on the fifth level, and `text` the longer pieces that
+ * are only in its shaders (engine/studio/shaders.js), or nothing if they did not come.
  */
-export const BUILD = { lean: false };
+export const BUILD = { lean: false, studio: false, text: null };
 export const switches = () => (BUILD.lean
   ? '#define LEAN\n#define MATTER_ON false\n#define SOFT_ON false\n#define MIRROR_ON false\n#define GUSTS_ON false\n'
   : '#define MATTER_ON ( uMatter.x > 0.5 )\n#define SOFT_ON ( uPenumbra.w > 0.5 )\n#define MIRROR_ON ( uMirrorOn > 0.0 )\n#define GUSTS_ON ( uWind.z > 0.001 )\n');

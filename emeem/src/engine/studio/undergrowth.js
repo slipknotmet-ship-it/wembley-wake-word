@@ -11,10 +11,19 @@
  * is handed three.js: if it imported it, every phone would have a file more to fetch.
  */
 const ROOM = { near: 5, far: 4, grassNear: 6, grassFar: 8 };
+/**
+ * And some places can take more than others. The forest and the mountain are full
+ * already; the beach and the street are mostly bare, and cost a third as much. More
+ * sticks would only look untidy on the sand, so what it gets more of is marram: `dune`.
+ * Order as in world/biome.js: forest, mountain, beach, city.
+ */
+const BY_PLACE = [1, 1.15, 1.15, 1.5];
 const PARTS = { iA: 0, iB: 4, iC: 8 };
 
 /** Before anything is drawn, or the cards it was drawn with are thrown away again. */
-export function makeRoom(THREE, litter) {
+export function makeRoom(THREE, litter, engine) {
+  // Asked each time a patch is laid, so a page that has stepped down lays no more than anybody.
+  Object.defineProperties(litter.level, { by: { get: () => (engine.studio ? BY_PLACE : null) }, dune: { get: () => (engine.studio ? 1 : 0) } });
   for (const k of litter.kinds) {
     const grass = /^grass|^marram/.test(k.name);
     k.lod.forEach((l, far) => {

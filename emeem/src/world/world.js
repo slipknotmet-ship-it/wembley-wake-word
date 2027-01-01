@@ -415,7 +415,7 @@ export function createWorld(ctx) {
   function setDetail(d) {
     const t = ctx.engine ? ctx.engine.level : 2;
     const v = d ?? (t < 2 ? 0 : t === 2 ? (isComputer() ? 0.3 : 0) : isComputer() ? 1 : 0.3);
-    setGroundDetail(v);
+    setGroundDetail(ctx.engine && ctx.engine.studio ? 3 : v);
     litter.setDetail(t, v);
   }
   group.add(litter.group);

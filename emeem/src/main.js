@@ -7,6 +7,9 @@ import { loadAssets } from './engine/assets.js';
 import { TIERS, STUDIO, chip, grade, isComputer, pickTier, createGovernor } from './engine/quality.js';
 import { loadHandModel } from './engine/handAsset.js';
 import { createWorld } from './world/world.js';
+import { FIELD, FIELD_PARS, LIE } from './world/ground.js';
+import { biomeMix, inFallsVoid } from './world/biome.js';
+import { BUILD, WIND_PARS, giveLeaf } from './engine/matter.js';
 import { createPlayer } from './entities/player.js';
 import { createEmeems } from './entities/emeem.js';
 import { createMonster } from './entities/monster.js';
@@ -71,6 +74,9 @@ function showTier(level) {
   if (level < quality.level) at.insertAdjacentHTML('beforeend', `<small>Turned down from ${TIERS[quality.level].name} to keep it smooth</small>`);
 }
 showTier(quality.level);
+if (quality.level === STUDIO) {
+  try { BUILD.text = await import('./engine/studio/shaders.js'); } catch (e) { console.warn('shaders:', e && e.message); }
+}
 const engine = createRenderer(canvas, quality);
 
 // ------------------------------------------------------------------ loading
@@ -115,14 +121,19 @@ const ctx = {
 
 ctx.audio = createAudio(ctx);
 ctx.world = createWorld(ctx);
+// And it is lit for a large screen in a room, not for a phone held in the sun.
+if (engine.studio) {
+  try { engine.relight((await import('./engine/studio/light.js')).createLight()); } catch (e) { console.warn('light:', e && e.message); }
+}
 /** At studio there is more on the ground and it goes on for longer, once there is room for it. */
 let strew = () => {};
 if (engine.studio) {
   try {
-    (await import('./engine/studio/undergrowth.js')).makeRoom(THREE, ctx.world.litter);
+    (await import('./engine/studio/undergrowth.js')).makeRoom(THREE, ctx.world.litter, engine);
     strew = () => { if (engine.studio) ctx.world.litter.setDetail(engine.level, TIERS[STUDIO].strewn); };
     strew();
   } catch (e) { console.warn('undergrowth:', e && e.message); }
+  try { ctx.meadow = (await import('./engine/studio/meadow.js')).createMeadow(ctx, { THREE, FIELD, FIELD_PARS, LIE, WIND_PARS, giveLeaf, biomeMix, inFallsVoid }); } catch (e) { console.warn('meadow:', e && e.message); }
 }
 const player = createPlayer(ctx);
 const emeems = createEmeems(ctx);
