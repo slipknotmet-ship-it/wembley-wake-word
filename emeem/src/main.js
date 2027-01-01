@@ -115,6 +115,15 @@ const ctx = {
 
 ctx.audio = createAudio(ctx);
 ctx.world = createWorld(ctx);
+/** At studio there is more on the ground and it goes on for longer, once there is room for it. */
+let strew = () => {};
+if (engine.studio) {
+  try {
+    (await import('./engine/studio/undergrowth.js')).makeRoom(THREE, ctx.world.litter);
+    strew = () => { if (engine.studio) ctx.world.litter.setDetail(engine.level, TIERS[STUDIO].strewn); };
+    strew();
+  } catch (e) { console.warn('undergrowth:', e && e.message); }
+}
 const player = createPlayer(ctx);
 const emeems = createEmeems(ctx);
 const monster = createMonster(ctx);
@@ -287,6 +296,7 @@ const governor = createGovernor(quality, (level) => {
   showTier(level);
   engine.setTier(level);
   ctx.world.setGrass(TIERS[level].grass);
+  strew();
   ctx.world.refreshProps();
 }, { count: () => engine.scaleSteps, set: (i) => engine.setScaleStep(i), across: (i) => engine.scaleAcross(i) });
 let last = performance.now();

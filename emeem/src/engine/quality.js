@@ -22,6 +22,8 @@
  * THE FIFTH ROW, studio, is for a computer with one of Apple's big chips. It has
  * numbers the others leave out. `box` is half the width, in metres, of the square
  * the sun throws shadows in and `ahead` how far in front of you its middle lies.
+ * `strewn` is how much lies on the ground and how far that goes, where 1 is what
+ * any good computer gets (world/litter.js).
  * `up.px` is how many pixels it may draw: a share of the screen means four times
  * the work on a 5K screen that it means on a small one, a number of pixels costs
  * the same on both, and the upscaler makes a full screen of them either way.
@@ -31,7 +33,7 @@ export const TIERS = [
   { name: 'medium', dpr: 1.25, shadow: 1024, grass: 2600, maxTexture: 1024, maxProp: 512, near: 15, water: 1, post: 1, taps: [0, 6], steps: [0, 0], up: { dpr: 1.25, phone: [0.62, 0.54], pc: [0.72, 0.58] } },
   { name: 'high', dpr: 1.6, shadow: 1024, grass: 4600, maxTexture: 2048, maxProp: 1024, near: 19, water: 1, post: 2, taps: [6, 10], steps: [8, 14], up: { dpr: 1.6, phone: [0.62, 0.56, 0.50], pc: [0.77, 0.67, 0.58] } },
   { name: 'ultra', dpr: 2.0, shadow: 2048, grass: 6500, maxTexture: 2048, maxProp: 1024, near: 24, water: 1, post: 3, taps: [8, 12], steps: [9, 20], up: { dpr: 2.0, phone: [0.62, 0.56, 0.50], pc: [0.87, 0.77, 0.67, 0.58] } },
-  { name: 'studio', dpr: 2.0, shadow: 4096, box: 48, ahead: 42, grass: 6500, maxTexture: 2048, maxProp: 1024, near: 44, water: 1, post: 3, taps: [8, 16], steps: [9, 32], up: { dpr: 2.0, phone: [0.62, 0.56, 0.50], pc: [1, 0.87, 0.77, 0.67], px: 7.5e6 } },
+  { name: 'studio', dpr: 2.0, shadow: 4096, box: 48, ahead: 42, strewn: 1.8, grass: 6500, maxTexture: 2048, maxProp: 1024, near: 44, water: 1, post: 3, taps: [8, 16], steps: [9, 32], up: { dpr: 2.0, phone: [0.62, 0.56, 0.50], pc: [1, 0.87, 0.77, 0.67], px: 7.5e6 } },
 ];
 export const STUDIO = 4;
 
