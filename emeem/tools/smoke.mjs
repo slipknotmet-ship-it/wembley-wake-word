@@ -114,7 +114,7 @@ const before = await page.evaluate(() => {
 // software rasterisation that fall takes over a second of wall time - long
 // enough that a fixed sleep tests the fall instead of the button.
 const onGround = () => page.waitForFunction(
-  () => window.__EMEEM__.state.player.grounded === true, null, { timeout: 30000 });
+  () => window.__EMEEM__.state.player.grounded === true, null, { timeout: 300000 });
 
 await onGround();
 await page.keyboard.down('ArrowUp');

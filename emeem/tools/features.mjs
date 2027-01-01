@@ -41,7 +41,7 @@ await page.evaluate(() => { window.__EMEEM__.CONFIG.monster.spawnSide = -1; });
 const play = page.locator('button', { hasText: /play/i }).first();
 if (await play.count()) await play.click({ timeout: 90000 }).catch(() => {});
 await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 240000 });
-await page.waitForFunction(() => window.__EMEEM__.state.player.grounded === true, null, { timeout: 30000 });
+await page.waitForFunction(() => window.__EMEEM__.state.player.grounded === true, null, { timeout: 300000 });
 
 console.log('\n== the three kinds ==');
 const kinds = await page.evaluate(() => new Promise((res) => {

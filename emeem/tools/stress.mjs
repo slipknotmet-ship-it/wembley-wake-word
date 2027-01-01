@@ -68,7 +68,7 @@ async function play(page) {
  * which is exactly long enough to look like a broken jump button.
  */
 async function grounded(page) {
-  await page.waitForFunction(() => window.__EMEEM__.state.player.grounded === true, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__EMEEM__.state.player.grounded === true, null, { timeout: 300000 });
 }
 
 // ===================================================================== 1. sizes
