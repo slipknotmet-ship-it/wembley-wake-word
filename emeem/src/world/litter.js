@@ -5,6 +5,7 @@ import { FIELD, driftAt, lieAt } from './ground.js';
 import { biomeMix, lakeIndex, lakeCentreX, lakeCentreZ, shoreWarp, LAKE_HALF_X, LAKE_HALF_Z, carKeep, inFallsVoid } from './biome.js';
 import { createTracks } from './tracks.js';
 import { plantShapes, createPlantMaterial, PLACE_PARS, TRAIL } from './grass.js';
+import { BURY_PARS, SNOW_ON } from './snow.js';
 
 /**
  * world/litter.js - what lies on the ground and grows out of it.
@@ -233,7 +234,7 @@ function createHardMaterial(assets, uniforms) {
         // Dark where it goes into the earth, and dirty up to there.
         diffuseColor.rgb *= vTone * mix( 0.36, 1.0, smoothstep( -0.06, 0.34, vLie.x ) );
         diffuseColor.rgb *= mix( 1.0, 0.52, uWet );
-        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.35, 0.8, vLie.y ) );`)
+        diffuseColor.rgb = mix( diffuseColor.rgb, ${SNOW_ON}, smoothstep( 0.0, 0.5, uSnow ) * smoothstep( 1.0 - 0.75 * uSnow, 1.3 - 0.75 * uSnow, vLie.y ) );`)
       .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
         gRough = mix( gRough, gRough * 0.25 + 0.12, uWet );
         gRough = mix( gRough, 0.6, uSnow * step( 0.5, vLie.y ) );`);
@@ -250,13 +251,14 @@ function createHardMaterial(assets, uniforms) {
 function createShadeMaterial(uniforms) {
   const m = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms);
+    Object.assign(s.uniforms, FIELD, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */`#include <common>
       attribute vec4 iA;      // x y z, how wide
       attribute vec4 iB;      // how high it is, how far off it can be seen, its turn, its breadth for its length
       uniform vec3 uEye;
       varying vec3 vC;
       varying float vDark;
+      ${BURY_PARS}
       const vec2 CAST = vec2( ${SHADE[0].toFixed(4)}, ${SHADE[1].toFixed(4)} );`)
       .replace('#include <begin_vertex>', /* glsl */`
         float c = cos( iB.z ), n = sin( iB.z );
@@ -267,7 +269,7 @@ function createShadeMaterial(uniforms) {
         vec3 transformed = vec3( iA.x + o.x * c - o.y * n, iA.y, iA.z + o.x * n + o.y * c );
         transformed.xz += run * 0.42;
         // A pebble the size of a nut hardly darkens the sand under it.
-        vDark = ( 0.35 + 0.65 * smoothstep( 0.03, 0.16, iA.w ) ) * ( iB.w > 0.99 ? 0.62 : 1.0 );
+        vDark = ( 0.35 + 0.65 * smoothstep( 0.03, 0.16, iA.w ) ) * ( iB.w > 0.99 ? 0.62 : 1.0 ) * shadeLeft( iA.xz, 0.0 );
         vC = vec3( q, 1.0 - smoothstep( iB.y * 0.72, iB.y * 0.95, distance( uEye, iA.xyz ) ) );`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vC;\nvarying float vDark;\nuniform float uSunny;')
       .replace('#include <opaque_fragment>', /* glsl */`#include <opaque_fragment>

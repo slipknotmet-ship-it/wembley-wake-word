@@ -12,6 +12,7 @@ import { createWaterMaterial } from './water.js';
 import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
 import { createMotes } from './motes.js';
+import { lampsAt } from '../engine/look.js';
 import { createProps, NIGHT, duneHeight } from './props.js';
 
 /**
@@ -419,7 +420,7 @@ export function createWorld(ctx) {
     litter.setDetail(t, v);
   }
   group.add(litter.group);
-  const weather = createWeather();
+  const weather = createWeather(ctx.engine ? ctx.engine.level : 2);
   group.add(weather.mesh);
   const motes = createMotes(ctx.engine ? ctx.engine.level : 2);
   group.add(motes.air, motes.puffs);
@@ -1585,7 +1586,7 @@ export function createWorld(ctx) {
     if (L) {
       FIELD.uWet.value = L.wet;
       FIELD.uSnow.value = L.snow;
-      NIGHT.value = L.night > 0.5 ? 1 : L.night > 0 ? 0.6 : 0;
+      NIGHT.value = lampsAt(L.night);
       const w = waterMaterial.uniforms;
       const lit = 0.2126 * L.sun.r + 0.7152 * L.sun.g + 0.0722 * L.sun.b;
       w.uLight.value = Math.min(1.15, 0.30 + lit * 0.62 + L.sh[0].y * 0.12);
@@ -1601,7 +1602,7 @@ export function createWorld(ctx) {
       if (mp) w.uM.value.set(mp.x, mp.z, waterAt(mp.x, mp.z), (s.monster.scale) || 1);
     }
     litter.update(dt, s, L, cityHides());
-    weather.update(clock, L);
+    weather.update(clock, L, ctx.camera);
     if (ctx.camera) {
       ctx.camera.getWorldDirection(_facing);
       motes.update(dt, clock, s, L, ctx.camera.position, _facing, waterAt);
@@ -1765,7 +1766,7 @@ export function createWorld(ctx) {
     group, colliders, perches, pickPerch, queryAABB, sampleGroundY, update, reset,
     /** Wind, water and weather. Runs every frame, whatever the phase. */
     animate,
-    refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); },
+    refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); weather.setTier(ctx.engine ? ctx.engine.level : 2); },
     /** [litter] The tier has changed: as much ground as it can afford. Or say how much. */
     setGrass: () => setDetail(),
     setDetail,
