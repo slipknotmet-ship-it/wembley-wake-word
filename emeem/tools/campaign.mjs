@@ -322,7 +322,7 @@ if (BOT) {
   console.log('\n== the way in ==');
   await page.waitForSelector(card);
   const names = await page.$$eval(`${card} button`, (b) => b.map((x) => x.textContent.trim()));
-  ok('PLAY, LEVELS and ENDLESS', names.length === 3 && names.some((n) => /^Play\s*Level 1/.test(n)) && names.includes('Levels') && names[0] === 'Play Endless', names.join(' | '));
+  ok('PLAY, LEVELS, ENDLESS and LEARN', names.length === 4 && names.includes('Learn') && names.some((n) => /^Play\s*Level 1/.test(n)) && names.includes('Levels') && names[0] === 'Play Endless', names.join(' | '));
   ok('start card targets', (await targets(page)).length === 0, (await targets(page)).join('; '));
   await shot(page, 'land-1-start');
   await page.locator('button', { hasText: /play/i }).first().click();
