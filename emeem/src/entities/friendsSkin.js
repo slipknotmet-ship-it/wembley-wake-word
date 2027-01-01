@@ -20,10 +20,7 @@
  * strands and not a spot. Cloth is fuzz: it catches the light at its edges.
  */
 
-import { bodyOf, madeOf } from './friendsBody.js';
-
-/** The same numbers as in tools/people/wardrobe.py. */
-export const LAYER = { SKIN: 0, QUILT: 1, WEAVE: 2, CABLE: 3, RIB: 4, TWILL: 5, HAIR: 6, KNIT: 7, LEATHER: 8, CANVAS: 9, EYE: 10, MOUTH: 11 };
+import { LAYER, bodyOf, madeOf } from './friendsBody.js';
 
 /** Metres covered by one repeat of each layer, across and along. */
 const TILE = [
@@ -185,7 +182,7 @@ const VERT_PARS = /* glsl */`
 attribute vec2 aFab;       // where on the cloth, a quarter of it in metres
 attribute vec4 aSurf;      // layer, roughness, how much of the fine relief, how much it is flesh
 attribute vec4 aAux;       // sky it sees, how far along its strand, how thin it is
-attribute vec4 aFace0;     // a smile, a mouth open, eyes shut, a fright: where each takes this point
+attribute vec4 aFace0;     // a smile, a mouth open, eyes shut, a fright: where each takes this point (or, of hair, the way it runs)
 attribute vec4 aFace1;
 attribute vec4 aFace2;
 attribute vec4 aFace3;
@@ -193,6 +190,7 @@ uniform vec4 uFace;
 uniform vec4 uFaceSize;
 varying vec4 vSurf;
 varying vec3 vAux;
+varying vec3 vStrand;
 varying vec2 vSheet;
 varying vec2 vMetres;
 varying vec2 vTile;
@@ -204,7 +202,12 @@ objectNormal.xy += uFace.x * vec2( aFace0.w, aFace1.w ) + uFace.y * vec2( aFace2
 `;
 const VERT_BODY = /* glsl */`
 #include <begin_vertex>
-transformed += uFace.x * uFaceSize.x * aFace0.xyz + uFace.y * uFaceSize.y * aFace1.xyz + uFace.z * uFaceSize.z * aFace2.xyz + uFace.w * uFaceSize.w * aFace3.xyz;
+bool hair = floor( aSurf.x * 255.0 + 0.5 ) == ${LAYER.HAIR}.0;
+vStrand = vec3( 0.0 );
+#ifdef USE_SKINNING
+	if ( hair ) vStrand = normalMatrix * ( skinMatrix * vec4( aFace0.xyz, 0.0 ) ).xyz;
+#endif
+if ( ! hair ) transformed += uFace.x * uFaceSize.x * aFace0.xyz + uFace.y * uFaceSize.y * aFace1.xyz + uFace.z * uFaceSize.z * aFace2.xyz + uFace.w * uFaceSize.w * aFace3.xyz;
 const vec2 TILES[ ${TILE.length} ] = vec2[ ${TILE.length} ]( ${TILE.map(([a, b]) => `vec2( ${(1 / a).toFixed(4)}, ${(1 / b).toFixed(4)} )`).join(', ')} );
 vSurf = vec4( floor( aSurf.x * 255.0 + 0.5 ), aSurf.y, aSurf.z * 1.275, aSurf.w );
 vAux = aAux.xyz;
@@ -219,6 +222,7 @@ uniform sampler2D uSlope;
 uniform vec4 uEye;         // where the iris is on the sheet, and how big
 varying vec4 vSurf;
 varying vec3 vAux;
+varying vec3 vStrand;
 varying vec2 vSheet;
 varying vec2 vMetres;
 varying vec2 vTile;
@@ -348,7 +352,7 @@ export function createFriendsMaterial(THREE, renderer) {
 		there = smoothstep( 0.30, 0.30 + max( fwidth( there ), 0.05 ), there );
 		if ( there < 0.5 / 255.0 ) discard;
 		// Dark at the root, where it is thick and no light gets down to it.
-		sheet.rgb *= mix( 0.50, 1.0, smoothstep( 0.0, 0.22, vAux.y ) );
+		sheet.rgb *= mix( 0.76, 1.0, smoothstep( 0.0, 0.07, vAux.y ) );
 	} else gGloss = vSurf.w * ( sheet.a * 2.0 - 1.0 );
 	diffuseColor = vec4( sheet.rgb, there );
 	// What darkens skin darkens it toward brown, not toward grey.
@@ -364,7 +368,7 @@ export function createFriendsMaterial(THREE, renderer) {
 			normal = normalize( vNormal );
 			float away = dot( normal, eye );
 			if ( away < 0.1 ) normal = normalize( normal + eye * ( 0.1 - away ) );
-			gStrand = normalize( axes[ 1 ] + vec3( 0.0, 1e-4, 0.0 ) );
+			gStrand = normalize( vStrand + vec3( 0.0, 1e-4, 0.0 ) );
 		}
 		vec2 slope = ( gSlope.xy * 2.0 - 1.0 ) * ( 1.0 - gEye );
 		vec3 n = normal + axes * slope;

@@ -25,7 +25,7 @@ WHO = {
               ('chin/chin-width-max', .2), ('chin/chin-prominent-more', .15), ('cheek/*cheek-bones-out', .25), ('cheek/*cheek-volume-deflate', .15), ('eyes/*eye-bag-in', .1), ('eyes/*eye-height2-min', .15), ('mouth/mouth-upperlip-volume-deflate', .2), ('mouth/mouth-angles-up', .40), ('mouth/mouth-scale-horiz-incr', .2), ('eyebrows/eyebrows-trans-vert-less', .15),
               ('neck/neck-scale-horiz-more', .15), ('ears/*ear-wing-out', .1),
               ('asym/asym-brown-1-l', .25), ('asym/asym-eye-3-r', .2), ('asym/asym-jaw-2-l', .25), ('asym/asym-cheek-1-r', .2)]),
-    'redhead': dict(sex='female', years=31, height=1.68, muscle=0.40, weight=0.45, eye=(0.34, 0.47, 0.42),
+    'redhead': dict(sex='female', years=31, height=1.68, muscle=0.40, weight=0.45, eye=(0.30, 0.39, 0.37),
         face=[('head/head-oval', .75), ('nose/nose-scale-vert-decr', .2), ('nose/nose-point-up', .22), ('nose/nose-width2-min', .2), ('nose/nose-scale-horiz-decr', .15), ('cheek/*cheek-bones-out', .2), ('cheek/*cheek-volume-inflate', .15), ('chin/chin-width-min', .40), ('chin/chin-height-min', .2),
               ('eyes/*eye-size-big', .32), ('eyes/*eye-corner2-up', .15), ('mouth/mouth-upperlip-volume-inflate', .3), ('mouth/mouth-lowerlip-volume-inflate', .3), ('mouth/mouth-scale-horiz-incr', .15), ('mouth/mouth-angles-up', .40), ('eyebrows/eyebrows-angle-up', .1),
               ('asym/asym-brown-2-r', .2), ('asym/asym-eye-5-l', .15), ('asym/asym-jaw-1-r', .2), ('asym/asym-cheek-2-l', .2)]),
@@ -39,7 +39,7 @@ SHAPES = {
     'smile': [('mouth-corner-puller', .85), ('mouth-open', .10), ('mouth-elevation', .25), ('mouth-retraction', .18), ('eye-*-slit', .30), ('nose-*-dilatation', .25), ('eyebrows-*-extern-up', .12)],
     'open': [('mouth-open', 1.0), ('mouth-depression', .1)],
     'blink': [('eye-*-closure', 1.0)],
-    'fear': [('eyebrows-*-up', .75), ('eyebrows-*-inner-up', .7), ('eye-*-opened-up', .9), ('mouth-retraction', .45), ('mouth-depression-retraction', .35)],
+    'fear': [('eyebrows-*-up', .65), ('eyebrows-*-inner-up', .6), ('eye-*-opened-up', .50), ('mouth-retraction', .45), ('mouth-depression-retraction', .35)],
 }
 
 
@@ -227,10 +227,10 @@ class Dresser:
         for k, (sel, nm) in enumerate(((~down, 'upper'), (down, 'lower'))):
             S = T[sel]; half = np.abs(S[:, 0]).max(); u = np.linspace(-1, 1, 11); rows = []; back = S[:, 2].min()
             for a in u:
-                X = half * np.sin(a * 1.35) / np.sin(1.35); near = np.abs(np.abs(S[:, 0]) - abs(X)) < half * 0.16; z = S[near][:, 2].max() if near.any() else back; rows.append([[X, S[:, 1].max(), z - 0.0012], [X, (S[:, 1].max() + S[:, 1].min()) / 2, z], [X, S[:, 1].min(), z - 0.0014]])
-            G = np.array(rows); W1 = np.zeros((33, len(BONES))); W1[:, B['head']] = 1; m = np.zeros((4, 33, 3)); m[:] = mv[:, sel].mean(1)[:, None]
+                X = half * np.sin(a * 1.35) / np.sin(1.35); near = np.abs(np.abs(S[:, 0]) - abs(X)) < half * 0.16; z = S[near][:, 2].max() if near.any() else back; hi, lo = S[:, 1].max() + (.0025 if nm == 'upper' else 0), S[:, 1].min() + (.0025 if nm == 'upper' else 0); r = [[X, hi, z - 0.0012], [X, (hi + lo) / 2, z], [X, lo, z - 0.0014]]; rows.append([[X, hi + .007, z - .0035]] + r if nm == 'upper' else r + [[X, lo - .006, z - .0045]])   # and the gum they stand in
+            G = np.array(rows); W1 = np.zeros((44, len(BONES))); W1[:, B['head']] = 1; m = np.zeros((4, 44, 3)); m[:] = mv[:, sel].mean(1)[:, None]
             if nm == 'upper': m[:] = 0
-            p = self.strap('teeth' + nm, G, (x, y + k * (h // 2 + 1), w, h // 2 - 1), LAYER['MOUTH'], Wo=W1, rough=0.25, morph=m, count=(40, 20, 0, 0))
+            p = self.strap('teeth' + nm, G, (x, y + k * (h // 2 + 1), w, h // 2 - 1), LAYER['MOUTH'], Wo=W1, rough=0.25, morph=m, count=(60, 26, 0, 0))
 
     def shoes(self, name, count=(900, 260, 120, 40)):
         px = self.lib.proxy('clothes', name); P, W = self.h.fit(px, self.h.size); Wo = self.h.ours(W); low = P[:, 1].min()

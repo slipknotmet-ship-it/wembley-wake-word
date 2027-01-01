@@ -77,7 +77,7 @@ export function createFriend(kind, material, ground = () => 0) {
   const face = material.userData.face || new THREE.Vector4();
   const at = (n) => new THREE.Vector3().fromArray(J[n]), between = (a, b) => at(b).sub(at(a));
   const K = {
-    hip: between('pelvis', 'thighL'), ankle: J.footL[1], ball: M.ball, heel: M.heel, eye: M.eye, height: M.height,
+    hip: between('pelvis', 'thighL'), ankle: J.footL[1], toe: J.toeL[1], ball: M.ball, heel: M.heel, eye: M.eye, height: M.height,
     thigh: between('thighL', 'shinL').length(), shin: between('shinL', 'footL').length(), upper: between('armL', 'foreL').length(), fore: between('foreL', 'handL').length(),
   };
 
@@ -256,11 +256,15 @@ export function createFriend(kind, material, ground = () => 0) {
     return duty;
   }
 
-  /** Where the ankle is when this foot is pitched about its heel or its ball. */
+  /**
+   * Where the ankle is when this foot is pitched about its heel or about the joint
+   * of its toes: as the heel comes up the toes stay flat, and that joint is the one
+   * thing in the whole leg that does not move.
+   */
   function ankleOf(f, out) {
     const c = Math.cos(f.pitch), s = Math.sin(f.pitch), a = K.ankle;
     let y, z;
-    if (f.pitch >= 0) { y = a * c + K.ball * s; z = K.ball + a * s - K.ball * c; } else { y = a * c - K.heel * s; z = -K.heel + a * s + K.heel * c; }
+    if (f.pitch >= 0) { y = K.toe + (a - K.toe) * c + K.ball * s; z = K.ball + (a - K.toe) * s - K.ball * c; } else { y = a * c - K.heel * s; z = -K.heel + a * s + K.heel * c; }
     // The sole lies along the slope, so the heel and the ball it turns on do too.
     if (f.tilt !== 0) { const ct = Math.cos(f.tilt), st = Math.sin(f.tilt), flat = z; z = flat * ct - y * st; y = y * ct + flat * st; }
     // Into the space of the body: it stands at (x, z) facing h.
@@ -575,6 +579,8 @@ export function createFriend(kind, material, ground = () => 0) {
     set tall(v) { tall = v; choose(); },
     /** How high the joint of the toes is in a shoe that stands on the ground. */
     toeY: J.toeL[1],
+    /** For the check that nothing comes through the clothes: what there is, and the body a phone sees close to. */
+    parts: M.parts.split(' '), near: LEVELS[1],
     /** True while either foot is off its mark or the body is moving. */
     get busy() { return !standing; },
     get waving() { return waveNow; },

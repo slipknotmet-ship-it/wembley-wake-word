@@ -19,14 +19,19 @@ class Part:
         q, u = np.asarray(quads), np.asarray(uvq); ok = q[:, 2] >= 0; self.quads, self.uvq = q[ok], u[ok]
         self.T = tris_of(self.quads); self.C = tris_of(self.uvq)
         self.N = normals(self.P, self.T) if N is None else N
-        # Real vertices: a point of the surface together with a point of the sheet.
-        key = self.T.ravel().astype(np.int64) * (len(self.uv) + 1) + self.C.ravel(); k, inv = np.unique(key, return_inverse=True)
-        self.vp = (k // (len(self.uv) + 1)).astype(int); self.vu = (k % (len(self.uv) + 1)).astype(int); self.w = inv.reshape(-1, 3)
+        self.pairs()
         self.fine = fine                                      # (P, T, N, uv, C)
         self.fab = fab if fab is not None else self.metres()
         self.morph = morph; self.importance = np.broadcast_to(importance, len(self.P)).astype(float); self.count = count; self.two = two
         self.lock = lock
         self.sink = np.ones(len(self.P))
+
+    def pairs(self):
+        """Real vertices: a point of the surface together with a point of the sheet."""
+        key = self.T.ravel().astype(np.int64) * (len(self.uv) + 1) + self.C.ravel(); k, inv = np.unique(key, return_inverse=True)
+        self.vp = (k // (len(self.uv) + 1)).astype(int); self.vu = (k % (len(self.uv) + 1)).astype(int); self.w = inv.reshape(-1, 3)
+
+    def drop(self, m): self.T, self.C = self.T[~m], self.C[~m]; self.pairs()
 
     def islands(self):
         n = len(self.uv); p = np.arange(n)

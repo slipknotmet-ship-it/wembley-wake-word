@@ -64,7 +64,7 @@ class Painter:
     def skinbits(self, g, scale=1.0):
         P = g['P']; h = -.00006 * scale * (1 - np.abs(noise(P, 900, 3) * 2 - 1)) + .00004 * noise(P, 2200, 5); mott = .975 + .05 * fbm(P, 160, 9, 3); self.gloss = np.full(len(P), .5); red = (fbm(P, 60, 21, 3) - .5); return h, mott, red
 
-    TONE = {'grownup': hexc(0xbf8d71), 'redhead': hexc(0xdcb39b), 'kid': hexc(0xd3a58a)}
+    TONE = {'grownup': hexc(0xbf8d71), 'redhead': hexc(0xd3a58f), 'kid': hexc(0xcb9c81)}
     FILE = {'grownup': 'middleage_caucasian_male/textures/middleage_lightskinned_male_diffuse.png', 'redhead': 'young_caucasian_female/textures/young_lightskinned_female_diffuse2.png', 'kid': 'young_caucasian_male/textures/young_lightskinned_male_diffuse.png'}
 
     def do_head(self, g, p):
@@ -139,7 +139,7 @@ class Painter:
     def do_lids(self, g, p): return np.broadcast_to(hexc(0xc08478), (len(g['P']), 3)), None, None
 
     def do_teeth(self, g, p):
-        x, y, w, h = BOX['teeth']; u = (g['uv'][:, 0] - x) / w; up = p.name == 'teethupper'; v = (g['uv'][:, 1] - y - (0 if up else h // 2 + 1)) / (h // 2 - 1); v = v if up else 1 - v; half = .026; xm = np.abs(np.sin((u * 2 - 1) * 1.35)) * half; edges = np.array([0, .0086, .0152, .0226, .030, .038]) * (1 if up else .78); gap = np.min(np.abs(xm[:, None] - edges[None]), 1); gum = v < .22 + .10 * np.exp(-(gap / .0015) ** 2); c = np.broadcast_to(hexc(0xe2d9c6), (len(u), 3)) * (1 - .55 * np.exp(-(gap / .00035) ** 2))[:, None] * (1 - .35 * ss(.4, 1, np.abs(u * 2 - 1)))[:, None]; c = np.where(gum[:, None], hexc(0xb0605a), c); return c, None, None
+        x, y, w, h = BOX['teeth']; u = (g['uv'][:, 0] - x) / w; up = p.name == 'teethupper'; v = (g['uv'][:, 1] - y - (0 if up else h // 2 + 1)) / (h // 2 - 1); v = v if up else 1 - v; half = .026; xm = np.abs(np.sin((u * 2 - 1) * 1.35)) * half; edges = np.array([0, .0086, .0152, .0226, .030, .038]) * (1 if up else .78); gap = np.min(np.abs(xm[:, None] - edges[None]), 1); gum = v < .34 + .09 * np.exp(-(gap / .0015) ** 2); c = np.broadcast_to(hexc(0xe0d6c5), (len(u), 3)) * (1 - .26 * np.exp(-(gap / .00030) ** 2))[:, None] * (1 - .50 * ss(.35, 1, np.abs(u * 2 - 1)))[:, None]; c = np.where(gum[:, None], hexc(0xb0605a), c); return c, None, None
 
     def do_eye(self, g, p):
         x, y, w, h = BOX['iris']; d = (g['uv'] - [x + w / 2, y + h / 2]) / [w, h]; r = np.hypot(*d.T); a = np.arctan2(d[:, 1], d[:, 0]); R = p.iris; rng = np.random.default_rng(3); c = np.array(self.D.w['eye']) * 1.25; st = np.zeros(len(r))
@@ -147,13 +147,13 @@ class Painter:
         t = r / R; ir = np.clip(c[None] * (.75 + .40 * st[:, None] * ss(.3, .6, t)[:, None] + .55 * ss(.95, .45, t)[:, None]), 0, 1); warm = ss(.62, .40, t); ir = mix(ir, ir * .5 + hexc(0x8a6438) * .5, warm * .45); ir = ir * (1 - .72 * ss(.80, 1.0, t))[:, None]; ir = ir * (1 - ss(.40, .345, t))[:, None] + .008; wh = np.broadcast_to(hexc(0xe4dcd4), ir.shape) * (1 - .22 * ss(.26, .5, r))[:, None]; wh = mix(wh, hexc(0xd8968a), ss(.30, .5, r) * .45); return mix(ir, wh, ss(.96, 1.07, t)), None, None
 
     def lash(self):
-        x, y, w, h = BOX['lash']; im = np.asarray(Image.open(self.lib.data + 'proxies/eyelashes/Eyelashes01/textures/eyelashes01.png').convert('RGBA').resize((w, h), Image.LANCZOS), np.float32) / 255; a = np.clip(im[..., 3] * {'grownup': .55, 'redhead': 1.25, 'kid': .62}[self.D.kind], 0, 1); S = self.S; S.a[y:y + h, x:x + w] = a; S.rgb[y:y + h, x:x + w] = {'grownup': hexc(0x1d1410), 'redhead': hexc(0x3a1c10), 'kid': hexc(0x3c2a1c)}[self.D.kind]; S.full[y:y + h, x:x + w] = True; S.ao[y:y + h, x:x + w] = 1; S.slope[y:y + h, x:x + w] = 0
+        x, y, w, h = BOX['lash']; im = np.asarray(Image.open(self.lib.data + 'proxies/eyelashes/Eyelashes01/textures/eyelashes01.png').convert('RGBA').resize((w, h), Image.LANCZOS), np.float32) / 255; a = np.clip(im[..., 3] * {'grownup': .55, 'redhead': .85, 'kid': .55}[self.D.kind], 0, 1); S = self.S; S.a[y:y + h, x:x + w] = a; S.rgb[y:y + h, x:x + w] = {'grownup': hexc(0x1d1410), 'redhead': hexc(0x3a1c10), 'kid': hexc(0x3c2a1c)}[self.D.kind]; S.full[y:y + h, x:x + w] = True; S.ao[y:y + h, x:x + w] = 1; S.slope[y:y + h, x:x + w] = 0
 
     def hair(self):
-        x, y, w, h = BOX['hair']; rng = np.random.default_rng(4); lw = w // 4; S = self.S; a, b, c = {'grownup': (0x1c1410, 0x3b2b20, 0x5d4836), 'redhead': (0x3a170e, 0x6c321e, 0x985638), 'kid': (0x5a4029, 0x8e6b48, 0xc09a6c)}[self.D.kind]
+        x, y, w, h = BOX['hair']; rng = np.random.default_rng(4); lw = w // 4; S = self.S; a, b, c = {'grownup': (0x1c1410, 0x3b2b20, 0x5d4836), 'redhead': (0x3a1a10, 0x572819, 0x764029), 'kid': (0x4c3826, 0x6f5439, 0x937352)}[self.D.kind]
         for l in range(4):
             # Four kinds of lock, from thick and dark, which belongs underneath, to thin and light.
-            tone, cov = H.strands(lw, h, rng, (150, 110, 75, 42)[l] if self.D.kind == 'redhead' else (120, 90, 62, 40)[l], (.99, .96, .90, .82)[l], 1 if self.D.kind == 'redhead' else .85, (-.12, -.02, .05, .12)[l], .35 if self.D.kind == 'redhead' else .62, .13 if self.D.kind == 'redhead' else .20); t = tone.ravel(); col = np.where(t[:, None] < .5, mix(np.broadcast_to(hexc(a), (len(t), 3)), hexc(b), t * 2), mix(np.broadcast_to(hexc(b), (len(t), 3)), hexc(c), t * 2 - 1)).reshape(h, lw, 3); empty = cov < .05; col[empty] = hexc(b) * .8; sl = (slice(y, y + h), slice(x + l * lw, x + (l + 1) * lw)); S.rgb[sl] = col; S.a[sl] = cov; S.full[sl] = True; S.ao[sl] = 1; gx = np.zeros_like(tone); gx[:, 1:-1] = (tone[:, :-2] - tone[:, 2:]) * .5; S.slope[sl] = np.stack([np.clip(gx * 1.2, -.7, .7), gx * 0], -1)
+            tone, cov = H.strands(lw, h, rng, (150, 110, 75, 42)[l] if self.D.kind == 'redhead' else (120, 90, 62, 40)[l], (.99, .96, .92, .87)[l], 1 if self.D.kind == 'redhead' else .85, (-.05, -.02, .01, .04)[l], .30 if self.D.kind == 'redhead' else .06, .13 if self.D.kind == 'redhead' else .18); t = tone.ravel(); col = np.where(t[:, None] < .5, mix(np.broadcast_to(hexc(a), (len(t), 3)), hexc(b), t * 2), mix(np.broadcast_to(hexc(b), (len(t), 3)), hexc(c), t * 2 - 1)).reshape(h, lw, 3); empty = cov < .05; col[empty] = hexc(b) * .8; sl = (slice(y, y + h), slice(x + l * lw, x + (l + 1) * lw)); S.rgb[sl] = col; S.a[sl] = cov; S.full[sl] = True; S.ao[sl] = 1; gx = np.zeros_like(tone); gx[:, 1:-1] = (tone[:, :-2] - tone[:, 2:]) * .5; S.slope[sl] = np.stack([np.clip(gx * 1.2, -.7, .7), gx * 0], -1)
 
     # ----------------------------------------------------------------- cloth
     def pattern(self, p, g, k=1.0):

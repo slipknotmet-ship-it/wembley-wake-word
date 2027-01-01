@@ -15,7 +15,7 @@
  * is taken out and a driver put in its place that goes straight for whoever is
  * nearest, at every size and speed it has.
  *
- * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/] [--tall] [--only live,feet,fright,chase,aside,ground,away,part,cost]
+ * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/] [--tall] [--only live,feet,fright,chase,aside,ground,away,cloth,part,cost]
  */
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
@@ -212,6 +212,8 @@ if (doing('feet')) {
           T.calm(); T.step(); const i = F.info();
           // The ball of the foot as DRAWN, from the skeleton, for as long as it is
           // down. (While the heel is landing it is still on its way to the floor.)
+          // In a real shoe that joint is in the middle of the foot and not on the
+          // sole, so how high it stands is measured off the body: toeY.
           who.forEach((f, w) => {
             // Nobody's legs do half a metre in a frame: he has been given a new place, unseen.
             const moved = Math.hypot(i.folk[w].x - was[w].x, i.folk[w].z - was[w].z) > 0.5;
@@ -219,7 +221,7 @@ if (doing('feet')) {
             f.mesh.updateMatrixWorld(true);
             f.foot.forEach((q, side) => {
               const s = w * 2 + side; v.setFromMatrixPosition(f.bone[side ? 'toeR' : 'toeL'].matrixWorld);
-              const up = v.y - 0.018 - E.world.sampleGroundY(v.x, v.z), sand = E.world.sampleGroundY(q.x, q.z), down = !q.air && q.pitch >= 0 && q.py <= 0.001;
+              const up = v.y - f.toeY - E.world.sampleGroundY(v.x, v.z), sand = E.world.sampleGroundY(q.x, q.z), down = !q.air && q.pitch >= 0 && q.py <= 0.001;
               o.climbed = Math.max(o.climbed, sand);
               if (sand > 0.01) { o.sandFloor = Math.min(o.sandFloor, up); if (down) o.sandHigh = Math.max(o.sandHigh, up); } else o.floor = Math.min(o.floor, up);
               if (!down) { planted[s] = null; return; }
@@ -445,6 +447,56 @@ if (doing('away')) {
 }
 
 // ------------------------------------------------------------ no part in play
+if (doing('cloth')) {
+  console.log('\n== nothing comes through their clothes ==');
+  // Every point of skin, shirt or trouser that lay under something when they were
+  // dressed is followed through everything the rig can do, and asked whether it is
+  // still under it. Done on the processor, on the body a phone draws.
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, P = E.friends.people, T = E.ctx.THREE, out = {};
+    const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), p = new T.Vector3(), q = new T.Vector3(), n = new T.Vector3(), tri = new T.Triangle(), bary = new T.Vector3();
+    const POSES = { stand: {}, walk: { v: 1.3 }, stride: { v: 1.9 }, wave: { wave: 1, look: 1 }, 'wave both': { wave: 1, both: 1, joy: 1, look: 1 }, point: { point: 1, look: 1 }, chat: { chat: 1, look: 1 }, flee: { v: 6, jog: 1, fright: 1, look: 1 }, startled: { fright: 1, look: 1 }, 'out of breath': { puff: 1 }, 'hands on hips': { hips: 1, look: 1 }, balance: { balance: 1, v: 0.6 }, skip: { skip: 1, v: 2 }, aside: { v: 2.6, jog: 1 } };
+    const UNDER = { neck: 'shirt collar jacket jumper polo lapel0 lapel1 lapelback', handL: 'jacket jumper', handR: 'jacket jumper', calfL: 'trousers', calfR: 'trousers', trousers: 'jacket jumper', shirt: 'jacket' };
+    for (const kind in P) {
+      const f = P[kind], g = f.mesh.geometry, at = (k) => g.attributes[k], names = f.parts, part = (i) => names[Math.round(at('aAux').getW(i) * 255)], count = at('position').count, dr = f.near, idx = g.index.array;
+      const used = new Set(), tris = {}, pos = new Float32Array(count * 3);
+      for (let t = dr.start; t < dr.start + dr.count; t += 3) { const w = part(idx[t]); (tris[w] = tris[w] || []).push([idx[t], idx[t + 1], idx[t + 2]]); used.add(idx[t]); used.add(idx[t + 1]); used.add(idx[t + 2]); }
+      const get = (v, i) => v.fromArray(pos, i * 3);
+      const signed = (i, [x, y, z]) => { get(p, i); tri.set(get(a, x), get(b, y), get(c, z)); tri.closestPointToPoint(p, q); tri.getNormal(n); return [p.distanceTo(q), n.dot(p.clone().sub(q))]; };
+      const inside = ([x, y, z]) => { T.Triangle.getBarycoord(q, a, b, c, bary); return Math.min(bary.x, bary.y, bary.z) > 0.02; };
+      for (const i of used) get(p, i).fromBufferAttribute(at('position'), i).toArray(pos, i * 3);
+      // Who was under what.
+      const follow = [];
+      for (const i of used) {
+        const over = UNDER[part(i)]; if (!over) continue;
+        const near = [];
+        for (const o of over.split(' ')) for (const t of tris[o] || []) { if (Math.hypot(pos[i * 3] - pos[t[0] * 3], pos[i * 3 + 1] - pos[t[0] * 3 + 1], pos[i * 3 + 2] - pos[t[0] * 3 + 2]) > 0.14) continue; near.push([signed(i, t), t]); }
+        near.sort((x, y) => x[0][0] - y[0][0]);
+        if (!near.length || near[0][0][0] > 0.05) continue;
+        const d = signed(i, near[0][1]); if (d[1] >= 0 || !inside(near[0][1])) continue;
+        // Only the cloth it lay under: a sleeve that swings past in front of a shirt is not over it.
+        follow.push([i, near.slice(0, 16).map((x) => x[1])]);
+      }
+      const res = out[kind] = { follow: follow.length, worst: 0, pose: '', most: 0, where: '' };
+      for (const [name, m] of Object.entries(POSES)) for (const turn of [0, 7, 13, 19]) {
+        f.place(0, 0, 0); Object.assign(f.m, { lookX: 2, lookY: 1, lookZ: name === 'flee' ? -6 : 6, pointX: 5, pointZ: 6 }, m);
+        for (let k = 0; k < 50 + turn; k++) { f.m.z += f.m.v / 30; f.update(1 / 30); }
+        f.mesh.updateMatrixWorld(true); f.mesh.skeleton.update();
+        for (const i of used) f.mesh.applyBoneTransform(i, get(p, i).fromBufferAttribute(at('position'), i)).toArray(pos, i * 3);
+        let bad = 0, deep = 0, w = '';
+        for (const [i, near] of follow) {
+          let best = 9, d = null, t0 = null; for (const t of near) { const s = signed(i, t); if (s[0] < best) { best = s[0]; d = s; t0 = t; } }
+          signed(i, t0); if (d[1] > 0.004 && inside(t0)) { bad++; if (d[1] > deep) { deep = d[1]; w = part(i) + ' at ' + p.toArray().map((x) => x.toFixed(2)); } }
+        }
+        if (deep > res.worst) { res.worst = deep; res.pose = name; res.where = w; }
+        if (bad / follow.length > res.most) { res.most = bad / follow.length; res.mostPose = name; }
+      }
+    }
+    return out;
+  });
+  for (const [kind, x] of Object.entries(r)) ok(`${kind}: what is underneath stays underneath`, x.most < 0.03 && x.worst < 0.02, `${x.follow} points followed through 56 poses; at worst ${(x.most * 100).toFixed(1)}% of them show (${x.mostPose}), the furthest by ${(x.worst * 1000).toFixed(0)} mm (${x.pose}, ${x.where})`);
+}
+
 if (doing('part')) {
   console.log('\n== no part in the game ==');
   const part = await page.evaluate(() => {

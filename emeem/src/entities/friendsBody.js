@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { load, loadImage, retry } from '../engine/assets.js';
 import MADE from './people.json';
 
+/** What a thing is made of. The bake (tools/people/wardrobe.py) writes these numbers on every point. */
+export const LAYER = { SKIN: 0, QUILT: 1, WEAVE: 2, CABLE: 3, RIB: 4, TWILL: 5, HAIR: 6, KNIT: 7, LEATHER: 8, CANVAS: 9, EYE: 10, MOUTH: 11 };
+
 /**
  * entities/friendsBody.js  -  fetches the three walkers and unpacks them.
  *
@@ -42,6 +45,27 @@ function unpack(buf, n, face, ext) {
   out.end = o + face * 16;
   return out;
 }
+
+/**
+ * Which way every strand runs, which is all that hair is lit by. Hair never
+ * smiles, so the room its points have for expressions is where it goes.
+ */
+function comb(a, lists) {
+  const P = a.position, T = new Float32Array(a.n * 3);
+  for (const l of lists) for (let t = 0; t < l.length; t += 3) {
+    const i = l[t], j = l[t + 1], k = l[t + 2];
+    if (a.surf[i * 4] !== LAYER.HAIR) continue;
+    const u1 = a.uv[j * 2] - a.uv[i * 2], u2 = a.uv[k * 2] - a.uv[i * 2], d = u1 * (a.uv[k * 2 + 1] - a.uv[i * 2 + 1]) - u2 * (a.uv[j * 2 + 1] - a.uv[i * 2 + 1]);
+    for (let c = 0; c < 3; c++) {
+      const v = ((P[k * 3 + c] - P[i * 3 + c]) * u1 - (P[j * 3 + c] - P[i * 3 + c]) * u2) * Math.sign(d);
+      T[i * 3 + c] += v; T[j * 3 + c] += v; T[k * 3 + c] += v;
+    }
+  }
+  for (let i = 0; i < a.n; i++) {
+    const m = Math.hypot(T[i * 3], T[i * 3 + 1], T[i * 3 + 2]);
+    if (m > 0) for (let c = 0; c < 3; c++) a.morph[i * 16 + c] = Math.round((T[i * 3 + c] / m) * 127);
+  }
+}
 const joined = (a, b) => { const out = new a.constructor(a.length + b.length); out.set(a); out.set(b, a.length); return out; };
 
 function geometryOf(a, lists) {
@@ -75,7 +99,9 @@ async function one(kind, detail, renderer) {
     const b = unpack(fine, M.finePoints, M.fineFace, M.ext);
     lists.unshift(new Uint16Array(fine, b.end, M.triangles[0] * 3));
     for (const k of Object.keys(a)) if (a[k].length) a[k] = joined(a[k], b[k]);
+    a.n += b.n;
   } else lists.unshift(lists[0]);                                  // the nearest there is
+  comb(a, lists);
   return { ...geometryOf(a, lists), colour, slope, detail };
 }
 

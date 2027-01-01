@@ -15,6 +15,10 @@ class Head:
     """Something solid for hair to lie on, asked about a point at a time."""
     def __init__(self, P, N): self.P, self.N = P, N
 
+    def down(self, X):
+        """The way in toward it."""
+        return -unit(self.N[nearest(X, self.P, 4)[1]].sum(1))
+
     def out(self, X, gap):
         D, I = nearest(X, self.P, 4 if len(self.P) <= 4000 else 1); w = np.exp(-(D - D[:, :1]) / 0.006); w /= w.sum(1, keepdims=True)
         c, n = (self.P[I] * w[..., None]).sum(1), unit((self.N[I] * w[..., None]).sum(1)); h = ((X - c) * n).sum(1)
@@ -63,7 +67,7 @@ def ribbons(L, O, s, length, width, segs, lanes, box, rng, taper=(0.55, 1.0, 0.3
         face = unit(np.cross(side, tan)); face *= np.sign((face * out).sum(1, keepdims=True) + 1e-9)
         for j in range(len(pts)):
             # Each edge faces a little its own way, so that a strip shades like a lock and not like a board.
-            n0 = face[j] if centre is None else unit(face[j] * 0.20 + unit(pts[j] - (centre(pts[j]) if callable(centre) else centre)) * 0.80)
+            n0 = face[j] if centre is None else unit(face[j] * 0.08 + unit(pts[j] - (centre(pts[j]) if callable(centre) else centre)) * 0.92)
             for sgn, u in ((-1, u0), (1, u1)): P.append(pts[j] + side[j] * sgn * wd[j] / 2); N.append(unit(n0 + side[j] * sgn * round_)); UV.append([u, y + 2 + (h - 4) * f[j]]); S.append(t[j]); K.append(i)
         for j in range(len(pts) - 1): b = k + j * 2; Q.append([b, b + 2, b + 3, b + 1])
         k += len(pts) * 2
@@ -75,6 +79,6 @@ def strands(w, h, rng, dense, tips, fine=1.0, shade=0.0, gather=0.0, ragged=0.13
     tone = np.zeros((h, w), np.float32); cover = np.zeros((h, w), np.float32); Y = np.arange(h) / h; X = np.arange(w)
     for i in range(dense):
         c = rng.normal(0.5, 0.20) if i % 3 else rng.random(); c = np.clip(c, 0.12, 0.88); end = np.clip(rng.normal(tips, ragged), 0.35, 1.02); amp = rng.normal(0, 0.05); ph = rng.random() * 6.28; fr = rng.uniform(0.4, 1.4)
-        x = np.clip(c + amp * np.sin(Y * 6.28 * fr + ph) * ss(0, .3, Y) + (c - 0.5) * (0.22 * (0.5 - Y) - gather * Y ** 1.5), .05, .95) * w; r = rng.uniform(0.55, 1.15) * fine; t = np.clip(rng.normal(0.5 + shade, 0.14), 0.05, 1); a = ss(end, end - 0.10, Y) * ss(-0.02, 0.015, Y)
+        x = np.clip(c + amp * np.sin(Y * 6.28 * fr + ph) * ss(0, .3, Y) + (c - 0.5) * (0.22 * (0.5 - Y) - gather * Y ** 1.5), .05, .95) * w; r = rng.uniform(0.55, 1.15) * fine; t = np.clip(rng.normal(0.5 + shade, 0.14), 0.05, 1); on = rng.uniform(0, 0.13); a = ss(end, end - 0.10, Y) * ss(on - .03, on + .01, Y)     # nor do they all start in one line, or every strip would show where it begins
         d = np.clip(1.25 - np.abs(X[None] + 0.5 - x[:, None]) / r, 0, 1) * a[:, None]; tone = tone * (1 - d) + t * d; cover = np.maximum(cover, d)
     return tone, cover
