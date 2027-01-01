@@ -551,7 +551,8 @@ export function createFriend(kind, material, ground = () => 0) {
     // with it; looking down takes the upper ones down.
     smile = damp(smile, clamp01((0.85 + 0.15 * Math.sin(clock * 1.3)) * waveNow + 0.30 * m.joy + 0.28 * chatNow * ss(-0.2, 0.6, Math.sin(clock * 0.9)) + 0.22) * (1 - fear) * (1 - 0.7 * puffNow), waveNow > smile ? 7 : 2.5, dt);
     // (A wave is a smile with a word or two in it. Wider than this and from across the road it is a scream.)
-    jaw = damp(jaw, waveNow * (0.035 + 0.055 * Math.sin(clock * 9) * Math.sin(clock * 2.3)) + 0.06 * m.jog * (1 - fear) + chatNow * (0.13 + 0.13 * Math.sin(clock * 11) * Math.sin(clock * 3.7))
+    // (And never nearly shut: through a slit only the teeth at the two corners show, and those are fangs.)
+    jaw = damp(jaw, waveNow * (0.068 + 0.022 * Math.sin(clock * 9) * Math.sin(clock * 2.3)) + 0.06 * m.jog * (1 - fear) + chatNow * (0.13 + 0.13 * Math.sin(clock * 11) * Math.sin(clock * 3.7))
       + fear * (0.46 + 0.09 * Math.sin(clock * 23)) + puffNow * (0.28 + 0.08 * Math.sin(clock * 9.2)), 14, dt);
     // Across the road there are no teeth to see, only a hole: so there he smiles with his mouth shut. And so he does close to, unless he is waving.
     face.set(smile, clamp01(jaw) - 0.07 * smile * (1 - fear) * (far ? 1 : 1 - clamp01(waveNow)), clamp01(clamp01(shut) * (1 - 0.6 * fear) + 0.9 * Math.max(0, ey) + 0.10 * puffNow - 0.05 * fear), fear);

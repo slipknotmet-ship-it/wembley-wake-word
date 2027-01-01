@@ -32,7 +32,7 @@ WHO = {
         face=[('head/head-oval', 1.0), ('head/head-scale-horiz-less', .50), ('head/head-scale-vert-more', .18), ('forehead/forehead-scale-vert-more', .25), ('nose/nose-point-up', .08), ('nose/nose-width2-min', .2), ('nose/nose-scale-horiz-decr', .12), ('nose/nose-scale-vert-decr', .10), ('cheek/*cheek-bones-out', .32), ('cheek/*cheek-volume-deflate', .30), ('cheek/*cheek-inner-deflate', .12), ('chin/chin-width-min', .66), ('chin/chin-triangle', .22), ('chin/chin-prominent-more', .22), ('chin/chin-height-max', .06), ('mouth/mouth-laugh-lines-in', .30), ('armslegs/*hand-fingers-distance-decr', .7),
               ('eyes/*eye-bag-in', .10), ('eyes/*eye-corner2-up', .10), ('eyes/*eye-size-big', .25), ('eyes/*eye-height2-min', .20), ('mouth/mouth-lowerlip-volume-inflate', .08), ('mouth/mouth-scale-horiz-incr', .12), ('mouth/mouth-angles-up', .48), ('eyebrows/eyebrows-trans-vert-more', .35),
               ('asym/asym-brown-2-r', .2), ('asym/asym-eye-5-l', .15), ('asym/asym-jaw-1-r', .2), ('asym/asym-cheek-2-l', .2)],
-        rest=[('mouth-corner-puller', .46), ('mouth-elevation', .08), ('mouth-open', -.06), ('eye-*-slit', .22), ('eye-*-closure', .13)]),
+        rest=[('mouth-corner-puller', .46), ('mouth-elevation', .08), ('mouth-open', -.06), ('eye-*-slit', .20), ('eye-*-closure', .07), ('eyebrows-*-inner-up', .07)]),
     # Seven. (Made at seven by these sliders he is a third a baby: heavy cheeks, a wide head and no forehead. So he is made a little older and kept as
     # small, and what makes a child of a face is put back by hand: big eyes, a short nose, a small jaw under a wide head, and round cheeks.)
     'kid': dict(sex='male', years=10.5, height=1.22, muscle=0.34, weight=0.36, eye=(0.27, 0.158, 0.082),

@@ -86,7 +86,7 @@ class Painter:
         D, k = self.D, self.D.kind; P, N = g['P'], g['N']; e = p.eye; X = P - e; ax = np.abs(X[:, 0]); col = self.photo(g, p, self.FILE[k], self.TONE[k]); h, mott, red = self.skinbits(g); col = tint(col, mott); col = col * (1 + red[:, None] * np.array([.03, -.05, -.05]))
         L = D.landmarks; nose, mouth, chin = L['nose'] - e, L['mouth'] - e, L['chin'] - e; G = lambda c, s: np.exp(-(((X - c) / s) ** 2).sum(1)); sd = np.array([1, 1, 1.0])
         # Blood near the surface: cheeks, the tip of the nose, ears, chin.
-        cheek = sum(G(np.array([s * .040, nose[1] - .002, nose[2] - .030]), [.018, .016, .03]) for s in (1, -1)); ear = ss(.066, .076, ax) * ss(-.03, -.01, X[:, 1] + .03) * ss(-.06, -.035, X[:, 2]) * (X[:, 2] < -.02); tip = G(nose, [.013, .012, .02]); ch = G(chin, [.02, .012, .03]); bl = {'grownup': .45, 'redhead': .66, 'kid': .64}[k]
+        cheek = sum(G(np.array([s * .040, nose[1] - .002, nose[2] - .030]), [.018, .016, .03]) for s in (1, -1)); ear = ss(.066, .076, ax) * ss(-.03, -.01, X[:, 1] + .03) * ss(-.06, -.035, X[:, 2]) * (X[:, 2] < -.02); tip = G(nose, [.013, .012, .02]); ch = G(chin, [.02, .012, .03]); bl = {'grownup': .45, 'redhead': .46, 'kid': .64}[k]
         for m, a in ((cheek, 1), (tip, .55 if k == 'kid' else .8), (ear, .9), (ch, .35)): col = col * (1 + (m * a * bl)[:, None] * np.array([.05, -.26, -.24]))
         # And where a face turns away from the sky it is browner: temples, beside the nose, under the cheekbones and the lower lip. In flat light nothing else shows that it is round.
         sky = self.ao(g, p); col = col * (1 - ((1 - ss(.45, .95, sky)) * .22)[:, None] * np.array([.75, 1.0, 1.1])); hollow = sum(G(np.array([s * .054, mouth[1] + .012, -.030]), [.014, .020, .03]) + .8 * G(np.array([s * .060, .020, -.030]), [.012, .022, .03]) for s in (1, -1)); col = col * (1 - (hollow * {'grownup': .12, 'redhead': .11, 'kid': .05}[k])[:, None] * np.array([.8, 1.0, 1.05]))
@@ -192,9 +192,9 @@ class Painter:
         S = self.S; S.a[y:y + h, x:x + w] = 0; S.a[y:y + tall, x:x + w] = a; S.rgb[y:y + h, x:x + w] = {'grownup': hexc(0x17100c), 'redhead': hexc(0x26140d), 'kid': hexc(0x20140d)}[self.D.kind]; S.full[y:y + h, x:x + w] = True; S.ao[y:y + h, x:x + w] = 1; S.slope[y:y + h, x:x + w] = 0
 
     # Dark, middling and light: a head of hair is never one colour, and least of all a red one.
-    HAIR = {'grownup': (0x261d17, 0x41342a, 0x665749), 'redhead': (0x2c1710, 0x50291c, 0x743d27), 'kid': (0x140d0a, 0x35241a, 0x5e4130)}
+    HAIR = {'grownup': (0x261d17, 0x41342a, 0x665749), 'redhead': (0x2e1811, 0x5a2e1e, 0x84472c), 'kid': (0x140d0a, 0x35241a, 0x5e4130)}
     # And single hairs of another colour all through it, more of them from one kind of lock to the next: grey, copper, and brown where the sun has been.
-    OTHER = {'grownup': (0x908880, (.12, .24, .38, .52)), 'redhead': (0x80432a, (.01, .04, .07, .10)), 'kid': (0x57402f, (.02, .04, .07, .11))}
+    OTHER = {'grownup': (0x908880, (.12, .24, .38, .52)), 'redhead': (0x7c432b, (.01, .03, .05, .07)), 'kid': (0x57402f, (.02, .04, .07, .11))}
 
     def hair(self):
         """Four kinds of lock, from thick and dark, which belongs underneath, to thin and light."""
