@@ -11,9 +11,13 @@ import * as THREE from 'three';
  *            this is a few hundred waves, each going at the speed its length gives
  *            it, added up frame by frame. Red and green are the slope along x and z.
  *
- *   foam     Lace: thin walls round holes of every size. Levelled, so that the
- *            share of it above 1 - k is exactly k, and foam can be told HOW MUCH
- *            there is of it and wear away from the middle of every hole outward.
+ *   foam     A raft of bubbles: thin walls between holes of every size, a few big ones
+ *            and very many small ones in what those leave over. Red is how far a spot is
+ *            from the rim of the nearest hole, levelled, so that the share of it above
+ *            1 - k is exactly k: foam can be told HOW MUCH there is of it, and wears away
+ *            from every rim inward. Green is the bubbles themselves. Blue and alpha are
+ *            the slope of all that, because it is a thing with a top and sides, and the
+ *            sun has to find them.
  */
 export const RIPPLE_TILE = 4;       // metres
 export const RIPPLE_TIME = 4;       // seconds
@@ -93,45 +97,81 @@ export function makeFoam(N) {
   let seed = 777;
   const rnd = () => { seed = (Math.imul(seed, 48271) >>> 0) % 2147483647; return seed / 2147483647; };
   const TAU = Math.PI * 2;
-  /** Holes: how far from the middle of the nearest one, and how near to the wall between two. */
-  const layer = (cells, bend) => {
-    const px = new Float32Array(cells * cells), py = new Float32Array(cells * cells), pr = new Float32Array(cells * cells);
-    for (let i = 0; i < px.length; i++) { px[i] = rnd(); py[i] = rnd(); pr[i] = 0.45 + 1.1 * rnd() * rnd(); }
-    const t = [0, 1, 2, 3].map(() => rnd() * TAU);
-    const far = new Float32Array(N * N), wall = new Float32Array(N * N);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      // Bent first: nothing in foam is straight, and nothing is round for long.
-      const X = (x / N) * TAU, Y = (y / N) * TAU;
-      const u = (x / N) * cells + bend * (Math.sin(Y * 3 + t[0]) + 0.6 * Math.sin(Y * 7 + X * 4 + t[1]));
-      const v = (y / N) * cells + bend * (Math.sin(X * 4 + t[2]) + 0.6 * Math.sin(X * 6 - Y * 5 + t[3]));
-      const cx = Math.floor(u), cy = Math.floor(v);
-      let a = 9, b = 9;
-      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-        const c = ((cy + j + cells * 4) % cells) * cells + ((cx + i + cells * 4) % cells);
-        const d = Math.hypot(cx + i + px[c] - u, cy + j + py[c] - v) / (0.55 + 0.45 * pr[c]);
-        if (d < a) { b = a; a = d; } else if (d < b) b = d;
+  // Holes, the big ones first and the small ones in what those leave over.
+  const X = [], Y = [], R = [];
+  const G = 24, grid = Array.from({ length: G * G }, () => []);
+  const wrap = (d) => d - Math.round(d);
+  let r = 0.095;
+  const MIN = 0.009;
+  let miss = 0;
+  while (r > MIN && X.length < 1600) {
+    const x = rnd(), y = rnd();
+    // never nearer to another than a wall, and now and then right into it
+    const gap = 0.004 + 0.010 * rnd() * rnd();
+    let good = true;
+    const reach = Math.ceil((r + 0.095 + gap) * G), cx = Math.floor(x * G), cy = Math.floor(y * G);
+    for (let j = -reach; j <= reach && good; j++) for (let i = -reach; i <= reach && good; i++) {
+      for (const k of grid[((cy + j + G * 4) % G) * G + ((cx + i + G * 4) % G)]) {
+        const d = Math.hypot(wrap(X[k] - x), wrap(Y[k] - y));
+        if (d < R[k] + r * 0.92 + gap) { good = false; break; }
       }
-      far[y * N + x] = a; wall[y * N + x] = b - a;
     }
-    return { far, wall };
-  };
+    if (good) { grid[cy * G + cx].push(X.length); X.push(x); Y.push(y); R.push(r); r *= r > 0.045 ? 0.968 : 0.995; miss = 0; }
+    else if (++miss > 34) { r *= 0.982; miss = 0; }
+  }
+  const M = 0.05;
+  const far = new Float32Array(N * N).fill(M), fine = new Float32Array(N * N);
+  const t = [0, 1, 2, 3, 4, 5].map(() => rnd() * TAU);
+  // where every spot is looked up: bent, so that no hole is round
+  const U = new Float32Array(N * N), V = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const a = (x / N) * TAU, b = (y / N) * TAU, i = y * N + x;
+    U[i] = x / N + 0.016 * Math.sin(b * 3 + t[0] + 1.5 * Math.sin(a * 2 + t[4])) + 0.009 * Math.sin(b * 7 + a * 4 + t[1]) + 0.004 * Math.sin(b * 17 - a * 9 + t[5]);
+    V[i] = y / N + 0.016 * Math.sin(a * 4 + t[2] + 1.5 * Math.sin(b * 2 + t[5])) + 0.009 * Math.sin(a * 6 - b * 5 + t[3]) + 0.004 * Math.sin(a * 15 + b * 11 + t[4]);
+  }
+  // how far from the rim of the nearest hole, negative inside it
+  const flat = new Float32Array(N * N).fill(M);
+  for (let k = 0; k < X.length; k++) {
+    const w = Math.ceil((R[k] + M) * N), cx = Math.round(X[k] * N), cy = Math.round(Y[k] * N);
+    for (let j = -w; j <= w; j++) for (let i = -w; i <= w; i++) {
+      const d = Math.hypot((cx + i) / N - X[k], (cy + j) / N - Y[k]) - R[k];
+      const at = ((cy + j + N * 2) % N) * N + ((cx + i + N * 2) % N);
+      if (d < flat[at]) flat[at] = d;
+    }
+  }
+  for (let i = 0; i < N * N; i++) {
+    const u = (U[i] + 1) * N, v = (V[i] + 1) * N, x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0;
+    const a = x0 % N, b = (x0 + 1) % N, c = (y0 % N) * N, d = ((y0 + 1) % N) * N;
+    far[i] = (flat[c + a] * (1 - fx) + flat[c + b] * fx) * (1 - fy) + (flat[d + a] * (1 - fx) + flat[d + b] * fx) * fy;
+  }
+  // bubbles: small heaps, for the light to catch
+  const c2 = 46, px = new Float32Array(c2 * c2), py = new Float32Array(c2 * c2);
+  for (let i = 0; i < px.length; i++) { px[i] = rnd(); py[i] = rnd(); }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = (x / N) * c2, v = (y / N) * c2, cx = Math.floor(u), cy = Math.floor(v);
+    let m = 9;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const c = ((cy + j + c2) % c2) * c2 + ((cx + i + c2) % c2);
+      m = Math.min(m, Math.hypot(cx + i + px[c] - u, cy + j + py[c] - v));
+    }
+    fine[y * N + x] = 1 - m * m;
+  }
   const level = (f) => {
     const order = Array.from(f.keys()).sort((p, q) => f[p] - f[q]);
     const r = new Float32Array(f.length);
     for (let i = 0; i < order.length; i++) r[order[i]] = i / (order.length - 1);
     return r;
   };
-  const big = layer(8, 0.16), mid = layer(19, 0.2), small = layer(43, 0.2);
-  const lace = new Float32Array(N * N), fine = new Float32Array(N * N);
-  for (let i = 0; i < lace.length; i++) {
-    // Thick where three holes meet, thin between two, and the walls are full of smaller holes.
-    const B = big.far[i] * 1.0 - big.wall[i] * 0.55, M = mid.far[i] * 1.0 - mid.wall[i] * 0.55;
-    lace[i] = B * 0.60 + M * 0.34 + (small.far[i] - small.wall[i] * 0.5) * 0.13;
-    fine[i] = small.far[i] - small.wall[i] * 0.4 + M * 0.35;
+  const a = level(far), b = level(fine);
+  // the relief of all of it, as a slope
+  const H = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) H[i] = Math.sqrt(a[i]) * 0.8 + b[i] * 0.22 + a[i] * 0.3;
+  const data = new Uint8Array(N * N * 4), byte = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x;
+    const dx = H[y * N + ((x + 1) % N)] - H[y * N + ((x + N - 1) % N)], dy = H[((y + 1) % N) * N + x] - H[((y + N - 1) % N) * N + x];
+    data[i * 4] = byte(a[i]); data[i * 4 + 1] = byte(b[i]); data[i * 4 + 2] = byte(0.5 + dx * 0.9 * N / 256); data[i * 4 + 3] = byte(0.5 + dy * 0.9 * N / 256);
   }
-  const a = level(lace), b = level(fine);
-  const data = new Uint8Array(N * N * 2);
-  for (let i = 0; i < N * N; i++) { data[i * 2] = Math.round(a[i] * 255); data[i * 2 + 1] = Math.round(b[i] * 255); }
   return data;
 }
 
@@ -149,7 +189,7 @@ export function createRipples(lean) {
   film.unpackAlignment = 1;
   film.needsUpdate = true;
   const m = lean ? 128 : 256;
-  const foam = new THREE.DataTexture(makeFoam(m), m, m, THREE.RGFormat, THREE.UnsignedByteType);
+  const foam = new THREE.DataTexture(makeFoam(m), m, m, THREE.RGBAFormat, THREE.UnsignedByteType);
   foam.wrapS = foam.wrapT = THREE.RepeatWrapping;
   foam.minFilter = THREE.LinearMipmapLinearFilter;
   foam.magFilter = THREE.LinearFilter;

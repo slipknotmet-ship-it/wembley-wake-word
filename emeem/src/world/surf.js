@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SKY } from '../engine/atmosphere.js';
-import { BUILD } from '../engine/matter.js';
+import { BUILD, WIND_PARS } from '../engine/matter.js';
+import { FOAM_PARS, SHADE_PARS, shadeUniforms } from './foam.js';
 
 /**
  * world/surf.js - the sea that puts you down, and goes on coming after it has.
@@ -71,9 +72,14 @@ export function createSurf(ctx) {
     uLight: { value: 1 },
     uGo: { value: 0 },                                    // which way the water under your hand is going
     uRip: { value: new THREE.Vector3() },
+    uTick: { value: 0 },                                  // seconds, for the light that plays on the bed
+    uSun: lake.uSun,
+    uSunC: { value: new THREE.Color(1, 1, 1) },
     tFoam: lake.tFoam,
     tRip: lake.tRip,
   };
+  const shade = shadeUniforms(ctx);
+  Object.assign(u, shade.u);
   const geo = new THREE.PlaneGeometry(HALF * 2, FRONT - BACK, lean ? 30 : 56, lean ? 26 : 56);
   // Laid flat, and y turned into s.
   const P = geo.attributes.position;
@@ -98,7 +104,7 @@ export function createSurf(ctx) {
       }`,
     fragmentShader: /* glsl */`
       varying vec3 vW; varying vec2 vP;
-      uniform vec3 uA, uB, uRip; uniform vec4 uWas; uniform vec4 uIn[ ${MAX} ]; uniform float uLight, uGo;
+      uniform vec3 uA, uB, uRip, uSun, uSunC; uniform vec4 uWas; uniform vec4 uIn[ ${MAX} ]; uniform float uLight, uGo, uTick;
       uniform sampler2D tFoam; uniform highp sampler2DArray tRip;
       #include <fog_pars_fragment>
       #ifdef texture
@@ -110,75 +116,99 @@ export function createSurf(ctx) {
         vec4 film( vec3 p ) { return texture( tRip, p ); }
         vec4 lace( vec2 p ) { return texture( tFoam, p ); }
       #endif
+      ${WIND_PARS}
+      ${SHADE_PARS}
+      ${FOAM_PARS}
       ${EDGE}
-      float foamAt( vec2 p, float k ) { float t = lace( p ).x; return smoothstep( 1.0 - k, 1.05 - k * 0.55, t ) * ( 0.55 + 0.45 * smoothstep( 1.0 - k, 1.45 - k, t ) ); }
-      // The white of one wave. It belongs to the wave and goes where that goes: thick where it
-      // is still tumbling, a torn line along the edge, and lace that opens as it slides back.
-      float white( vec3 w, float e, vec2 p ) {
-        float in_ = e - p.y;
-        if ( in_ < - 0.3 ) return 0.0;
-        float age = w.x / ${UP.toFixed(2)};
-        vec2 q = vec2( p.x + w.z * 3.7, in_ * mix( 1.0, 0.62, clamp( age - 1.0, 0.0, 1.0 ) ) );
-        in_ += ( lace( q * 0.47 ).x - 0.5 ) * 0.32;
-        float roll = 1.15 * exp( - max( in_, 0.0 ) * mix( 0.38, 1.1, clamp( age, 0.0, 1.0 ) ) ) * clamp( 1.5 - age, 0.0, 1.0 );
-        float line = exp( - max( in_, 0.0 ) * 4.2 ) * 0.98;
-        float rest = 0.68 * exp( - max( in_, 0.0 ) * 0.16 ) * clamp( 1.55 - age * 0.55, 0.0, 1.0 );
-        float k = clamp( max( roll, max( line, rest ) ), 0.0, 1.0 ) * smoothstep( 0.0, 0.06, in_ );
-        return k > 0.01 ? foamAt( q * 0.34, k ) * smoothstep( 0.0, 0.16, k ) : 0.0;
+      // How much white one wave carries here, and where on its raft that is. It belongs to the wave.
+      vec3 white( vec3 w, float e, vec2 p, float na, float nb ) {
+        float n = e - p.y;
+        if ( n < - 0.1 ) return vec3( 0.0 );
+        float age = w.x / ${UP.toFixed(2)}, old = clamp( ( age - 1.0 ) * 1.1, 0.0, 1.0 );
+        return vec3( rollAt( n, na, nb, smoothstep( 1.25, 0.25, age ), old ), p.x + ( na - 0.5 ) * 0.5 + w.z * 3.7, drawnOut( n, old ) + w.z * 1.9 );
       }
       void main() {
         vec2 p = vP;
-        float a0 = edge( uA, p.x ), b0 = edge( uB, p.x );
-        float torn = ( lace( p * 0.53 ).x - 0.5 ) * 0.22;
-        float in_ = max( max( a0, b0 ), ${STAYS.toFixed(1)} + scallop( p.x, 0.4 ) * 0.4 ) - p.y + torn;
-        float sheet = smoothstep( 0.0, 0.12, in_ );
+        vec3 v = cameraPosition - vW; float dist = length( v ); v /= dist;
+        // Two noises that lie still on the sand, and a third that only ragged edges are made of.
+        float nb = textureLod( tNoise, p / 9.0, 0.0 ).b, na = textureLod( tNoise, p / 5.3 + 0.3, 0.0 ).a;
+        float torn = ( textureLod( tNoise, p / 1.3, clamp( log2( dist * 0.25 ), 0.0, 5.0 ) ).a - 0.5 ) * 0.30 + ( na - 0.5 ) * 0.30;
+        float a0 = edge( uA, p.x ) + torn, b0 = edge( uB, p.x ) + torn;
+        float in_ = max( max( a0, b0 ), ${STAYS.toFixed(1)} + scallop( p.x, 0.4 ) * 0.4 ) - p.y;
+        float sheet = smoothstep( 0.0, 0.05, in_ );
         // What it has left: the sand is dark up to the highest line of the last few.
-        float back = max( uA.x > ${UP.toFixed(2)} ? uA.y + scallop( p.x, uA.z ) * 0.75 : a0, uB.y + scallop( p.x, uB.z ) * 0.75 );
-        float wet = smoothstep( - 0.05, 0.35, back - p.y + torn );
+        float back = max( uA.x > ${UP.toFixed(2)} ? uA.y + scallop( p.x, uA.z ) * 0.75 + torn : a0, uB.y + scallop( p.x, uB.z ) * 0.75 + torn );
+        float wet = smoothstep( - 0.05, 0.35, back - p.y );
         wet = max( wet, smoothstep( 0.0, 1.0, uWas.x + scallop( p.x, uWas.y ) * 0.75 - p.y ) * exp( - uWas.z * 0.16 ) );
-        if ( max( sheet, wet ) < 0.01 ) discard;
+        // And just ahead of a wave that is still coming, its own shade.
+        float ahead = smoothstep( - 0.22, 0.0, a0 - p.y ) * ( 1.0 - sheet ) * smoothstep( 1.2, 0.5, uA.x / ${UP.toFixed(2)} );
+        if ( max( sheet, max( wet, ahead ) ) < 0.01 ) discard;
 
         float hx = max( deepAt( uA, a0, p.y ), deepAt( uB, b0, p.y ) );
         float hy = max( deepAt( uA, a0, p.y + 0.12 ), deepAt( uB, b0, p.y + 0.12 ) );
-        vec3 v = cameraPosition - vW; float dist = length( v ); v /= dist;
+        hx = max( hx, 0.075 * smoothstep( ${STAYS.toFixed(1)}, ${(STAYS - 1.5).toFixed(1)}, p.y ) );
+        float fall = ( hx - hy ) / 0.12;              // how steeply the front goes down toward the land
         vec2 run = vec2( p.x, p.y - max( a0, b0 ) * 0.8 );
         vec2 rip = ( mix( film( vec3( run * 0.31, uRip.x ) ).xy, film( vec3( run * 0.31, uRip.y ) ).xy, uRip.z ) - 0.5 ) * 8.0;
-        vec2 sl = rip * mix( 0.075, 0.13, smoothstep( 0.03, 0.12, hx ) ) * ( 1.0 - 0.6 * smoothstep( 8.0, 30.0, dist ) );
-        float foam = max( white( uA, a0, p ), white( uB, b0, p ) );
+        vec2 sl = rip * mix( 0.050, 0.10, smoothstep( 0.03, 0.12, hx ) ) * ( 1.0 - 0.6 * smoothstep( 8.0, 30.0, dist ) );
 
+        vec3 wa = white( uA, a0, p, na, nb ), wb = white( uB, b0, p, na, nb );
+        vec3 w = wa.x > wb.x ? wa : wb;
         // Whatever lies in its way parts it: white piled up against the side it comes from,
-        // and two white threads drawn out behind.
-        #ifndef LEAN
+        // and two white threads drawn out behind. Close to its foot the light does not get.
+        float foot = 1.0;
         for ( int i = 0; i < ${MAX}; i ++ ) {
           vec4 o = uIn[ i ];
           if ( o.w < 0.5 ) continue;
-          vec2 d = p - o.xy; float r = length( d ) - o.z;
+          vec2 d = p - o.xy; float r = length( d ) - o.z * ( 0.85 + 0.35 * na );
+          foot *= 1.0 - 0.42 * exp( - max( r, 0.0 ) * 5.0 );
+          #ifndef LEAN
           if ( r > 2.6 || in_ < 0.0 ) continue;
           float along = d.y * sign( uGo ), go = min( abs( uGo ), 1.0 );
-          float ring = exp( - max( r, 0.0 ) * 7.0 ) * ( 0.35 + 0.65 * smoothstep( o.z * 0.6, - o.z, along ) );
+          float heap = exp( - max( r, 0.0 ) * 7.0 ) * smoothstep( o.z * 0.6, - o.z, along ) * go;
           float trail = exp( - abs( abs( d.x ) - o.z * 0.85 - 0.16 * max( along, 0.0 ) ) * 7.0 ) * smoothstep( - 0.1, 0.3, along ) * exp( - max( along, 0.0 ) * 0.9 );
-          float k = clamp( max( ring * ( 0.35 + 0.65 * go ), trail * go * 0.9 ), 0.0, 1.0 ) * sheet;
-          if ( k > 0.02 ) foam = max( foam, foamAt( vec2( p.x, p.y - uGo * uRip.z * 0.01 ) * 0.9, k ) * smoothstep( 0.0, 0.2, k ) );
-          sl += normalize( d + 1e-4 ) * 0.16 * go * exp( - abs( r - 0.1 ) * 6.0 );
+          float k = clamp( max( heap * 0.9, trail * go * 0.62 ) * ( 0.35 + 1.1 * na ), 0.0, 0.9 ) * sheet;
+          if ( k > w.x ) w = vec3( k, p.x, - p.y );
+          sl += normalize( d + 1e-4 ) * vec2( 1.0, - 1.0 ) * 0.16 * go * exp( - abs( r - 0.1 ) * 6.0 );
+          #endif
         }
-        #endif
+        Foam f = foamOf( w.yz, w.x );
+        float open = openTo( vW, sl * 0.25, 0.20 );
+        // What the foam keeps the sun from, right beside it.
+        float shade = foamShade( w.yz, w.x, uSun.xz * 0.085 ) * ( 1.0 - f.a ) * open;
 
-        vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y + ( hy - hx ) / 0.12 * 0.8 ) );
-        float c = max( dot( nw, v ), 0.0 ), fr = 0.02 + 0.98 * pow( 1.0 - c, 5.0 );
+        vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y - fall * 0.5 ) );
+        float c = max( dot( nw, v ), 0.3 * v.y ), fr = 0.02 + 0.98 * pow( 1.0 - c, 5.0 );
         vec3 rd = reflect( - v, nw ); rd.y = abs( rd.y ) + 0.03;
         vec3 sky = skyAt( normalize( rd ), 1.5 );
         vec3 tint = mix( vec3( 1.0 ), skyTint, 0.6 ) * uLight;
-        // Thin water takes a little of the sand's light and gives it some green.
-        float thick = smoothstep( 0.02, 0.30, hx + 0.05 * smoothstep( 0.0, 3.0, in_ ) );
-        vec3 sea = mix( mix( vec3( 0.25, 0.38, 0.32 ), vec3( 0.17, 0.40, 0.36 ), thick ) * tint, sky, clamp( fr * 1.5 + 0.10, 0.0, 0.88 ) );
-        vec3 damp = mix( vec3( 0.16, 0.125, 0.085 ) * uLight, sky, clamp( fr * 1.3 + 0.06, 0.0, 0.7 ) );
-        float aw = wet * 0.52, as_ = mix( 0.36, 0.80, thick ) + 0.7 * fr;
-        vec3 col = mix( damp, sea, sheet );
-        float a = mix( aw, clamp( as_, 0.0, 0.94 ), sheet );
-        vec3 pale = vec3( 0.88, 0.92, 0.93 ) * mix( vec3( 1.0 ), skyTint, 0.5 ) * mix( 0.62, 1.0, min( uLight, 1.0 ) ) * ( 0.90 + 0.22 * lace( p * 0.9 ).y ) * clamp( 1.06 - ( hy - hx ) * 3.0, 0.7, 1.2 );
-        foam = clamp( foam, 0.0, 0.95 );
-        col = mix( col, pale, foam );
-        a = max( a, foam );
+        // CLEAR WATER IS A WINDOW. What is given back is what the eye gets from the water itself;
+        // how much of the sand is seen through it is what the alpha leaves over.
+        float deep = 1.0 - exp( - hx * 7.0 );
+        float through = mix( 1.0, 0.50, wet );
+        vec3 own = sky * clamp( fr * 0.9 + 0.02, 0.0, 0.6 ) * wet;
+        float lift = clamp( fr * 1.5 + 0.05 + 0.06 * smoothstep( 0.0, 0.10, hx ), 0.0, 0.85 );
+        vec3 body = vec3( 0.21, 0.40, 0.36 ) * tint * ( 0.10 + 0.50 * deep ) * ( 0.75 + 0.25 * open );
+        #ifndef LEAN
+          // Light gathered by the ripples, lying on the sand in a net that never holds still.
+          vec2 cq = vec2( p.x, - p.y ) * 0.62 + sl * 1.3;
+          float net = lace( cq + uTick * vec2( 0.021, 0.013 ) ).x * 0.5 + lace( vec2( cq.y, - cq.x ) * 1.31 - uTick * vec2( 0.017, 0.023 ) ).x * 0.5;
+          body += uSunC * vec3( 0.34, 0.32, 0.24 ) * smoothstep( 0.62, 0.95, net ) * open * ( 1.0 - exp( - hx * 30.0 ) ) * exp( - dist / 11.0 ) * ( 1.0 - deep * 0.5 );
+        #endif
+        // The front stands up, and light comes through it from behind.
+        body += vec3( 0.03, 0.17, 0.13 ) * tint * smoothstep( 0.15, 0.9, fall ) * 0.5;
+        vec3 under = mix( own, mix( body, sky, lift ), sheet );
+        float T = mix( through, 0.64 * ( 1.0 - deep * 0.45 ) * ( 1.0 - lift ), sheet );
+        float dim = ( 1.0 - 0.40 * shade ) * foot * ( 1.0 - 0.45 * ahead );
+        T *= dim; under *= 1.0 - 0.25 * shade;
+        float a = 1.0 - T;
+
+        vec3 pale = foamLit( f, vec2( 0.0, fall * 0.55 ) + sl * 0.5, uSunC, open, uLight ) * ( 0.55 + 0.45 * foot );
+        float fa = clamp( f.a * mix( 0.80, 1.0, sqrt( f.body ) ), 0.0, 0.97 ) * sheet;
+        // (Laid over a window: both the colour and how much is left of what lies behind.)
+        float all = 1.0 - ( 1.0 - a ) * ( 1.0 - fa );
+        vec3 col = ( pale * fa + under * ( 1.0 - fa ) ) / max( all, 0.001 );
+        a = all;
         // Nobody sees the far ends of it, unless a scene turns the lens: they fade.
         a *= smoothstep( ${BACK.toFixed(1)}, ${(BACK + 5).toFixed(1)}, p.y ) * smoothstep( ${HALF.toFixed(1)}, ${(HALF - 12).toFixed(1)}, abs( p.x ) );
         if ( a < 0.004 ) discard;
@@ -222,7 +252,10 @@ export function createSurf(ctx) {
         A.set(A.x - EVERY, reachOf(n), n);
       }
       water.film(u.uRip.value, 1);
+      u.uTick.value = (u.uTick.value + dt) % 4096;
+      shade.aim();
       u.uGo.value = this.flow(0, 0);
+      if (L) u.uSunC.value.copy(L.sun).multiplyScalar(Math.min(1, L.sunI / 3) ** 2);
       if (L) u.uLight.value = Math.min(1.15, 0.26 + (0.2126 * L.sun.r + 0.7152 * L.sun.g + 0.0722 * L.sun.b) * 0.70);
       // Out of sight is out of the picture, and out of mind a little later.
       if (cam) { mesh.visible = cam.position.z > at.z - FRONT; if (cam.position.z < at.z - 60) this.off(); }

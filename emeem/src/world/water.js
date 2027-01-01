@@ -6,6 +6,7 @@ import { LAKE_HALF_X } from './biome.js';
 import { createRipples, RIPPLE_TIME } from './ripples.js';
 import { CUT, RUN, SEA, SHORE, SURFACE, WAVE_PARS } from './waves.js';
 import { LIFT } from './wakes.js';
+import { FOAM_PARS, SHADE_PARS, shadeUniforms } from './foam.js';
 
 /**
  * world/water.js - the lake surface: what the waves of waves.js look like.
@@ -83,8 +84,9 @@ vec3 fanAt( vec2 at, out float ahead ) {
 }
 `;
 
-export function createWater(assets, sunDir, tier) {
+export function createWater(assets, sunDir, tier, ctx = {}) {
   const lean = tier === 0;
+  const shade = shadeUniforms(ctx);
   const made = createRipples(lean);
   const fans = FANS.map(() => null);
   const uniforms = {
@@ -93,6 +95,7 @@ export function createWater(assets, sunDir, tier) {
     ...FIELD,
     ...MATTER,
     ...SEA,
+    ...shade.u,
     uFan: { value: new THREE.Vector3(8, SPREAD, 0) },
     tRip: { value: made.film },
     tFoam: { value: made.foam },
@@ -103,6 +106,7 @@ export function createWater(assets, sunDir, tier) {
     uLight: { value: 1 },
     uHull: { value: new THREE.Matrix4() },                 // into the nearest canoe
     uHullOn: { value: 0 },
+    uFeet: { value: [new THREE.Vector4(), new THREE.Vector4()] },   // you and him, if you stand in it: x, z, how wide, how much you stir
     tTrail: { value: null },
     uTrail: { value: new THREE.Vector4() },                // the map of wakes: see wakes.js
   };
@@ -162,6 +166,7 @@ export function createWater(assets, sunDir, tier) {
       uniform float uLight;
       uniform mat4 uHull;
       uniform float uHullOn;
+      uniform vec4 uFeet[ 2 ];
       uniform sampler2D tTrail;
       uniform vec4 uTrail;
       #include <fog_pars_fragment>
@@ -182,19 +187,20 @@ export function createWater(assets, sunDir, tier) {
       ${WIND_PARS}
       ${WAVE_PARS}
       vec2 rip( vec2 p, vec3 when ) { return ( mix( film( vec3( p, when.x ) ).xy, film( vec3( p, when.y ) ).xy, when.z ) - 0.5 ) * 8.0; }
-      // Foam: k is how much of the ground it covers, and it wears from thick to lace to nothing.
-      float foamAt( vec2 p, float k ) { float t = lace( p ).x; return smoothstep( 1.0 - k, 1.05 - k * 0.55, t ) * ( 0.55 + 0.45 * smoothstep( 1.0 - k, 1.45 - k, t ) ); }
+      ${SHADE_PARS}
+      ${FOAM_PARS}
       void main() {
         vec2 p = vW.xz;
         vec2 q = p - uLake.xy;
         // No water in the canoe. What you would see of the lake through her side is not there.
-        float hull = 9.0;
+        float hull = 9.0, dark = 1.0;           // dark: what stands in the water keeps the sky from it
         if ( uHullOn > 0.0 ) {
           vec3 b = ( uHull * vec4( vW, 1.0 ) ).xyz;
           float t = b.z / 2.2, t2 = min( t * t, 1.0 );
           float r = clamp( ( b.y - 0.17 * t2 ) / ( 0.44 + 0.15 * t2 ), 0.0, 1.0 );
           hull = abs( b.x ) - 0.56 * pow( 1.0 - t2, 0.62 ) * pow( r * ( 2.0 - r ), 0.39 );
           if ( t2 < 1.0 && r > 0.0 && hull < 0.0 ) discard;
+          dark = 1.0 - 0.62 * exp( - max( max( hull, abs( b.z ) - 2.1 ), 0.0 ) * 3.2 );
         }
         float f = lakeField( p );
         vec3 v = cameraPosition - vW;
@@ -205,6 +211,11 @@ export function createWater(assets, sunDir, tier) {
         float flow = uLake.z * smoothstep( 30.0, 2.0, lip );
         if ( uLake.z > 0.5 ) f = min( near, ${LAKE_HALF_X.toFixed(1)} - abs( q.x ) );
         float ruffle = vG;
+        // Two noises that lie on this lake: where things happen on it, and where they do not.
+        float nb = textureLod( tNoise, q / 11.0, 0.0 ).b, na = textureLod( tNoise, q / 4.7 + 0.3, 0.0 ).a;
+        // ---- how rough it is here. It decides how sharp the sky is in it, and how wide the sun lies.
+        // Glass in the troughs and in the lee; ruffled by a gust, by rain, where it has been
+        // churned; and far away the waves too small to be seen have turned into roughness.
 
         // ---- the small waves, on the backs of the big ones
         float far = smoothstep( 10.0, 70.0, dist );
@@ -222,7 +233,7 @@ export function createWater(assets, sunDir, tier) {
             vec2 r3 = ( film( vec3( vec2( 0.64 * p.x + 0.768 * p.y, - 0.768 * p.x + 0.64 * p.y ) * 0.83, uRip.y ) ).xy - 0.5 ) * 8.0;
             r3 = vec2( 0.64 * r3.x - 0.768 * r3.y, 0.768 * r3.x + 0.64 * r3.y ) * chop * close;
             small += r3 * 0.60;
-            fine += r3 * 1.5;
+            fine += r3 * 1.15;
           }
         #endif
         if ( GUSTS_ON && uWet > 0.5 && dist < 26.0 ) small += rainRings( p ) * 0.30 * ( 1.0 - smoothstep( 9.0, 26.0, dist ) );
@@ -258,6 +269,21 @@ export function createWater(assets, sunDir, tier) {
         vec2 sl = vS.xy + small + wake;
         vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y ) );
 
+        float rough = clamp( ( 0.12 + 0.34 * ruffle + 0.42 * uWet + 0.5 * mark.a ) * mix( 0.55, 1.0, smoothstep( 0.02, 0.26, vS.z ) ) + 0.30 * far, 0.0, 1.0 );
+        vec2 stir = vec2( 0.0 );
+        for ( int i = 0; i < 2; i ++ ) {
+          vec4 o = uFeet[ i ];
+          if ( o.w <= 0.0 ) continue;
+          float d = distance( p, o.xy ) - o.z;
+          dark *= 1.0 - 0.60 * exp( - max( d, 0.0 ) * 3.6 / max( o.z * 2.0, 0.6 ) );
+          #ifndef LEAN
+          // A wet, torn line where it goes in, and never all the way round.
+          float e = ( d - 0.05 * na ) * 7.0 / max( o.z * 2.0, 0.6 );
+          stir.x = max( stir.x, o.w * exp( - e * e ) * smoothstep( 0.28, 0.62, textureLod( tNoise, p * 0.55 + uSeaD.w * vec2( 0.031, 0.017 ), 0.0 ).a ) );
+          #endif
+        }
+        float open = openTo( vW, sl * 0.45, 0.34 );
+
         // ---- mirror
         // A slope that has turned away from you would be hidden by its own crest. Painted on, it
         // would be a perfect mirror instead: a flat blue line along every wave. So it stops short.
@@ -270,13 +296,14 @@ export function createWater(assets, sunDir, tier) {
         vec3 rd = reflect( - v, nr );
         rd.y = abs( rd.y ) + 0.02;
         rd = normalize( rd );
-        vec3 mirror = skyAt( rd, 1.0 + 2.0 * far );
+        vec3 mirror = skyAt( rd, 0.4 + 4.0 * rough );
         vec4 stands = vec4( 0.0 );
         if ( MIRROR_ON ) {
           vec4 m = uMirror * vec4( vW, 1.0 );
-          stands = textureLod( tMirror, m.xy / m.w + vec2( sl.x * 0.05, sl.y * 0.10 ), clamp( length( small ) * 7.0, 0.0, 2.0 ) ) * uMirrorOn;
+          stands = textureLod( tMirror, m.xy / m.w + vec2( sl.x * 0.05, sl.y * 0.10 ), clamp( 0.3 + 2.6 * rough, 0.0, 3.0 ) ) * uMirrorOn;
           mirror = mirror * ( 1.0 - stands.a ) + stands.rgb;
         }
+        mirror *= mix( 1.0, dark, 0.45 );
 
         // ---- window
         float deep = smoothstep( 0.0, 12.0, f );
@@ -284,39 +311,66 @@ export function createWater(assets, sunDir, tier) {
         vec3 body = mix( vec3( 0.26, 0.42, 0.34 ), vec3( 0.030, 0.118, 0.140 ), deep );
         float lit = dot( nw, uSun );
         // The small waves are seen by their shading too, or the dark water under you is glass.
-        body *= ( 0.62 + 0.56 * lit ) * ( 1.0 - 1.7 * dot( fine, normalize( uSun.xz ) ) * ( 1.0 - far ) );
+        body *= ( 0.62 + 0.56 * lit ) * ( 1.0 - 1.25 * dot( fine, normalize( uSun.xz ) ) * ( 1.0 - far ) );
         // Light that came in through the far side of a crest: thin water is green.
         float crest = smoothstep( 0.10, 0.46, vS.z ) * deep;
-        body += vec3( 0.020, 0.155, 0.118 ) * crest * ( 0.45 + 1.5 * clamp( dot( sl, - away ), 0.0, 0.6 ) );
+        body += vec3( 0.026, 0.132, 0.106 ) * crest * ( 0.45 + 1.5 * clamp( dot( sl, - away ), 0.0, 0.6 ) );
         body = mix( body, vec3( 0.16, 0.36, 0.35 ), 0.55 * mark.a * ( 0.4 + 0.6 * deep ) );
+        // A trough sees less of the sky than a crest. And a shadow does lie ON water, but only on
+        // what floats in it: weak where it is deep and clear, plain where it is milky or shallow.
+        body *= dark * ( 0.80 + 0.20 * smoothstep( 0.02, 0.30, vS.z ) ) * mix( 1.0, open, 0.34 + 0.30 * mark.a + 0.20 * ( 1.0 - deep ) );
         // Under a wet sky it is the colour of the sky.
         body = mix( body, vec3( dot( body, vec3( 0.3, 0.5, 0.2 ) ) ) * vec3( 0.92, 1.02, 1.06 ), 0.55 * uWet );
         body *= tint;
         float fk = clamp( fr + stands.a * 0.25 * ( 1.0 - c ), 0.0, 0.94 );
         vec3 col = mix( body, mirror, fk );
 
-        // ---- glints. Each is a ripple that happens to lean the right way for an instant.
-        vec2 gl2 = ( vS.xy * 0.9 + wake * 0.7 + fine * 1.7 );
-        float g = max( dot( normalize( vec3( - gl2.x, 1.0, - gl2.y ) ), normalize( vec3( - 0.40, 0.46, - 0.79 ) + v ) ), 0.0 );
-        col += uSunC * ( smoothstep( 0.9962, 0.9993, g ) * 1.3 * ( 1.0 - 0.5 * far ) + pow( g, 70.0 ) * 0.07 ) * smoothstep( 0.5, 6.0, f ) * ( 1.0 - 0.9 * uWet )
-        #ifdef LEAN
-          * smoothstep( 2.0, 11.0, dist )
-        #endif
-        ;
-
-        // ---- white water
-        vec2 cap = vE > 0.06 ? capAt( vT, vE, 0.09 * ruffle * uWind.z + 0.10 * uWet ) : vec2( 0.0 );
-        vec2 fp = p * 0.17 + vec2( uSeaD.w * 0.0129395, 0.0 );
-        // A breaking crest has no straight front: it tumbles over itself in lumps.
-        float k = cap.x > 0.01 ? cap.x * 0.92 * smoothstep( 0.0, 0.10, cap.y - 0.34 * lace( p * 0.11 ).x ) : 0.0;
-        float foam = k > 0.01 ? foamAt( fp, k ) * smoothstep( 0.0, 0.2, k ) : 0.0;
-        float milk = k * 0.35;                       // air still under the surface: pale, and never white
-        if ( mark.b > 0.01 ) {
-          // Not a painted stripe: thick here, open there, and worn away at the sides.
-          float m = clamp( mark.b * 1.35 - 0.62 * ( 1.0 - lace( p * 0.12 ).x ) * ( 1.25 - mark.b ) * smoothstep( 0.02, 0.30, mark.a ) - 0.03, 0.0, 0.88 );
-          foam = max( foam, foamAt( p * 0.31, m ) * smoothstep( 0.0, 0.15, m ) );
-          milk = max( milk, m * 0.45 );
+        // ---- the sun in it. Each glint is one ripple that leans the right way for an instant, and
+        // is smaller than a pixel. So it is counted out: the water is cut into cells about as
+        // big as the eye can part, every cell has a ripple of its own that turns a few times a
+        // second, and it flashes when it throws the sun at YOU. What comes of that is the path
+        // under the sun, wide in a gust and narrow in a calm, and nothing anywhere else.
+        float foot = length( dFdx( p ) ), deepf = length( dFdy( p ) );
+        float much = smoothstep( 0.3, 4.0, f ) * smoothstep( 3.6, 9.0, dist ) * open * ( 1.0 - 0.9 * uWet );
+        if ( much > 0.01 ) {
+          vec3 hv = normalize( vec3( - 0.40, 0.46, - 0.79 ) + v );
+          float sig = 0.105 + 0.10 * rough + 0.04 * far;
+          vec2 off = - hv.xz / max( hv.y, 0.05 ) - ( vS.xy * 0.85 + wake * 0.7 + small * 0.9 );
+          off.x *= 1.7;                          // (a low sun's path is long, and not wide)
+          float like = exp( - dot( off, off ) / ( 3.2 * sig * sig ) );
+          vec3 sunW = sqrt( max( uSunC, 0.0 ) ) * smoothstep( 0.0, 0.3, uSunC.r );
+          col += sunW * like * ( 0.10 + 0.10 * far ) * much;
+          if ( like > 0.004 ) {
+            // (Squares of a size that doubles, so that they stay where they are while you move.)
+            vec2 cell = exp2( ceil( log2( clamp( vec2( foot, min( deepf, foot * 7.0 ) ) * 1.3, 0.008, 4.0 ) ) ) );
+            vec2 g = q / cell + 4096.0, id = floor( g );
+            float h1 = hash2( id ), h2 = hash2( id.yx + 71.3 );
+            float beat = uSeaD.w * ( 3.0 + 3.0 * h1 ) + h2 * 16.0, n = mod( floor( beat ), 64.0 );
+            float h3 = hash2( id + n * 3.7 + 11.0 ), h4 = hash2( id.yx + n * 5.3 + 29.0 );
+            vec2 lean = sig * 1.45 * sqrt( - 2.0 * log( h3 + 1e-4 ) ) * vec2( cos( h4 * 6.2832 ), sin( h4 * 6.2832 ) );
+            float hit = smoothstep( 0.30 + 0.72 * like, 0.15 + 0.45 * like, length( off - lean ) / sig ) * sin( 3.1416 * fract( beat ) );
+            vec2 c = ( fract( g ) - 0.5 - 0.3 * ( vec2( h2, h1 ) - 0.5 ) ) * 2.0;
+            col += sunW * hit * smoothstep( 1.0, 0.25, length( c ) ) * ( 7.0 - 3.0 * far ) * much;
+          }
         }
+
+        // ---- white water. w: how much of this spot it covers, and where on its raft that is
+        vec3 w3 = vec3( 0.0, q );
+        vec2 tilt = sl * 0.6;
+        vec2 cap = vE > 0.06 ? capAt( vT, vE, 0.09 * ruffle * uWind.z + 0.10 * uWet ) : vec2( 0.0 );
+        // A breaking crest has no straight front: it tumbles over itself in lumps, and some of it
+        // never turns white at all.
+        float k = cap.x > 0.01 ? cap.x * smoothstep( 0.0, 0.12, cap.y - 0.30 * na ) * smoothstep( 0.10, 0.55, nb + 0.5 * cap.x - 0.25 ) * 0.86 : 0.0;
+        float milk = k * 0.35;                       // air still under the surface: pale, and never white
+        // Left behind it is pulled about by the small waves, and stretched.
+        w3 = vec3( k, q.x * 1.25 + 0.5 * na, q.y * 0.62 + 0.5 * nb );
+        if ( mark.b > 0.01 ) {
+          // Not a painted stripe: thick here, open there, worn away at the sides.
+          float m = clamp( mark.b * ( 0.62 + 0.70 * na ) - 0.34 * ( 1.0 - nb ) * ( 1.0 - mark.b ) - 0.02, 0.0, 0.90 );
+          if ( m > w3.x ) w3 = vec3( m, q * 1.05 + 0.10 * sin( q.yx * 2.3 + uSeaD.w * vec2( 0.9, 0.7 ) ) );
+          milk = max( milk, m * 0.55 );
+        }
+        if ( stir.x > w3.x ) w3 = vec3( stir.x * 0.75, q * 1.7 );
 
         // ---- the land
         float a = smoothstep( 0.0, 0.5, f ) * mix( 0.42, 0.985, smoothstep( 0.0, 7.0, f ) );
@@ -332,11 +386,12 @@ export function createWater(assets, sunDir, tier) {
           float e = pow( clamp( r.x / ${(SHORE.T * 0.97).toFixed(3)}, 0.0, 1.0 ), 0.72 );
           float run = reach * 4.0 * e * ( 1.0 - e );
           float deepness = f + run;                  // how far behind its front edge this spot is
-          float torn = lace( p * 0.45 ).x - 0.5;
-          float sheet = smoothstep( 0.0, 0.10, deepness + torn * 0.10 );
-          float fresh = 1.0 - smoothstep( 0.35, 1.0, e );
-          float ke = sheet * step( f, 0.6 ) * ( exp( - max( deepness, 0.0 ) * 5.5 ) * 1.1 + exp( - max( deepness, 0.0 ) * 0.9 ) * 0.62 * fresh );
-          kb = max( kb, ke );
+          float torn = ( textureLod( tNoise, q / 1.3, clamp( log2( dist * 0.25 ), 0.0, 5.0 ) ).a - 0.5 ) * 0.26 + ( na - 0.5 ) * 0.26;
+          deepness += torn;
+          float sheet = smoothstep( 0.0, 0.05, deepness );
+          float turned = clamp( ( e - 0.5 ) * 2.0, 0.0, 1.0 );
+          float kr = f > 0.4 ? 0.0 : sheet * rollAt( deepness, na, nb, smoothstep( 0.55, 0.12, e ), turned ) * ( 1.0 - smoothstep( 0.0, 0.4, f ) );
+          vec2 at_ = vec2( ( abs( q.x ) > ${(LAKE_HALF_X - 5).toFixed(1)} ? q.y : q.x ) + 0.5 * na, drawnOut( deepness, turned ) + r.y * 9.0 );
           if ( f < 0.0 ) {
             // Where it has been is dark and shines, and dries slowly.
             float back = pow( 0.5 + 0.5 * sqrt( max( 0.0, 1.0 - min( - f / max( reach, 0.01 ), 1.0 ) ) ), 1.39 ) * ${(SHORE.T * 0.97).toFixed(3)};
@@ -346,18 +401,32 @@ export function createWater(assets, sunDir, tier) {
             wet = max( wet, 0.75 * smoothstep( was + 0.35, was - 0.35, - f ) );
             wet *= 1.0 - sheet;
             vec3 sand = mix( vec3( 0.16, 0.135, 0.105 ) * uLight, mirror, clamp( fr * 0.8 + 0.06, 0.0, 0.7 ) );
-            float thin = 0.34 + 0.5 * fr;
+            // A hand's breadth of clear water: the sand, a little darker, a little green, and the sky on it.
+            float thin = 0.44 + 0.5 * fr;
             a = mix( wet * 0.46, thin, sheet );
-            col = mix( sand, mix( vec3( 0.34, 0.42, 0.38 ) * tint, mirror, clamp( fr + 0.05, 0.0, 0.8 ) ), sheet );
+            col = mix( sand, mix( vec3( 0.13, 0.20, 0.17 ) * tint * ( 0.7 + 0.3 * open ), mirror, clamp( fr + 0.05, 0.0, 0.8 ) ), sheet );
+            // Just ahead of a front that is still coming lies its own shade.
+            float ahead = smoothstep( - 0.20, 0.0, deepness ) * ( 1.0 - sheet ) * smoothstep( 0.45, 0.25, e );
+            a = max( a, 0.42 * ahead ); col *= 1.0 - 0.5 * ahead;
             // The line of bubbles it leaves at the top of its reach.
-            kb = max( kb, 0.55 * smoothstep( 0.09, 0.0, abs( - f - reach + 0.06 ) ) * step( 0.5, e ) * ( 1.0 - 0.6 * smoothstep( 0.5, 1.0, e ) ) );
+            kr = max( kr, 0.50 * ( 0.4 + 0.8 * na ) * smoothstep( 0.09, 0.0, abs( - f - reach - torn + 0.06 ) ) * step( 0.5, e ) * ( 1.0 - 0.6 * smoothstep( 0.5, 1.0, e ) ) );
           } else a = max( a, sheet * 0.30 * ( 1.0 - smoothstep( 0.0, 0.5, f ) ) );
-          kb = clamp( kb, 0.0, 1.0 );
-          foam = max( foam, foamAt( p * 0.36, kb ) * smoothstep( 0.0, 0.18, kb ) );
+          kb = clamp( kb * ( 0.55 + 0.75 * na ), 0.0, 0.95 );
+          if ( kb > w3.x ) w3 = vec3( kb, q.x + 0.5 * na, f * 0.8 + r.y * 5.0 );
+          if ( kr > w3.x ) w3 = vec3( kr, at_ );
           milk = max( milk, kb * 0.30 * step( 0.0, f ) );
+          #ifndef LEAN
+            // Light gathered by the ripples, lying on the bed where you can see the bed.
+            if ( f > - 2.0 && f < 5.0 && sheet > 0.0 ) {
+              vec2 cq = q * 0.62 + sl * 1.3;
+              float net = lace( cq + uSeaD.w * vec2( 0.021, 0.013 ) ).x * 0.5 + lace( vec2( cq.y, - cq.x ) * 1.31 - uSeaD.w * vec2( 0.017, 0.023 ) ).x * 0.5;
+              col += uSunC * vec3( 0.26, 0.25, 0.18 ) * smoothstep( 0.62, 0.95, net ) * open * sheet * smoothstep( 5.0, 1.0, f ) * ( 1.0 - fk ) * exp( - dist / 13.0 );
+            }
+          #endif
         }
 
         // ---- the water that runs for the falls: drawn out toward the edge, faster and faster
+        float rush = 0.0;
         if ( flow > 0.0 ) {
           float v = ${RUN.v0.toFixed(3)} + ${((RUN.v1 - RUN.v0) / RUN.from).toFixed(6)} * max( 0.0, ${RUN.from.toFixed(1)} - lip );
           float t = log( v / ${RUN.v0.toFixed(3)} ) * ${(RUN.from / (RUN.v1 - RUN.v0)).toFixed(6)};
@@ -365,7 +434,8 @@ export function createWater(assets, sunDir, tier) {
           float s1 = lace( uv ).x, s2 = lace( vec2( uv.x * 2.1 + 0.37 + 0.06 * sin( uv.y * 25.0 ), uv.y * 4.0 + 0.2 ) ).x;
           float kf = flow * flow * 0.42 + 0.62 * smoothstep( 9.0, 0.5, lip );
           float fl = smoothstep( 1.0 - kf, 1.24 - kf, s1 * 0.45 + s2 * 0.55 );
-          foam = max( foam * ( 1.0 - 0.7 * flow ), fl * smoothstep( 0.02, 0.25, kf ) );
+          w3.x *= 1.0 - 0.7 * flow;
+          rush = fl * smoothstep( 0.02, 0.25, kf );
           milk = max( milk, kf * 0.5 );
           // Smooth tongues between the white: darker and glassier than the lake.
           col *= 1.0 - 0.22 * flow * ( 1.0 - s2 );
@@ -373,11 +443,11 @@ export function createWater(assets, sunDir, tier) {
         }
 
         col = mix( col, vec3( 0.20, 0.42, 0.40 ) * tint, clamp( milk, 0.0, 0.6 ) * 0.55 * ( 1.0 - fk ) );
-        vec3 white = vec3( 0.88, 0.92, 0.93 ) * mix( 0.60, 1.0, clamp( 0.30 + 0.80 * lit, 0.0, 1.0 ) ) * mix( vec3( 1.0 ), skyTint, 0.5 ) * mix( 0.62, 1.0, min( uLight, 1.0 ) );
-        // It is a heap of bubbles: full of small shadows, thin at its edges.
-        if ( foam > 0.01 ) white *= 0.80 + 0.22 * lace( p * 0.9 ).y;
-        foam = clamp( foam, 0.0, 0.95 );
-        col = mix( col, white, foam );
+        Foam fo = foamOf( w3.yz, w3.x );
+        if ( rush > fo.a ) { fo.a = rush; fo.body = rush * 0.8; fo.sl = 0.5 * ( lace( q * 0.9 ).zw - 0.5 ); }
+        col *= 1.0 - 0.42 * open * ( 1.0 - fo.a ) * foamShade( w3.yz, w3.x, uSun.xz * 0.085 );
+        float foam = clamp( fo.a * mix( 0.80, 1.0, sqrt( fo.body ) ), 0.0, 0.97 );
+        if ( foam > 0.004 ) col = mix( col, foamLit( fo, tilt, uSunC, open, uLight ) * mix( 1.0, dark, 0.7 ), foam );
         a = max( a, foam );
 
         // ---- the far edge has no edge: it goes up into the spray that hangs over the falls
@@ -430,6 +500,7 @@ export function createWater(assets, sunDir, tier) {
     setTier,
     /** Once a frame, when everything has moved: where the fan stands and what the film shows. */
     update(camera) {
+      shade.aim();
       film(uniforms.uRip.value, 1);
       film(uniforms.uRip2.value, 0.5);
       if (!camera || !mesh.visible) return;

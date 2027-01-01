@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SKY } from '../engine/atmosphere.js';
 import { waterAt } from './biome.js';
+import { gustAt } from '../engine/matter.js';
 import { waterHeight } from './waves.js';
 
 /**
@@ -98,12 +99,12 @@ export function createWakes(ctx, tier) {
           float c = ( u - 0.42 ) * 3.3, t = ( u - 0.02 ) * 3.6, c2 = ( u + 0.38 ) * 3.8;
           float top = exp( - c * c );
           gl_FragColor = vec4( top * a + exp( - c2 * c2 ) * a * 0.5 * smoothstep( 0.1, 0.7, age ), exp( - t * t ) * a * 0.55,
-            top * str * 2.6 * row * exp( - age * 0.85 ), top * str * exp( - age * 1.2 ) ) * in_;
+            top * str * 1.55 * row * exp( - age * 0.95 ), top * str * exp( - age * 1.2 ) ) * in_;
         } else {
           float late = max( age - vR.y, 0.0 );
           float a = str * smoothstep( vR.y * 0.85, vR.y * 1.15 + 0.05, age ) * in_;
           float mid = 1.0 - u * u;
-          gl_FragColor = vec4( 0.0, 0.25 * exp( - late * 1.6 ) * mid, 2.1 * exp( - late * 0.62 ) * ( 0.35 + 0.65 * mid ), 2.2 * exp( - late * 0.36 ) * mid ) * a;
+          gl_FragColor = vec4( 0.0, 0.25 * exp( - late * 1.6 ) * mid, ( 0.70 * exp( - late * 2.0 ) + 0.62 * exp( - late * 0.55 ) ) * ( 0.25 + 0.75 * mid ), 2.2 * exp( - late * 0.36 ) * mid ) * a;
         }
       }`,
   }));
@@ -226,7 +227,7 @@ export function createWakes(ctx, tier) {
 
   /* ------------------------------------------------------------ who, where */
   let now = 0, lastTrail = -99, lastDrop = -99;
-  let atMark = 0, atDrop = 0;
+  let atMark = 0, atDrop = 0, capT = 0;
   let seed = 5;
   const rnd = () => { seed = (Math.imul(seed, 48271) >>> 0) % 2147483647; return seed / 2147483647; };
   const walker = (first) => ({ first, at: 0, x: 0, z: 0, hx: 0, hz: 0, px: 0, pz: 0, pt: 0, ps: 0, po: 0, pl: 0, gone: 0, on: false, lap: 0, beat: 0, side: 1, speed: 0, lx: 0, lz: 0 });
@@ -363,6 +364,13 @@ export function createWakes(ctx, tier) {
       }
       him.lx = x; him.lz = z;
     } else { him.on = false; him.speed = 0; if (m) { him.lx = m.pos.x; him.lz = m.pos.z; } }
+
+    // The tops of the tallest waves, where a gust has hold of them: torn off, and blown along.
+    if (tier > 0 && live && p && (capT -= dt) <= 0) {
+      capT = 0.05;
+      const x = p.pos.x + (rnd() - 0.5) * 22, z = p.pos.z - 2 - rnd() * 16;
+      if (waterAt(x, z) > 0.9 && gustAt(x, z) > 0.25 && waterHeight(x, z) > 0.40) { splash(x, z, 1.7, 0.65, 1.3, 4, 0.11, 0.4, 2); capT = 0.35; }
+    }
 
     uNow.value = now;
     spray.visible = now - lastDrop < 2.2;

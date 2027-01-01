@@ -453,7 +453,7 @@ export function createWorld(ctx) {
   // ------------------------------------------------------------------ water
   // What it is made of is in water.js, how high it stands in waves.js. All that is
   // decided here is which lake it lies on, so its place is the middle of that lake.
-  const water = createWater(assets, (ctx.engine && ctx.engine.sunDir) || new THREE.Vector3(-0.5, 0.7, 0.5), ctx.engine ? ctx.engine.level : 2);
+  const water = createWater(assets, (ctx.engine && ctx.engine.sunDir) || new THREE.Vector3(-0.5, 0.7, 0.5), ctx.engine ? ctx.engine.level : 2, ctx);
   const waterMesh = water.mesh;
   waterMesh.onBeforeRender = () => water.update(ctx.camera);
   const wakes = createWakes(ctx, ctx.engine ? ctx.engine.level : 2);
@@ -1472,6 +1472,12 @@ export function createWorld(ctx) {
     mesh.scale.set(r * k, 1, r * k);
   }
 
+  function wade(out, who, r) {
+    const wet = who && !who.boat && who.pos.y < 0.6 ? waterAt(who.pos.x, who.pos.z) : 0;
+    if (wet <= 0.02) { out.w = 0; return; }
+    out.set(who.pos.x, who.pos.z, r, Math.min(1, wet * 2) * Math.min(1, 0.65 + 0.3 * Math.hypot(who.vel ? who.vel.x : 0, who.vel ? who.vel.z : 0)));
+  }
+
   let clock = 0;
   /** Feeds the wind, the water and the weather. Cosmetic, so it runs always. */
   function animate(dt, s) {
@@ -1496,6 +1502,9 @@ export function createWorld(ctx) {
       shade(feet[0], p.x, p.y - W.groundY, p.z + 0.1, 0.72);
       if (mp) shade(feet[1], mp.x, mp.y - W.groundY, mp.z, 0.95 * (s.monster.scale || 1));
     }
+    // Whoever stands in the lake keeps the sky from the water at his feet.
+    wade(water.uniforms.uFeet.value[0], s.player, 0.22);
+    wade(water.uniforms.uFeet.value[1], s.monster, 0.55 * ((s.monster && s.monster.scale) || 1));
     wakes.update(dt, s, Math.min(1, 0.25 + 0.8 * water.uniforms.uLight.value));
     litter.update(dt, s, L, cityHides());
     weather.update(clock, L);
