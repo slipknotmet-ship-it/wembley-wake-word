@@ -93,6 +93,9 @@ src/
     player.js          movement, jump, collision resolution
     emeem.js           pooled collectibles, magnet pickup
     monster.js         chase AI with obstacle avoidance, escalation, roars
+    falls.js           over the first lake's edge: the fall, the crash, the beach
+    fallsSet.js        the cliff, the water, the spray and the wave that leaves you
+    wreck.js           the boat in pieces, in the air and on the sand
   ui/
     touch.js           multi-touch D-pad + jump, keyboard fallback
     hud.js             score, threat meter, danger vignette, overlays
@@ -100,6 +103,7 @@ src/
     sfx.js             synthesised SFX + an adaptive heartbeat that tracks fear
 tools/
   smoke.mjs            headless playtest: boots the game, drives it, asserts
+  overfalls.mjs        the whole trip over the falls, in the boat and without
   lens.mjs             the picture: rebuilt against the truth, cost, ways out
   inline.mjs           collapses the build into one self-contained .html
 ```
@@ -128,6 +132,12 @@ visibly thickens as the monster escalates.
 them against the collision world, and banks toward the clearest one at a capped
 turn rate. Weaving through tight obstacles genuinely loses it ground. It only
 rubber-bands when it falls more than ~55m behind, and never when it is close.
+
+**The falls are a stage, not a place.** The world is flat and stays flat. At the
+far edge of the first lake the game stops, three shots play (over the edge, onto
+the rocks, awake on the sand), and the run goes on three hundred metres further,
+on the second beach, with the city ahead. Distance you fell does not count as
+distance you ran.
 
 **Fear is a rendering parameter.** `state.dread` (0→1) drives fog colour and
 density, sun colour and intensity, the monster's scale, the HUD vignette, and

@@ -915,7 +915,7 @@ export function createRenderer(canvasEl, quality) {
   // Everybody who moves by themselves, sweets included. The canoe is among them
   // for when you are in it, and the walkers for when they come by. Of the cars only
   // the one you drive: the others stand still, which needs no following.
-  for (const who of ['player', 'monster', 'friends', 'boats', 'cars']) addMover(null, 0, named(who));
+  for (const who of ['player', 'monster', 'friends', 'boats', 'cars', 'wreck']) addMover(null, 0, named(who));
   if (post && post.upscaler) post.upscaler.addSwarm(named('emeems'));
   if (post) post.over(named('weather'));
 
@@ -1056,6 +1056,13 @@ export function createRenderer(canvasEl, quality) {
       }
     },
     isCinematic: () => !!cinePos,
+    /** A cut from one staged shot to the next. */
+    cut: () => { if (post) post.cut(); },
+    /** Where the chase camera stands for a hand at `p`, for a shot that has to end there. */
+    chasePose: (p, pos, look) => {
+      pos.set(p.x, p.y + CONFIG.camera.height, p.z + CONFIG.camera.distance);
+      look.set(p.x, p.y + LOOK_HEIGHT, p.z - CONFIG.camera.lookAhead);
+    },
     /**
      * Put the chase rig exactly on its target for a position, with no easing.
      * A cutscene leaves the camera forty metres down a gorge; letting the

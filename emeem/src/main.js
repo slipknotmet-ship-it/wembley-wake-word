@@ -120,6 +120,8 @@ ctx.cars = cars;
 const falls = createFalls(ctx);
 engine.scene.add(falls.group);
 engine.scene.add(falls.bankGroup);
+engine.scene.add(falls.wreck.group);
+engine.scene.add(falls.wash);
 ctx.falls = falls;
 // --- campaign: before the HUD, which asks it what to write on the start card.
 ctx.save = createSave();
@@ -375,6 +377,8 @@ function frame(now) {
     keepBest();
     // --- campaign: after everything that can move, score or collect.
     ctx.campaign.update(dt);
+  } else if (falls.ashore()) {
+    ctx.world.update(dt, ctx);      // the beach you wake up on is there to be looked at
   } else if ((state.phase === 'won' || (state.phase === 'dead' && ctx.campaign.reason === 'time')) && !state.player.boat) {
     // --- campaign: WON, or out of time. Nothing that hunts, drifts or counts is stepped, but
     // the hand is: frozen where it stood it can be a metre up in mid-jump, and

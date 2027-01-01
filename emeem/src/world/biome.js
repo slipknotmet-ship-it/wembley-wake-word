@@ -303,6 +303,21 @@ export function inFallsVoid(x, z, r) {
   return z < lip + r && z > lip - FALLS_VOID - r;
 }
 
+/**
+ * WHERE THE SEA PUTS YOU DOWN.
+ *
+ * You go over the falls, and wake up on a beach; and only then comes the city.
+ * The far side of the first lake is the edge of a city and nothing else, so it
+ * cannot be there. But one turn of the wheel further on is a beach with no lake
+ * on it and the next city at the end of it: a few paces in, with the whole depth
+ * of the sand in front of you. Falling is a cut, so nobody sees the ground that
+ * was skipped, and not one band had to move to make room.
+ */
+const SAND_BEHIND = 18;
+export function landingZ(x) {
+  return -(LEAD + BAND * (BIOME_COUNT + BEACH) + SAND_BEHIND) + bandWarp(x);
+}
+
 /* ------------------------------------------------------------------- boat */
 
 /** Boats per lake, spread along the near shore. */
@@ -335,8 +350,7 @@ export function boatSpot(n, i, out) {
  *
  * Two rows across every city band, 38 m apart, a car every 44 m along each and
  * the second row set half a step over: whichever way you run, the next one is
- * 44 m off. The first row stands a dozen metres past where the falls put you
- * down (LAND_AHEAD in entities/falls.js), so it is on screen when you land.
+ * 44 m off.
  *
  * A pure function of the coordinates like everything else in this file. World
  * generation keeps the space clear and entities/car.js stands a car in it, and
