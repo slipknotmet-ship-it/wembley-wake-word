@@ -472,6 +472,19 @@ const BURST_COLLAPSE = 1;
 
 // ------------------------------------------------------------------- glow maps
 let _glowTexture = null;
+/**
+ * A halo is a flat card facing the camera, wider than its sweet hangs high, so
+ * the ground cuts it off. Left alone that is a ruled line across the glow. So
+ * the card thins out on its way down and is gone where it would touch.
+ */
+function softFoot(sh, hover) {
+  sh.uniforms.uHover = { value: hover };
+  sh.vertexShader = 'uniform float uHover;\nvarying float vRise;\n' + sh.vertexShader.replace('mvPosition.xy += rotatedPosition;',
+    'mvPosition.xy += rotatedPosition;\n\tvRise = 1.0 + rotatedPosition.y * viewMatrix[ 1 ][ 1 ] / uHover;');
+  sh.fragmentShader = 'varying float vRise;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+    '#include <map_fragment>\n\tdiffuseColor.a *= smoothstep( 0.05, 0.95, vRise );');
+}
+
 let _ringTexture = null;
 
 /**
@@ -700,6 +713,7 @@ export function createEmeems(ctx) {
       fog: false,
       toneMapped: false,
     }));
+    for (const m of halo) m.onBeforeCompile = (sh) => softFoot(sh, k.hoverY);
 
     art[k.id] = { geo: buildKindGeometry(k), disc, halo };
   }
