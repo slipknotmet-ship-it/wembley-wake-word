@@ -86,7 +86,7 @@ export function createFriends(ctx) {
     return {
       f, m: f.m, kind, kid: kind === 'kid', i, band: null,
       mode: 'calm', t: 0, wallH: 0, wallT: -9, goalX: 0, goalZ: 0, goalAt: -9, tight: true, gx: 0, gz: 0, way: 0, side: 0, planIn: 0, spin: 0, near: 99, best: 99, slow: 0,
-      delay: -1, watchIn: i * 0.05, dodgeX: 0, dodgeZ: 0, dodgeFor: 0, dodgeV: 0,
+      delay: -1, watchIn: i * 0.05, dodgeX: 0, dodgeZ: 0, dodgeFor: 0, dodgeV: 0, letBy: false,
       waveIn: 1, waveT: 0, waveGap: 0, waves: 0, clear: false, clearIn: i * 0.08, framed: false, unseen: 9, act: '', actT: 0, actIn: 1, skipIn: 3, skipT: 0,
     };
   });
@@ -449,7 +449,7 @@ export function createFriends(ctx) {
   }
   function settle(w, x, z, h) {
     w.f.place(x, z, h); w.way = h; w.mode = 'calm'; w.t = 0; w.spin = 0; w.unseen = 9;
-    w.act = ''; w.actT = 0; w.actIn = rand(0.5, 2); w.waveT = 0; w.waveIn = rand(0, 0.5); w.waveGap = 0; w.delay = -1; w.goalAt = -9; w.skipT = 0; w.clear = false; w.framed = false;
+    w.act = ''; w.actT = 0; w.actIn = rand(0.5, 2); w.waveT = 0; w.waveIn = rand(0, 0.5); w.waveGap = 0; w.delay = -1; w.goalAt = -9; w.skipT = 0; w.clear = false; w.framed = false; w.letBy = false;
     aim(w, x, z);
   }
 
@@ -728,6 +728,17 @@ export function createFriends(ctx) {
     w.dodgeFor = 0.30; w.dodgeV = clamp(speed, car ? 7.5 : 3.6, 8.5);
   }
 
+  /** Clear of the car where he is: but would his walk take him over the road in
+   *  front of it? Then he stands and lets it by. Having just jumped out of its
+   *  way, where he was going is as often as not on the other side of it. */
+  function crossing(w) {
+    const m = w.m, P = state.player, vx = P.vel.x, vz = P.vel.z, v = Math.hypot(vx, vz);
+    if (P.boat || v < 0.6 || (v <= 8.6 && !P.car)) return false;
+    const dx = P.pos.x - m.x, dz = P.pos.z - m.z, at = clamp(-(dx * vx + dz * vz) / (v * v), 0, 1.9);
+    const x = dx + vx * at, z = dz + vz * at, d = Math.hypot(x, z);
+    return at > 0.05 && d > 0.01 && d < 6.5 && x * Math.sin(w.way) + z * Math.cos(w.way) > 0.2 * d;
+  }
+
   // -------------------------------------------------------------- what they do
   const toEye = (m) => Math.atan2(eye.x - m.x, eye.z - m.z);
 
@@ -902,7 +913,8 @@ export function createFriends(ctx) {
       if (w.planIn <= 0) {
         w.planIn = 0.14 + 0.01 * w.i;
         if (Math.hypot(P.pos.x - m.x, P.pos.z - m.z) < 28) dodge(w, p);
-        find(w, p, clamp(1.6 + m.v * 1.1, 2.2, 7));
+        // (If he is jumping out of the way, that is the way: not on with his walk.)
+        if (w.mode === 'calm') { find(w, p, clamp(1.6 + m.v * 1.1, 2.2, 7)); w.letBy = crossing(w); }
       }
       const left = Math.hypot(w.gx - m.x, w.gz - m.z), moving = b.mode === 'go' || b.mode === 'come' || b.mode === 'race' || w.act === 'balance' || left > 1.2;
       if (moving && left > 0.22) {
@@ -921,6 +933,7 @@ export function createFriends(ctx) {
         // Every so often walking is not enough.
         if (w.kid && speed > 1 && speed < 2) { w.skipIn -= dt; if (w.skipIn < 0) { w.skipT = rand(1.4, 2.6); w.skipIn = rand(3, 6); } if (w.skipT > 0) { w.skipT -= dt; skip = 1; speed = 2.0; } }
       }
+      if (w.letBy && w.mode === 'calm') { speed = jog = skip = balance = 0; grip = 0.5; }
       // Getting nowhere is noticed.
       if (moving) { if (left < w.best - 0.25) { w.best = left; w.slow = 0; } else w.slow += dt; } else w.slow = 0;
       if (b.mode === 'stay') idle(w, dt);
@@ -951,8 +964,9 @@ export function createFriends(ctx) {
     }
 
     // ------- and off they go
-    if (!Number.isNaN(face)) w.way = face;
-    else if (speed === 0) w.way = m.h;
+    // Whoever has this moment seen that he must jump keeps the way he chose: what
+    // he was standing about looking at is no way out.
+    if (w.mode !== 'aside') { if (!Number.isNaN(face)) w.way = face; else if (speed === 0) w.way = m.h; }
     step(w, mine(w), speed, grip, dt);
 
     // ------- where they look
