@@ -1,8 +1,7 @@
-import { seeThrough } from '../engine/see.js';
 import * as THREE from 'three';
-import { SKY, SKY_PARS } from '../engine/atmosphere.js';
 import { FIELD } from './ground.js';
 import { giveMatter, giveLeaf, grain, WIND_PARS } from '../engine/matter.js';
+import { createBuildings } from './buildings.js';
 
 /**
  * world/props.js - everything standing in the world, drawn by instancing.
@@ -191,31 +190,6 @@ function buildMaterials(assets) {
     // The lantern itself: the top of the post, once it is dark enough to need it.
     outgoing: 'outgoingLight += vec3( 3.2, 2.0, 0.95 ) * uNightP * smoothstep( 4.4, 4.7, vPW.y ) * ( 1.0 - smoothstep( 5.6, 5.8, vPW.y ) );',
   });
-  for (const k of ['fac0', 'fac1']) {
-    M[k] = patch(lambert({ map: T[`${k}_d`], normalMap: T[`${k}_n`] }), {
-      key: 'facade', ao: 0.5, aoH: 1.6, snow: 0.7, grain: 2.6, grit: 0.7, uniforms: { ...SKY, uNightP: NIGHT },
-      fragmentPars: `uniform float uNightP; float gGlass;
-#ifndef USE_FOG
-${SKY_PARS}
-#endif
-`,
-      afterMap: 'gGlass = smoothstep( 0.12, 0.5, ( 1.0 - sampledDiffuseColor.a ) / 0.6 ); diffuseColor.a = 1.0;',
-      // Window panes are little mirrors by day, and one in five is lit at night.
-      display: `{
-        vec3 vd = normalize( vPW - cameraPosition );
-        // Old glass is never flat, and no two panes hang quite alike.
-        vec2 pane = floor( vMapUv * vec2( 16.0, 8.0 ) ) + floor( vHash * 90.0 );
-        vec3 tip = ! MATTER_ON ? vec3( 0.0 ) : vec3( fract( sin( dot( pane, vec2( 12.7, 78.2 ) ) ) * 4375.5 ), fract( sin( dot( pane, vec2( 63.7, 10.9 ) ) ) * 2345.7 ), 0.0 ) - vec3( 0.5, 0.5, 0.0 );
-        vec3 rf = reflect( vd, normalize( normalize( vPN ) + tip.xyx * 0.14 ) );
-        vec3 sk = skyAt( normalize( vec3( rf.x, abs( rf.y ) + 0.05, rf.z ) ), 2.0 );
-        float fr = 0.22 + 0.6 * pow( 1.0 - abs( dot( vd, normalize( vPN ) ) ), 3.0 );
-        gl_FragColor.rgb = mix( gl_FragColor.rgb, sk, gGlass * fr );
-        vec2 cell = floor( vMapUv * vec2( 8.0, 4.0 ) );
-        float lit = step( 0.80, fract( sin( dot( cell + floor( vHash * 90.0 ), vec2( 41.3, 289.1 ) ) ) * 9751.33 ) );
-        gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 1.0, 0.74, 0.38 ), gGlass * lit * uNightP * 0.85 );
-      }`,
-    });
-  }
   /**
    * What a crown looks like to the sun. A wood this dense would shade its own
    * floor completely, which is true and dull, so the shadow is a thinned crown:
@@ -389,49 +363,6 @@ function duneGeometry() {
   return g;
 }
 
-/** A building: `bx` by `bz` window bays, four storeys, a cornice and a flat roof. */
-function buildingGeometry(bx, bz, shift) {
-  const P = [];
-  const N = [];
-  const U = [];
-  const I = [];
-  const quad = (a, b, c, d, n, uv) => {
-    const i = P.length / 3;
-    P.push(...a, ...b, ...c, ...d);
-    for (let k = 0; k < 4; k++) N.push(...n);
-    U.push(...uv);
-    I.push(i, i + 1, i + 2, i, i + 2, i + 3);
-  };
-  const H = 1;
-  const wall = (x0, z0, x1, z1, n, bays, off) => {
-    const u0 = off / 4;
-    const u1 = (off + bays) / 4;
-    quad([x0, 0, z0], [x1, 0, z1], [x1, H, z1], [x0, H, z0], n, [u0, 0, u1, 0, u1, 1, u0, 1]);
-  };
-  wall(-0.5, 0.5, 0.5, 0.5, [0, 0, 1], bx, shift);
-  wall(0.5, 0.5, 0.5, -0.5, [1, 0, 0], bz, shift + 2);
-  wall(0.5, -0.5, -0.5, -0.5, [0, 0, -1], bx, shift + 1);
-  wall(-0.5, -0.5, -0.5, 0.5, [-1, 0, 0], bz, shift + 3);
-  // Cornice: a lip round the top, textured from the dark band of the crown.
-  const e = 0.5 + 0.10 / bx;
-  const f = 0.5 + 0.10 / bz;
-  const y0 = 0.962;
-  const y1 = 1.012;
-  const cu = [0.02, 0.965, 0.23, 0.965, 0.23, 0.995, 0.02, 0.995];
-  quad([-e, y0, f], [e, y0, f], [e, y1, f], [-e, y1, f], [0, 0, 1], cu);
-  quad([e, y0, f], [e, y0, -f], [e, y1, -f], [e, y1, f], [1, 0, 0], cu);
-  quad([e, y0, -f], [-e, y0, -f], [-e, y1, -f], [e, y1, -f], [0, 0, -1], cu);
-  quad([-e, y0, -f], [-e, y0, f], [-e, y1, f], [-e, y1, -f], [-1, 0, 0], cu);
-  quad([-e, y1, f], [e, y1, f], [e, y1, -f], [-e, y1, -f], [0, 1, 0], cu);
-  quad([-e, y0, -f], [e, y0, -f], [e, y0, f], [-e, y0, f], [0, -1, 0], cu);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-  g.setIndex(I);
-  return g;
-}
-
 /** A cast block with worn, bevelled edges. */
 function blockGeometry() {
   const b = 0.06;
@@ -526,13 +457,7 @@ export function createProps(ctx, assets, groundMaterial) {
   }
   kind('dune', duneGeometry(), null, groundMaterial, { cap: 200, nearCap: 80 });
   kind('block', blockGeometry(), null, M.concrete, { cap: 120, lod: 1.6 });
-  // A building between the camera and the hand opens up around the hand.
-  seeThrough(M.fac0);
-  seeThrough(M.fac1);
-  [['fac0', 2, 1, 0], ['fac1', 2, 2, 1], ['fac0', 1, 2, 2], ['fac1', 1, 1, 0], ['fac0', 2, 2, 3], ['fac1', 1, 2, 2]].forEach(([mat, bx, bz, sh], i) => {
-    kind(`bld${i}`, buildingGeometry(bx, bz, sh), null, M[mat], { cap: 60, lod: 2.4 });
-    kinds[`bld${i}`].bays = [bx, bz];
-  });
+  const buildings = createBuildings({ batch, kinds, tex: assets.tex.city, night: NIGHT });
   const disc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   kind('contact', disc, null, M.contact, { cap: 700, nearCap: 8, lod: 0, cast: false, receive: false, order: 0.5 });
   kind('pool', disc, null, M.pool, { cap: 60, nearCap: 8, lod: 0, cast: false, receive: false, order: 0.6, max: 80 });
@@ -623,7 +548,8 @@ export function createProps(ctx, assets, groundMaterial) {
           if (Math.abs(dx) - it.r > 11 + Math.max(0, ahead) * view.tan) continue;
         }
         const near = d - it.r * 0.5 < view.near * k.lod;
-        let b = near ? k.near : k.far;
+        // Houses have a shape for the middle distance too.
+        let b = near ? k.near : k.mid && d - it.r * 0.5 < view.near * k.midLod ? k.mid : k.far;
         if (b.n >= b.cap) { b = k.far; if (b.n >= b.cap) continue; }
         const j = b.n++;
         b.mesh.instanceMatrix.array.set(it.m, j * 16);
@@ -646,5 +572,5 @@ export function createProps(ctx, assets, groundMaterial) {
     }
   }
 
-  return { group, kinds, put, fill, footprint, CROWNS, info: G, materials: M };
+  return { group, kinds, put, fill, footprint, CROWNS, info: G, materials: M, buildings };
 }

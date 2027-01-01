@@ -680,6 +680,7 @@ export function createWorld(ctx) {
 
   /** True if a footprint circle overlaps anything already placed in this chunk. */
   function overlapsPlaced(px, pz, r) {
+    if (inLot(px, pz, r + OBSTACLE_GAP)) return true;
     for (let i = 0, n = footCount * 3; i < n; i += 3) {
       const dx = px - _foot[i];
       const dz = pz - _foot[i + 1];
@@ -1192,37 +1193,72 @@ export function createWorld(ctx) {
   const DRY = ['bush_a', 'bush_b', 'bush_c'];
 
   /**
-   * A CITY PYLON. A standing slab of concrete, too tall to hop and too square
-   * to be a rock.
+   * ONE BLOCK OF THE CITY per chunk: two or three houses (world/buildings.js) in a
+   * row, with an avenue nineteen metres wide on either side of it and an alley at
+   * the end. The avenues run the way you run, so there is always a street ahead.
    *
-   * The spacing is the whole safety argument. It is set from config rather than
-   * from the pylon's own size, and it is large: the Protector has no
-   * pathfinding beyond an obstacle slowdown, so a field of building-sized boxes
-   * with rock-sized gaps is how you get a wedged creature and a trapped player.
-   * Every pylon keeps a clear corridor around it, and the street is whatever is
-   * left over.
+   * The Protector has no pathfinding beyond an obstacle slowdown, so blocks keep
+   * their distance and the gaps between two houses of one block are no gaps at all.
+   * A lot where a car is parked stays empty.
    */
-  function placePylon(rng, originX, originZ, bucket, B) { // eslint-disable-line no-unused-vars
-    const name = `bld${pick(rng, 6)}`;
-    const [bx, bz] = props.kinds[name].bays;
-    // A window bay is three metres; a little less, and they crowd nicely.
-    const bay = range(rng, 2.15, 2.6);
-    const hxr = bx * bay * 0.5;
-    const hzr = bz * bay * 0.5;
-    const h = range(rng, PYLON.height[0], PYLON.height[1]) * 0.55 + 6.2;
-    const reach = Math.max(hxr, hzr);
-    if (!findSpot(rng, originX, originZ, reach + 0.05, reach + PYLON.spacing, reach)) return;
-    const px = spotX;
-    const pz = spotZ;
-    addFoot(px, pz, reach + PYLON.spacing * 0.5);
-    pushCollider(bucket, px, pz, hxr, hzr, h);
-    // Square to the world: a city reads as a grid even when nothing is on one.
-    // Four storeys keep the proportions of the photograph whatever the bays are.
-    const tallH = Math.max(h, bay * 4 * range(rng, 0.98, 1.30));
-    props.put(items, name, px, W.groundY - 0.02, pz, hxr * 2, tallH, hzr * 2, rng() < 0.5 ? 0 : Math.PI, reach + 1,
-      { tint: tint(rng, 0.98, 0.20, 0.07) });
-    contact(px, pz, hxr * 1.5, hzr * 1.5, 0);
-    // What collects against a wall. None of it can stop you.
+  const lots = [];
+  function placeBlock(cx, cz, originX, originZ, bucket) {
+    const H = props.buildings;
+    const rng = mulberry32(hashChunk(cx, cz) ^ 0x5bd1e995);
+    const mid = originX + CS / 2 + range(rng, -0.7, 0.7);
+    const stand = (p, x, zc, yaw) => {
+      const turned = Math.abs(Math.sin(yaw)) > 0.5;
+      const hx = (turned ? p.d : p.w) / 2;
+      const hz = (turned ? p.w : p.d) / 2;
+      if (!buildable(x - hx, x + hx, zc - hz, zc + hz)) return;
+      H.put(items, x, zc, yaw, p, W.groundY);
+      for (const c of H.colliders(p, x, zc, yaw)) pushCollider(bucket, c.x, c.z, c.hx, c.hz, c.top);
+      lots.push([x - hx, x + hx, zc - hz, zc + hz]);
+      contact(x, zc, hx * 1.34, hz * 1.34, 0);
+      litter(rng, x, zc, hx, hz);
+    };
+    // The side of the street you start on gets the fronts; further out, the dice say.
+    const face = cx === 0 ? -1 : cx === -1 ? 1 : rng() < 0.5 ? 1 : -1;
+    const seed = Math.floor(rng() * 1e9);
+    const first = rng();
+    const wide = range(rng, 11.6, 13.6);
+    // From the end nearest the camera to the far one, leaving out what cannot be built on.
+    const end = originZ + 4;
+    for (let z = originZ + CS - 4, n = 0; z > end + 5; n++) {
+      while (z > end + 5 && !buildable(mid - 6.6, mid + 6.6, z - 1, z)) z -= 1;
+      let to = z;
+      while (to > end && buildable(mid - 6.6, mid + 6.6, to - 1, to)) to -= 1;
+      to = Math.max(to, end);
+      if (z - to < 5.2) { z = to - 0.5; continue; }
+      if (n === 0 && first < 0.42 && z - to > 13) {
+        // The first house looks down the street at you, the rest stand behind it.
+        const p = H.plan(seed, { width: wide });
+        if (p.d < z - to) { stand(p, mid, z - p.d / 2, 0); z -= p.d + 0.02; }
+      }
+      for (const p of H.row(seed + 1 + n, z - to)) {
+        const side = rng() < 0.82 ? face : -face;
+        stand(p, mid + side * (6.6 - p.d / 2), z - p.at, (side * Math.PI) / 2);
+      }
+      z = to - 0.5;
+    }
+  }
+
+  /** May a house cover this ground? Not a car, its way out, a shore, the falls or your start. */
+  function buildable(x0, x1, z0, z1) {
+    const nx = Math.max(1, Math.ceil((x1 - x0) / 1.4));
+    const nz = Math.max(1, Math.ceil((z1 - z0) / 1.4));
+    for (let i = 0; i <= nx; i++) {
+      for (let j = 0; j <= nz; j++) {
+        const px = x0 + ((x1 - x0) * i) / nx;
+        const pz = z0 + ((z1 - z0) * j) / nz;
+        if (carKeep(px, pz, 0.7) || waterNear(px, pz, 1) || inFallsVoid(px, pz, 2) || nearSpawn(px, pz, W.spawnClearRadius + 2)) return false;
+      }
+    }
+    return true;
+  }
+
+  /** What collects against a wall. None of it can stop you. */
+  function litter(rng, px, pz, hxr, hzr) {
     const junk = 1 + pick(rng, 3);
     for (let i = 0; i < junk; i++) {
       const side = rng() < 0.5 ? -1 : 1;
@@ -1232,17 +1268,26 @@ export function createWorld(ctx) {
       const wall = px + side * hxr;
       const t = { tint: tint(rng, 1.02, 0.12, 0.03) };
       if (what === 0) props.put(items, 'tyre', x, W.groundY, z, 1.1, 1.1, 1.1, rng() * TAU, 0.6, t);
-      else if (what === 1) props.put(items, 'bench', wall + side * 0.30, W.groundY, pz, 1.05, 1.05, 1.05, side * Math.PI / 2, 0.8, t);
+      else if (what === 1) props.put(items, 'bench', wall + side * 0.45, W.groundY, pz, 1.05, 1.05, 1.05, side * Math.PI / 2, 0.8, t);
       else if (what === 2) props.put(items, 'hydrant', x, W.groundY, z, 1.0, 1.0, 1.0, rng() * TAU, 0.5, t);
       else if (what === 3) {
         // Rubbish never comes one bag at a time.
         for (let n = 0; n < 3; n++) {
           const k = range(rng, 0.9, 1.25);
-          props.put(items, n === 2 ? 'carton' : 'trash', wall + side * range(rng, 0.30, 0.62), W.groundY - 0.02, z + (n - 1) * 0.55, k, k, k, rng() * TAU, 0.6, t);
+          props.put(items, n === 2 ? 'carton' : 'trash', wall + side * range(rng, 0.40, 0.72), W.groundY - 0.02, z + (n - 1) * 0.55, k, k, k, rng() * TAU, 0.6, t);
         }
-      } else if (what === 4) props.put(items, 'bin1', wall + side * 0.42, W.groundY, z, 1.05, 1.05, 1.05, rng() * TAU, 0.6, t);
+      } else if (what === 4) props.put(items, 'bin1', wall + side * 0.52, W.groundY, z, 1.05, 1.05, 1.05, rng() * TAU, 0.6, t);
       else props.put(items, oneOf(rng, DRY), x, W.groundY, z, 0.9, 0.9, 0.9, rng() * TAU, 0.6, { tint: [0.9, 1.0, 0.6] });
     }
+  }
+
+  /** Inside a house, or within r of its wall? */
+  function inLot(px, pz, r) {
+    for (let i = 0; i < lots.length; i++) {
+      const l = lots[i];
+      if (px > l[0] - r && px < l[1] + r && pz > l[2] - r && pz < l[3] + r) return true;
+    }
+    return false;
   }
 
   function placeBush(rng, originX, originZ, B) {
@@ -1315,6 +1360,8 @@ export function createWorld(ctx) {
     footCount = 0;
     items = [];
     biomeNow = bi;
+    lots.length = 0;
+    if (bi === 3) placeBlock(cx, cz, originX, originZ, bucket);
 
     for (let i = 0; i < count; i++) {
       const roll = rng() * B.total;
@@ -1324,7 +1371,7 @@ export function createWorld(ctx) {
       else if (roll < c[2]) placeBush(rng, originX, originZ, B);
       else if (roll < c[3]) placeFallen(rng, originX, originZ, bucket, B);
       else if (roll < c[4]) placeDune(rng, originX, originZ, bucket, B);
-      else placePylon(rng, originX, originZ, bucket, B);
+      // The city's share of houses is not rolled: placeBlock() has built them already.
     }
 
     // SCATTER. A second, unconditional pass of collider-free clutter: pebbles
@@ -1365,6 +1412,7 @@ export function createWorld(ctx) {
       // ground read as ground.
       if (inFallsVoid(px, pz, 0.8)) continue;
       if (carKeep(px, pz, 0.2, false)) continue;   // no fern grows through a floor pan
+      if (inLot(px, pz, 0.3)) continue;
       const roll = rng();
       if (wet > 0 || roll < B.pebbleShare) {
         const r = range(rng, 0.10, 0.40);
