@@ -230,7 +230,7 @@ if (doing('after')) {
   const f = await T(() => {
     const E = __EMEEM__, L = E.learn, o = {}; __T.at('numbers', 3); L.core.data.due = {}; L.start('numbers', 'forest');   // a sum, and none of those that are to come back
     for (let k = 0; k < 30 && L.stage !== 'done'; k++) { __T.until(() => L.stage === 'play'); __T.fetch(L.fits()[0]); }
-    const q = L.view.q; __T.step(2); o.card = document.querySelector('.emln-title').innerText; o.sum = [...(q.start ? [q.start] : []), ...q.got].join(' + ') + ` = ${q.goal}`; const t = __T.time; __T.until(() => document.querySelector('.emln-title') && document.querySelector('.emln-title').innerText !== o.card, 200); o.stood = __T.time - t;
+    const q = L.view.q; __T.step(2); o.card = document.querySelector('.emln-title').innerText; /* or an easy one from before, put in on purpose */ const what = q.id.split(':')[0]; o.sum = what === 'more' ? `${q.got[0]} is more` : what === 'count' ? [q.from, ...q.got].join(', ') : [...(q.start ? [q.start] : []), ...q.got].join(' + ') + ` = ${q.goal}`; const t = __T.time; __T.until(() => document.querySelector('.emln-title') && document.querySelector('.emln-title').innerText !== o.card, 200); o.stood = __T.time - t;
     __T.play(); let most = 0, low = 1e9; const t1 = __T.time; while (L.stage === 'cheer') { __T.step(); const s = L.signs.all.filter((x) => x.sweet === 'merry' && x.st > 0.1); most = Math.max(most, s.length); for (const x of s) low = Math.min(low, x.at.y - x.y); } o.most = most; o.low = low; o.cheer = __T.time - t1;
     __T.step(4); o.left = L.signs.all.filter((x) => x.sweet === 'merry').length; return o;
   });
