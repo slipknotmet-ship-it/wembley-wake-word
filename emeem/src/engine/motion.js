@@ -223,6 +223,22 @@ export function createMotion(renderer, camera, common) {
     }
   }
 
+  /* ------------------------------------------------------------------ sway */
+  /* Crowns in the wind are bent by their own shader, so only they know where they were. They
+   * bring their own doubles, and are told when those have been drawn. */
+  let sway = null;
+  let swaying = null;
+  /** @param {() => (THREE.Object3D|null)} get  whose `userData.sway` is { make(common) -> [{of, twin}], drawn() } */
+  function addSway(get) { sway = get; }
+  const own = { uNow: { value: nowVP }, uThen: { value: new THREE.Matrix4() }, uShift: shift, uKnown: { value: 0 }, tDepth: common.tDepth, uProj: common.uProj, fragment: FRAG };
+  function followSway(wasVP) {
+    const o = sway && sway();
+    if (!o || !o.userData.sway) return;
+    if (!swaying) { swaying = { by: o.userData.sway, list: o.userData.sway.make(own) }; for (const { twin } of swaying.list) { twin.frustumCulled = false; twin.matrixAutoUpdate = false; scene.add(twin); } }
+    own.uThen.value.copy(wasVP);
+    for (const { of, twin } of swaying.list) twin.visible = shown(of);
+  }
+
   /* ----------------------------------------------------------------- frame */
   /**
    * Call it once the scene has been drawn and its camera given back.
@@ -247,6 +263,7 @@ export function createMotion(renderer, camera, common) {
       }
     }
     followSwarms(wasVP);
+    followSway(wasVP);
     const a = renderer.getClearAlpha();
     renderer.getClearColor(_clear);
     renderer.setClearColor(0x000000, 0);
@@ -262,17 +279,19 @@ export function createMotion(renderer, camera, common) {
       if (p.o.isSkinnedMesh) p.was.multiply(p.o.bindMatrixInverse);
       p.kept = frame;
     }
+    if (swaying) { swaying.by.drawn(); own.uKnown.value = 1; }
     frame++;
   }
 
   return {
-    add, addSwarm, draw, target,
+    add, addSwarm, addSway, draw, target,
     /** Everything there is so far, so that its shaders can be built ahead of time. */
-    ready() { for (const b of bodies) { const r = b.get(); if (r && r !== b.root) meet(b, r); } return scene; },
+    ready() { for (const b of bodies) { const r = b.get(); if (r && r !== b.root) meet(b, r); } followSway(own.uThen.value); return scene; },
     dispose() {
       target.dispose();
       for (const b of bodies) drop(b);
       for (const n of near) n.twin.material.dispose();
+      if (swaying) for (const { twin } of swaying.list) twin.material.dispose();
     },
     get count() { let n = 0; for (const o of scene.children) if (o.visible) n++; return n; },
   };
