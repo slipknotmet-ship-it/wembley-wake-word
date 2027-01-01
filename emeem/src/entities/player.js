@@ -647,6 +647,8 @@ export function createPlayer(ctx) {
       // Sweets are drawn in over the screen, to where the fingers are.
       p.grabPoint.set(p.pos.x - Math.sin(p.yaw) * 0.5, p.pos.y + 0.95, p.pos.z - Math.cos(p.yaw) * 0.5);
     }
+    if (!!seat !== aboard) hopFrom(!!seat);
+    hop(step);
 
     // Neutral relaxes toward wide open as the reach builds; the grab overrides
     // it outright, so a catch always closes no matter where the reach was.
@@ -689,6 +691,38 @@ export function createPlayer(ctx) {
     if (m.userData.stone) m.userData.stone.value = c.stone || 0;
   }
 
+  /**
+   * [cars] IN AND OUT OVER THE DOOR. The rules move you in one step, and seen in
+   * one step a hand three metres away is gone and a smaller one is at the wheel.
+   * So for a third of a second the PICTURE vaults from where it was drawn last
+   * to where it belongs now, wherever that has got to. Nothing else waits for it.
+   */
+  const HOP = 0.30;
+  const _from = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: 1 };
+  const _to = new THREE.Quaternion();
+  const drawn = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: 1 };
+  let aboard = false;
+  let hopT = 0;
+  function hopFrom(now) {
+    aboard = now;
+    _from.p.copy(drawn.p); _from.q.copy(drawn.q); _from.s = drawn.s;
+    // Lifted out by him, or put down in another street: that is no vault.
+    hopT = state.phase === 'playing' && drawn.p.distanceTo(group.position) < 5 ? HOP : 0;
+  }
+  function hop(step) {
+    if (hopT > 0) {
+      hopT -= step;
+      const u = Math.max(0, Math.min(1, 1 - hopT / HOP));
+      const k = u * u * (3 - 2 * u);
+      group.position.lerpVectors(_from.p, group.position, k);
+      group.position.y += Math.sin(u * Math.PI) * 0.55;
+      _to.copy(group.quaternion);
+      group.quaternion.copy(_from.q).slerp(_to, k);
+      group.scale.setScalar(_from.s + (group.scale.x - _from.s) * k);
+    }
+    drawn.p.copy(group.position); drawn.q.copy(group.quaternion); drawn.s = group.scale.x;
+  }
+
   // ---------------------------------------------------------------- reset
   function reset() {
     const world = ctx.world;
@@ -718,6 +752,8 @@ export function createPlayer(ctx) {
 
     grabHold = 0;
     glance = 0;
+    aboard = false;
+    hopT = 0;
     if (handHasReach) hand.setReach(0);
     group.position.copy(p.pos);
     group.rotation.set(0, 0, 0);

@@ -107,8 +107,22 @@ async function open(query, viewport) {
       },
       /** Where the good ones on the ground are. */
       sweets() {
-        if (!T.kids) { T.kids = []; E.emeems.group.traverse((o) => { if (o.userData && o.userData.kind) T.kids.push(o); }); }
-        return T.kids.filter((o) => o.visible && o.userData.kind !== 'amaam').map((o) => o.position);
+        // Asked afresh every time: one has no kind until it has first been put out.
+        return E.emeems.group.children.filter((o) => o.isMesh && o.visible && o.userData.kind !== 'amaam').map((o) => o.position);
+      },
+      /** Everything lying inside the outline of a car, good and bad alike. */
+      buried() {
+        let n = 0;
+        for (const c of E.cars.pool) {
+          if (!c.key || c.mode === 'driven') continue;
+          const s = Math.sin(c.yaw), k = Math.cos(c.yaw);
+          for (const o of E.emeems.group.children) {
+            if (!o.isMesh || !o.visible) continue;
+            const dx = o.position.x - c.x, dz = o.position.z - c.z;
+            if (Math.abs(-dx * s - dz * k) < 1.95 && Math.abs(dx * k - dz * s) < 0.82) n++;
+          }
+        }
+        return n;
       },
       wrap: (a) => { a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * Math.PI; return a - Math.PI; },
     };
@@ -197,6 +211,42 @@ if (part('where they stand')) {
   });
   ok('you cannot see one before you have been over the falls', first.early === 0, first.early);
   ok('there is one in easy reach of where you land', Math.max(...first.lands) < 32, `${f1(Math.min(...first.lands))} to ${f1(Math.max(...first.lands))} m from it`);
+
+  const laid = await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, T = window.__T, P = S.player;
+    const out = { starts: 0, cars: 0, buried: 0 };
+    // The cars have to be there before the sweets are, or the sweets go inside.
+    for (let x = -66; x <= 66; x += 12) {
+      T.fresh(x, -345 - (x & 3) * 9);
+      T.step(1 / 60);
+      out.starts++; out.cars += E.cars.debug().cars.length; out.buried += T.buried();
+    }
+    // And over the waterfall itself, which sets you down in a street.
+    T.fresh(8, 0);
+    T.step(1 / 60);
+    let lip = -250;
+    while (lip > -350 && !E.world.inFallsVoid(8, lip, 0)) lip -= 0.5;
+    P.pos.set(8, 0, lip + 3); T.step(1 / 60);
+    P.pos.set(8, 0, lip - 0.5); T.step(1 / 60);
+    out.fell = S.phase === 'falling';
+    for (let i = 0; i < 1500 && S.phase === 'falling'; i++) T.step(1 / 30);
+    out.landed = E.cars.debug().cars.length; out.under = T.buried(); out.on = S.phase;
+    // He is standing in a space when its car is put out.
+    T.fresh(6, -752);
+    const c = E.cars.pool.find((q) => q.key && q.mode === 'parked');
+    const [key, x, z] = [c.key, c.x, c.z];
+    S.spawn.x = 6; S.spawn.z = -752; E.startRun(); S.spawn.x = S.spawn.z = 0;
+    S.monster.pos.set(x, S.monster.pos.y, z);
+    E.cars.reset(); E.cars.scan();
+    const again = E.cars.pool.find((q) => q.key === key);
+    out.ghost = [again.solid];
+    T.run(1);
+    out.ghost.push(again.solid);
+    return out;
+  });
+  ok('no sweet is ever inside one when a run begins', laid.buried === 0 && laid.cars > 40, `${laid.buried} in ${laid.cars} cars, ${laid.starts} starts`);
+  ok('nor when you come down from the falls', laid.fell && laid.on === 'playing' && laid.landed > 0 && laid.under === 0, `${laid.landed} cars, ${laid.under} sweets in them`);
+  ok('one put out where he is standing is solid once he has gone', !laid.ghost[0] && laid.ghost[1], laid.ghost.join(', then '));
 }
 
 // ------------------------------------------------------------ getting in and out
@@ -248,6 +298,24 @@ if (part('getting in and getting out')) {
     }
     T.run(0.05);
     out.tips += tip() ? 10 : 0;
+    // In and out over the door, as it is SEEN: a vault, not a cut.
+    {
+      T.fresh(6, -752);
+      const c = E.cars.pool.find((q) => q.key && Math.abs(q.x - 6) < 24 && q.z > -760 && q.z < -735);
+      const g = E.player.object3D, last = g.position.clone();
+      S.player.pos.set(c.x - Math.cos(c.yaw) * 2.2, 0, c.z + Math.sin(c.yaw) * 2.2);
+      T.step(1 / 60); last.copy(g.position);
+      out.hop = 0; out.grow = 0;
+      let size = g.scale.x;
+      const watch = () => { out.hop = Math.max(out.hop, g.position.distanceTo(last)); last.copy(g.position); out.grow = Math.max(out.grow, Math.abs(g.scale.x - size)); size = g.scale.x; };
+      T.run(1.5, 1 / 60, () => { watch(); T.stick(Math.atan2(-(c.x - S.player.pos.x), -(c.z - S.player.pos.z))); return !S.player.car; });
+      T.stick(null);
+      T.run(0.8, 1 / 60, watch);
+      out.seated = S.player.car;
+      S.input.jumpPressed = true;
+      T.run(0.6, 1 / 60, watch);
+      out.afoot = !S.player.car;
+    }
     T.fresh(6, -752);
     out.labels.push(label() && label().textContent);
     return out;
@@ -257,6 +325,7 @@ if (part('getting in and getting out')) {
   ok('the JUMP button says GET OUT while you drive', r.labels[0] === 'JUMP' && r.labels[1] === 'GET OUT' && r.labels[2] === 'Get out of the car' && r.labels[3] === 'JUMP', r.labels.join(' / '));
   ok('pressing it puts you down beside the car', r.out.every((d) => typeof d === 'number' && d < 3.2), r.out.map(f1).join(', ') + ' m from its middle');
   ok('never in the car and never in a wall', r.inside === 0 && r.wall === 0, `${r.inside} and ${r.wall}`);
+  ok('you are seen to get in and out, not to vanish', r.seated && r.afoot && r.hop < 0.45 && r.grow < 0.05, `${f2(r.hop)} m in the worst sixtieth of a second`);
   ok('and it is not a jump, even with the button held', r.jumps === 0 && r.held === 0, `${r.jumps} jumps, ${r.held} hops`);
   ok('it does not swallow you again where you stand', r.far.every((v) => !v) && r.back > 0);
   ok('walk off and back and it takes you, with what was left in it', r.back === 8, `${r.back} of 8`);
@@ -431,6 +500,16 @@ if (part('hitting things')) {
       T.sim(4, () => { T.stick(Math.PI); });
       out.wedge.push({ name, out: Math.hypot(c.x - x, c.z - z), car: P.car });
     }
+    // Nose to a wall, and then the stick along it, or slantwise into it: nobody
+    // thinks to pull back first with him ten metres behind.
+    out.along = [];
+    for (const [name, way, v] of [['left', Math.PI / 2, 12], ['right', -Math.PI / 2, 12], ['slantwise', -Math.PI / 4, 12], ['from a touch', -Math.PI / 2, 2]]) {
+      const c = T.drive(0, -765, 0, wall);
+      T.sim(0.05); c.v = v;
+      T.sim(4, () => { T.stick(0); return !(c.z < -770 && Math.abs(c.v) < 0.3); });
+      const t = T.sim(8, () => { T.stick(way); return Math.abs(c.v) < 5; });
+      out.along.push({ name, t, car: P.car, off: Math.abs(T.wrap(c.yaw - Math.sign(way) * Math.PI / 2)) });
+    }
     return out;
   });
   ok('square into a wall is a crash', r.square.crashes === 1 && r.square.first && Math.abs(r.square.first.v) < 3, r.square.first && `stopped dead ${f2(r.square.first.t)} s on`);
@@ -447,6 +526,7 @@ if (part('hitting things')) {
   ok('so does another car', r.car.crashes === 1 && r.car.gap > 2.2, `${f1(r.car.gap)} m between their middles`);
   ok('three of them finish it, and you are on foot', r.three.hits === 3 && !r.three.car && r.three.fuel === 0 && r.three.alive === 'playing', `${r.three.hits} hits in ${f1(r.three.t)} s`);
   ok('and it is scrap: it will not have you back', !r.three.again);
+  ok('with its nose to a wall it turns away by itself', r.along.every((w) => w.car && w.t < 4 && w.off < 0.8), r.along.map((w) => `${w.name}: ${f1(w.t)} s`).join(', '));
   ok('it cannot be wedged', r.wedge.every((w) => w.car && w.out > 3), r.wedge.map((w) => `${w.name}: ${f1(w.out)} m clear`).join(', '));
 }
 
@@ -597,6 +677,14 @@ if (part('people in the road')) {
       T.sim(0.02); c.v = 12; T.sim(1, () => { T.stick(0); });
       out.pass = c.v;
     }
+    // Nor does somebody standing beside it keep it from setting off.
+    {
+      const c = T.drive(0, -765, 0);
+      E.ctx.friends.near = near;
+      people = [{ x: 1.35, z: -765 - 1.6 }];
+      T.sim(1.5, () => { T.stick(0); });
+      out.off = c.v;
+    }
     T.city();
     void P;
     return out;
@@ -606,6 +694,7 @@ if (part('people in the road')) {
   ok('in reverse too', r.reverse > 0.1, `${f2(r.reverse)} m`);
   ok('nor does it touch anybody who walks across', r.cross > 0.05, `${f2(r.cross)} m at the nearest`);
   ok('it drives past somebody on the pavement', r.pass > 11, `${f1(r.pass)} m/s`);
+  ok('and sets off with somebody standing beside it', r.off > 5, `${f1(r.off)} m/s after a second and a half`);
 }
 
 // -------------------------------------------------------------- picking up
@@ -747,14 +836,23 @@ if (part('coming away clean')) {
     out.restart = clean(); out.restart.good = good(out.restart) && !out.restart.pull && E.world.extras.length === E.cars.debug().cars.filter((c) => c.solid).length * 3;
     start(); E.bus.emit('restart'); T.step(1 / 60);
     out.again = clean(); out.again.good = good(out.again);
-    // Winning, and running out of time: the hand is put on its feet by the road.
-    start(); S.phase = 'won';
-    for (let i = 0; i < 60; i++) T.step(1 / 60);
-    out.won = clean(); out.won.good = good(out.won) && P.pos.y < 0.2;
-    start(); S.phase = 'dead'; E.campaign.reason = 'time';
-    for (let i = 0; i < 60; i++) T.step(1 / 60);
-    out.time = clean(); out.time.good = good(out.time);
-    E.campaign.reason = '';
+    // Winning, and running out of time: it brakes to a stop with you in it, and
+    // the next run begins on foot.
+    const ends = (phase, reason) => {
+      start(); S.phase = phase; E.campaign.reason = reason;
+      const c = E.cars.pool.find((q) => q.mode === 'driven');
+      let jolt = 0, v = c.v;
+      const from = v;
+      for (let i = 0; i < 150; i++) { T.step(1 / 60); jolt = Math.max(jolt, Math.abs(c.v - v)); v = c.v; }
+      const still = { from, jolt, v: c.v, in: P.car === 1 && E.cars.seat.on };
+      E.campaign.reason = '';
+      S.spawn.z = -765; E.startRun(); S.spawn.z = 0; T.step(1 / 60);
+      const o = { ...clean(), ...still };
+      o.good = good({ ...o, v: 0 }) && from > 5 && jolt < 0.4 && o.v === 0 && o.in;
+      return o;
+    };
+    out.won = ends('won', '');
+    out.time = ends('dead', 'time');
     // Pausing: nothing moves, nothing is lost.
     start();
     const c = E.cars.pool.find((q) => q.mode === 'driven');
@@ -773,6 +871,12 @@ if (part('coming away clean')) {
     out.falls = clean(); out.falls.good = !out.falls.car && !out.falls.driving && !out.falls.seat;
     T.fresh(0, -765); T.step(1 / 60);
     out.sunk = clean(); out.sunk.good = good(out.sunk);
+    // Drawn up on a bank beside a canoe you are in the one and not in the other.
+    T.drive(0, -765, 0); T.city();
+    E.cars.place(-1, 0, -1385, 0); T.run(0.1);
+    const canoe = E.boats.debug().boats[1];
+    E.cars.place(-1, canoe.x, canoe.z + 1.7, Math.PI / 2); E.boats.update(1 / 60, E.ctx);
+    out.canoe = { car: P.car, boat: P.boat, off: Math.hypot(P.pos.x - canoe.x, P.pos.z - canoe.z) };
     // The same car is not waiting in its space again, but a new run brings it back.
     T.drive(0, -765, 0);
     const key = E.cars.pool.find((q) => q.mode === 'driven').key;
@@ -785,11 +889,12 @@ if (part('coming away clean')) {
   });
   ok('a restart', r.begun && r.restart.good, JSON.stringify(r.restart.good ? '' : r.restart));
   ok('another go', r.again.good, JSON.stringify(r.again.good ? '' : r.again));
-  ok('winning', r.won.good, JSON.stringify(r.won.good ? '' : r.won));
-  ok('running out of time', r.time.good, JSON.stringify(r.time.good ? '' : r.time));
+  ok('winning at the wheel: it pulls up, and the next run is on foot', r.won.good, r.won.good ? `from ${f1(r.won.from)} m/s` : JSON.stringify(r.won));
+  ok('running out of time too', r.time.good, JSON.stringify(r.time.good ? '' : r.time));
   ok('pausing holds everything where it is', r.paused && r.pause.same, `held ${r.paused}`);
   ok('a change of level', r.level.good, JSON.stringify(r.level.good ? '' : r.level));
   ok('the falls', r.falls.good && r.sunk.good, JSON.stringify(r.falls.good ? '' : r.falls));
+  ok('a canoe does not take you out of it', r.canoe.car === 1 && !r.canoe.boat && r.canoe.off < 2.2, `${f1(r.canoe.off)} m from one`);
   ok('there is only ever one of each car', r.twins === 1 && r.backAgain === 1, `${r.twins}, and ${r.backAgain} next time`);
 }
 
@@ -800,7 +905,6 @@ if (part('at 30 and at 120 frames a second')) {
     const play = (dt) => {
       const c = T.drive(0, -765, 0, [[-30, -18, -790, -740]]);
       const n = Math.round(4 / dt), path = [];
-      let worst = 0, last = null;
       for (let i = 0; i < n; i++) {
         const t = i * dt;
         // The stick moves only on the thirtieths, so both are given the same.
@@ -809,19 +913,37 @@ if (part('at 30 and at 120 frames a second')) {
         T.stick(k < 40 ? 0 : k < 75 ? 1.2 : Math.PI / 2);
         T.step(dt);
         if (Math.abs((t + dt) * 2 - Math.round((t + dt) * 2)) < 1e-6) path.push([c.x, c.z, c.v]);
-        // How even the movement is from one frame to the next, on the screen.
-        if (last && i > 4) worst = Math.max(worst, Math.abs(Math.hypot(c.x - last[0], c.z - last[1]) / dt - Math.hypot(c.v, c.s)));
-        last = [c.x, c.z];
       }
-      return { path, crashes: T.count('crash'), fuel: P.fuel, worst };
+      return { path, crashes: T.count('crash'), fuel: P.fuel };
     };
     const a = play(1 / 30), b = play(1 / 120);
     let off = 0;
     for (let i = 0; i < Math.min(a.path.length, b.path.length); i++) off = Math.max(off, Math.hypot(a.path[i][0] - b.path[i][0], a.path[i][1] - b.path[i][1]));
+    // How evenly it goes down the road on the SCREEN, on displays that do not
+    // keep step with the physics and with clocks that are never quite even.
+    const even = (hz, wobble) => {
+      const c = T.drive(0, -765, 0);
+      let seed = 11;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+      T.sim(0.1); c.v = 13;
+      T.run(0.5, 1 / hz, () => { c.v = 13; T.stick(0); P.fuel = 1; });
+      const at = E.cars.seat.position, last = at.clone();
+      let worst = 0;
+      for (let i = 0; i < hz; i++) {
+        const dt = 1 / hz + rnd() * wobble;
+        T.stick(0); T.away(); P.fuel = 1;
+        T.step(dt);
+        worst = Math.max(worst, Math.abs(Math.hypot(at.x - last.x, at.z - last.z) - c.v * dt));
+        last.copy(at);
+      }
+      return worst;
+    };
+    const jitter = [[30, 0.0006], [60, 0.0006], [90, 0], [120, 0.0004], [144, 0]].map(([hz, w]) => [hz, even(hz, w)]);
     void S;
-    return { off, n: [a.path.length, b.path.length], crashes: [a.crashes, b.crashes], end: [a.path.at(-1), b.path.at(-1)], worst: [a.worst, b.worst] };
+    return { off, n: [a.path.length, b.path.length], crashes: [a.crashes, b.crashes], jitter };
   });
   ok('the same drive ends in the same place', r.off < 0.25 && r.crashes[0] === r.crashes[1], `${(r.off * 100).toFixed(1)} cm apart at worst over 4 s, ${r.crashes.join(' and ')} crashes`);
+  ok('and it never shivers against the road, whatever the screen', r.jitter.every((j) => j[1] < 0.02), r.jitter.map(([hz, w]) => `${hz} Hz: ${(w * 100).toFixed(1)} cm`).join(', '));
 }
 
 // ------------------------------------------------------------- what it costs

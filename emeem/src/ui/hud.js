@@ -217,7 +217,7 @@ const CSS = `
 /* Said once, low down between the two thumbs, where the road is. */
 .emhud-cartip{
   position:absolute; left:55%; transform:translateX(-50%); bottom:calc(var(--safe-b,0px) + 20px);
-  max-width:min(400px,38vw); padding:9px 16px; border-radius:12px; text-align:center;
+  width:max-content; max-width:min(520px,52vw); padding:8px 15px; border-radius:12px; text-align:center;
   background:rgba(8,10,14,.66); color:#f3f7fb; opacity:0; visibility:hidden;
   font-size:clamp(13px,3.5vh,16px); font-weight:650; line-height:1.32; text-wrap:balance;
   text-shadow:0 1px 2px rgba(0,0,0,.6); transition:opacity .3s ease, visibility 0s linear .3s;
@@ -561,7 +561,7 @@ export function createHUD(uiRootEl, ctx) {
   el('div', 'emhud-carname', carBox, 'CAR');
   const carBar = el('div', 'emhud-carbar', carBox);
   const carFill = el('div', 'emhud-carfill', carBar);
-  const carTip = el('div', 'emhud-cartip', root, 'Fast, but it cannot jump. Steer round things! Pull back to brake.');
+  const carTip = el('div', 'emhud-cartip', root, 'It cannot jump: steer round things. Pull back to brake.');
   carTip.setAttribute('role', 'status');
   let carShown = false;
   let carLow = false;

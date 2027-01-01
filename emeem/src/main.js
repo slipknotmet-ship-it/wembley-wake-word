@@ -229,6 +229,7 @@ function startRun() {
   // dead zone ahead of the player and occasionally seeding an emeem directly
   // underneath the Protector.
   monster.reset();
+  cars.scan();         // [cars] parked before anything is laid out round them
   // [pickups/hazards] After the world and the player: both place things on the
   // ground around where the run starts. Pickups first, so hazards keep clear.
   pickups.reset();
@@ -387,7 +388,7 @@ function frame(now) {
   }
 
   ctx.world.animate(dt, state);
-  cars.update(dt);     // [cars] before the hand, which sits in one
+  cars.update(dt, acc);     // [cars] before the hand, which sits in one
   player.update(dt, ctx);
   monster.update(dt, ctx);
   friends.update(dt, ctx);

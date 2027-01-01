@@ -43,10 +43,10 @@ export const HELM = { x: -0.335, y: 0.765, z: -0.03, rake: 0.42, r: 0.185 };
 
 /** Clean, bright, and none of them the colour of a wreck under a tarpaulin. */
 const PAINTS = [
-  { hex: 0xc4100f, metal: 0.0 },    // signal red
-  { hex: 0x0f63c9, metal: 0.35 },   // metallic blue
-  { hex: 0xf4b000, metal: 0.0 },    // sunflower
-  { hex: 0x0d8f74, metal: 0.35 },   // sea green
+  { hex: 0xa80b0c, metal: 0.0 },    // signal red
+  { hex: 0x0c4fa8, metal: 0.35 },   // metallic blue
+  { hex: 0xe09a00, metal: 0.0 },    // sunflower
+  { hex: 0x0a745e, metal: 0.35 },   // sea green
 ];
 
 /* ------------------------------------------------------------------ curves */
@@ -155,7 +155,7 @@ function stations(fine) {
   const add = (...z) => out.push(...z);
   const ends = fine ? [0, 0.002, 0.009, 0.024, 0.052, 0.10, 0.19] : [0, 0.006, 0.03, 0.09, 0.2];
   for (const e of ends) add(-HL + e, HL - e);
-  const n = fine ? 7 : 4;
+  const n = fine ? 8 : 4;
   for (const a of [AXLE_F, AXLE_R]) {
     for (let i = 0; i <= n; i++) add(a - Math.cos((i / n) * Math.PI) * (ARCH - 1e-4));
     add(a - ARCH - 1e-4, a + ARCH + 1e-4);
@@ -209,7 +209,35 @@ function shell(fine) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(all, 3));
   g.setIndex(tri);
-  return weldSmooth(g);
+  return skinNormals(weldSmooth(g));
+}
+
+/**
+ * Which way the shell faces, asked of the curves and not of the triangles. Round
+ * a wheel arch the triangles are long and thin, normals averaged from them lean
+ * all ways, and gloss paint shows every one of them as a crease in the wing.
+ */
+function skinNormals(g) {
+  const p = g.attributes.position, n = g.attributes.normal;
+  const H = 0.005;
+  const inside = (z) => clamp(z, 1e-4 - HL, HL - 1e-4);
+  const over = (x, z) => topAt(Math.max(0, x), inside(z));
+  const beside = (y, z) => {
+    const q = inside(z), w = wide(q), b = hem(q), s = topAt(w - inset(w), q);
+    return w - sideIn(clamp((y - b) / (s - b), 0, 1)) * Math.min(1, w / 0.4);
+  };
+  const top = new THREE.Vector3(), side = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    const x = Math.abs(p.getX(i)), y = p.getY(i), z = p.getZ(i), sign = p.getX(i) < 0 ? -1 : 1;
+    const w = wide(z), edge = w - inset(w);
+    if (w < 0.02) { n.setXYZ(i, 0, 0, Math.sign(z)); continue; }
+    top.set((over(x - H, z) - over(x + H, z)) * sign, 2 * H, over(x, z - H) - over(x, z + H)).normalize();
+    side.set(2 * H * sign, beside(y - H, z) - beside(y + H, z), beside(y, z - H) - beside(y, z + H)).normalize();
+    if (x < edge - 1e-4) side.copy(top);
+    else if (x < edge + 1e-4) side.add(top).normalize();
+    n.setXYZ(i, side.x, side.y, side.z);
+  }
+  return g;
 }
 
 /** Welds a sheet whose halves only touch, so the light runs across the join. */
@@ -298,7 +326,7 @@ function solid(g) {
 
 const box = (w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => put(new THREE.BoxGeometry(w, h, d), x, y, z, rx, ry, rz);
 
-const LEATHER = 0x7c3a17, LEATHER_DK = 0x5b2810, BLACK = 0x0c0c0e, CARPET = 0x17120f, CHROME = 0xe4e8ec, RUBBER = 0x1b1b1d;
+const LEATHER = 0x6b3719, LEATHER_DK = 0x4e2612, BLACK = 0x0c0c0e, CARPET = 0x17120f, CHROME = 0xe4e8ec, RUBBER = 0x29292b;
 const chrome = (g) => paint(g, CHROME, 0.10, 1);
 
 /** Everything that is not paint, glass or a lamp. */
@@ -372,14 +400,13 @@ function trimParts(fine) {
       const k = Math.abs(u) < 0.62 && nz < 0.3 ? 0.62 + 0.50 * Math.abs(Math.sin(u * 7.854)) : 1.10;
       o.r *= k; o.g *= k; o.b *= k;
     }));
-    if (!fine) continue;
     // A hoop behind each head, in chrome.
-    const hoop = [];
-    for (let i = 0; i <= 8; i++) {
-      const a = Math.PI * (i / 8);
+    const hoop = [], bends = fine ? 8 : 4;
+    for (let i = 0; i <= bends; i++) {
+      const a = Math.PI * (i / bends);
       hoop.push([x - Math.cos(a) * 0.165, 0.80 + Math.pow(Math.sin(a), 0.62) * 0.215, 0.905 - Math.sin(a) * 0.035]);
     }
-    parts.push(chrome(pipe(hoop, 0.017, 5)));
+    parts.push(chrome(pipe(hoop, 0.017, fine ? 5 : 3)));
   }
 
   // ---- windscreen frame: down one side, across the top, down the other
@@ -399,28 +426,42 @@ function trimParts(fine) {
 
   // ---- dashboard
   {
-    const X = 0.612;
-    const ring = (x, k) => [
-      [x, 0.805 * k + 0.80 * (1 - k), -0.41], [x, 0.822, -0.33], [x, 0.812, -0.255], [x, 0.775, -0.232],
-      [x, 0.66, -0.245], [x, 0.60, -0.285], [x, 0.58, -0.40],
-    ];
+    // Its top edge follows the body, which falls away toward the doors. Level,
+    // the two ends of it stood up through the bonnet like a pair of boxes.
+    const X = 0.600;
+    const ring = (x) => {
+      const t = topAt(x, -0.33);
+      return [
+        [x, topAt(x, -0.41) - 0.006, -0.41], [x, t + 0.014, -0.33], [x, t + 0.006, -0.258], [x, t - 0.030, -0.250],
+        [x, 0.655, -0.232], [x, 0.60, -0.262], [x, 0.58, -0.40],
+      ];
+    };
     const rings = [];
     const n = fine ? 8 : 2;
     for (let i = 0; i < n; i++) {
       const x = -X + (2 * X * i) / (n - 1);
       // A cowl over the dials.
       const c = Math.exp(-(((x - HELM.x) / 0.19) ** 4)) * (fine ? 1 : 0);
-      rings.push(ring(x, 1).map((p, j) => (j === 1 || j === 2 ? [p[0], p[1] + c * 0.030, p[2] + (j === 2 ? c * 0.028 : 0)] : j === 3 ? [p[0], p[1] + c * 0.018, p[2]] : p)));
+      rings.push(ring(x).map((p, j) => (j === 1 || j === 2 ? [p[0], p[1] + c * 0.030, p[2] + (j === 2 ? c * 0.040 : 0)] : j === 3 ? [p[0], p[1] + c * 0.012, p[2]] : p)));
     }
     parts.push(paint(solid(loft(rings, true, true)), 0x141416, 0.72, 0));
     if (fine) {
-      // Two dials behind the wheel and a small one in the middle.
-      for (const [x, y, r] of [[HELM.x - 0.085, 0.722, 0.058], [HELM.x + 0.085, 0.722, 0.058], [0.05, 0.705, 0.042], [0.17, 0.705, 0.042]]) {
-        parts.push(paint(put(new THREE.CircleGeometry(r, 14), x, y, -0.2325, -0.10), 0xe9e4d4, 0.35, 0, (px, py, pz, nx, ny, nz, o) => {
-          const d = Math.hypot(px - x, py - y) / r;
-          if (d < 0.2) { o.r = o.g = o.b = 0.01; }
+      // Two dials behind the wheel and two small ones in the middle: a black
+      // face, a scale that stops short at the bottom, and a needle.
+      for (const [x, y, r, at] of [[HELM.x - 0.085, 0.712, 0.054, 2.5], [HELM.x + 0.085, 0.712, 0.054, 3.9], [0.03, 0.702, 0.038, 2.2], [0.14, 0.702, 0.038, 0.9]]) {
+        const face = (g, lift) => put(g, x, y, -0.2380 + lift, -0.155);
+        parts.push(paint(face(new THREE.CircleGeometry(r, 12), 0), 0x08090a, 0.30, 0));
+        parts.push(paint(face(new THREE.RingGeometry(r * 0.66, r * 0.84, 20, 1, -0.7, 4.54), 0.0012), 0xe9e4d4, 0.5, 0, (px, py, pz, nx, ny, nz, o) => {
+          // Lit and dark by turns round the ring, which reads as the marks.
+          const k = Math.round(((Math.atan2(py - y, px - x) + 0.7 + TAU) % TAU) / (4.54 / 20));
+          if (k % 2) o.r = o.g = o.b = 0.004;
         }));
-        parts.push(chrome(put(new THREE.RingGeometry(r * 0.94, r * 1.13, 14), x, y, -0.2305, -0.10)));
+        const s = Math.sin(at), c = Math.cos(at), tip = new THREE.BufferGeometry();
+        tip.setAttribute('position', new THREE.Float32BufferAttribute([c * r * 0.80, s * r * 0.80, 0, -s * r * 0.07 - c * r * 0.2, c * r * 0.07 - s * r * 0.2, 0, s * r * 0.07 - c * r * 0.2, -c * r * 0.07 - s * r * 0.2, 0], 3));
+        tip.setIndex([0, 1, 2]);
+        tip.computeVertexNormals();
+        parts.push(paint(face(tip, 0.0022), 0xff5a1e, 0.5, 0));
+        parts.push(chrome(face(new THREE.RingGeometry(r * 0.94, r * 1.13, 14), 0.0016)));
       }
       // Column, gear lever, handbrake.
       parts.push(paint(pipe([[HELM.x, 0.67, -0.30], [HELM.x, HELM.y - 0.012, HELM.z - 0.028]], 0.026, 7), BLACK, 0.5, 0));
@@ -433,19 +474,9 @@ function trimParts(fine) {
   }
 
   // ---- under the skin: a floor pan and the dark inside the arches
-  parts.push(paint(box(1.20, 0.05, 3.3, 0, 0.215, 0), 0x09090a, 0.9, 0));
-  for (const z of [AXLE_F, AXLE_R]) {
-    for (const s of [-1, 1]) {
-      const g = new THREE.CylinderGeometry(ARCH + 0.012, ARCH + 0.012, 0.34, fine ? 9 : 6, 1, true, 0, Math.PI);
-      const p = g.attributes.normal;
-      for (let i = 0; i < p.count; i++) p.setXYZ(i, -p.getX(i), -p.getY(i), -p.getZ(i));
-      const ix = g.index.array;
-      for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; }
-      parts.push(paint(put(g, s * 0.60, WHEEL_R + 0.004, z, 0, 0, Math.PI / 2), 0x060607, 0.95, 0));
-      parts.push(paint(box(0.02, 0.45, 0.70, s * 0.435, 0.42, z), 0x060607, 0.95, 0));
-    }
-  }
-  if (!fine) return parts;
+  parts.push(paint(box(1.18, 0.05, 2.9, 0, 0.215, 0), 0x09090a, 0.9, 0));
+  for (const z of [AXLE_F, AXLE_R]) for (const s of [-1, 1]) parts.push(paint(well(z, s, fine ? 8 : 5), 0x060607, 0.95, 0));
+  if (!fine) { parts.push(...brightwork()); return parts; }
 
   // ---- chrome: bumpers laid along the nose and the tail
   for (const end of [-1, 1]) {
@@ -482,8 +513,8 @@ function trimParts(fine) {
     g.computeVertexNormals();
     parts.push(paint(g, 0x040405, 0.7, 0));
     const lip = [];
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * TAU;
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * TAU;
       const x = Math.sign(Math.cos(a)) * Math.pow(Math.abs(Math.cos(a)), 0.7) * rx, y = cy - 0.045 + Math.sign(Math.sin(a)) * Math.pow(Math.abs(Math.sin(a)), 0.8) * ry;
       lip.push([x, y, endAt(x, y, -1) - 0.008]);
     }
@@ -532,6 +563,46 @@ function trimParts(fine) {
     const t = screenAt(0, 0.93);
     parts.push(paint(put(cushion(0.21, 0.062, 0.026, 2, 1, 1, 6), t[0], t[1] - 0.012, t[2] + 0.052, 0.12), BLACK, 0.4, 0));
     parts.push(paint(put(new THREE.PlaneGeometry(0.185, 0.044), t[0], t[1] - 0.010, t[2] + 0.0665, -0.02), 0xdfe8f0, 0.03, 1));
+  }
+  return parts;
+}
+
+/**
+ * The dark inside one wheel arch: a tunnel from the skin inwards and a wall at
+ * the end of it. It is cut to the curve of the body, which draws in toward the
+ * nose and the tail; a straight tunnel comes out through the wing there.
+ */
+function well(z0, side, n) {
+  const pos = [], idx = [];
+  const r = ARCH + 0.004, x1 = 0.43, y0 = WHEEL_R + 0.004;
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI, z = z0 - Math.cos(a) * r, y = y0 + Math.sin(a) * r;
+    pos.push(side * (widthAt(z, Math.min(y, shoulder(z) - 0.03)) - 0.006), y, z, side * x1, y, z, side * x1, y, z);
+  }
+  const mid = pos.length / 3;
+  pos.push(side * x1, y0, z0);
+  for (let i = 0; i < n; i++) {
+    const a = i * 3, t = [a, a + 1, a + 3, a + 1, a + 4, a + 3, mid, a + 5, a + 2];
+    for (let k = 0; k < 9; k += 3) { if (side < 0) idx.push(t[k], t[k + 1], t[k + 2]); else idx.push(t[k], t[k + 2], t[k + 1]); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** What is left of the bumpers and the lamps at the far end of the street. */
+function brightwork() {
+  const parts = [];
+  for (const end of [-1, 1]) {
+    const y = end < 0 ? 0.365 : 0.405, bar = [];
+    for (let i = 0; i <= 4; i++) { const x = -0.735 * Math.cos((Math.PI * i) / 4); bar.push([x, y, endAt(x, y, end) + end * 0.045]); }
+    parts.push(chrome(pipe(bar, 0.034, 3)));
+  }
+  for (const l of LAMPS) {
+    if (l.id === 3) continue;
+    parts.push(paint(aim(new THREE.CircleGeometry(l.r + 0.012, 6).rotateX(-Math.PI / 2).translate(0, 0.006, 0), l), l.hex, 0.2, 0));
   }
   return parts;
 }
@@ -629,7 +700,7 @@ function helmParts() {
 /** A road wheel, axle along x, the outside facing +x. */
 function wheelParts() {
   const parts = [];
-  const R = WHEEL_R, r = 0.205, w = 0.095;
+  const R = WHEEL_R, r = 0.212, w = 0.095;
   // The tyre: a flat tread with rounded shoulders and a sidewall that bulges.
   const tyre = turned([
     [r - 0.004, w * 0.86], [r + 0.034, w * 1.06], [R - 0.024, w * 1.00], [R, w * 0.62], [R - 0.004, -w * 0.9],
@@ -637,17 +708,19 @@ function wheelParts() {
   parts.push(paint(put(tyre, 0, 0, 0, 0, 0, -Math.PI / 2), RUBBER, 0.86, 0, (x, y, z, nx, ny, nz, o) => {
     // A worn band where it meets the road, and a dusty one round the sidewall.
     const d = Math.hypot(y, z);
-    if (d > R - 0.006) { o.r = 0.020; o.g = 0.0195; o.b = 0.019; o.rough = 0.95; } else if (d < r + 0.004) o.r = o.g = o.b = 0.004;
+    if (d > R - 0.006) { o.r = 0.030; o.g = 0.029; o.b = 0.028; o.rough = 0.95; } else if (d < r + 0.004) o.r = o.g = o.b = 0.004;
   }));
   const rim = turned([[r - 0.024, -0.03], [r - 0.010, w * 0.78], [r + 0.010, w * 0.92]].reverse(), 24);
   parts.push(paint(put(rim, 0, 0, 0, 0, 0, -Math.PI / 2), 0xc9ced3, 0.20, 1));
   // Dark behind the spokes, with a disc brake in it.
   parts.push(paint(put(new THREE.CircleGeometry(r - 0.012, 12), -0.02, 0, 0, 0, Math.PI / 2), 0x050506, 0.9, 0));
-  parts.push(paint(put(new THREE.RingGeometry(0.05, 0.142, 14), 0.004, 0, 0, 0, Math.PI / 2), 0x8d9196, 0.35, 1));
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * TAU + (i % 2 ? 0.13 : -0.13);
-    const ring = (d, h, x) => [[x - 0.012, d, -h], [x, d, 0], [x - 0.012, d, h]];
-    const g = solid(loft([ring(0.030, 0.016, 0.064), ring(0.11, 0.0115, 0.066), ring(r - 0.012, 0.018, 0.073)], false, false));
+  parts.push(paint(put(new THREE.RingGeometry(0.05, 0.150, 12), 0.004, 0, 0, 0, Math.PI / 2), 0x6b6e72, 0.45, 0.35));
+  // Five broad spokes. Ten thin ones were a pixel each from the driver's camera,
+  // and a pixel of chrome going round is a shimmer and not a wheel.
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * TAU;
+    const ring = (d, h, x) => [[x - 0.026, d, -h], [x, d, -h * 0.62], [x, d, h * 0.62], [x - 0.026, d, h]];
+    const g = solid(loft([ring(0.026, 0.034, 0.066), ring(0.11, 0.027, 0.062), ring(r - 0.008, 0.044, 0.074)], false, false));
     parts.push(paint(put(g, 0, 0, 0, a), 0xd6dade, 0.18, 1));
   }
   parts.push(paint(put(turned([[0.046, 0.054], [0.034, 0.072], [0.0001, 0.080]], 9), 0, 0, 0, 0, 0, -Math.PI / 2), CHROME, 0.10, 1));
@@ -657,8 +730,6 @@ function wheelParts() {
 /** The whole car at a glance, for the far end of the street. */
 function farGeometry() {
   const parts = [paint(shell(false), 0xffffff, 0.25, 0)];
-  // Everything else on it is dark or bright, so the paint colour that multiplies
-  // it at the far end changes nothing anybody could see.
   parts.push(...trimParts(false));
   for (const z of [AXLE_F, AXLE_R]) for (const s of [-1, 1]) {
     const g = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.19, 12).rotateZ(Math.PI / 2);
@@ -774,6 +845,8 @@ float cut( float d ) {
   hurt = max( hurt, step( 0.03, vDent ) * smoothstep( 0.60, 0.72, lines ) * smoothstep( 0.0, 0.16, vDent ) );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.16, 0.16, 0.17 ) * ( 0.6 + 0.8 * g1.g ), hurt * 0.85 );
   gScuff = max( hurt, dust );
+  // The road is dark and close, so the sills and the turn-under see little light.
+  diffuseColor.rgb *= 0.58 + 0.42 * smoothstep( 0.17, 0.60, vCar.y + 0.25 * max( vCarN.y, 0.0 ) );
 }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.75, max( gGap, gScuff ) );')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vMetal * ( 1.0 - gScuff );')
@@ -804,7 +877,13 @@ function createTrim(dents, o) {
     inner(sh, r);
     sh.fragmentShader = sh.fragmentShader
       .replace('mix( 0.14, 1.0,', 'mix( 0.0, 1.0,')
-      .replace('vec4 grain = grainAt( vObj * uGrainScale );', 'vec4 grain = mix( grainAt( vObj * uGrainScale ), vec4( 0.62, 0.5, 0.0, 0.5 ), vSurf.y * 0.85 );');
+      .replace('vec4 grain = grainAt( vObj * uGrainScale );', 'vec4 grain = mix( grainAt( vObj * uGrainScale ), vec4( 0.62, 0.5, 0.0, 0.5 ), vSurf.y * 0.85 );\ngrain.b *= 0.12;');
+    // At the far end of the street one mesh is the whole car, and the colour of
+    // the instance is the colour of its paint. Only the paint is pure white.
+    sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+#ifdef USE_INSTANCING_COLOR
+vColor.rgb = color.rgb * mix( vec3( 1.0 ), instanceColor.rgb, step( 0.999, min( color.r, color.b ) ) );
+#endif`);
     if (!dents) return;
     addDent(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${FACET}`);
@@ -930,7 +1009,7 @@ export function createCarArt(ctx, group) {
   // The housings behind the headlamps are bodywork, so they go in the paint.
   const bodyParts = [shell(true)];
   for (const l of LAMPS) {
-    if (l.kind === 'head') bodyParts.push(aim(turned([[l.r + 0.036, -0.30], [l.r + 0.030, -0.12], [l.r + 0.021, -0.012]], 18), l));
+    if (l.kind === 'head') bodyParts.push(aim(turned([[l.r + 0.058, -0.46], [l.r + 0.046, -0.28], [l.r + 0.034, -0.11], [l.r + 0.021, -0.012]], 14), l));
   }
   const bodyGeo = fuse(bodyParts.map((g) => { g.deleteAttribute('uv'); return g; }));
   const trimGeo = fuse(trimParts(true));
@@ -951,6 +1030,7 @@ export function createCarArt(ctx, group) {
   const glass = layer('car-glass', glassGeo, glassMat, CAP, { order: 3 });
   const far = layer('car-far', farGeo, wheelMat, CAP, { tint: true, cast: true });
   const layers = [body, trim, lens, helm, wheels, glass, far];
+  const dented = [body, trim, lens];
 
   // The dark under a car. The round patch the rocks stand on is the wrong shape:
   // this one is as black as it gets between the wheels and gone a hand's breadth
@@ -1038,18 +1118,18 @@ export function createCarArt(ctx, group) {
     // The body on its springs. The wheels stay on the road under it.
     const jolt = Math.sin(c.bump * 13) * c.bump * 0.045;
     const hum = view.mine && Math.abs(c.v) < 1 ? Math.sin(view.clock * 61) * 0.0012 : 0;
-    _q.setFromEuler(_e.set(c.slope + c.squat + jolt * 0.35, c.yaw, c.lean, 'YXZ'));
-    _root.compose(_pos.set(c.x, c.y + jolt + hum, c.z), _q, _scl);
+    _q.setFromEuler(_e.set(c.slope + c.squat + jolt * 0.35, c.syaw, c.lean, 'YXZ'));
+    _root.compose(_pos.set(c.sx, c.y + jolt + hum, c.sz), _q, _scl);
 
     if (seat) {
       seat.position.set(SEAT.x, SEAT.y, SEAT.z).applyMatrix4(_root);
       seat.quaternion.copy(_q);
     }
 
-    _part.makeRotationY(c.yaw).setPosition(c.x, c.y + 0.009, c.z);
+    _part.makeRotationY(c.syaw).setPosition(c.sx, c.y + 0.009, c.sz);
     // The marker of a car you may have: a rim of warm light on the road round it,
     // breathing slowly. Gone the moment somebody is in it.
-    under.glow.array[under.n] = view.free ? 0.55 + 0.35 * Math.sin(view.clock * 2.1 + c.z) : 0;
+    under.glow.array[under.n] = view.free ? 0.55 + 0.35 * Math.sin(view.clock * 2.1 + c.sz) : 0;
     at(under, _part); under.n++;
 
     const col = colors[c.paint];
@@ -1060,13 +1140,13 @@ export function createCarArt(ctx, group) {
       far.n++;
     } else {
       const i = body.n;
-      for (const L of [body, trim, lens]) { at(L, _root); c.dent.forEach((d, j) => { L.dent.array[L.n * 4 + j] = d; }); L.n++; }
+      for (const L of dented) { at(L, _root); for (let j = 0; j < 4; j++) L.dent.array[L.n * 4 + j] = c.dent[j]; L.n++; }
       col.toArray(body.mesh.instanceColor.array, i * 3);
       body.metal.array[i] = PAINTS[c.paint].metal;
       at(glass, _root); glass.n++;
 
       // Parked and yours for the taking: its indicators are winking at you.
-      const wink = view.free ? (Math.sin(view.clock * 4.4 + c.x) > 0.1 ? 1 : 0) : 0;
+      const wink = view.free ? (Math.sin(view.clock * 4.4 + c.sx) > 0.1 ? 1 : 0) : 0;
       const broken = c.dent[0] > 0.7 ? 0.25 : 1;
       const A = lens.lamp.array;
       A[i * 4] = Math.max(view.free ? 0.10 : 0, c.lamps * (dark > 0.05 ? 1.6 : 0.42)) * broken;
@@ -1080,13 +1160,13 @@ export function createCarArt(ctx, group) {
       at(helm, _out.multiplyMatrices(_root, _part)); helm.n++;
 
       // Wheels: flat on the road whatever the body does, the front pair turned.
-      const s = Math.sin(c.yaw), k = Math.cos(c.yaw);
+      const s = Math.sin(c.syaw), k = Math.cos(c.syaw);
       for (let w = 0; w < 4; w++) {
         const side = w & 1 ? 1 : -1;
         const front = w < 2;
         const x = side * WHEEL_X, z = front ? AXLE_F : AXLE_R;
-        _q2.setFromEuler(_e.set(-c.spin * side, c.yaw + (front ? c.steer * 0.52 : 0) + (side < 0 ? Math.PI : 0), 0, 'YXZ'));
-        _part.compose(_pos.set(c.x + k * x + s * z, c.y + WHEEL_R - 0.004 - z * Math.sin(c.slope), c.z - s * x + k * z), _q2, _scl);
+        _q2.setFromEuler(_e.set(-c.spin * side, c.syaw + (front ? c.steer * 0.52 : 0) + (side < 0 ? Math.PI : 0), 0, 'YXZ'));
+        _part.compose(_pos.set(c.sx + k * x + s * z, c.y + WHEEL_R - 0.004 - z * Math.sin(c.slope), c.sz - s * x + k * z), _q2, _scl);
         at(wheels, _part); wheels.n++;
       }
     }
@@ -1101,7 +1181,7 @@ export function createCarArt(ctx, group) {
     const broken = c.dent[0] > 0.7 ? 0.3 : 1;
     if (view.free) {
       // The winking amber of a car somebody has left ready for you.
-      if (Math.sin(view.clock * 4.4 + c.x) > 0.1) {
+      if (Math.sin(view.clock * 4.4 + c.sx) > 0.1) {
         for (const l of LAMPS) {
           if (l.id !== 2) continue;
           out(l.x, l.y, l.z + l.end * 0.03);
@@ -1119,12 +1199,12 @@ export function createCarArt(ctx, group) {
       if (night > 0.05) {
         // Two beams on the road, each a string of pools growing with distance and
         // spreading, because from behind the car hides whatever is dead ahead.
-        const s = Math.sin(c.yaw + c.steer * 0.12), k = Math.cos(c.yaw + c.steer * 0.12);
+        const s = Math.sin(c.syaw + c.steer * 0.12), k = Math.cos(c.syaw + c.steer * 0.12);
         const lit = 0.46 * night * h;
         for (let i = 0; i < 18; i++) {
           const far = i >> 1, d = 3.4 + far * 1.7;
           const x = (i & 1 ? 1 : -1) * (0.6 + d * 0.12);
-          soft.push(c.x + k * x - s * d, c.y + 0.05, c.z - s * x - k * d, 1.6 + far * 0.36, 1.30, 1.02, 0.60, lit * (1 - far * 0.09), GLOW, 1, 0, true);
+          soft.push(c.sx + k * x - s * d, c.y + 0.05, c.sz - s * x - k * d, 1.6 + far * 0.36, 1.30, 1.02, 0.60, lit * (1 - far * 0.09), GLOW, 1, 0, true);
         }
       }
     }
@@ -1140,10 +1220,10 @@ export function createCarArt(ctx, group) {
     if (c.puff > 0 || view.dist > 40) return;
     if (c.gauge <= 0) { c.puff = 0.07; smoke(c, 1.5); } else if (hurt > 0.5) { c.puff = 0.20; smoke(c, 0.7); } else c.puff = 0.06;
     if (Math.abs(c.s) > 1.1 || (c.brake > 0.6 && Math.abs(c.v) > 4)) {
-      const s = Math.sin(c.yaw), k = Math.cos(c.yaw);
+      const s = Math.sin(c.syaw), k = Math.cos(c.syaw);
       for (const side of [-1, 1]) {
         const x = side * 0.72, z = AXLE_R + 0.2;
-        mote(c.x + k * x + s * z, c.y + 0.12, c.z - s * x + k * z, rnd(0.4), 0.35 + Math.random() * 0.4, rnd(0.4), 0.7 + Math.random() * 0.4, 0.22, 0.9, 0.42, 0.40, 0.37, 0.22, false);
+        mote(c.sx + k * x + s * z, c.y + 0.12, c.sz - s * x + k * z, rnd(0.4), 0.35 + Math.random() * 0.4, rnd(0.4), 0.7 + Math.random() * 0.4, 0.22, 0.9, 0.42, 0.40, 0.37, 0.22, false);
       }
     }
   }

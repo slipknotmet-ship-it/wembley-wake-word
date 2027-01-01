@@ -89,6 +89,7 @@ export function createCars(ctx) {
       omega: 0,                    // rad/s it is really turning at
       gauge: 1, hold: false, solid: false,
       dent: [0, 0, 0, 0],          // front, back, left, right
+      sx: 0, sz: 0, syaw: 0,       // where it is SEEN, see update()
       // Cosmetic only, written in update():
       spin: 0, lean: 0, squat: 0, slope: 0, brake: 0, bump: 0, lamps: 0, accel: 0, lastV: 0, puff: 0,
       boxes: [0, 1, 2].map(() => ({ min: new THREE.Vector3(), max: new THREE.Vector3() })),
@@ -102,8 +103,14 @@ export function createCars(ctx) {
   let stun = 0;
   let crashCool = 0;
   let backing = false;
+  // Up against something: seconds since it was touched, which way off it is, and
+  // for how much longer that is worth knowing.
+  let touched = 9, wallT = 0, wallX = 0, wallZ = 0;
+  let pinned = 0;                   // seconds spent getting nowhere against it
+  let shunt = 0, shuntGone = 0;     // seconds left of backing off it, metres backed
   let gas = 0;                      // -1 reverse, 0 none, 1 forward: what the foot is doing
   let braking = 0;
+  let saving = false;
   let scrapeT = 0;                  // seconds of sparks left from a touch
   let scrapeX = 0, scrapeZ = 0;
   let scanT = 0;
@@ -184,6 +191,9 @@ export function createCars(ctx) {
       const c = pool[i];
       if (!c.key || c === cur) continue;
       if (off || Math.hypot(c.x - p.x, c.z - p.z) > DROP) empty(c);
+      // Somebody was standing in the space when it was put out, so it had to be
+      // something to walk through. Ask again until he has gone.
+      else if (c.mode === 'parked') makeSolid(c);
     }
     if (off || api.still) return;
     const n = cityIndex(p.z);
@@ -227,6 +237,8 @@ export function createCars(ctx) {
     crashCool = 0;
     backing = false;
     gas = 0;
+    touched = 9;
+    wallT = pinned = shunt = 0;
     softMul = slowMul = 1;
     const p = state.player;
     p.car = 1;
@@ -295,6 +307,7 @@ export function createCars(ctx) {
     c.gauge = state.player.fuel;
     c.hold = true;
     c.mode = 'loose';
+    // Lifted out of it, or the world has stopped: nothing will roll it any more.
     if (why === 'caught' || why === 'over') c.v = c.s = 0;
     state.player.car = 0;
     state.player.fuel = 0;
@@ -430,6 +443,7 @@ export function createCars(ctx) {
     crashCool = 0.7;
     stun = C.crashStun;
     backing = false;
+    shunt = pinned = 0;
     c.dent[quarter(c, nx, nz)] = Math.min(1, c.dent[quarter(c, nx, nz)] + 0.5);
     state.player.fuel = Math.max(0, state.player.fuel - C.crashCost);
     // 1/3 three times is 1 only on paper.
@@ -457,6 +471,7 @@ export function createCars(ctx) {
       const side = nx * k - nz * s;
       if (into > 0.2) c.yaw = wrap(c.yaw - Math.sign(at) * side * clamp(into * 0.02, 0.002, 0.05));
       if (into <= 0) continue;
+      if (driven) { touched = 0; wallT = Math.max(wallT, 0.35); wallX = nx; wallZ = nz; }
       const px = c.x - s * at - nx * 0.4, pz = c.z - k * at - nz * 0.4;
       if (into > hard) hard = into;
       if (driven && into > C.crashSpeed && crashCool <= 0) {
@@ -491,12 +506,15 @@ export function createCars(ctx) {
    * be going so that it still stops short of whoever is there. 99 means nobody.
    */
   const SAVE_BRAKE = 24;
+  /** Room left at each side: the full margin at speed, a hand's breadth at a crawl. */
+  const berth = (v) => HALF_W + 0.35 + 0.40 * clamp((v - 1) / 4, 0, 1);
   function peopleAhead(c, along) {
     if (!ctx.friends || !ctx.friends.near) return 99;
     const dir = along < 0 ? -1 : 1;
     const v = Math.abs(along);
     const stop = (v * v) / (2 * SAVE_BRAKE);
     const far = stop + 2.6;
+    const wide = berth(v);
     let x = c.x, z = c.z, yaw = c.yaw;
     const bend = v > 1 ? c.omega / c.v : 0;     // radians per metre
     // To the bumper first, then on in steps no longer than the circle is wide.
@@ -506,20 +524,26 @@ export function createCars(ctx) {
       yaw += bend * hop * dir;
       x -= Math.sin(yaw) * hop * dir;
       z -= Math.cos(yaw) * hop * dir;
-      if (someoneNear(x, z, HALF_W + 0.75)) return Math.sqrt(2 * SAVE_BRAKE * Math.max(0, gone - 0.75));
+      if (someoneNear(x, z, wide)) return Math.sqrt(2 * SAVE_BRAKE * Math.max(0, gone - 0.75));
       if (gone >= far) break;
       hop = 1.15;
       gone += hop;
     }
     return 99;
   }
-  /** Is anybody inside the outline of the car itself? */
-  function onSomeone(c) {
-    const s = Math.sin(c.yaw), k = Math.cos(c.yaw);
-    for (let i = -1; i <= 1; i++) {
-      if (someoneNear(c.x - s * i * 1.25, c.z - k * i * 1.25, 0.95)) return true;
-    }
-    return false;
+  /** Is anybody inside the outline of the car? i: -1 the tail, 0 the middle, 1 the nose. */
+  const onSomeone = (c, i) => someoneNear(c.x - Math.sin(c.yaw) * i * 1.25, c.z - Math.cos(c.yaw) * i * 1.25, 0.95);
+  /**
+   * Moves it, unless that would be onto somebody: the last word, whatever the
+   * braking came to. Somebody who has walked up to the far end of it is no reason
+   * to stand still, though: away from him is where it ought to be going.
+   */
+  function advanceClear(c, v, dt) {
+    const lead = v < 0 ? -1 : 1;
+    const was = onSomeone(c, -lead);
+    advance(c, v, dt);
+    if (!onSomeone(c, lead) && !onSomeone(c, 0) && (was || !onSomeone(c, -lead))) return;
+    c.x = c.px; c.z = c.pz; c.yaw = c.pyaw; c.v = c.s = 0;
   }
 
   // ----------------------------------------------------------------- driving
@@ -532,6 +556,32 @@ export function createCars(ctx) {
     // hazards.js has already looked at what is under you. A car has the weight to
     // plough on through what would hold a hand, so never less than a crawl.
     slowMul = Math.max(0.28, state.hazards.playerMul);
+  }
+
+  /**
+   * OFF THE WALL AGAIN. A car turns by rolling, so with its nose against a wall
+   * the wheel does nothing: push the stick along the wall and it sat there. Done
+   * by hand that is pulling right back, waiting, and steering out, with him ten
+   * metres behind you, and nobody thinks of it in time. So it does what a driver
+   * would: a moment of getting nowhere, back off on the other lock, and away the
+   * way you were pointing, as soon as there is room for the nose to come round.
+   * True while it is backing off. `d` is how far round the nose still has to go.
+   */
+  function shunting(c, d, dt) {
+    if (shunt > 0) {
+      shunt -= dt;
+      shuntGone += Math.max(0, -c.v) * dt;
+      wallT = 1.5;                      // the wall is still there when it goes forward again
+      // Something behind it as well: that is as far back as it goes.
+      if (touched < 0.02 && -Math.sin(c.yaw) * wallX - Math.cos(c.yaw) * wallZ > 0.3) shunt = 0;
+      // Room to come round in, and the half metre it takes to turn the wheel.
+      if (C.turnRadius * (1 - Math.cos(d)) + 0.5 < shuntGone) shunt = 0;
+      return shunt > 0;
+    }
+    pinned = touched < 0.12 && Math.abs(c.v) < 1.6 && Math.abs(d) > 0.5 ? pinned + dt : 0;
+    if (pinned < 0.2) return false;
+    pinned = 0; shunt = 2; shuntGone = 0;
+    return true;
   }
 
   /** One 120th of a second at the wheel. */
@@ -549,6 +599,8 @@ export function createCars(ctx) {
     const dead = p.fuel <= 0;
     if (stun > 0) stun -= dt;
     if (crashCool > 0) crashCool -= dt;
+    if (wallT > 0) wallT -= dt;
+    touched += dt;
     ground(c);
 
     // --- the stick. The camera never turns, so it points a way across the
@@ -558,7 +610,14 @@ export function createCars(ctx) {
     let turn = 0;
     gas = 0;
     if (on) {
-      const want = Math.atan2(-ix, iz);
+      let want = Math.atan2(-ix, iz);
+      if (wallT > 0 && !backing) {
+        // Pushed slantwise into a wall it runs along it, as a hand does on foot.
+        // Square on is square on: then it stands there and pushes.
+        const l = Math.hypot(ix, iz);
+        const into = (ix * wallX - iz * wallZ) / l;
+        if (into < 0 && into > -0.94) want = Math.atan2(into * wallX - ix / l, into * wallZ + iz / l);
+      }
       let d = wrap(want - c.yaw);
       // Pulled back past square it is the brake, and then reverse. The gap
       // between the two angles keeps it from changing its mind on the line.
@@ -566,7 +625,12 @@ export function createCars(ctx) {
       gas = backing ? -1 : 1;
       if (backing) d = wrap(d + Math.PI);        // it is the TAIL that goes that way
       turn = clamp(d / 0.42, -1, 1) * gas;
-    } else if (stun <= 0) backing = false;
+      // It backs off on the other lock, which still brings the nose round.
+      if (!backing && shunting(c, d, dt)) { gas = -1; turn = -turn; }
+    } else {
+      shunt = pinned = 0;
+      if (stun <= 0) backing = false;
+    }
     // Hands take a moment to turn a wheel, and longer to turn it all the way.
     const slew = (turn === 0 ? 7 : 5.5) * dt;
     c.steer += clamp(turn - c.steer, -slew, slew);
@@ -582,7 +646,7 @@ export function createCars(ctx) {
       if (v > 0.2) { v = Math.max(0, v - C.brake * dt); braking = 1; }
       else v = Math.max(-C.reverse * Math.min(softMul, slowMul), v - C.accel * 0.8 * dt);
     } else {
-      const slow = (dead ? C.coast * 1.8 : C.coast) * dt;
+      const slow = (dead ? C.coast * 1.8 : state.phase === 'playing' ? C.coast : 7) * dt;
       v = Math.abs(v) <= slow ? 0 : v - Math.sign(v) * slow;
     }
     if (v > top) v = Math.max(top, v - 11 * dt);           // ran onto soft ground
@@ -595,18 +659,13 @@ export function createCars(ctx) {
     // --- somebody in the road
     const may = peopleAhead(c, v);
     if (Math.abs(v) > may) {
-      if (Math.abs(v) - may > 0.6 && braking < 2) stats.saves++;
+      if (Math.abs(v) - may > 0.6 && !saving) { saving = true; stats.saves++; }
       v = Math.sign(v) * Math.max(may, Math.abs(v) - 60 * dt);
       braking = 2;
       if (may < 0.4) { v = 0; c.s = 0; c.omega = 0; }
-    }
+    } else if (may > 98) saving = false;
 
-    advance(c, v, dt);
-    if (braking === 2 || onSomeone(c)) {
-      // The last word, whatever the arithmetic above came to: it does not move
-      // onto anybody. Backing off is always allowed.
-      if (onSomeone(c)) { c.x = c.px; c.z = c.pz; c.yaw = c.pyaw; c.v = 0; c.s = 0; }
-    }
+    advanceClear(c, v, dt);
     overBumps(c);
     collide(c, dt, true);
 
@@ -623,7 +682,7 @@ export function createCars(ctx) {
     c.gauge = p.fuel;
 
     // Finished: it rolls as far as it rolls, and then you are on foot.
-    if (dead && stun <= 0 && Math.hypot(c.v, c.s) < 0.7) leave('finished');
+    if (dead && stun <= 0 && state.phase === 'playing' && Math.hypot(c.v, c.s) < 0.7) leave('finished');
   }
 
   /** Turns the car, lets the slide lag behind the nose, and moves it. */
@@ -648,21 +707,35 @@ export function createCars(ctx) {
     if (Math.abs(v) > peopleAhead(c, v)) v = 0;
     // Nor onto the hand that has just got out of it.
     if (c.v !== 0 && gapTo(c, state.player.pos.x, state.player.pos.z) < 0.42) v = 0;
-    advance(c, v, dt);
-    if (onSomeone(c)) { c.x = c.px; c.z = c.pz; c.v = c.s = 0; }
+    advanceClear(c, v, dt);
     collide(c, dt, false);
     if (Math.hypot(c.v, c.s) < 0.05) { c.v = c.s = c.omega = 0; if (makeSolid(c)) c.mode = 'parked'; }
   }
+
+  /**
+   * You have won, or your time is up: main.js goes on stepping the hand for half
+   * a second so that nobody freezes in mid-air, and a car needs that as much. It
+   * brakes to a stop with you in it. Anything else that ends a run ends it now.
+   */
+  const winding = () => state.phase === 'won' || (state.phase === 'dead' && !!ctx.campaign && ctx.campaign.reason === 'time');
+
+  const _was = { x: 0, z: 0 };
 
   /**
    * The fixed step, called first thing by player.fixedUpdate. True while the car
    * has the controls, and then there is no hand on the ground to step.
    */
   function step(dt) {
-    if (cur && state.phase !== 'playing') leave('over');
+    const over = state.phase !== 'playing';
+    if (cur && over && !winding()) leave('over');
     if (scrapeT > 0) scrapeT -= dt;
     for (let i = 0; i < POOL; i++) if (pool[i].key && pool[i].mode === 'loose') roll(pool[i], dt);
-    if (state.phase !== 'playing') return false;
+    if (over) { if (cur) drive(cur, dt); return !!cur; }
+    // Set down somewhere else - the far side of the waterfall. The cars have to
+    // be standing there before the sweets are, or the sweets go inside them.
+    const at = state.player.pos;
+    if (Math.abs(at.x - _was.x) + Math.abs(at.z - _was.z) > 6) scanT = 0;
+    _was.x = at.x; _was.z = at.z;
     scanT -= dt;
     if (scanT <= 0) { scanT = 0.25; scan(); }
     if (!cur) {
@@ -766,18 +839,28 @@ export function createCars(ctx) {
   // ------------------------------------------------------------------ on view
 
   const seat = { on: false, position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), wheel: 0, speed: 0 };
+  const _view = { near: false, mine: false, clock: 0, dark: 0, gas: 0, free: false, dist: 0 };
   let clock = 0;
 
-  /** Every frame, whatever the phase: springs, wheels, lamps, and the drawing. */
-  function update(dt) {
+  /**
+   * Every frame, whatever the phase: springs, wheels, lamps, and the drawing.
+   *
+   * `late` is the time main.js has not stepped yet: less than one fixed step, and
+   * a different part of one every frame. At thirteen metres a second a step is
+   * eleven centimetres, so drawn where the last step left it the car shivers
+   * against the road on any screen that does not run at exactly 60 or 120. It is
+   * drawn where it is NOW instead, that much further down the road it is on.
+   */
+  function update(dt, late = 0) {
     // Somebody has ended the run since the last step: there may not be another.
-    if (cur && state.phase !== 'playing') leave('over');
+    if (cur && state.phase !== 'playing' && !winding()) leave('over');
+    const ahead = clamp(late, 0, 1 / 120);
     clock = (clock + dt) % 3600;
     if (steamT > 0) steamT -= dt;
     const cam = state.camera;
     const speed01 = cur ? clamp(Math.abs(cur.v) / C.speed, 0, 1) : 0;
     // Stands off as soon as you are in and further the faster you go.
-    cam.pull = damp(cam.pull, cur && state.phase === 'playing' ? 0.38 + 0.62 * speed01 : 0, cur ? 1.9 : 3.2, dt);
+    cam.pull = damp(cam.pull, cur ? 0.38 + 0.62 * speed01 : 0, cur ? 1.9 : 3.2, dt);
     if (cam.pull < 0.001) cam.pull = 0;
 
     const dark = NIGHT.value;
@@ -791,6 +874,7 @@ export function createCars(ctx) {
       const c = pool[i];
       if (!c.key) continue;
       const mine = c === cur;
+      const s = Math.sin(c.yaw), k = Math.cos(c.yaw);
       if (dt > 0) {
         c.accel = damp(c.accel, clamp((c.v - c.lastV) / dt, -18, 9), 10, dt);
         c.lastV = c.v;
@@ -803,19 +887,22 @@ export function createCars(ctx) {
         c.brake = damp(c.brake, mine && (braking || stun > 0) ? 1 : 0, 18, dt);
         c.lamps = damp(c.lamps, mine || c.mode === 'loose' ? 1 : 0, 5, dt);
         if (!mine) c.steer = damp(c.steer, 0, 2, dt);
-        const s = Math.sin(c.yaw), k = Math.cos(c.yaw);
         const nose = ctx.world.sampleGroundY(c.x - s * 1.2, c.z - k * 1.2);
         const tail = ctx.world.sampleGroundY(c.x + s * 1.2, c.z + k * 1.2);
         c.y = damp(c.y, (nose + tail) * 0.5, 14, dt);
         c.slope = damp(c.slope, Math.atan2(nose - tail, 2.4), 10, dt);
       }
+      c.sx = c.x + (-s * c.v + k * c.s) * ahead;
+      c.sz = c.z + (-k * c.v - s * c.s) * ahead;
+      c.syaw = c.yaw + c.omega * ahead;
       const dist = Math.hypot(c.x - p.x, c.z - p.z);
       // Behind the camera, and the camera never turns round in play.
       if (!anywhere && c.z > camZ + 3) continue;
-      art.draw(c, {
-        near: dist < NEAR, mine, clock, dark, gas: mine ? gas : 0,
-        free: !mine && c.gauge > 0 && c.mode === 'parked' && state.phase !== 'falling', dist,
-      }, mine ? seat : null);
+      _view.near = dist < NEAR; _view.dist = dist;
+      _view.mine = mine; _view.gas = mine ? gas : 0;
+      _view.clock = clock; _view.dark = dark;
+      _view.free = !mine && c.gauge > 0 && c.mode === 'parked' && state.phase !== 'falling';
+      art.draw(c, _view, mine ? seat : null);
     }
     if (cur) {
       seat.wheel = cur.steer * HELM_TURN;
@@ -830,7 +917,7 @@ export function createCars(ctx) {
   function reset() {
     const was = cur;
     cur = null;
-    aboardT = stun = crashCool = scrapeT = steamT = 0;
+    aboardT = stun = crashCool = scrapeT = steamT = wallT = pinned = shunt = 0;
     backing = false;
     gas = braking = 0;
     for (const c of pool) empty(c);
@@ -843,7 +930,7 @@ export function createCars(ctx) {
     state.player.fuel = 0;
     state.player.carSpeed = 0;
     state.camera.pull = 0;
-    art.reset();      // the first step puts the cars out: you are not standing there yet
+    art.reset();      // main.js calls scan() when it has stood you where the run starts
     // The button by your thumb still says GET OUT.
     if (was) bus.emit('undrive', { finished: false, why: 'over' });
   }
