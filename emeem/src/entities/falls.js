@@ -189,6 +189,7 @@ export function createFalls(ctx) {
     // before poseCamera ever ran, which left one frame of chase camera aimed at
     // a hand that had just been teleported onto the lip - a visible hitch at
     // the exact moment the cut is supposed to be invisible.
+    set.water.begin();
     drop(0);
     poseCamera(0, 0);
     bus.emit('falls', { x: lipX, z: lipZ });
@@ -236,6 +237,7 @@ export function createFalls(ctx) {
   /** The second shot. `k` is seconds into it, `dt` the seconds of this frame. */
   const H0 = DROP * (1 - (Math.pow(CUT_AT, 3) * 0.30 + CUT_AT * CUT_AT * 0.56 + CUT_AT * 0.14));
   const SLOW = 0.52;
+  const afloat = (x, z) => GY - DROP + set.water.heightAt(x - lipX, z - lipZ);
   function crash(k, dt) {
     const p = state.player;
     const pool = GY - DROP;
@@ -268,7 +270,7 @@ export function createFalls(ctx) {
       }
     } else {
       const s = dt * SLOW;
-      if (inBoat) wreck.fly(s, pool);
+      if (inBoat) wreck.fly(s, afloat);
       set.splash.run(s * 1.25);
       thrown.y -= 11 * s;
       tossed.position.addScaledVector(thrown, s);
@@ -454,10 +456,11 @@ export function createFalls(ctx) {
     bank.uT.value += dt;
     if (mode !== 'off') {
       // Real water does not know it is in slow motion, but this water is.
-      set.uT.value += dt * (mode === 'falling' ? 0.42 : 0.55);
-      const L = ctx.engine.look;
-      if (L) set.uLight.value = brightness(L);
-    }
+      const slow = dt * (mode === 'falling' ? 0.56 : SLOW), L = ctx.engine.look;
+      set.uT.value += slow;
+      if (L) { set.uLight.value = brightness(L); set.water.light(L); }
+      if (mode !== 'ashore') set.water.run(slow);
+    } else if (s.phase === 'playing' && !usedThisRun) set.water.prepare(1.5);   // it is got ready in the forest, a little a frame
 
     wash.run(dt, ctx.engine.look);
     if (mode === 'off') {

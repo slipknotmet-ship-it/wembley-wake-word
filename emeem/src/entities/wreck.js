@@ -151,13 +151,13 @@ export function createWreck(ctx, parts) {
     for (const p of all) p.wet = false;
   }
 
-  /** Flying, and then afloat. `pool` is the height of the water. */
-  function fly(dt, pool) {
+  /** Flying, and then afloat. `water` says how high it stands at a point: they ride the wave they made. */
+  function fly(dt, water) {
     for (const p of all) {
       const m = p.m;
       if (!m.visible) continue;
       p.v.y -= GRAVITY * dt;
-      const deep = pool + p.r * 0.25 - m.position.y;
+      const deep = water(m.position.x, m.position.z) + p.r * 0.25 - m.position.y;
       if (deep > 0) {
         const k = Math.exp(-4.5 * dt);
         p.v.multiplyScalar(k); p.w.multiplyScalar(k);
