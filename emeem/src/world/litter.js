@@ -3,6 +3,7 @@ import { CONFIG } from '../core/config.js';
 import { giveMatter } from '../engine/matter.js';
 import { FIELD, driftAt, lieAt } from './ground.js';
 import { biomeMix, lakeIndex, lakeCentreX, lakeCentreZ, shoreWarp, LAKE_HALF_X, LAKE_HALF_Z, carKeep, inFallsVoid } from './biome.js';
+import { createTracks } from './tracks.js';
 import { plantShapes, createPlantMaterial, PLACE_PARS, TRAIL } from './grass.js';
 
 /**
@@ -28,6 +29,7 @@ import { plantShapes, createPlantMaterial, PLACE_PARS, TRAIL } from './grass.js'
 
 const PATCH = 4;
 const TAU = Math.PI * 2;
+const WHITE = [1, 1, 1];
 const GY = CONFIG.world.groundY;
 
 /** The sun never moves (see GROUNDS in ground.js), so neither does the way shadows fall, per metre of height. */
@@ -219,9 +221,9 @@ function createHardMaterial(assets, uniforms) {
     Object.assign(shader.uniforms, FIELD, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vTone;\nvarying vec2 vLie;\n${PLACE_PARS}`)
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = turned( normalize( normal / vec3( 1.0, iC.w, 1.0 ) ) );')
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = turned( normalize( normal / vec3( 1.0, abs( iC.w ), 1.0 ) ) );')
       .replace('#include <begin_vertex>', /* glsl */`
-        vec3 transformed = turned( position * vec3( 1.0, iC.w, 1.0 ) ) * iA.w * here();
+        vec3 transformed = turned( position * vec3( 1.0, abs( iC.w ), 1.0 ) ) * iA.w * here();
         vLie = vec2( transformed.y / max( iA.w, 0.001 ), objectNormal.y );
         transformed += iA.xyz;
         vTone = iC.rgb;`);
@@ -251,22 +253,26 @@ function createShadeMaterial(uniforms) {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */`#include <common>
       attribute vec4 iA;      // x y z, how wide
-      attribute vec2 iB;      // how high the thing is, how far off it can be seen
+      attribute vec4 iB;      // how high it is, how far off it can be seen, its turn, its breadth for its length
       uniform vec3 uEye;
       varying vec3 vC;
+      varying float vDark;
       const vec2 CAST = vec2( ${SHADE[0].toFixed(4)}, ${SHADE[1].toFixed(4)} );`)
       .replace('#include <begin_vertex>', /* glsl */`
-        vec2 dir = normalize( CAST );
-        float run = iB.x * length( CAST );
-        float wide = iA.w * 1.25;
+        float c = cos( iB.z ), n = sin( iB.z );
+        vec2 run = CAST * iB.x;
+        float wide = iA.w * 1.30, grow = length( run ) * 0.35;
         vec2 q = position.xz;
-        float along = q.x * ( wide + run * 0.5 ) + run * 0.5;
-        vec3 transformed = vec3( iA.x + dir.x * along - dir.y * q.y * wide, iA.y, iA.z + dir.y * along + dir.x * q.y * wide );
+        vec2 o = vec2( q.x * ( wide + grow ), q.y * ( wide * iB.w + grow ) );
+        vec3 transformed = vec3( iA.x + o.x * c - o.y * n, iA.y, iA.z + o.x * n + o.y * c );
+        transformed.xz += run * 0.42;
+        // A pebble the size of a nut hardly darkens the sand under it.
+        vDark = ( 0.35 + 0.65 * smoothstep( 0.03, 0.16, iA.w ) ) * ( iB.w > 0.99 ? 0.62 : 1.0 );
         vC = vec3( q, 1.0 - smoothstep( iB.y * 0.72, iB.y * 0.95, distance( uEye, iA.xyz ) ) );`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vC;\nuniform float uSunny;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vC;\nvarying float vDark;\nuniform float uSunny;')
       .replace('#include <opaque_fragment>', /* glsl */`#include <opaque_fragment>
         float cr = 1.0 - smoothstep( 0.25, 1.0, length( vC.xy ) );
-        gl_FragColor.a = cr * ( 1.0 - 0.45 * smoothstep( -0.6, 1.0, vC.x ) ) * 0.55 * uSunny * vC.z;`)
+        gl_FragColor.a = cr * 0.55 * uSunny * vC.z * vDark;`)
       .replace('#include <fog_fragment>', '');
   };
   m.customProgramCacheKey = () => 'emeem-litter-shade';
@@ -291,16 +297,23 @@ export function createLitter(ctx, assets, world) {
     uFeet: { value: new THREE.Vector4(0, 0, 1e6, 1e6) },   // player x,z then the Protector x,z
     uTrail: { value: Array.from({ length: TRAIL }, () => new THREE.Vector4(1e6, 1e6, 0, 1)) },
     uSunny: { value: 1 },
+    uSwap: { value: 8 },
   };
   const plants = createPlantMaterial(assets, uniforms);
   const hard = createHardMaterial(assets, uniforms);
   const shadeMat = createShadeMaterial(uniforms);
 
+  /** Breadth for length of what is long and thin, for the shade under it. */
+  const SLIM = { twig_a: 0.10, twig_b: 0.10, root: 0.2, drift_a: 0.16, drift_b: 0.16, cone: 0.5, kelp: 0.5 };
+
+  /** A photograph of a tuft is paler than the blades it stands in for. This is by how much. */
+  const PALE = { grass_a: [0.50, 0.68, 0.40], grass_b: [0.42, 0.64, 0.34], grass_c: [0.60, 0.68, 0.46], marram: [0.74, 0.72, 0.78] };
+
   /* One kind is one shape near and one far; each of those is one batch. */
   const kinds = [];
   const K = {};
   const reg = (shapes, material) => {
-    for (const [name, [near, far]] of Object.entries(shapes)) { K[name] = kinds.length; kinds.push({ name, material, near, far, lod: [null, null] }); }
+    for (const [name, [near, far]] of Object.entries(shapes)) { K[name] = kinds.length; kinds.push({ name, material, near, far, lod: [null, null], pale: PALE[name] || [1, 1, 1], slim: SLIM[name] || (material === plants ? 1 : 0.84) }); }
   };
   reg(plantShapes(), plants);
   reg(hardShapes(), hard);
@@ -338,10 +351,10 @@ export function createLitter(ctx, assets, world) {
     const q = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     g.index = q.index;
     g.setAttribute('position', q.attributes.position);
-    const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(SHADES * 6), 6);
+    const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(SHADES * 8), 8);
     buf.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('iA', new THREE.InterleavedBufferAttribute(buf, 4, 0));
-    g.setAttribute('iB', new THREE.InterleavedBufferAttribute(buf, 2, 4));
+    g.setAttribute('iB', new THREE.InterleavedBufferAttribute(buf, 4, 4));
     g.instanceCount = 0;
     const mesh = new THREE.Mesh(g, shadeMat);
     mesh.name = 'contact litter';
@@ -397,29 +410,30 @@ export function createLitter(ctx, assets, world) {
     add(K[kind], x, y - 0.02, z, high * between(0.85, 1.15), rng() * TAU, far, k * (0.74 + d * 0.66), k * (0.86 + d * 0.22), k * (0.52 + d * 0.40), between(0.72, 1.12), high * 0.35);
   }
   function stone(x, y, z, r, tone, warm = 0, far = 0) {
-    const k = tone * between(0.72, 1.22);
+    const k = tone * between(0.95, 1.55);
     add(K[one(STONES)], x, y - r * between(0.15, 0.5), z, r, rng() * TAU, far || Math.min(30, 8 + r * 90), k * (1 + warm), k, k * (1 - warm), between(0.62, 1.0), r * 0.55, between(-0.3, 0.3), rng() * TAU);
   }
   function pebble(x, y, z, r, tone) {
     const k = tone * between(0.55, 1.45); const w = (rng() - 0.45) * 0.22;
     add(K[one(PEBBLES)], x, y - r * 0.12, z, r, rng() * TAU, Math.min(24, 6 + r * 110), k * (1 + w), k, k * (1 - w), between(0.7, 1.15), r * 0.5, between(-0.15, 0.15), rng() * TAU);
   }
+  /** `brown` 1 is what fell last month, 0 is what fell this week. */
   function leaves(x, y, z, size, brown = 1) {
-    const k = between(0.55, 1.0);
-    add(K[one(LEAVES)], x, y + 0.004, z, size, rng() * TAU, 15, k * (0.62 + 0.20 * brown), k * (0.44 + 0.16 * (1 - brown)), k * 0.42, 1, 0);
+    const k = between(0.60, 1.25) * (0.75 + 0.35 * (1 - brown));
+    add(K[one(LEAVES)], x, y + 0.004, z, size, rng() * TAU, 15, k * (0.72 + 0.10 * brown), k * (0.52 + 0.34 * (1 - brown) * rng()), k * 0.45, 1, 0);
   }
   function twig(x, y, z, size, tone = 1) {
     const k = tone * between(0.6, 1.05);
-    add(K[one(TWIGS)], x, y, z, size, rng() * TAU, 11 + size * 10, k, k * 0.95, k * 0.88, 1, size * 0.07);
+    add(K[one(TWIGS)], x, y, z, size, rng() * TAU, 11 + size * 10, k, k * 0.95, k * 0.88, 1, size * 0.05);
   }
   function fern(x, y, z, size) {
     const k = between(0.7, 1.12); const d = rng() < 0.14 ? 0.6 : rng() * 0.18;
     add(K[rng() < 0.5 ? 'fern_a' : 'fern_b'], x, y - 0.02, z, size, rng() * TAU, 30, k * (0.86 + d), k, k * (0.74 - d * 0.3), between(0.8, 1.2), size * 0.35, rng() * 0.14, rng() * TAU);
   }
   function cushion(x, y, z, r, bright = 1) {
-    const k = bright * between(0.75, 1.2);
+    const k = bright * between(1.2, 2.0);
     add(K.cushion, x, y - r * 0.12, z, r, rng() * TAU, 9 + r * 50, k, k, k * 0.9, between(0.45, 0.9), r * 0.5);
-    if (r > 0.10) add(K.sprigs, x, y + r * 0.15, z, r * 1.05, rng() * TAU, 9, k * 1.05, k * 1.1, k, between(0.35, 0.6));
+    if (r > 0.10) add(K.sprigs, x, y + r * 0.15, z, r * 1.05, rng() * TAU, 9, k * 0.7, k * 0.75, k * 0.6, between(0.35, 0.6));
   }
   function mushrooms(x, y, z) {
     const n = 1 + ((rng() * 5) | 0); const big = between(0.035, 0.075); const pale = rng() < 0.3 ? 1.5 : 1;
@@ -452,9 +466,9 @@ export function createLitter(ctx, assets, world) {
         else if (q < 0.80) mushrooms(x, y, z);
         else leaves(x, y, z, between(0.3, 0.6));
       } else if (d > -0.3) {
-        if (q < 0.40) leaves(x, y, z, between(0.25, 0.62), rng() < 0.8 ? 1 : 0.2);
+        if (q < 0.40) { leaves(x, y, z, between(0.35, 0.75), rng()); if (rng() < 0.6) leaves(x + between(-0.6, 0.6), y, z + between(-0.6, 0.6), between(0.3, 0.6), rng() * 0.6); }
         else if (q < 0.55) twig(x, y, z, between(0.18, 0.55));
-        else if (q < 0.70) { const n = 1 + ((rng() * 3) | 0); for (let i = 0; i < n; i++) { const k = between(0.8, 1.35); add(K.cone, x + (rng() - 0.5) * 0.5, y - 0.005, z + (rng() - 0.5) * 0.5, between(0.045, 0.075), rng() * TAU, 13, k, k * 0.95, k * 0.9, 1, 0.035); } }
+        else if (q < 0.70) { const n = 1 + ((rng() * 3) | 0); for (let i = 0; i < n; i++) { const k = between(1.2, 2.2); add(K.cone, x + (rng() - 0.5) * 0.5, y - 0.005, z + (rng() - 0.5) * 0.5, between(0.045, 0.075), rng() * TAU, 13, k, k * 0.95, k * 0.9, 1, 0.035); } }
         else if (q < 0.82) { const k = between(0.6, 1.1); add(K.plate, x, y - 0.01, z, between(0.07, 0.18), rng() * TAU, 12, k, k * 0.9, k * 0.8, 1, 0.02, between(-0.2, 0.2), rng() * TAU); }
         else if (q < 0.90) pebble(x, y, z, between(0.02, 0.055), 0.6);
         else if (q < 0.95) fern(x, y, z, between(0.35, 0.65));
@@ -496,15 +510,19 @@ export function createLitter(ctx, assets, world) {
       const q = rng();
       if (d > 0.25) {
         const n = 2 + ((rng() * 4) | 0);
-        for (let i = 0; i < n; i++) pebble(x + (rng() - 0.5) * 0.9, y, z + (rng() - 0.5) * 0.9, between(0.03, 0.11), 1.05);
+        for (let i = 0; i < n; i++) pebble(x + (rng() - 0.5) * 0.9, y, z + (rng() - 0.5) * 0.9, between(0.03, 0.11), 1.7);
         if (q < 0.14) shell(x, y, z);
       } else if (d > 0.01) {
-        const n = 1 + ((rng() * 4) | 0);
-        for (let i = 0; i < n; i++) pebble(x + (rng() - 0.5) * 1.1, y, z + (rng() - 0.5) * 1.1, between(0.015, 0.06), 1.05);
-      } else if (q < 0.30) pebble(x, y, z, between(0.012, 0.04), 1.1);
-      else if (q < 0.42) shell(x, y, z);
-      else if (q < 0.48) { const k = between(1.2, 1.6); add(K[rng() < 0.5 ? 'drift_a' : 'drift_b'], x, y - 0.03, z, between(0.18, 0.42), rng() * TAU, 24, k, k * 0.97, k * 0.92, between(0.5, 0.8), 0.06, between(-0.1, 0.1), rng() * TAU); }
-      else if (q < 0.52) twig(x, y, z, between(0.2, 0.5), 2.0);
+        const n = 2 + ((rng() * 5) | 0);
+        for (let i = 0; i < n; i++) pebble(x + (rng() - 0.5) * 1.1, y, z + (rng() - 0.5) * 1.1, between(0.015, 0.07), 1.9);
+      } else if (q < 0.26) {
+        // Whatever rolled here rolled here together.
+        const n = 2 + ((rng() * 6) | 0);
+        for (let i = 0; i < n; i++) pebble(x + (rng() + rng() - 1) * 0.7, y, z + (rng() + rng() - 1) * 0.5, between(0.012, 0.05), 2.1);
+      } else if (q < 0.44) { shell(x, y, z); if (rng() < 0.5) shell(x + between(-0.4, 0.4), y, z + between(-0.4, 0.4)); }
+      else if (q < 0.455) { const k = between(1.3, 1.9); add(K[rng() < 0.5 ? 'drift_a' : 'drift_b'], x, y - 0.03, z, between(0.30, 0.80), rng() * TAU, 24, k, k * 0.99, k * 0.96, between(0.5, 0.8), 0.06, between(-0.1, 0.1), rng() * TAU); }
+      else if (q < 0.50) twig(x, y, z, between(0.25, 0.8), 2.6);
+      else if (q < 0.507) { const k = between(1.6, 2.6); add(K.kelp, x, y, z, between(0.2, 0.4), rng() * TAU, 20, k, k * 0.95, k * 0.8, 1, 0.02); }
     },
     /* CITY: drift > 0 is the old paving, with green in its joints. */
     (x, y, z, d) => {
@@ -513,9 +531,9 @@ export function createLitter(ctx, assets, world) {
         if (q < 0.30) grass(x, y, z, between(0.06, 0.16), 0.55, 14);
         else if (q < 0.45) pebble(x, y, z, between(0.015, 0.04), 0.7);
         else if (q < 0.55) leaves(x, y, z, between(0.2, 0.4));
-      } else if (q < 0.10) leaves(x, y, z, between(0.25, 0.5), 0.8);
-      else if (q < 0.26) pebble(x, y, z, between(0.012, 0.035), 0.55);
-      else if (q < 0.30) rubbish(x, y, z);
+      } else if (q < 0.20) { const n = 1 + ((rng() * 3) | 0); for (let i = 0; i < n; i++) leaves(x + between(-0.5, 0.5), y, z + between(-0.4, 0.4), between(0.25, 0.55), rng()); }
+      else if (q < 0.34) pebble(x, y, z, between(0.012, 0.035), 0.9);
+      else if (q < 0.39) rubbish(x, y, z);
     },
   ];
   function shell(x, y, z) {
@@ -573,8 +591,8 @@ export function createLitter(ctx, assets, world) {
   /** Keeps the dice in step for the things another patch will lay. */
   function burn() { for (let i = 0; i < 3; i++) rng(); }
   function marram(x, y, z, high) {
-    const k = between(0.8, 1.15);
-    add(K.marram, x, y - 0.03, z, high, rng() * TAU, 34, k * 1.16, k * 1.08, k * 0.86, between(0.85, 1.25), high * 0.35);
+    const k = between(0.85, 1.25);
+    add(K.marram, x, y - 0.03, z, high, rng() * TAU, 34, k * 1.30, k * 1.10, k * 0.86, between(0.85, 1.25), high * 0.35);
   }
 
   /** Metres inside the waterline, as in the shader: positive in the lake. */
@@ -584,7 +602,7 @@ export function createLitter(ctx, assets, world) {
     return Math.min(LAKE_HALF_Z + shoreWarp(ox) - Math.abs(z - lakeCentreZ(i)), LAKE_HALF_X - Math.abs(ox));
   }
 
-  const TRIES = [74, 52, 26, 24];
+  const TRIES = [78, 72, 64, 44];
   function lay(px, pz) {
     drafted = 0;
     const x0 = px * PATCH; const z0 = pz * PATCH;
@@ -601,7 +619,7 @@ export function createLitter(ctx, assets, world) {
           const x = x0 + rng() * PATCH; const z = z0 + rng() * PATCH; const f = lakeIn(x, z); const q = rng();
           if (inFallsVoid(x, z, 0.5)) continue;
           if (f > -4.2 && f < -2.0) {
-            if (q < 0.34) { const k = between(0.7, 1.2); add(K.kelp, x, GY, z, between(0.35, 0.8), rng() * 0.9 - 0.45, 24, k, k * 0.95, k * 0.8, 1, 0.03); }
+            if (q < 0.34) { const k = between(1.2, 2.2); add(K.kelp, x, GY, z, between(0.35, 0.8), rng() * 0.9 - 0.45, 24, k, k * 0.95, k * 0.8, 1, 0.03); }
             else if (q < 0.60) { for (let n = 0; n < 3; n++) pebble(x + (rng() - 0.5), GY, z + (rng() - 0.5) * 0.5, between(0.02, 0.07), 0.9); } else if (q < 0.78) shell(x, GY, z); else if (q < 0.9) twig(x, GY, z, between(0.2, 0.6), 1.6);
           } else if (f > -2.0 && f < 0.3 && q < 0.45) pebble(x, GY, z, between(0.02, 0.06), 0.6);
           else if (f < -4.2 && lieAt(x * 2, z * 2) > 0.60) { const n = 1 + ((rng() * 3) | 0); for (let j = 0; j < n; j++) marram(x + (rng() - 0.5) * 0.7, GY, z + (rng() - 0.5) * 0.7, between(0.45, 0.9)); }
@@ -623,9 +641,9 @@ export function createLitter(ctx, assets, world) {
         }
         if (B === 2 && !inFallsVoid(x0 + 2, z0 + 2, 3)) {
           // Marram holds the tops of the dunes, and every clump of it starts another.
-          const many = smooth(0.56, 0.74, lieAt(x0 * 1.7 + 11, z0 * 1.7)) * 7 + (world.sampleGroundY(x0 + 2, z0 + 2) > GY + 0.25 ? 5 : 0);
+          const many = smooth(0.50, 0.70, lieAt(x0 * 1.7 + 11, z0 * 1.7)) * 16 + (world.sampleGroundY(x0 + 2, z0 + 2) > GY + 0.25 ? 9 : 0);
           const cx = x0 + rng() * PATCH; const cz = z0 + rng() * PATCH;
-          for (let i = 0; i < many; i++) { rank = i / 12; const x = cx + (rng() + rng() - 1) * 1.5; const z = cz + (rng() + rng() - 1) * 1.5; if (!inside(x, z) && !carKeep(x, z, 0.2, false)) marram(x, world.sampleGroundY(x, z), z, between(0.35, 0.8)); }
+          for (let i = 0; i < many; i++) { rank = i / 25; const x = cx + (rng() + rng() - 1) * 2.1; const z = cz + (rng() + rng() - 1) * 1.8; if (!inside(x, z) && !carKeep(x, z, 0.2, false)) marram(x, world.sampleGroundY(x, z), z, between(0.35, 0.95)); }
         }
       }
     }
@@ -659,7 +677,8 @@ export function createLitter(ctx, assets, world) {
   function setDetail(tier, detail) {
     level.share = [0.22, 0.55, 0.85, 1][tier] ?? 1;
     level.far = [0.55, 0.75, 0.9, 1][tier] + detail * 0.5;
-    level.near = [0, 5.5, 8, 9][tier] + detail * 6;
+    level.near = [0, 5.5, 7.6, 9][tier] + detail * 6;
+    uniforms.uSwap.value = Math.max(0.01, level.near);
     level.shade = tier > 0;
     level.reach = 34 * level.far;
     filled.x = 1e9;
@@ -667,7 +686,17 @@ export function createLitter(ctx, assets, world) {
   const filled = { x: 1e9, z: 1e9, yaw: 0, tan: 0, holes: false };
   const stats = { triangles: 0, things: 0, patches: 0 };
 
-  function fill(ex, ez, yaw, tan, cutZ) {
+  function put(l, a, o, far, f, sign) {
+    if (l.n >= l.cap) return;
+    const t = l.a; const q = l.n * 12;
+    t[q] = a[o + 3]; t[q + 1] = a[o + 4]; t[q + 2] = a[o + 5]; t[q + 3] = a[o + 6];
+    t[q + 4] = a[o + 7]; t[q + 5] = a[o + 8]; t[q + 6] = a[o + 9]; t[q + 7] = far;
+    t[q + 8] = a[o + 10] * f[0]; t[q + 9] = a[o + 11] * f[1]; t[q + 10] = a[o + 12] * f[2]; t[q + 11] = a[o + 13] * sign;
+    l.n++;
+    stats.things++;
+  }
+
+  function fill(ex, ey, ez, yaw, tan, cutZ) {
     for (const k of kinds) { k.lod[0].n = 0; if (k.lod[1]) k.lod[1].n = 0; }
     shade.n = 0;
     const cs = Math.cos(yaw); const sn = Math.sin(yaw);
@@ -690,25 +719,20 @@ export function createLitter(ctx, assets, world) {
         const x = a[o + 3]; const z = a[o + 5];
         if (z < cutZ) continue;
         const dx = x - ex; const dz = z - ez;
-        const d = Math.sqrt(dx * dx + dz * dz);
+        const d = Math.sqrt(dx * dx + dz * dz + ey * ey);
         if (d > far + 1.3) continue;
         if (risky && hz.near(x, z, 0.1)) continue;
         const k = kinds[a[o]];
-        // Big things are worth their fine shape from further off.
-        let l = d < level.near * (0.72 + a[o + 6] * 0.9) ? k.lod[0] : k.lod[1];
-        if (!l) { if (d > far * 0.95 || !level.near) continue; l = k.lod[0]; }
-        if (l.n < l.cap) {
-          const t = l.a; const q = l.n * 12;
-          t[q] = x; t[q + 1] = a[o + 4]; t[q + 2] = z; t[q + 3] = a[o + 6];
-          t[q + 4] = a[o + 7]; t[q + 5] = a[o + 8]; t[q + 6] = a[o + 9]; t[q + 7] = far;
-          t[q + 8] = a[o + 10]; t[q + 9] = a[o + 11]; t[q + 10] = a[o + 12]; t[q + 11] = a[o + 13];
-          l.n++;
-          stats.things++;
-        }
-        if (level.shade && a[o + 14] > 0 && shade.n < SHADES && d < 19) {
-          const t = shade.a; const q = shade.n * 6;
+        // Big things are worth their fine shape from further off. Round the distance
+        // where they swap, both are there for a stride or two: see here() in grass.js.
+        const S = level.near * (0.72 + a[o + 6] * 0.9);
+        const fine = k.lod[1] ? Math.min(S, far) : level.near ? far : 0;
+        if (d < fine + 1.2) put(k.lod[0], a, o, fine, WHITE, 1);
+        if (k.lod[1] && d > S * 0.72 - 1.2) put(k.lod[1], a, o, far, k.pale, -1);
+        if (level.shade && a[o + 14] > 0 && a[o + 6] > 0.028 && shade.n < SHADES && d < 4 + a[o + 6] * 110 && d < 19) {
+          const t = shade.a; const q = shade.n * 8;
           t[q] = x; t[q + 1] = Math.max(a[o + 4], GY) + 0.028; t[q + 2] = z; t[q + 3] = a[o + 6] * (k.material === plants ? 0.55 : 0.85);
-          t[q + 4] = a[o + 14]; t[q + 5] = Math.min(far, 19);
+          t[q + 4] = a[o + 14]; t[q + 5] = Math.min(far, 19, 4.6 + a[o + 6] * 120); t[q + 6] = a[o + 7]; t[q + 7] = k.slim;
           shade.n++;
         }
       }
@@ -728,7 +752,7 @@ export function createLitter(ctx, assets, world) {
     }
     shade.mesh.visible = shade.n > 0;
     shade.g.instanceCount = shade.n;
-    if (shade.n) { shade.buf.clearUpdateRanges(); shade.buf.addUpdateRange(0, shade.n * 6); shade.buf.needsUpdate = true; stats.triangles += shade.n * 2; }
+    if (shade.n) { shade.buf.clearUpdateRanges(); shade.buf.addUpdateRange(0, shade.n * 8); shade.buf.needsUpdate = true; stats.triangles += shade.n * 2; }
     stats.patches = live.size;
   }
 
@@ -758,6 +782,8 @@ export function createLitter(ctx, assets, world) {
     return true;
   }
 
+  const tracks = createTracks(world.sampleGroundY);
+  group.add(tracks.mesh);
   const _f = new THREE.Vector3();
   let trailAt = 0; let lastX = 1e9; let lastZ = 1e9;
   const trail = uniforms.uTrail.value;
@@ -782,6 +808,7 @@ export function createLitter(ctx, assets, world) {
         lastX = p.x; lastZ = p.z;
       }
     }
+    if (level.shade) tracks.update(dt, s, L);
     cam.getWorldDirection(_f);
     const yaw = Math.atan2(-_f.x, -_f.z);
     const tan = Math.tan((cam.fov * Math.PI) / 360) * Math.max(0.4, cam.aspect) * 1.12 * (1 + Math.max(0, -_f.y) * 0.5);
@@ -791,7 +818,7 @@ export function createLitter(ctx, assets, world) {
     if (gone < 1.1 && dy < 0.07 && Math.abs(tan - filled.tan) < 0.1 && whole === !filled.holes && cutZ === filled.cutZ) return;
     if (!whole && gone < 0.5 && dy < 0.07 && cutZ === filled.cutZ && filled.holes) return;
     filled.x = e.x; filled.z = e.z; filled.yaw = yaw; filled.tan = tan; filled.holes = !whole; filled.cutZ = cutZ;
-    fill(e.x, e.z, yaw, tan, cutZ);
+    fill(e.x, e.y, e.z, yaw, tan, cutZ);
   }
 
   /** A new run: lay all of it at once, while nobody is looking. */
@@ -802,7 +829,8 @@ export function createLitter(ctx, assets, world) {
     stream(x, z + 5, 1e9);
     for (const t of trail) t.z = 0;
     lastX = 1e9;
+    tracks.reset();
   }
 
-  return { group, update, reset, setDetail, uniforms, stats, kinds, materials: [plants, hard, shadeMat] };
+  return { group, update, reset, setDetail, uniforms, stats, kinds, tracks, materials: [plants, hard, shadeMat, tracks.mesh.material] };
 }

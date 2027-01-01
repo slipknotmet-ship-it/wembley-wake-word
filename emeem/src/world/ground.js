@@ -118,8 +118,8 @@ const LIE = { size: 0.0131, off: 0.21, broad: 0.45 };
  * and how high or low it has to be: from nothing to all of it.
  */
 export const DRIFTS = [
-  { high: 4, from: 0.50, to: 0.66, low: 5, under: 0.30, all: 0.16 },   // forest: moss, and bare mud
-  { high: 6, from: 0.56, to: 0.74, low: 4, under: 0.42, all: 0.26 },   // mountain: scree, and turf
+  { high: 4, from: 0.45, to: 0.62, low: 5, under: 0.28, all: 0.14 },   // forest: moss, and bare mud
+  { high: 6, from: 0.54, to: 0.70, low: 4, under: 0.46, all: 0.30 },   // mountain: scree, and turf
   { high: 7, from: 0.76, to: 0.92, low: 2, under: -1, all: -2 },       // beach: shingle
   { high: 8, from: 0.80, to: 0.84, low: 3, under: -1, all: -2 },       // city: the old street under this one
 ];
@@ -142,6 +142,93 @@ const uFine = { value: 0 };
 export const setGroundDetail = (d) => { uFine.value = d; };
 
 const floats = (list) => `float[ ${list.length} ]( ${list.map((v) => f(+v.toFixed(5))).join(', ')} )`;
+
+/**
+ * What a street collects: cracks that were run full of tar, squares where the
+ * road was dug up and closed again, oil under where things were parked, rubber,
+ * and iron lids. Drawn here rather than laid on top, so that water stands in it,
+ * snow covers it and it costs nothing anywhere else. Nothing on it can be read.
+ * `px` is how many metres of road a pixel covers: an edge is never finer than that.
+ */
+const STREET_PARS = /* glsl */`
+// The same noise with its slope, so that a line along it has one width all the way.
+vec3 noiseD( vec2 p ) {
+	vec2 i = floor( p ), f = fract( p ), w = f * f * ( 3.0 - 2.0 * f ), d = 6.0 * f * ( 1.0 - f );
+	float a = hash2( i ), b = hash2( i + vec2( 1.0, 0.0 ) ), c = hash2( i + vec2( 0.0, 1.0 ) ), e = hash2( i + vec2( 1.0, 1.0 ) );
+	return vec3( mix( mix( a, b, w.x ), mix( c, e, w.x ), w.y ), d.x * mix( b - a, e - c, w.y ), d.y * mix( c - a, e - b, w.x ) );
+}
+void streetMarks( vec2 p, float px, inout vec3 c, inout float high ) {
+	// Where this noise passes one value is a line that wanders: a sealed crack.
+	vec3 w1 = noiseD( p * 0.31 ), w2 = noiseD( p * 1.17 + 5.0 ), w3 = noiseD( p * 4.9 );
+	float off = abs( w1.x + 0.34 * w2.x + 0.05 * w3.x - 0.70 ) / max( length( w1.yz * 0.31 + w2.yz * 0.398 + w3.yz * 0.245 ), 0.14 );
+	float some = smoothstep( 0.46, 0.58, noise2( p * 0.09 + 3.0 ) );
+	float tar = ( 1.0 - smoothstep( 0.024, 0.032 + px, off ) ) * 0.05 / ( 0.05 + px ) * some;
+	// And one that nobody has sealed yet: thin, deep, and with its edge broken away.
+	w1 = noiseD( p * 0.47 + 31.0 ); w2 = noiseD( p * 2.1 + 9.0 ); w3 = noiseD( p * 8.1 );
+	float split = abs( w1.x + 0.30 * w2.x + 0.07 * w3.x - 0.68 ) / max( length( w1.yz * 0.47 + w2.yz * 0.63 + w3.yz * 0.567 ), 0.2 );
+	float gap = ( 1.0 - smoothstep( 0.005, 0.012 + px, split ) ) * 0.024 / ( 0.024 + px ) * ( 1.0 - some );
+	c *= 1.0 - 0.26 * ( 1.0 - smoothstep( 0.0, 0.10, split ) ) * ( 1.0 - some );
+
+	vec2 cell = floor( p / 5.5 );
+	float h = hash2( cell + 0.5 ), h2 = hash2( cell + 17.3 ), h3 = hash2( cell + 41.9 );
+	vec2 q = ( fract( p / 5.5 ) - 0.5 ) * 5.5 - ( vec2( h2, h3 ) - 0.5 ) * 2.2;
+	float grit = noise2( p * 9.0 );
+	if ( h < 0.30 ) {
+		// Dug up and closed: newer and blacker, or older and paler, and a little lower.
+		vec2 e = abs( q + ( grit - 0.5 ) * 0.05 ) - vec2( 0.55 + 0.95 * h3, 0.40 + 0.60 * h2 );
+		float d = length( max( e, 0.0 ) ) + min( max( e.x, e.y ), 0.0 );
+		float in_ = 1.0 - smoothstep( - px, px, d );
+		c *= mix( vec3( 1.0 ), h3 > 0.45 ? vec3( 0.50, 0.50, 0.53 ) : vec3( 1.42, 1.36, 1.26 ), in_ );
+		high = mix( high, high * 0.5 + 0.22, in_ );
+		tar = max( tar, ( 1.0 - smoothstep( 0.035, 0.050 + px, abs( d + 0.01 ) ) ) * 0.08 / ( 0.08 + px ) );
+	} else if ( h < 0.50 ) {
+		float r = length( q * vec2( 1.0, 0.72 ) ) + ( noise2( p * 2.6 ) - 0.5 ) * 0.55;
+		float oil = smoothstep( 0.85, 0.05, r ) * 0.75 + smoothstep( 0.20, 0.10, length( q - vec2( 0.5, 0.35 ) ) ) * 0.4;
+		c *= mix( vec3( 1.0 ), vec3( 0.26, 0.25, 0.27 ), clamp( oil, 0.0, 1.0 ) );
+		gR *= 1.0 - 0.45 * oil;
+	} else if ( h < 0.64 ) {
+		// An iron lid in its ring, studded so that nothing slips on it.
+		float r = length( q );
+		float in_ = 1.0 - smoothstep( 0.37 - px, 0.37 + px, r );
+		float collar = 1.0 - smoothstep( 0.50, 0.53 + px, r + grit * 0.03 );
+		c = mix( c, vec3( 0.155, 0.145, 0.130 ) * ( 0.75 + 0.5 * grit ), collar * 0.8 );
+		vec2 s = mat2( 0.7071, 0.7071, - 0.7071, 0.7071 ) * q * 11.0;
+		float fine = clamp( 1.0 - px * 26.0, 0.0, 1.0 ) * in_;
+		float ring = smoothstep( 0.030, 0.012, abs( r - 0.315 ) );
+		float stud = mix( smoothstep( 0.1, 0.5, sin( s.x * 3.1416 ) * sin( s.y * 3.1416 ) ), 1.0, ring );
+		c = mix( c, mix( vec3( 0.034, 0.030, 0.027 ), vec3( 0.135, 0.125, 0.115 ), mix( 0.45, stud, fine ) ) * ( 0.7 + 0.5 * grit ), in_ );
+		gBump.xy = mix( gBump.xy, - vec2( cos( s.x * 3.1416 ) * sin( s.y * 3.1416 ) - sin( s.x * 3.1416 ) * cos( s.y * 3.1416 ), - cos( s.x * 3.1416 ) * sin( s.y * 3.1416 ) - sin( s.x * 3.1416 ) * cos( s.y * 3.1416 ) ) * 0.34 * fine * ( 1.0 - ring ), in_ );
+		gR = mix( gR, 0.36, in_ );
+		high = mix( high, 0.62, in_ );
+		c *= 1.0 - 0.85 * ( 1.0 - smoothstep( 0.010, 0.020 + px, abs( r - 0.385 ) ) ) * 0.03 / ( 0.03 + px );
+		gSun = mix( gSun, 1.0, collar );
+	} else if ( h < 0.74 ) {
+		// A grating.
+		vec2 e = abs( q ) - vec2( 0.24, 0.40 );
+		float d = max( e.x, e.y );
+		float in_ = 1.0 - smoothstep( - px, px, d );
+		float slot = smoothstep( 0.16, 0.26, abs( fract( q.y * 11.0 ) - 0.5 ) ) * step( abs( q.x ), 0.185 ) * step( abs( q.y ), 0.345 );
+		slot = mix( 0.45, slot, clamp( 1.0 - px * 24.0, 0.0, 1.0 ) );
+		c = mix( c, mix( vec3( 0.105, 0.095, 0.085 ) * ( 0.7 + 0.6 * grit ), vec3( 0.004 ), slot ), in_ );
+		gR = mix( gR, 0.42, in_ ); high = mix( high, 0.5, in_ ); gSun = mix( gSun, 1.0, in_ );
+		gBump.xy *= 1.0 - 0.8 * in_;
+		c *= 1.0 - 0.7 * ( 1.0 - smoothstep( 0.012, 0.024 + px, abs( d - 0.012 ) ) ) * 0.04 / ( 0.04 + px );
+	} else if ( h < 0.93 ) {
+		// Somebody left in a hurry.
+		float a = ( h3 - 0.5 ) * 1.3;
+		q = vec2( q.x * cos( a ) - q.y * sin( a ), q.x * sin( a ) + q.y * cos( a ) );
+		q.x += q.y * q.y * ( h2 - 0.5 ) * 0.22;
+		float two = abs( abs( q.x ) - 0.72 );
+		float worn = smoothstep( 0.15, 0.75, noise2( vec2( q.x * 30.0, p.y * 1.6 ) ) * 0.6 + grit * 0.5 );
+		c *= 1.0 - 0.62 * ( 1.0 - smoothstep( 0.075, 0.105 + px, two ) ) * smoothstep( 2.3, 1.2, abs( q.y ) ) * worn;
+	}
+	c = mix( c, vec3( 0.016, 0.016, 0.018 ), tar * 0.88 );
+	gR = mix( gR, 0.34, tar );
+	gBump.xy *= 1.0 - 0.7 * tar;
+	c *= 1.0 - 0.88 * gap;
+	high = mix( high, 0.05, max( gap, tar * 0.3 ) );
+}
+`;
 
 /**
  * Lambert, but its colour and its bumps come from nine photographs, chosen by
@@ -190,11 +277,18 @@ export function createGroundMaterial(assets) {
         ${FIELD_PARS}
         vec3 gBump;
         vec2 gPool;             // how deep a puddle is here, and its damp rim
+        float gTown = 0.0;      // whether that is a street
         float gR, gO;           // roughness and occlusion, from the same picture as the bumps
         float gSun = 1.0;       // and whether the next stone is in the light
         const float gScale[ 9 ] = ${floats(GROUNDS.map((g) => 1 / g.tile))};
         const float gDeep[ 9 ] = ${floats(GROUNDS.map((g) => g.deep / g.tile))};
         const float gLast = ${f(layers - 1)};
+        // upscale.js has every photograph read a good deal sharper than the small picture
+        // can show, and sixteen frames put it together. Gravel is nothing but detail of
+        // that size, and came out woven like cloth. It gets less than half of that.
+        #undef texture
+        vec4 gRead( highp sampler2DArray s, vec3 p ) { return texture( s, p, uMip * 0.6 ); }
+        #define texture mipRead
         vec4 gOff; float gTurn;
         // The tile is slid somewhere else every few metres. There are two slots, and
         // a slot only ever moves while the other one is showing, so there is no seam.
@@ -207,8 +301,8 @@ export function createGroundMaterial(assets) {
         // Colour and height (0..1) of one ground. Where two lots meet, whichever
         // stands higher wins: a stone is never cut in half or seen through.
         vec4 gLayer( int l, vec2 u, out vec2 at ) {
-          vec4 a = texture( tGD, vec3( u + gOff.xy, float( l ) ) );
-          vec4 b = texture( tGD, vec3( u + gOff.zw, float( l ) ) );
+          vec4 a = gRead( tGD, vec3( u + gOff.xy, float( l ) ) );
+          vec4 b = gRead( tGD, vec3( u + gOff.zw, float( l ) ) );
           float q = ( b.a - a.a ) * 2.0 + ( gTurn * 2.0 - 1.0 ) * 1.15;
           at = u + ( q > 0.0 ? gOff.zw : gOff.xy );
           a = mix( a, b, smoothstep( - 0.14, 0.14, q ) );
@@ -218,10 +312,12 @@ export function createGroundMaterial(assets) {
         float gDrift( float b, float m, out int l ) {
           ${DRIFTS.map((d, i) => `${i ? 'else ' : ''}${i < 3 ? `if ( b < ${f(i + 0.5)} ) ` : ''}{ l = m > 0.5 ? ${d.high} : ${d.low}; return m > 0.5 ? smoothstep( ${f(d.from)}, ${f(d.to)}, m ) : ${d.under > 0 ? `1.0 - smoothstep( ${f(d.all)}, ${f(d.under)}, m )` : '0.0'}; }`).join('\n          ')}
         }`)
-      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${PUDDLE_PARS}\n${MIRROR_PARS}\n${RAIN_PARS}`)
+      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${STREET_PARS}\n${PUDDLE_PARS}\n${MIRROR_PARS}\n${RAIN_PARS}`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         {
           vec2 p = vWPos.xz;
+          // How many metres of ground a pixel covers, along it and across it taken together.
+          float foot = sqrt( length( dFdx( p ) ) * length( dFdy( p ) ) );
           // Out where the lake is deep the water lets one part in seventy through.
           // That is half the screen on a crossing, and not worth four photographs.
           float lake = lakeField( p );
@@ -235,6 +331,7 @@ export function createGroundMaterial(assets) {
           vec4 st = textureLod( tNoise, p * ${f(LIE.size)} + ${f(LIE.off)}, 0.0 );
           float lie = mix( st.a, st.b, ${f(LIE.broad)} );
           float n1 = st.a, n2 = noise2( p * 1.3 + 17.0 );
+          lie += ( n2 - 0.5 ) * 0.10;        // ragged, at the scale of a footstep
           gSlide( st.b );
           vec3 bf = biomeField( p );
           // The blend is ragged: leaves blow onto sand, sand drifts onto rock.
@@ -259,7 +356,7 @@ export function createGroundMaterial(assets) {
           if ( uMatter.x > 1.5 && reach > 0.0 && vWPos.y < 0.01 ) {
             vec2 dir = - pv.xz / max( pv.y, 0.30 ) * gDeep[ la ] * reach;
             vec2 o = ua + ( gTurn > 0.5 ? gOff.zw : gOff.xy );
-            float lod = max( 0.0, log2( eye * gScale[ la ] * 1.1 ) );
+            float lod = max( 0.0, log2( foot * gScale[ la ] * float( textureSize( tGD, 0 ).x ) ) );
             int steps = 3 + int( uFine * 7.0 );
             float dt = 1.0 / float( steps ), t = 0.0, over = 0.0, was = 0.0;
             for ( int i = 0; i < 10; i ++ ) {
@@ -291,7 +388,7 @@ export function createGroundMaterial(assets) {
           if ( k > 0.003 ) {
             // Stones lie on what is there; moss and mud fill the gaps between it.
             vec2 ub = p * gScale[ lb ] + gOff.yz;
-            vec4 b4 = texture( tGD, vec3( ub, float( lb ) ) );
+            vec4 b4 = gRead( tGD, vec3( ub, float( lb ) ) );
             b4.a = b4.a * 2.0 - 1.0;
             float q = b4.a - c4.a + ( k * 2.0 - 1.0 ) * 1.2;
             edge = smoothstep( 0.5, 0.0, abs( q + 0.1 ) );
@@ -311,7 +408,7 @@ export function createGroundMaterial(assets) {
           // One read for the bumps, of whichever ground came out on top. On the line
           // itself the chip reads it from the wrong distance and gets its average, which
           // is flat, lit and a pixel wide. Being exact would double the cost of the ground.
-          vec4 t = texture( tGN, vec3( at, float( top ) ) );
+          vec4 t = gRead( tGN, vec3( at, float( top ) ) );
           gBump = vec3( ( t.xy * 2.0 - 1.0 ) * 1.15, 0.0 );
           gBump.z = sqrt( max( 1.0 - dot( gBump.xy, gBump.xy ), 0.04 ) );
           gR = t.b;
@@ -320,10 +417,14 @@ export function createGroundMaterial(assets) {
           // Where one ground lies over another it casts a little shade on it.
           c *= 1.0 - 0.35 * edge * ( 1.0 - high );
 
-          float wood = ( bf.x < 0.5 ? 1.0 - w : 0.0 ) + ( bf.y < 0.5 ? w : 0.0 );
           float sand = top == 2 ? 1.0 : 0.0;
           float beach = ( abs( bf.x - 2.0 ) < 0.5 ? 1.0 - w : 0.0 ) + ( abs( bf.y - 2.0 ) < 0.5 ? w : 0.0 );
           float street = ( bf.x > 2.5 ? 1.0 - w : 0.0 ) + ( bf.y > 2.5 ? w : 0.0 );
+          gTown = street;
+
+          #ifndef LEAN
+          if ( top == 3 && eye < 44.0 ) streetMarks( p, foot * 0.75, c, high );
+          #endif
 
           // Stains and sun-bleaching, tens of metres across. No tile survives it.
           c *= mix( vec3( 0.72, 0.74, 0.78 ), vec3( 1.28, 1.20, 1.04 ), clamp( st.b * 0.75 + n2 * 0.25, 0.0, 1.0 ) );
@@ -345,8 +446,9 @@ export function createGroundMaterial(assets) {
           gPool = vec2( 0.0 );
           if ( MATTER_ON && holds > 0.0 && vWPos.y < 0.01 ) {
             // Water stands in the hollows, and what is high stands out of the water.
-            gPool = puddleAt( p - slip, open - ( high - 0.45 ) * 0.075 ) * holds * ( 1.0 - uSnow );
-            c *= mix( 1.0, 0.50, gPool.y ) * mix( 1.0, 0.55, gPool.x );
+            gPool = puddleAt( p - slip, open - ( high - 0.45 ) * ( street < 0.3 ? 0.045 : 0.075 ) ) * holds * ( 1.0 - uSnow );
+            // You see the bottom of it, darker and a little browner, and not a hole.
+            c *= mix( 1.0, 0.50, gPool.y ) * mix( vec3( 1.0 ), mix( vec3( 0.92, 0.82, 0.66 ), vec3( 0.55 ), holds * step( 0.3, street ) ), gPool.x );
           }
           // Wet things are dark because light gets lost in them, and shiny
           // because the water has filled in what made them rough.
@@ -369,13 +471,15 @@ export function createGroundMaterial(assets) {
           gBump.xy *= near;
           gRough = mix( gRough, max( gRough, 0.62 ), ( 1.0 - near ) * ( 1.0 - film ) );
           gOcc = mix( 1.0, gOcc, near );
-          // Close to, the photograph runs out of detail and this takes over.
+          // Close to, the photograph runs out of detail. The same ground at a quarter of its
+          // size takes over: there is smaller grit between the grit, and it has shadows too.
           if ( MATTER_ON && eye < 9.0 ) {
-            vec2 gr = textureLod( tNoise, p * 2.7, max( 0.0, log2( eye * 0.9 ) ) ).rg - 0.5;
-            float fine = ( 1.0 - smoothstep( 4.0, 9.0, eye ) ) * ( 1.0 - gPool.x ) * ( 1.0 - sn );
-            gBump.xy += gr * mix( 1.0, 0.55, sand ) * fine;
-            c *= 1.0 + ( gr.x - gr.y ) * 0.5 * fine;
-            gRough = clamp( gRough + ( gr.x + gr.y ) * 0.4 * fine, 0.05, 1.0 );
+            vec2 g = at * 4.3 + 0.37;
+            vec4 d = textureLod( tGN, vec3( g, float( top ) ), max( 0.0, log2( foot * gScale[ top ] * 4.3 * float( textureSize( tGN, 0 ).x ) ) ) );
+            float fine = ( 1.0 - smoothstep( 4.5, 9.0, eye ) ) * ( 1.0 - gPool.x ) * ( 1.0 - sn ) * mix( 1.0, 0.45, sand );
+            gBump.xy += ( d.xy * 2.0 - 1.0 ) * 0.55 * fine;
+            gSun *= mix( 1.0, 0.55 + ( d.a - 0.4 ) * 0.9, fine );
+            c *= 1.0 + ( ( d.a - 0.4 ) * 0.8 - 0.26 + ( d.x - d.y ) * 0.4 ) * 0.8 * fine;
           }
           if ( gPool.x > 0.0 && uWet > 0.5 ) gBump.xy += rainRings( p - slip ) * 0.16 * gPool.x * ( 1.0 - smoothstep( 8.0, 26.0, eye ) );
           diffuseColor.rgb *= c;
@@ -400,11 +504,15 @@ export function createGroundMaterial(assets) {
             // A film of water on rough ground shows only a long smear of what is there.
             vec4 mi = mirrorAt( vWPos, wn.xz * mix( 0.10, 0.05, deep ), mix( 3.6, 0.0, deep ) );
             float amt = clamp( fr * mix( 0.55, 1.55, deep ), 0.0, 0.9 ) * hold;
+            // Out of town a pool has nothing standing over it, and what you see in it is
+            // sky. Less than a third of it and it reads as a stain on the ground.
+            amt = max( amt, ( 0.30 + 0.25 * fr ) * smoothstep( 0.35, 1.0, deep ) );
             vec3 see = mi.rgb;
             float have = mi.a;
             if ( deep > 0.01 ) {
               vec3 rd = reflect( - pv, normalize( vec3( wn.x * 0.35, 1.0, wn.z * 0.35 ) ) );
-              rd.y = abs( rd.y ) + 0.02;
+              // Low down out there stand dark hills. What makes a pool a pool is the sky in it.
+              rd.y = gTown > 0.3 ? abs( rd.y ) + 0.02 : abs( rd.y ) * 0.5 + 0.55;
               see += skyAt( normalize( rd ), 1.0 ) * ( 1.0 - mi.a );
               have = 1.0;
             }

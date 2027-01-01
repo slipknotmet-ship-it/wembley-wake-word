@@ -252,6 +252,7 @@ attribute vec4 iA;
 attribute vec4 iB;
 attribute vec4 iC;
 uniform vec3 uEye;
+uniform float uSwap;      // how far off a thing with no size swaps its fine shape for its rough one
 vec3 turned( vec3 p ) {
 	float c = cos( iB.x ), s = sin( iB.x );
 	p = vec3( p.x * c - p.z * s, p.y, p.x * s + p.z * c );
@@ -262,8 +263,15 @@ vec3 turned( vec3 p ) {
 	p.x += cl * al; p.z += sl * al;
 	return p;
 }
-// Nothing pops: it grows out of the ground as you come near, and sinks back.
-float here() { return 1.0 - smoothstep( iB.w * 0.80, iB.w, distance( uEye, iA.xyz ) ); }
+// Nothing pops: it grows out of the ground as you come near, and sinks back. Where
+// a thing has a rough shape for further off, that one (its stretch is written as a
+// minus) grows up inside the fine one first, and then the fine one sinks inside it.
+float here() {
+	float d = distance( uEye, iA.xyz );
+	float swap = uSwap * ( 0.72 + 0.9 * iA.w );
+	float k = 1.0 - smoothstep( iB.w * 0.86, iB.w, d );
+	return iC.w < 0.0 ? k * smoothstep( swap * 0.72, swap * 0.86, d ) : k;
+}
 `;
 
 /** How many of the hand's last places are remembered by the grass it ran over. */
@@ -285,13 +293,13 @@ export function createPlantMaterial(assets, uniforms) {
         ${PLACE_PARS}
         ${WIND_PARS}`)
       .replace('#include <beginnormal_vertex>', /* glsl */`
-        vec3 objectNormal = turned( normalize( normal / vec3( 1.0, iC.w, 1.0 ) ) );`)
+        vec3 objectNormal = turned( normalize( normal / vec3( 1.0, abs( iC.w ), 1.0 ) ) );`)
       .replace('#include <begin_vertex>', /* glsl */`
         float size = iA.w * here();
-        vec3 transformed = turned( position * vec3( 1.0, iC.w, 1.0 ) ) * size;
+        vec3 transformed = turned( position * vec3( 1.0, abs( iC.w ), 1.0 ) ) * size;
         vec2 at = iA.xz;
         float tall = max( transformed.y, 0.0 );
-        float sway = give * iC.w * size;
+        float sway = give * abs( iC.w ) * size;
         float gust = sin( uTime * 1.7 + at.x * 0.35 + at.y * 0.22 ) * 0.5 + sin( uTime * 3.9 + at.x * 1.1 + position.x * 3.0 ) * 0.22;
         // Now and then a gust comes over the field. You see it as a wave of light:
         // blades it has laid over show the sky their whole length.
@@ -325,7 +333,8 @@ export function createPlantMaterial(assets, uniforms) {
         diffuseColor.a *= 1.0 + 0.32 * max( 0.0, 0.5 * log2( max( dot( dx, dx ), dot( dy, dy ) ) ) );
         // Down among the stalks it is dark.
         diffuseColor.rgb *= vTone * mix( 0.34, 1.18, smoothstep( -0.05, 0.55, vUp ) ) * mix( 1.0, 0.72, uWet );
-        gThin = smoothstep( 0.02, 0.6, vThin ) * 0.9;
+        // Straw lets less through than a green blade does.
+        gThin = smoothstep( 0.02, 0.6, vThin ) * 0.9 * clamp( 1.5 - max( vTone.r - vTone.g, 0.0 ) * 4.0 - vTone.r * 0.35, 0.25, 1.0 );
         diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.50, 0.53, 0.56 ), uSnow * smoothstep( 0.05, 0.5, vUp ) * 0.75 );`)
       // Lit by the shape's own soft normals, the same from both sides.
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');

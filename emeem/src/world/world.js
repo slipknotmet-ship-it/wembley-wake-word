@@ -288,7 +288,6 @@ export function createWorld(ctx) {
    * shore feather is 10m wide, so 0.35 is the outer 3.5m of it - a shoreline
    * band, not a lake bed. See the keep-out in the SCATTER pass.
    */
-  const SHALLOW_MAX = 0.35;
 
   /**
    * Collider tops an emeem may sit on, rebuilt beside the flat collider list.
@@ -1309,10 +1308,6 @@ export function createWorld(ctx) {
     return rng() < m.w ? m.b : m.a;
   }
 
-  const STICKS = ['branch_a', 'branch_b', 'branch_c'];
-  const WEEDS = ['weed_a', 'weed_c'];
-  const FLOWERS = ['flower_a', 'flower_c', 'flower_e', 'flower_g'];
-
   function buildChunk(cx, cz, level) {
     const rng = mulberry32(hashChunk(cx, cz));
     const bi = chunkBiome(cx, cz, rng);
@@ -1338,75 +1333,19 @@ export function createWorld(ctx) {
       else placePylon(rng, originX, originZ, bucket, B);
     }
 
-    // SCATTER. A second, unconditional pass of collider-free clutter: pebbles
-    // and ferns, no findSpot, no footprint, no collider, no bucket entry. It
-    // exists because the obstacle budget cannot fix an empty near field on its
-    // own - the visible ground inside 15m is 131 m^2, and putting eight objects
-    // in that needs 63 props per chunk, which would be a maze rather than a
-    // forest. These merge into the SAME _stone and _leaf buffers as everything
-    // else, so they cost triangles and not a single extra draw call, and
-    // nothing about them can ever block, trip or snag anything.
-    const scatterN = Math.round(SCATTER_PER_CHUNK * B.scatterMul);
-    for (let i = 0; i < scatterN; i++) {
+    // What lies about on the ground and grows out of it - stones you can kick,
+    // twigs, ferns, flowers - is litter.js's, by the square metre and not by the
+    // chunk. Here is only what the tide brings in: half buried, bleached, and big
+    // enough to be seen from far off.
+    const washed = biomeNow === 2 ? Math.round(SCATTER_PER_CHUNK * B.scatterMul * (1 - B.pebbleShare) * 0.06 + rng()) : 0;
+    for (let i = 0; i < washed; i++) {
       const px = originX + rng() * CS;
       const pz = originZ + rng() * CS;
-      // The spawn keep-out still applies: no clutter under the player's feet.
-      if (nearSpawn(px, pz, W.spawnClearRadius)) continue;
-      // OPEN WATER GETS NOTHING, AND THE SHALLOWS GET GRAVEL.
-      //
-      // This started life as "pebbles on the BED are fine and wanted - they
-      // are what makes the transparent surface read as water over ground
-      // rather than as a blue lid", and that reasoning was simply wrong about
-      // the geometry. The world is flat, so the water plane sits 2cm above the
-      // ground, while a scatter pebble stands 9 to 30cm tall: nine tenths of
-      // every one of them was ABOVE the waterline. Screenshots of the finished
-      // lake showed hundreds of stones floating on it. It read as a gravel tip,
-      // not a lake.
-      //
-      // The keep-out is on OPEN water only. The outer 3.5m of the feather still
-      // gets its pebbles, and there they do a better job than they ever did on
-      // the bed: a rectangle's shoreline is a dead straight line, and a band of
-      // gravel is what stops that line reading as the edge of a swimming pool.
-      // Ferns still grow nowhere near it.
-      const wet = waterAt(px, pz);
-      if (wet > SHALLOW_MAX) continue;
-      // The scatter pass places directly, without findSpot, so the falls
-      // keep-out has to be repeated here - and it matters more here than
-      // anywhere, because pebbles and ferns are exactly what makes a strip of
-      // ground read as ground.
-      if (inFallsVoid(px, pz, 0.8)) continue;
-      if (carKeep(px, pz, 0.2, false)) continue;   // no fern grows through a floor pan
-      const roll = rng();
-      if (wet > 0 || roll < B.pebbleShare) {
-        const r = range(rng, 0.10, 0.40);
-        emitStone(rng, px, pz, r, r * range(rng, 0.35, 0.75), false, null, SMALL_ROCKS[biomeNow]);
-      } else if (roll < B.pebbleShare + 0.10) {
-        const k = range(rng, 0.8, 1.6);
-        props.put(items, oneOf(rng, STICKS), px, W.groundY - 0.02, pz, k, k, k, rng() * TAU, 0.8,
-          { tint: tint(rng, biomeNow === 2 ? 1.5 : 1.0, 0.15, 0.04) });
-      } else if (biomeNow < 2 && roll > (biomeNow === 1 ? 0.80 : 0.95)) {
-        // Flowers grow where one grew last year, so they come in drifts.
-        const drift = 3 + pick(rng, 5);
-        for (let n = 0; n < drift; n++) {
-          const a = rng() * TAU;
-          const d = range(rng, 0.1, 0.95);
-          const k = range(rng, 1.1, 1.8);
-          props.put(items, oneOf(rng, FLOWERS), px + Math.cos(a) * d, W.groundY - 0.01, pz + Math.sin(a) * d, k, k * 1.25, k, rng() * TAU, 0.3,
-            { tint: tint(rng, 1.1, 0.12, 0.05) });
-        }
-      } else if (biomeNow === 2 && roll > 0.965) {
-        // What the tide brings in: half buried, bleached, going nowhere.
-        const what = pick(rng, 3);
-        if (what === 0) props.put(items, 'buoy', px, W.groundY - 0.40, pz, 1, 1, 1, rng() * TAU, 0.6, { lean: range(rng, -0.5, 0.5), leanDir: rng() * TAU });
-        else if (what === 1) props.put(items, 'crate', px, W.groundY - 0.24, pz, 1.1, 1.1, 1.1, rng() * TAU, 0.8, { lean: 0.22, leanDir: rng() * TAU, tint: [1.25, 1.2, 1.1] });
-        else props.put(items, 'roots', px, W.groundY - 0.22, pz, 0.42, 0.42, 0.42, rng() * TAU, 0.9, { tint: [1.7, 1.6, 1.45] });
-      } else {
-        const k = range(rng, 0.75, 1.5);
-        const key = biomeNow === 0 ? oneOf(rng, FERNS) : biomeNow === 2 ? oneOf(rng, DRY) : oneOf(rng, WEEDS);
-        const kk = biomeNow === 0 ? k : biomeNow === 2 ? k * 0.6 : k * 2.2;
-        props.put(items, key, px, W.groundY - 0.02, pz, kk, kk, kk, rng() * TAU, 0.6,
-          { tint: biomeNow === 2 ? [1.4, 1.2, 0.8] : tint(rng, 1.0, 0.18, 0.10) });
-      }
+      const what = pick(rng, 3);
+      if (nearSpawn(px, pz, W.spawnClearRadius) || waterAt(px, pz) > 0 || inFallsVoid(px, pz, 0.8) || carKeep(px, pz, 0.2, false)) continue;
+      if (what === 0) props.put(items, 'buoy', px, W.groundY - 0.40, pz, 1, 1, 1, rng() * TAU, 0.6, { lean: range(rng, -0.5, 0.5), leanDir: rng() * TAU });
+      else if (what === 1) props.put(items, 'crate', px, W.groundY - 0.24, pz, 1.1, 1.1, 1.1, rng() * TAU, 0.8, { lean: 0.22, leanDir: rng() * TAU, tint: [1.25, 1.2, 1.1] });
+      else props.put(items, 'roots', px, W.groundY - 0.22, pz, 0.42, 0.42, 0.42, rng() * TAU, 0.9, { tint: [1.7, 1.6, 1.45] });
     }
 
     const chunk = {
