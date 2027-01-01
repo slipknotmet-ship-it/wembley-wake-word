@@ -448,7 +448,8 @@ export function createFalls(ctx) {
       bankGroup.visible = false;
       return;
     }
-    bankGroup.position.set(0, GY, lip);
+    // It is as wide as the picture and not as the lake: toward the sides it comes along.
+    bankGroup.position.set(Math.sign(p.x) * Math.max(0, Math.abs(p.x) - 30), GY, lip);
     bankGroup.visible = true;
   }
 

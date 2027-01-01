@@ -423,6 +423,16 @@ export function createBoats(ctx) {
   const _oar = { side: 1, wet: false };
   const _spots = [[0, 0], [0, -1.55], [0, 1.55], [0.46, 0], [-0.46, 0]];
   const _h = new Float64Array(5);
+  /**
+   * The ground lies flat under every lake, and where the water is thin she is afloat on less than she draws:
+   * then the sand came up through her floor. She lies on it instead, on her keel, or on her bilge if she leans.
+   * (Her keel rises toward both ends, so a nod puts the lowest spot farther out and not so far down.)
+   */
+  const aground = (b) => {
+    const nod = Math.abs(b.pitch);
+    const least = (nod < 0.155 ? 7.2 * nod * nod : 2.2 * nod - 0.168) + 0.11 * Math.abs(b.roll) - 0.015;
+    if (b.y < least) { b.y = least; if (b.vy < 0) b.vy = 0; }
+  };
   function float(b, dt) {
     const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
     for (let i = 0; i < 5; i++) {
@@ -439,7 +449,7 @@ export function createBoats(ctx) {
     const lean = Math.abs(turn) < 1 && dt > 0 ? Math.max(-1.2, Math.min(1.2, turn / dt)) : 0;
     const roll = Math.atan((_h[3] - _h[4]) / 0.92) * 0.55 - lean * 0.085 * way
       + (way > 0.1 ? strokeSide * Math.sin(Math.min(1, strokeT / CATCH) * Math.PI) * -0.035 : 0);
-    if (b.fresh || !(dt > 0)) { if (b.fresh) { b.y = y; b.pitch = pitch; b.roll = roll; b.vy = b.vp = b.vr = 0; b.fresh = false; } place(b); return; }
+    if (b.fresh || !(dt > 0)) { if (b.fresh) { b.y = y; b.pitch = pitch; b.roll = roll; b.vy = b.vp = b.vr = 0; b.fresh = false; aground(b); } place(b); return; }
     for (let left = Math.min(dt, 0.1); left > 1e-5;) {
       const d = Math.min(left, 0.02);
       left -= d;
@@ -451,6 +461,7 @@ export function createBoats(ctx) {
     // a hand's width of rail stays dry at the bow, the stern and amidships.
     const nod = Math.sin(b.pitch) * 1.55, tip = Math.sin(b.roll) * 0.52;
     b.y = Math.max(b.y, _h[1] - nod - 0.46, _h[2] + nod - 0.46, _h[3] - tip - 0.30, _h[4] + tip - 0.30);
+    aground(b);
     place(b);
   }
   ctx.world.floaters.push((dt) => {

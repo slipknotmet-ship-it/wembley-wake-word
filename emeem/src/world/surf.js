@@ -26,6 +26,10 @@ const EVERY = 6.2, UP = 3.1;
 const BORN = -13, STAYS = -4.4;
 /** The first one reached this far, which is how you come to be lying where you are. */
 const FIRST_REACH = 6.4;
+/** You lie there a while, and then the tide goes out: when, over how long, and how far. */
+const EBBS = 20, EBBING = 12, EBB = 17;
+/** How fast wet sand dries, by the second. */
+const DRY = 0.16;
 const MAX = 5;                                // things that stand in its way
 
 const reachOf = (i) => { const v = Math.sin(i * 91.7 + 3.1) * 43758.5453; return 0.6 + (v - Math.floor(v)) * 4.2; };
@@ -70,6 +74,7 @@ export function createSurf(ctx) {
     uWas: { value: new THREE.Vector4() },                 // the two before that: how far, which, how long ago
     uIn: { value: Array.from({ length: MAX }, () => new THREE.Vector4(0, 0, 0, 0)) },   // x, s, how wide, 1 if there
     uLight: { value: 1 },
+    uEbb: { value: 0 },                                   // how far the tide has gone out, metres
     uGo: { value: 0 },                                    // which way the water under your hand is going
     uRip: { value: new THREE.Vector3() },
     uTick: { value: 0 },                                  // seconds, for the light that plays on the bed
@@ -90,13 +95,13 @@ export function createSurf(ctx) {
     uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...SKY, ...u },
     vertexShader: /* glsl */`
       varying vec3 vW; varying vec2 vP;
-      uniform vec3 uA, uB;
+      uniform vec3 uA, uB; uniform float uEbb;
       #include <fog_pars_vertex>
       ${EDGE}
       void main() {
         vP = vec2( position.x, - position.z );
         float h = max( deepAt( uA, edge( uA, vP.x ), vP.y ), deepAt( uB, edge( uB, vP.x ), vP.y ) );
-        vec4 w = modelMatrix * vec4( position + vec3( 0.0, max( h, 0.075 * smoothstep( ${STAYS.toFixed(1)}, ${(STAYS - 1.5).toFixed(1)}, vP.y ) ), 0.0 ), 1.0 );
+        vec4 w = modelMatrix * vec4( position + vec3( 0.0, max( h, 0.075 * smoothstep( ${STAYS.toFixed(1)}, ${(STAYS - 1.5).toFixed(1)}, vP.y + uEbb ) ), 0.0 ), 1.0 );
         vW = w.xyz;
         vec4 mvPosition = viewMatrix * w;
         gl_Position = projectionMatrix * mvPosition;
@@ -104,7 +109,7 @@ export function createSurf(ctx) {
       }`,
     fragmentShader: /* glsl */`
       varying vec3 vW; varying vec2 vP;
-      uniform vec3 uA, uB, uRip, uSun, uSunC; uniform vec4 uWas; uniform vec4 uIn[ ${MAX} ]; uniform float uLight, uGo, uTick;
+      uniform vec3 uA, uB, uRip, uSun, uSunC; uniform vec4 uWas; uniform vec4 uIn[ ${MAX} ]; uniform float uLight, uGo, uTick, uEbb;
       uniform sampler2D tFoam; uniform highp sampler2DArray tRip;
       #include <fog_pars_fragment>
       #ifdef texture
@@ -120,6 +125,11 @@ export function createSurf(ctx) {
       ${SHADE_PARS}
       ${FOAM_PARS}
       ${EDGE}
+      // Wet sand up to where a wave has been. It begins to dry the moment that wave turns round.
+      float leftBy( vec3 w, float e, vec2 p, float torn ) {
+        float line = w.x > ${UP.toFixed(2)} ? w.y + scallop( p.x, w.z ) * 0.75 + torn : e;
+        return smoothstep( - 0.05, 0.35, line - p.y ) * exp( - max( 0.0, w.x - ${UP.toFixed(2)} ) * ${DRY.toFixed(2)} );
+      }
       // How much white one wave carries here, and where on its raft that is. It belongs to the wave.
       vec3 white( vec3 w, float e, vec2 p, float na, float nb ) {
         float n = e - p.y;
@@ -134,19 +144,18 @@ export function createSurf(ctx) {
         float nb = textureLod( tNoise, p / 9.0, 0.0 ).b, na = textureLod( tNoise, p / 5.3 + 0.3, 0.0 ).a;
         float torn = ( textureLod( tNoise, p / 1.3, clamp( log2( dist * 0.25 ), 0.0, 5.0 ) ).a - 0.5 ) * 0.30 + ( na - 0.5 ) * 0.30;
         float a0 = edge( uA, p.x ) + torn, b0 = edge( uB, p.x ) + torn;
-        float in_ = max( max( a0, b0 ), ${STAYS.toFixed(1)} + scallop( p.x, 0.4 ) * 0.4 ) - p.y;
+        float in_ = max( max( a0, b0 ), ${STAYS.toFixed(1)} - uEbb + scallop( p.x, 0.4 ) * 0.4 ) - p.y;
         float sheet = smoothstep( 0.0, 0.05, in_ );
-        // What it has left: the sand is dark up to the highest line of the last few.
-        float back = max( uA.x > ${UP.toFixed(2)} ? uA.y + scallop( p.x, uA.z ) * 0.75 + torn : a0, uB.y + scallop( p.x, uB.z ) * 0.75 + torn );
-        float wet = smoothstep( - 0.05, 0.35, back - p.y );
-        wet = max( wet, smoothstep( 0.0, 1.0, uWas.x + scallop( p.x, uWas.y ) * 0.75 - p.y ) * exp( - uWas.z * 0.16 ) );
+        // What it has left: the sand is dark up to the lines of the last three, and dries.
+        float wet = max( sheet, max( leftBy( uA, a0, p, torn ), leftBy( uB, b0, p, torn ) ) );
+        wet = max( wet, leftBy( vec3( uWas.z + ${UP.toFixed(2)}, uWas.xy ), 0.0, p, torn ) );
         // And just ahead of a wave that is still coming, its own shade.
         float ahead = smoothstep( - 0.22, 0.0, a0 - p.y ) * ( 1.0 - sheet ) * smoothstep( 1.2, 0.5, uA.x / ${UP.toFixed(2)} );
         if ( max( sheet, max( wet, ahead ) ) < 0.01 ) discard;
 
         float hx = max( deepAt( uA, a0, p.y ), deepAt( uB, b0, p.y ) );
         float hy = max( deepAt( uA, a0, p.y + 0.12 ), deepAt( uB, b0, p.y + 0.12 ) );
-        hx = max( hx, 0.075 * smoothstep( ${STAYS.toFixed(1)}, ${(STAYS - 1.5).toFixed(1)}, p.y ) );
+        hx = max( hx, 0.075 * smoothstep( ${STAYS.toFixed(1)}, ${(STAYS - 1.5).toFixed(1)}, p.y + uEbb ) );
         float fall = ( hx - hy ) / 0.12;              // how steeply the front goes down toward the land
         vec2 run = vec2( p.x, p.y - max( a0, b0 ) * 0.8 );
         vec4 two = film( vec3( run * 0.31, uRip.x ) );                 // (this frame of the ripples and the next)
@@ -228,13 +237,14 @@ export function createSurf(ctx) {
   mesh.castShadow = mesh.receiveShadow = false;
 
   const A = u.uA.value, B = u.uB.value, was = u.uWas.value, at = mesh.position;
-  let on = false, n = 0;
+  let on = false, n = 0, since = 0;
 
   return {
     mesh,
     /** It brings you here. @param {Array<{x:number,z:number,r:number}>} things  what stands in its way */
     come(x, y, z, light, things = []) {
       n = 0;
+      since = u.uEbb.value = 0;
       // You open your eyes as it stops, and it goes back from under you.
       A.set(UP * 0.72, FIRST_REACH, 0);
       B.set(99, -9, 1);
@@ -247,11 +257,16 @@ export function createSurf(ctx) {
     run(dt, L, cam) {
       if (!on) return;
       A.x += dt; B.x += dt; was.z += dt;
-      if (A.x > EVERY) {
+      since += dt;
+      const out = Math.max(0, Math.min(1, (since - EBBS) / EBBING)), ebb = (u.uEbb.value = out * out * (3 - 2 * out) * EBB);
+      // No more of them once it is well out, and when the sand has dried there is nothing left to draw.
+      if (ebb > 8) {
+        if (out >= 1 && A.x > UP + 4 / DRY) { this.off(); return; }
+      } else if (A.x > EVERY) {
         was.set(B.y, B.z, B.x - UP, 0);
         B.copy(A);
         n++;
-        A.set(A.x - EVERY, reachOf(n), n);
+        A.set(A.x - EVERY, reachOf(n) - ebb, n);
       }
       water.film(u.uRip.value, 1);
       u.uTick.value = (u.uTick.value + dt) % 4096;

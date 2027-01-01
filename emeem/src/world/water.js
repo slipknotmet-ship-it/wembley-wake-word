@@ -42,6 +42,12 @@ const SPREAD = 1.72;
 const FINE = 6;
 /** Where it starts, in front of the lens: nearer than that the picture never looks down. */
 const FIRST = 1.4;
+/**
+ * The widest the lens gets while you play, and the widest picture the fan is made for as it stands. On
+ * anything wider (a phone with the browser's bar on it, a cinema screen) it is drawn out sideways as far
+ * as it has to be: it is one size for the screen, never for the moment, or its squares would swim.
+ */
+const LENS = 73, WIDEST = 1.35;
 
 function fan({ cols, rows, step, grow }) {
   const ahead = [-9, FIRST];
@@ -65,7 +71,7 @@ function fan({ cols, rows, step, grow }) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setIndex(new THREE.BufferAttribute(at, 1));
   const half = Math.max(cols * step * 0.5, FINE * SPREAD);
-  return { geometry: g, half, dx: (half * 2) / cols, dz: step, grow: Math.max(grow, (SPREAD * 2) / cols), step: Math.max(step, (half * 2) / cols) };
+  return { geometry: g, half, dx: (half * 2) / cols, dz: step, grow, step, cols };
 }
 
 /** Where the surface is, for the picture and for whoever has to know how it moved. */
@@ -396,7 +402,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         // ---- the land
         float a = smoothstep( 0.0, 0.5, f ) * mix( 0.42, 0.985, smoothstep( 0.0, 7.0, f ) );
         a = max( a, fr * step( 0.0, f ) );
-        if ( f < 9.0 && ( uLake.z < 0.5 || q.y > 0.0 ) ) {
+        if ( f < 9.0 ) {
           // It breaks when it is as tall as the water under it, the tall ones farther out.
           vec2 w = brokeAt( q, max( f, 0.0 ) );
           float out_ = mix( 1.4, 5.2, smoothstep( 0.40, 0.95, w.y ) );
@@ -465,7 +471,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
           milk = max( milk, kf * 0.5 );
           // Smooth tongues between the white: darker and glassier than the lake.
           col *= 1.0 - 0.22 * flow * ( 1.0 - s2 );
-          a = max( a, 0.985 );
+          a = max( a, 0.985 * smoothstep( 0.0, 0.5, f ) );
         }
 
         col = mix( col, vec3( 0.20, 0.42, 0.40 ) * tint, clamp( milk, 0.0, 0.6 ) * 0.55 * ( 1.0 - fk ) );
@@ -497,13 +503,16 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
   mesh.frustumCulled = false;
   mesh.castShadow = mesh.receiveShadow = false;
 
-  let shape = null;
+  let shape = null, wide = 1;
+  function spread() {
+    uniforms.uFan.value.set(shape.half * wide, SPREAD * wide, 0);
+    CUT.value.set(Math.max(shape.step, shape.dx * wide), FINE, Math.max(shape.grow, (SPREAD * 2 * wide) / shape.cols), 0);
+  }
   function setTier(t) {
     const i = Math.max(0, Math.min(3, t));
     shape = fans[i] || (fans[i] = fan(FANS[i]));
     mesh.geometry = shape.geometry;
-    uniforms.uFan.value.set(shape.half, SPREAD, 0);
-    CUT.value.set(shape.step, FINE, shape.grow, 0);
+    spread();
   }
   setTier(tier);
 
@@ -530,13 +539,17 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
       film(uniforms.uRip.value, 1);
       film(uniforms.uRip2.value, 0.5);
       if (!camera || !mesh.visible) return;
+      // (Driving fast past a lake the lens opens further than it ever does on foot.)
+      const lens = camera.fov > LENS + 0.1 ? LENS + 6 : LENS;
+      const k = Math.max(1, (Math.tan((lens * Math.PI) / 360) * camera.aspect) / WIDEST);
+      if (Math.abs(k - wide) > 1e-4 && Number.isFinite(k)) { wide = k; spread(); }
       const e = SEA.uSeaEye.value;
       camera.getWorldDirection(_to);
       const n = Math.hypot(_to.x, _to.z);
       // While you play the lens looks straight up the map. Only a scene turns it.
       if (n < 1e-3 || Math.abs(_to.x) < 0.06 * n && _to.z < 0) { e.z = 0; e.w = -1; } else { e.z = _to.x / n; e.w = _to.z / n; }
       const p = camera.position;
-      const s = Math.round((-p.x * e.w + p.z * e.z) / shape.dx) * shape.dx;
+      const s = Math.round((-p.x * e.w + p.z * e.z) / (shape.dx * wide)) * shape.dx * wide;
       const a = Math.round((p.x * e.z + p.z * e.w) / shape.dz) * shape.dz;
       e.x = -e.w * s + e.z * a;
       e.y = e.z * s + e.w * a;

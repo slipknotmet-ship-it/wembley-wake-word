@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { biomeMix } from '../world/biome.js';
+import { biomeMix, keepCityHidden } from '../world/biome.js';
 import { SKY } from './atmosphere.js';
 
 /**
@@ -85,7 +85,7 @@ export function createLook(skies) {
     const time = env && TIME[env.time] ? env.time : 'day';
     const T = TIME[time];
     const W = (env && WEATHER[env.weather]) || WEATHER.clear;
-    biomeMix(x, z - SKY_LOOKAHEAD, _m);
+    keepCityHidden(x, z, biomeMix(x, z - SKY_LOOKAHEAD, _m));
     let w = Number.isFinite(_m.w) ? _m.w : 0;
     // The waterfall has a sky of its own: mountains over the rim, and turned
     // round, because that shot is the only one that looks back the way you came.

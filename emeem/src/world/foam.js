@@ -102,8 +102,10 @@ float openTo( vec3 w, vec2 bend, float wide ) {
 		if ( rim > 0.49 || s.z > 1.0 ) return k;
 		if ( SOFT_ON && textureLod( tBlock, s.xy + uBlockAt.xy, 0.0 ).g < 0.012 ) return k;
 		float turn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2831853, sum = 0.0;
+		// (metres, in shares of the shadow map: its own matrix knows how wide that is)
+		wide *= length( vec3( uShade[ 0 ].x, uShade[ 1 ].x, uShade[ 2 ].x ) );
 		for ( int i = 0; i < 5; i ++ ) {
-			float a = float( i ) * 2.399963 + turn, r = sqrt( ( float( i ) + 0.5 ) * 0.2 ) * wide / 48.0;
+			float a = float( i ) * 2.399963 + turn, r = sqrt( ( float( i ) + 0.5 ) * 0.2 ) * wide;
 			sum += texture( tShade, vec3( s.xy + vec2( cos( a ), sin( a ) ) * r, s.z - 0.0006 ) );
 		}
 		return k * mix( sum * 0.2, 1.0, smoothstep( 0.42, 0.49, rim ) );
