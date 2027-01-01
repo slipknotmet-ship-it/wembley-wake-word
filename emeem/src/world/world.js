@@ -1597,7 +1597,7 @@ export function createWorld(ctx) {
     wade(water.uniforms.uFeet.value[1], s.monster, 0.55 * ((s.monster && s.monster.scale) || 1));
     wakes.update(dt, s, Math.min(1, 0.25 + 0.8 * water.uniforms.uLight.value));
     litter.update(dt, s, L, cityHides());
-    if (p) skyline.update(p.x, p.z);
+    if (p) skyline.update(p.x, p.z, L);
     ice.update(dt, s, L);
     weather.update(clock, L, ctx.camera);
     if (ctx.camera) {

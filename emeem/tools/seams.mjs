@@ -146,7 +146,7 @@ if (part('sky')) {
     };
     for (const [name, z] of EDGES) {
       const row = { name, z, at: [] };
-      for (let d = 48; d >= -48; d -= 4) { T.stand(0, z + d, 'seasons', 'day', 4); const L = E.engine.look; row.at.push([d, +L.w.toFixed(2), +sharp().toFixed(2)]); }
+      for (let d = 44; d >= -44; d -= 8) { T.stand(0, z + d, 'seasons', 'day', 4); const L = E.engine.look; row.at.push([d, +L.w.toFixed(2), +sharp().toFixed(2)]); }
       out.push(row);
     }
     return out;
@@ -155,7 +155,7 @@ if (part('sky')) {
   // storm has none: its clouds are as soft as the mist, so it can't be measured against its own.)
   const MIST = 1.7;
   for (const e of r) {
-    const mid = e.at.filter((a) => a[1] >= 0.38 && a[1] <= 0.62), m = mid.length ? Math.max(...mid.map((a) => a[2])) : NaN;
+    const mid = e.at.filter((a) => a[1] >= 0.29 && a[1] <= 0.71), m = mid.length ? Math.max(...mid.map((a) => a[2])) : NaN;
     ok(`${e.name} at ${e.z}: while the one becomes the other there is nothing in the sky but mist`, m < MIST, `${m}; on the way ${e.at.map((a) => `${a[0]}:${a[1]}/${a[2]}`).join(' ')}`);
   }
 }

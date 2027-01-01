@@ -11,6 +11,7 @@
 import { CONFIG } from '../src/core/config.js';
 import { BEACH, CITY, FOREST, MOUNTAIN, biomeAt, waterAt, waterNear, bandWarp, carSpot, CAR_ROWS } from '../src/world/biome.js';
 import { COVE_FROM, beachIndex, coveSide, coveAt, coveField, coveCentreZ, wetAt, shoreNear, waterBy } from '../src/world/coast.js';
+import { HALF, farTown } from '../src/world/farTown.js';
 import { FRONT, GATES, GATE_HALF, OPENINGS, OPEN_HALF, PARK_AT, RAIL_H, WALL_H, layMix, pathX, pathHalf, placeAt, riseAt, roomFor, wayAt, wayOn } from '../src/world/way.js';
 import { SEASONS, lakeFrozen, newSky, skyOver } from '../src/core/seasons.js';
 
@@ -62,6 +63,20 @@ console.log('\nTHE SEA');
   const w = {};
   for (let z = -576; z > END; z -= 2) for (let x = -150; x <= 150; x += 3) if (wayAt(x, z, w).town > 0 && w.on < PARK_AT && wetAt(x, z, road) > 0) town++;
   ok('the sea stays on its own side of the wall', town === 0);
+}
+
+console.log('\nTHE TOWN ACROSS THE SAND');
+{
+  const { at, tint, more } = farTown();
+  // What you see at a height over the ground, all along: is there always a triangle?
+  const covered = (x, y) => { for (let i = 0; i < at.length; i += 9) { const s = (a, b) => (at[i + b * 3] - at[i + a * 3]) * (y - at[i + a * 3 + 1]) - (at[i + b * 3 + 1] - at[i + a * 3 + 1]) * (x - at[i + a * 3]); const a = s(0, 1), b = s(1, 2), c = s(2, 0); if ((a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0)) return true; } return false; };
+  let holes = 0, rows = new Set(), last = -1, back = 0, paler = true; const air = {};
+  for (let x = -HALF + 2; x < HALF - 2; x += 0.7) for (const y of [0.3, 3, 7.5, 11]) if (!covered(x, y)) holes++;
+  for (let i = 2, j = 0; i < at.length; i += 3, j += 3) { rows.add(at[i]); if (at[i] < last) back++; last = at[i]; air[at[i]] = more[j]; }
+  const order = [...rows].sort((a, b) => a - b); order.forEach((r, i) => { if (i && air[r] > air[order[i - 1]] + 1e-9) paler = false; });
+  ok('a mass and not a row: you see through it nowhere', holes === 0, `${HALF * 2} m of it, ${at.length / 9} triangles`);
+  ok('drawn from the back to the front, and the farther the paler', back === 0 && paler && rows.size >= 8, `${rows.size} rows, air ${order.map((r) => air[r].toFixed(2)).join(' ')}`);
+  ok('a colour and a middle for every corner', tint.length === at.length && more.length === at.length);
 }
 
 console.log('\nTHE WALL, THE FRONT AND THE PARK');
