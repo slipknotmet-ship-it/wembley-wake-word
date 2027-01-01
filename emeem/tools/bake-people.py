@@ -17,6 +17,7 @@ and slope with shade, each at two sizes. people.json says where everything is in
 them and where the joints are; it goes into the game itself.
 """
 import argparse
+import hashlib
 import json
 import os
 import pickle
@@ -28,8 +29,8 @@ import numpy as np                                                       # noqa:
 from PIL import Image                                                    # noqa: E402
 from people.mesh import unit, ss, normals, scatter, occlusion, simplify, nearest   # noqa: E402
 from people.human import Library, BONES, four                          # noqa: E402
-from people.wardrobe import Dresser, LAYER, BOX                           # noqa: E402
-from people.dress import MAKE                                            # noqa: E402
+from people.wardrobe import Dresser, LAYER, BOX, WHO                      # noqa: E402
+from people.dress import MAKE, HAIR, LINE, under                       # noqa: E402
 from people.part import Sheet, W, H                                       # noqa: E402
 from people.paint import Painter                                         # noqa: E402
 
@@ -59,7 +60,7 @@ def landmarks(D):
     def beard(X):
         x = np.abs(X[:, 0]); az = np.arctan2(x, X[:, 2] - cz); y = X[:, 1]
         top = np.interp(az, [0, .30, .42, .62, .95, 1.22, 1.45, 1.62], [my - .016, my - .012, my + .004, my + .006, my + .014, e[1] - .022, e[1] + .02, e[1] + .02]); low = np.interp(az, [0, .5, 1.0, 1.35, 1.6], [cy - .034, cy - .030, cy - .012, my - .002, my + .03])
-        side = ss(top + .007, top - .011, y) * ss(low - .012, low + .012, y) * ss(1.60, 1.48, az); tash = ss(my + .0045, my + .0080, y) * ss(L['nose'][1] - .0045, L['nose'][1] - .0165, y + .10 * np.abs(x - .010)) * ss(.037, .026, x); corner = np.exp(-((x - .032) / .0085) ** 4) * ss(my - .024, my - .012, y) * ss(my + .018, my + .009, y); patch = np.exp(-(X[:, 0] / .010) ** 2) * ss(my - .010, my - .014, y) * ss(my - .030, my - .018, y)
+        side = ss(top + .012, top - .018, y) ** 1.2 * ss(low - .012, low + .012, y) * ss(1.64, 1.46, az); tash = ss(my + .0045, my + .0080, y) * ss(L['nose'][1] - .0045, L['nose'][1] - .0165, y + .10 * np.abs(x - .010)) * ss(.037, .026, x); corner = np.exp(-((x - .032) / .0085) ** 4) * ss(my - .024, my - .012, y) * ss(my + .018, my + .009, y); patch = np.exp(-(X[:, 0] / .010) ** 2) * ss(my - .010, my - .014, y) * ss(my - .030, my - .018, y)
         under = ss(my - .0135, my - .019, y) * ss(.05, .02, x); m = np.maximum.reduce([side * np.maximum(ss(.30, .42, az), under), tash, corner, patch]); return m * (X[:, 2] > cz - .01)
     D.beard = beard
 
@@ -105,7 +106,7 @@ def lids(f):
     m = np.linalg.norm(f.morph[2], axis=1); return ss(.30, .75, m / m.max())
 
 
-def shade(D):
+def shade(D, only=None):
     """
     How much sky each point of every surface sees, with everything he has on in the way.
     (His mouth is shut while this is worked out, and would be a black hole when he laughs; light gets into hair; and an arm
@@ -113,19 +114,34 @@ def shade(D):
     """
     rng = np.random.default_rng(2); cloud = np.concatenate([scatter(p.P, p.levels[0] if hasattr(p, 'levels') else p.T, .0045, rng)[0] for p in D.parts]); g = np.stack([rng.uniform(-.5, .5, 9000), np.full(9000, D.floor), rng.uniform(-.5, .5, 9000)], 1); cloud = np.concatenate([cloud, g]); Q, N, at = [], [], []
     for p in D.parts:
+        if only and p.name != only: continue
         Q.append(p.P); N.append(p.N); at.append((p, 'ao'))
         if p.fine: Q.append(p.fine[0]); N.append(p.fine[2]); at.append((p, 'fine_ao'))
     a = occlusion(np.concatenate(Q), np.concatenate(N), cloud, dirs=88, cell=.0052, bias=.0075); o = 0
     for (p, k), q in zip(at, Q): v = a[o:o + len(q)]; o += len(q); v = .28 + .72 * v if p.name in ('head', 'neck') else .38 + .62 * v if p.name in ('jumper', 'jacket') else .22 + .78 * v if p.name == 'trousers' else v if p.layer not in (LAYER['HAIR'], LAYER['MOUTH']) else .42 + .58 * v if p.layer == LAYER['HAIR'] else np.maximum(v, .74 if p.name.startswith('teeth') else .55); setattr(p, k, np.clip(v * 1.08, 0, 1))
+    # One strip of hair in front of another is not a wall with a shadow behind it: light finds its way round. So the shade in hair is that of
+    # the place and not of the strip, or light locks and dark ones lie side by side like slates.
+    for p in D.parts:
+        if p.layer == LAYER['HAIR'] and p.name != 'lashes' and (not only or p.name == only): d, i = nearest(p.P, p.P, 40); w = np.exp(-(d / .010) ** 2); p.ao = .25 * p.ao + .75 * (p.ao[i] * w).sum(1) / w.sum(1)
+    if only: return
     # And an upper lid is folded away in the dark while the eye is open, which is how this was worked out; when it comes down it is in the light.
     f = D.face; lid = lids(f)
     for k, m in (('ao', lid), ('fine_ao', lid[nearest(f.fine[0], f.P)[1][:, 0]])): v = getattr(f, k); setattr(f, k, np.maximum(v, v + (.88 - v) * m))
 
 
-def build(D, kind):
+def thinned(p, want, locked, memo):
+    """Simplifying is the slow half of this, and somebody whose hair was cut has the same coat as before: so what was worked out once is kept."""
+    key = memo and os.path.join(memo, 'thin-' + hashlib.sha1(b''.join(np.ascontiguousarray(x, np.float32).tobytes() for x in (p.P, p.T, p.w, want, p.importance, p.N, [] if locked is None else locked))).hexdigest()[:20] + '.pkl')
+    if key and os.path.exists(key): return pickle.load(open(key, 'rb'))
+    got = simplify(p.P, p.T, p.w, want, p.importance, locked=locked, smooth=p.N)
+    if key: pickle.dump(got, open(key, 'wb'))
+    return got
+
+
+def build(D, kind, memo=None):
     """One list of points for the whole person and a list of triangles for each level."""
     P, N, UV, FAB, SI, SW, LR, AUX, MO, levels = [], [], [], [], [], [], [], [], [], [[], [], [], []]; off = 0
-    size = lambda p, k: min((p.count or (len(p.T),) * 4)[k], len(p.T)); hair = [sum(len(p.levels[k]) for p in D.parts if hasattr(p, 'levels')) for k in range(4)]; rest = [sum(size(p, k) for p in D.parts if not hasattr(p, 'levels')) for k in range(4)]; fit = [min(1, (MOST[k] - hair[k]) / rest[k]) for k in range(4)]
+    size = lambda p, k: min((p.count or (len(p.T),) * 4)[k], len(p.T)); hair = [-(-sum(len(p.levels[k]) for p in D.parts if hasattr(p, 'levels')) // 50) * 50 for k in range(4)]; rest = [sum(size(p, k) for p in D.parts if not hasattr(p, 'levels')) for k in range(4)]; fit = [min(1, (MOST[k] - hair[k]) / rest[k]) for k in range(4)]
     for at, p in enumerate(D.parts):
         I, w = four(p.W); v, u = p.vp, p.vu; n = len(v); P.append(p.P[v]); N.append(p.N[v]); UV.append(p.uv[u]); FAB.append(p.fab[u]); SI.append(I[v]); SW.append(w[v]); M = p.morph if p.morph is not None else np.zeros((4, len(p.P), 3)); MO.append(M[:, v].transpose(1, 0, 2))
         al = p.along[v] / .5 if hasattr(p, 'along') else np.zeros(n); thin = p.thin[v] if hasattr(p, 'thin') else np.zeros(n); LR.append(np.stack([np.full(n, p.layer), np.full(n, p.rough * 255), np.full(n, p.relief * 200), np.full(n, p.flesh * 255)], 1)); AUX.append(np.stack([p.ao[v] * 255, np.clip(al, 0, 1) * 255, thin * 255, np.full(n, at)], 1))
@@ -135,8 +151,8 @@ def build(D, kind):
         else:
             c = p.count or (len(p.T),) * 4; want = [int(min(x, len(p.T)) * (f if x > 60 else 1)) for x, f in zip(c, fit)]; real = sorted({x for x in want if x}, reverse=True); near = [x for x in real if x in want[:2]]
             # Close to, skin that was cut into two pieces keeps every point of the cut, or a crack shows; further off nobody can see one.
-            got = dict(zip(near, simplify(p.P, p.T, p.w, near, p.importance, locked=shared(p, D), smooth=p.N))); less = [x for x in real if x not in near]
-            if less: got.update(zip(less, simplify(p.P, p.T, p.w, less, p.importance, smooth=p.N)))
+            got = dict(zip(near, thinned(p, near, shared(p, D), memo))); less = [x for x in real if x not in near]
+            if less: got.update(zip(less, thinned(p, less, None, memo)))
             for k in range(4): levels[k].append(got[want[k]] + off if want[k] else np.zeros((0, 3), int))
         off += n
     V = [np.concatenate(x) for x in (P, N, UV, FAB, SI, SW, LR, AUX, MO)]; L = [np.concatenate(x) for x in levels]; return V, L
@@ -183,19 +199,19 @@ def figures(D, low):
 
 
 def main():
-    a = argparse.ArgumentParser(); a.add_argument('--mh', required=True); a.add_argument('--out', required=True); a.add_argument('--json', required=True); a.add_argument('--who', default='grownup,redhead,kid'); a.add_argument('--work'); a.add_argument('--again', default='', help='"paint": use the clothes as they were hung last time'); a.add_argument('--png', action='store_true'); o = a.parse_args()
+    a = argparse.ArgumentParser(); a.add_argument('--mh', required=True); a.add_argument('--out', required=True); a.add_argument('--json', required=True); a.add_argument('--who', default='grownup,redhead,kid'); a.add_argument('--work'); a.add_argument('--again', default='', help='"paint": use the clothes as they were hung last time; "hair": the same, and grow the hair again'); a.add_argument('--png', action='store_true'); o = a.parse_args()
     lib = Library(o.mh); os.makedirs(o.out, exist_ok=True); mj = o.json; meta = json.load(open(mj)) if os.path.exists(mj) else {'bones': BONES}; meta['bones'] = BONES
     for kind in o.who.split(','):
         t = time.time(); say = lambda *x: print(f'  {kind} {time.time() - t:5.1f}s', *x, flush=True); keep = o.work and os.path.join(o.work, kind + '.dressed.pkl')
-        if o.again and keep and os.path.exists(keep): D = pickle.load(open(keep, 'rb')); D.lib = lib; D.h.lib = lib; low = D.floor
+        if o.again and keep and os.path.exists(keep): D = pickle.load(open(keep, 'rb')); D.lib = lib; D.h.lib = lib; low = D.floor; D.w = WHO[kind]
         else:
             Dresser.memo = o.work; D = Dresser(lib, kind, log=lambda *x: say(*x)); low = D.floor = MAKE[kind](D); D.hemy = min(p.P[:, 1].min() for p in D.parts if p.name == 'trousers'); D.hemy2 = min([p.P[:, 1].min() for p in D.parts if p.name == 'jumper'] or [0]); J = [p for p in D.parts if p.name == 'jumper']; D.armw = D.arm(J[0].W) if J else None; say('dressed')
             landmarks(D); tuck(D); cull(D); shade(D); say('shaded')
             if keep:
                 hold = (D.lib, D.h.lib, D.log, D.line, D.beard); D.lib = D.h.lib = None; D.log = print; D.line = D.beard = None; pickle.dump(D, open(keep, 'wb')); D.lib, D.h.lib, D.log, D.line, D.beard = hold
         if D.line is None:
-            from people.dress import LINE
             D.line = LINE[kind](D); landmarks(D)
+        if o.again == 'hair': D.parts = [p for p in D.parts if p.name != 'hair']; HAIR[kind](D); shade(D, 'hair'); say('grown')
         S = Sheet(); Painter(D, S, lib).run(); S.fill(); say('painted')
         rgb = np.round(np.dstack([S.rgb, S.a]).clip(0, 1) * 255).astype(np.uint8); nrm = np.round(np.dstack([S.slope * .5 + .5, S.ao]).clip(0, 1) * 255).astype(np.uint8); c = os.path.join(o.out, kind + '.colour.webp'); s = os.path.join(o.out, kind + '.slope.webp')
         Image.fromarray(rgb, 'RGBA').save(c, quality=84, alpha_quality=80, method=6, exact=True); Image.fromarray(nrm).save(s, quality=80, method=6, use_sharp_yuv=True)
@@ -203,13 +219,15 @@ def main():
         half = lambda x: (x[0::2, 0::2] + x[1::2, 0::2] + x[0::2, 1::2] + x[1::2, 1::2]) / 4
         w = S.a[..., None] + 1e-3; c2 = half(S.rgb * w) / half(w); a2 = half(S.a); n2 = half(nrm.astype(np.float32)); Image.fromarray(np.round(np.dstack([c2, a2]).clip(0, 1) * 255).astype(np.uint8), 'RGBA').save(c.replace('.webp', '.small.webp'), quality=84, alpha_quality=80, method=6, exact=True); Image.fromarray(np.round(n2).astype(np.uint8)).save(s.replace('.webp', '.small.webp'), quality=82, method=6, use_sharp_yuv=True)
         if o.png and o.work: Image.fromarray(rgb[..., :3]).save(os.path.join(o.work, kind + '.colour.png')); Image.fromarray(nrm).save(os.path.join(o.work, kind + '.slope.png'))
-        V, L = build(D, kind); V.append(np.zeros((len(V[0]), 4)))
+        for p in D.parts:
+            if p.name in ('head', 'neck'): p.P = under(D, p.P)
+        V, L = build(D, kind, o.work); V.append(np.zeros((len(V[0]), 4)))
         # The cheek turns as well as moves when it is lifted: how the normal changes, for the two shapes where it shows.
         T = L[0]; P = V[0]; base = normals(P, T); w = weld(P)
         for k, m in enumerate((0, 1)): d = weldn(normals(P + V[8][:, m], T), w) - weldn(base, w); V[9][:, k * 2:k * 2 + 2] = d[:, :2]
         V, L, cnt = order(V, L); n1, n = cnt[0] + cnt[1], len(V[0]); ext = float(np.abs(V[0] - [0, low, 0]).max() * 1.001); V[0] = V[0] - [0, low, 0]; mext = np.abs(V[8]).max((0, 2)) * 1.001
         idx = lambda t: t.astype('<u2').tobytes() + b'\0' * (t.size * 2 % 4); head = pack(V, 0, n1, ext, mext, cnt[0]); lv = [idx(L[k]) for k in (1, 2, 3)]; open(os.path.join(o.out, kind + '.bin'), 'wb').write(head + b''.join(lv)); open(os.path.join(o.out, kind + '.fine.bin'), 'wb').write(pack(V, n1, n, ext, mext, cnt[2]) + idx(L[0]))
-        meta[kind] = {**figures(D, low), 'parts': ' '.join(p.name for p in D.parts), 'stuff': [[int(p.layer), round(p.rough * 255), round(p.relief * 200), 255 if p.name == 'lashes' else round(p.flesh * 255)] for p in D.parts], 'points': n1, 'face': cnt[0], 'finePoints': n - n1, 'fineFace': cnt[2], 'triangles': [len(x) for x in L], 'ext': ext, 'shapes': [float(x) for x in mext], 'iris': [round(x, 6) for x in ((BOX['iris'][0] + BOX['iris'][2] / 2) / W, (BOX['iris'][1] + BOX['iris'][3] / 2) / H, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][2] / W, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][3] / H)]}
+        meta[kind] = {**figures(D, low), **({'parting': D.parting} if kind == 'redhead' else {}), 'parts': ' '.join(p.name for p in D.parts), 'stuff': [[int(p.layer), round(p.rough * 255), round(p.relief * 200), 255 if p.name == 'lashes' else round(p.flesh * 255)] for p in D.parts], 'points': n1, 'face': cnt[0], 'finePoints': n - n1, 'fineFace': cnt[2], 'triangles': [len(x) for x in L], 'ext': ext, 'shapes': [float(x) for x in mext], 'iris': [round(x, 6) for x in ((BOX['iris'][0] + BOX['iris'][2] / 2) / W, (BOX['iris'][1] + BOX['iris'][3] / 2) / H, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][2] / W, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][3] / H)]}
         say('points', cnt, 'triangles', [len(x) for x in L], {f: os.path.getsize(os.path.join(o.out, f)) // 1024 for f in sorted(os.listdir(o.out)) if f.startswith(kind)}, 'kB'); json.dump(meta, open(mj, 'w'), separators=(',', ':'))
 
 

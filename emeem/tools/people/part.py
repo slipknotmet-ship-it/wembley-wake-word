@@ -102,10 +102,17 @@ class Sheet:
 
     def fill(self):
         """Colour runs a little way out past the edges of every piece, or the small versions of the sheet would show the gaps."""
-        full = self.full.copy()
+        # Every box of the sheet by itself first: the cap lies next to the neck there, and its red came out on his skin along a seam.
+        from .wardrobe import BOX          # (which is built out of this file, so not before now)
+        self._run(slice(None), slice(None), self.full.copy())
+        for x, y, w, h in BOX.values():
+            rows, cols = slice(y - 2, y + h + 2), slice(x - 2, x + w + 2); mine = np.zeros((h + 4, w + 4), bool); mine[2:-2, 2:-2] = self.full[y:y + h, x:x + w]
+            if mine.any(): self._run(rows, cols, mine)
+
+    def _run(self, rows, cols, full):
         for name in ('rgb', 'slope', 'ao'):
-            X = getattr(self, name); two = X.ndim == 2; A = X[..., None].copy() if two else X.copy(); A[~full] = 0; w = full.astype(np.float32)[..., None]; out = A.copy(); done = w.copy()
+            X = getattr(self, name)[rows, cols]; two = X.ndim == 2; A = X[..., None].copy() if two else X.copy(); A[~full] = 0; w = full.astype(np.float32)[..., None]; out = A.copy(); done = w.copy()
             for r in (2, 4, 8, 16, 40, 120):
                 k = blur(w, r)[..., None] if w.ndim == 2 else blur(w, r); b = blur(A, r); hit = (done[..., 0] == 0) & (k[..., 0] > 2e-3); out[hit] = (b / np.maximum(k, 1e-6))[hit]; done[hit] = 1
             out[done[..., 0] == 0] = A[full].mean(0) if name != 'slope' else 0
-            setattr(self, name, out[..., 0] if two else out)
+            getattr(self, name)[rows, cols] = np.where(full if two else full[..., None], X, out[..., 0] if two else out)
