@@ -313,8 +313,8 @@ await page.setViewportSize({ width: 422, height: 195 });
 const points = await page.evaluate(async (tier) => {
   const E = window.__EMEEM__, T = window.__T, H = T.H, R = E.engine.renderer, gl = R.getContext(), THREE = E.ctx.THREE, r = {};
   E.engine.resize();
-  // (Twice: how soft a shadow is comes from the frame before.)
-  const shot = () => { E.engine.render(); E.engine.render(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+  // (Three times: how soft a shadow is comes from the frame before, and the puddles show that one frame later still.)
+  const shot = () => { E.engine.render(); E.engine.render(); E.engine.render(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
   const mesh = H.mesh, U = () => R.properties.get(H.material).uniforms;
   /** Mean difference over the pixels of a mask, and how many of them differ at all. */
   const diff = (a, b, on) => { let t = 0, n = 0, m = 0; for (let i = 0; i < on.length; i++) { if (!on[i]) continue; const j = i * 4, d = (Math.abs(a[j] - b[j]) + Math.abs(a[j + 1] - b[j + 1]) + Math.abs(a[j + 2] - b[j + 2])) / 3; t += d; m++; if (d > 1.5) n++; } return m ? { mean: +(t / m).toFixed(2), share: +(n / m * 100).toFixed(1), of: m } : { mean: 0, share: 0, of: 0 }; };
@@ -337,7 +337,7 @@ const points = await page.evaluate(async (tier) => {
   r.normal = diff(w0, swap({ tWallN: W2 }, shot), on);
   r.rough = diff(w0, swap({ tWallN: W3 }, shot), on);
   r.crevice = diff(w0, swap({ tWallN: W4 }, shot), on);
-  r.wet = diff(a, swap({ uWet: 1 }, shot), on);
+  r.wet = diff(a, swap({ uWetK: new THREE.Vector4(1, 1, 1, 1) }, shot), on);
   { // Shade baked into the corners of the pieces: take it all away.
     const D = mesh.geometry.attributes.aDirt, was = D.array.slice(), K = mesh.geometry.attributes.aKind.array;
     for (let i = 0; i < D.count; i++) if (K[i * 4] < 32.5 || K[i * 4] === 35) D.array[i * 4] = 255;
@@ -352,10 +352,11 @@ const points = await page.evaluate(async (tier) => {
   for (let i = 0; i < L.length; i += 4) { const hi = Math.max(L[i], L[i + 1], L[i + 2]), lo = Math.min(L[i], L[i + 1], L[i + 2]); if (!hi && !L[i + 3]) continue; P.dark = Math.min(P.dark, hi); P.light = Math.max(P.light, hi); if ([0, 1, 8].includes((i / 4) % 16)) P.brick = Math.max(P.brick, (eye(hi) - eye(lo)) / eye(hi)); }
   r.palette = P;
   { const sat = []; let bright = 0, n = 0; for (let i = 0; i < on.length; i++) if (on[i]) { const hi = Math.max(a[i * 4], a[i * 4 + 1], a[i * 4 + 2]), lo = Math.min(a[i * 4], a[i * 4 + 1], a[i * 4 + 2]); n++; if (hi > 40) sat.push((hi - lo) / hi); if (lo > 245) bright++; } sat.sort((x, y) => x - y); r.seen = { sat95: +sat[Math.floor(sat.length * 0.95)].toFixed(2), mid: +sat[Math.floor(sat.length * 0.5)].toFixed(2), burnt: +(bright / n * 100).toFixed(2) }; }
-  { // Flicker. A third of a pixel to the side changes a clean picture by a third of its slope.
-    // Where the picture is torn a few pixels change by all of it, and squares find them out.
-    const cam = E.ctx.camera, w = gl.drawingBufferWidth, px = 2 * Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect) / w, q = cam.quaternion.clone(), torn = (sel) => { let e = 0, s2 = 0; for (let i = 0; i < on.length - 1; i++) { if (on[i] !== sel || on[i + 1] !== sel) continue; const j = i * 4; for (let k = 0; k < 3; k++) { const d = b[j + k] - a[j + k], v = a[j + 4 + k] - a[j + k]; e += d * d; s2 += v * v; } } return s2 ? +(e / (s2 / 9)).toFixed(2) : 0; };
-    cam.rotateY(px / 3); cam.updateMatrixWorld(); const b = shot(); r.torn = { houses: torn(1), rest: torn(0) }; cam.quaternion.copy(q); cam.updateMatrixWorld();
+  { // The edges: how far the picture is from the same one made of nine times the pixels, as a share of what it changes by from pixel to pixel.
+    const w = gl.drawingBufferWidth, dpr = R.getPixelRatio(); R.setPixelRatio(dpr * 3); const big = shot(), W = gl.drawingBufferWidth, t = new Float32Array(a.length); R.setPixelRatio(dpr); shot();
+    for (let i = 0; i < big.length / 4; i++) { const q = (Math.floor(Math.floor(i / W) / 3) * w + Math.floor((i % W) / 3)) * 4; for (let k = 0; k < 3; k++) t[q + k] += big[i * 4 + k] / 9; }
+    const torn = (sel) => { let e = 0, s2 = 0; for (let i = 0; i < on.length - 1; i++) { if (on[i] !== sel || on[i + 1] !== sel) continue; const j = i * 4; for (let k = 0; k < 3; k++) { const d = a[j + k] - t[j + k], v = t[j + 4 + k] - t[j + k]; e += d * d; s2 += v * v; } } return s2 ? +Math.sqrt(e / s2).toFixed(2) : 0; };
+    r.torn = { houses: torn(1), rest: torn(0) };
   }
   { // One shape giving way to the next: walk on until somebody starts to, then look at every thirtieth and sixtieth of a second of it.
     const at = mesh.at, coming = () => { let n = 0; for (let i = 0; i < mesh.slots; i++) { const k = Math.floor(at[i * 16 + 7]); if (k < 64) n++; } return n; };
@@ -403,7 +404,7 @@ ok('10 halos round the lamps', low || (points.halo.n > 0 && points.halo.d.share 
 ok('11 colours a real wall can have', points.palette.light < 0.72 && points.palette.brick < 0.6 && points.seen.sat95 < 0.72 && points.seen.burnt < 1, `lightest ${points.palette.light.toFixed(2)}, darkest ${points.palette.dark.toFixed(3)}, strongest wall ${points.palette.brick.toFixed(2)}; on screen saturation ${points.seen.mid}, at most ${points.seen.sat95} for 95 %, ${points.seen.burnt} % burnt out`);
 ok('12 nobody stands there half changed', points.rest.half === 0 && points.rest.d.mean === 0, `${points.rest.half} pieces; ${say(points.rest.d)}`);
 ok('12 and the change goes by in small steps', points.turn.n > 0 && points.turn.where > 100 && points.turn.at30 <= 25 && points.turn.at60 <= 15, `${points.turn.n} pieces at once, ${points.turn.where} pixels that change by ${points.turn.whole} of 255; the largest step is ${points.turn.at30} % of it at 30 frames a second, ${points.turn.at60} % at 60`);
-ok('12 no more torn edges than the street they stand in', points.torn.houses < Math.max(1.6, points.torn.rest * 1.25), `${points.torn.houses} against ${points.torn.rest} (1 is clean)`);
+ok('12 their edges are as clean as the street they stand in', points.torn.houses > 0 && points.torn.houses <= points.torn.rest * 1.1, `off by ${points.torn.houses} of its contrast from a picture of nine times the pixels, the street by ${points.torn.rest}`);
 console.log('        13 sharp on the move: tools/lens.mjs judges the city against sixteen times the pixels');
 
 /* ------------------------------------------------------------------- the snow */
@@ -413,23 +414,25 @@ const winter = await page.evaluate(async () => {
   const g = mesh.geometry, L = g.attributes.aLip, N = g.attributes.normal, K = g.attributes.aKind.array, GLASS = [33, 34, 37, 39];
   r.lids = r.steep = r.glass = 0;
   for (let i = 0; i < L.count; i++) if (L.getX(i) > 0) { r.lids++; if (GLASS.includes(K[i * 4])) r.glass++; }
-  // Whatever three corners are all covered is the top of something.
-  const I = g.index.array; for (let i = 0; i < I.length; i += 3) if (L.getX(I[i]) > 0 && L.getX(I[i + 1]) > 0 && L.getX(I[i + 2]) > 0 && N.getY(I[i]) < 0.35) r.steep++;
-  const shot = () => { E.engine.render(); E.engine.render(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const a = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4); gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
-  const at = (x, z, weather, time) => { const env = S.env; T.stand(x, z, time, 3); env.weather = weather; for (let i = 0; i < 12; i++) { env.weather = weather; T.calm(); T.step(); } env.weather = weather; T.calm(); T.step(1 / 30, true); };
+  // Whatever three corners are all covered is the top of something, or a hand's breadth of the end of it.
+  const I = g.index.array, P = g.attributes.position;
+  for (let i = 0; i < I.length; i += 3) if (L.getX(I[i]) > 0 && L.getX(I[i + 1]) > 0 && L.getX(I[i + 2]) > 0 && N.getY(I[i]) < 0.35) { const y = [0, 1, 2].map((k) => P.getY(I[i + k])); if (Math.max(...y) - Math.min(...y) > 0.1) r.steep++; }
+  const shot = () => { E.engine.render(); E.engine.render(); E.engine.render(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const a = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4); gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+  const at = (x, z, weather, time) => { const env = S.env; T.stand(x, z, time, 3); env.weather = weather; for (let i = 0; i < 12; i++) { env.weather = weather; T.calm(); T.step(); } env.weather = weather; for (let i = 0; i < 3; i++) { T.calm(); T.step(1 / 30, true); } };
   const mask = () => { const a = shot(); mesh.visible = false; const b = shot(); mesh.visible = true; const on = []; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) on.push(i); return { a, on }; };
   const without = (f) => { const u = R.properties.get(H.material).uniforms, was = u.uSnowK; u.uSnowK = { value: new THREE.Vector4(0, 0, 0, 0) }; const x = f(); u.uSnowK = was; return x; };
   const count = (a, b, on) => { let up = 0, n = 0; for (const i of on) { const d = a[i] + a[i + 1] + a[i + 2] - b[i] - b[i + 1] - b[i + 2]; if (Math.abs(d) > 18) { n++; if (d > 0) up++; } } return { share: +(n / on.length * 100).toFixed(1), up: n ? +(up / n * 100).toFixed(0) : 0 }; };
-  const drifts = () => { let n = 0; for (const p of Object.values(H.parts)) for (const runs of p.g) for (const q of runs) if (q[0] >= 256) n++; return n; };
-  at(0, -334, 'snow', 'day'); { const { a, on } = mask(); r.day = count(a, without(shot), on); r.slid = mesh.main.corners / 3; }
-  at(0, -334, 'clear', 'day'); { const { a, on } = mask(); r.summer = count(a, without(shot), on); r.bare = mesh.main.corners / 3; }
-  r.kinds = drifts();
+  // Where in the stock the heaps lie, and how many of them are in the picture.
+  const heaps = []; for (const p of Object.values(H.parts)) for (const runs of p.g) for (const q of runs) if (q[0] >= 256) { heaps.push(q[1] * 4, q[2] * 4); r.kinds = (r.kinds || 0) + 1; }
+  const lain = () => { let n = 0; const m = mesh.main; for (let i = 0; i < m.n; i++) if (heaps.some((a) => a >= m.starts[i] && a < m.starts[i] + m.counts[i] * 4)) n++; return n; };
+  at(0, -334, 'snow', 'day'); { const { a, on } = mask(); r.day = count(a, without(shot), on); r.slid = lain(); }
+  at(0, -334, 'clear', 'day'); { const { a, on } = mask(); r.summer = count(a, without(shot), on); r.bare = lain(); }
   return r;
 });
 ok('snow lies on what faces up, and on no glass', winter.lids > 2000 && winter.steep === 0 && winter.glass === 0, `${winter.lids} corners; ${winter.steep} covered sides, ${winter.glass} on glass`);
 ok('a snowy day shows on the houses, and makes them lighter', winter.day.share > 4 && winter.day.up > 80, `${winter.day.share} % of their pixels, ${winter.day.up} % of those lighter`);
 ok('and a dry one does not', winter.summer.share === 0, `${winter.summer.share} %`);
-ok('it is heaped against the walls only in winter', tier === 0 || (winter.kinds > 0 && winter.slid > winter.bare), tier === 0 ? 'no heaps on the lowest level' : `${winter.kinds} heaps in stock; ${Math.round(winter.slid)} triangles against ${Math.round(winter.bare)}`);
+ok('it is heaped against the walls only in winter', tier === 0 || (winter.kinds > 0 && winter.slid > 8 && winter.bare === 0), tier === 0 ? 'no heaps on the lowest level' : `${winter.kinds} of them in stock; ${winter.slid} in the picture, and ${winter.bare} on a dry day`);
 
 /* ------------------------------------------------------------------ the shader */
 console.log('\n== the shader ==');

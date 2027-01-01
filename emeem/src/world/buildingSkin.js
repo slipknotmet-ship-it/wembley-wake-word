@@ -166,12 +166,23 @@ const VERT = /* glsl */`
  * one; where that sky is a photograph with mountains in it, a whole street stood there as its own blurred
  * cut-out, and over the frozen lake a tower like a ghost. So the last of it is let through to the real
  * sky: in the town late, where a street may end in haze, and seen from open country soon.
+ * As the trees do it (DITHER and FRINGE in trees.js): where frames are added up pixels are left out, a
+ * different few each time, and where the chip keeps several samples of a pixel it is given fewer of them.
  */
 const FADE = /* glsl */`
+	float gThere = 1.0;
 	#ifdef USE_FOG
 	{
-		float fz = smoothstep( fogNear, fogFar, length( vFogDir ) ), lo = mix( 0.45, 0.84, uTown );
-		if ( fz > lo && fz - lo > ( mix( 0.86, 1.0, uTown ) - lo ) * fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * uSeeTurn, vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
+		float lo = mix( 0.45, 0.84, uTown ), fz = ( smoothstep( fogNear, fogFar, length( vFogDir ) ) - lo ) / ( mix( 0.86, 1.0, uTown ) - lo );
+		if ( fz > 0.0 ) {
+			float fn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * uSeeTurn, vec2( 0.06711056, 0.00583715 ) ) ) );
+			#if defined( texture ) || ! defined( ALPHA_TO_COVERAGE )
+				if ( fz > fn ) discard;
+			#else
+				gThere = 1.0 - fz + ( fn - 0.5 ) * 0.25;
+				if ( gThere < 0.1 ) discard;
+			#endif
+		}
 	}
 	#endif
 	if ( vFade.x > -0.5 || vFade.y < 1.5 ) {
@@ -587,14 +598,21 @@ const MAP = /* glsl */`
 			gO = mix( 0.0, 0.85, bar );
 		} else if ( m < 35.5 ) {
 			vec4 t = texture( tBitsD, vU );
-			float px = max( length( fwidth( vU ) * vec2( 2048.0, 1024.0 ) ), 1.0 );
-			// Close by, iron has an edge. Further off a railing is a veil: columns of the
-			// screen by turns, which is what bars come down to.
-			float gp = mod( floor( gl_FragCoord.x ), 4.0 );
-			float di = gp < 0.5 ? 0.14 : gp < 1.5 ? 0.62 : gp < 2.5 ? 0.30 : 0.80;
+			float tx = length( fwidth( vU ) * vec2( 2048.0, 1024.0 ) ), px = max( tx, 1.0 );
 			// Leaves are no veil: they stay leaves.
 			bool leaf = vU.x < 0.1855 && vU.y < 0.4355;
-			if ( t.a * 1.15 < ( leaf ? 0.40 : mix( 0.45, di, smoothstep( 1.6, 3.2, px ) ) ) ) discard;
+			#if defined( texture ) || ! defined( ALPHA_TO_COVERAGE )
+				// Close by, iron has an edge. Further off a railing is a veil: columns of the
+				// screen by turns, which is what bars come down to.
+				float gp = mod( floor( gl_FragCoord.x ), 4.0 );
+				float di = gp < 0.5 ? 0.14 : gp < 1.5 ? 0.62 : gp < 2.5 ? 0.30 : 0.80;
+				if ( t.a * 1.15 < ( leaf ? 0.40 : mix( 0.45, di, smoothstep( 1.6, 3.2, px ) ) ) ) discard;
+			#else
+				// With several samples to a pixel the edge may be as soft as the pixel is wide, and the veil as thin as it is.
+				float edge = clamp( ( t.a - ( leaf ? 0.35 : 0.39 ) ) * clamp( 2.0 / max( tx, 1e-3 ), 1.6, 12.0 ) + 0.5, 0.0, 1.0 );
+				gThere = min( gThere, leaf ? edge : mix( edge, t.a * 1.15, smoothstep( 1.6, 3.2, px ) ) );
+				if ( gThere < 0.1 ) discard;
+			#endif
 			vec4 n = texture( tBitsN, vU );
 			diffuseColor.rgb = t.rgb * vTint.rgb;
 			gN = n.rgb; gR = clamp( n.b, 0.2, 1.0 ); gO *= n.a;
@@ -713,7 +731,7 @@ const DISPLAY = /* glsl */`
  *   since: seconds since the list of what is drawn was made
  */
 export function createSkin(tex, looks, night) {
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, alphaToCoverage: true });
   const table = new THREE.DataTexture(looks.data, 16, looks.n, THREE.RGBAFormat, THREE.FloatType);
   table.magFilter = table.minFilter = THREE.NearestFilter;
   table.needsUpdate = true;
@@ -731,7 +749,7 @@ export function createSkin(tex, looks, night) {
       .replace('#include <clipping_planes_fragment>', FADE)
       .replace('#include <map_fragment>', MAP)
       .replace('#include <normal_fragment_maps>', NORMAL)
-      .replace('#include <opaque_fragment>', 'outgoingLight = outgoingLight * ( 1.0 - gGlass * 0.9 ) + gGlow;\n#include <opaque_fragment>')
+      .replace('#include <opaque_fragment>', 'outgoingLight = outgoingLight * ( 1.0 - gGlass * 0.9 ) + gGlow;\ndiffuseColor.a = min( gThere, 1.0 );\n#include <opaque_fragment>')
       .replace('#include <fog_fragment>', `${DISPLAY}\n#include <fog_fragment>`);
     shader.fragmentShader = giveMatter(f);
   };

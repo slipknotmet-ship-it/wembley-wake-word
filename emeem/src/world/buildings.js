@@ -213,7 +213,7 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
   group.add(mesh);
   // How much of the sky is the town's own, or no photograph of anywhere else: see FADE in buildingSkin.js.
   const ours = (name) => (name === 'forest' || name === 'mountain' || name === 'beach' ? 0 : 1);
-  mesh.before = () => { const L = engine && engine.look; skin.town.value = L ? ours(L.skyA) * (1 - L.w) + ours(L.skyB) * L.w : 1; };
+  mesh.before = () => { const L = engine && engine.look; skin.town.value = L ? ours(L.skyA) * (1 - L.w) + ours(L.skyB) * L.w : 1; if (heaped() !== drifts) H.again = true; };
   // The cheapest phones go without: see THIRTEEN, what to leave out first.
   const breath = detail > 0 ? createBreath(night) : null;
   if (breath) group.add(breath.mesh);
@@ -583,6 +583,8 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
   /** Is something this wide and high behind houses? For everybody who fills a list. */
   const hides = (x, z, r, top) => hiding && behind.hides(x, z, r, r, top);
 
+  const heaped = () => { const k = LYING.uSnowK.value; return Math.max(k.x, k.y, k.z, k.w) > 0.12 ? DRIFT : 0; };
+
   /** Before the first house of a list. px, pz: where the player is; the camera stands 5.4 m behind. */
   function begin(px, pz, v) {
     view = v; ex = px; ez = pz + 5.4;
@@ -590,8 +592,7 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
     sx = px; sz = pz - (box ? box.ahead : 0); half = box ? box.half + 2 : 1e9;
     dn = Math.max(-50, v.near * REACHES[0]); dm = Math.max(dn + 8, v.near * REACHES[1]);
     // Is there snow anywhere between here and the end of what you see?
-    const lies = LYING.uSnowK.value;
-    drifts = Math.max(lies.x, lies.y, lies.z, lies.w) > 0.12 ? DRIFT : 0;
+    drifts = heaped();
     const cam = engine && engine.camera;
     hiding = H.hiding && !view.free && there(cam);
     waits = hiding || !H.hiding || view.free ? 0 : waits + 1; H.again = false;

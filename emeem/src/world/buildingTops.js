@@ -22,8 +22,8 @@ function ends(M, W, line, { cap = true, slot = C.PARTY } = {}) {
       M.use(S.LOOK, slot);
       if (a !== b) { M.quad([s0, 0, b], [s0, 0, a], [s0, ya, a], [s0, yb, b], 2, 1); M.quad([s1, 0, a], [s1, 0, b], [s1, yb, b], [s1, ya, a], 2, 1); }
       if (cap) M.use(S.CONCRETE, C.STONE);
-      const e = cap && M.lod < 2 ? 0.04 : 0;
-      if (a !== b) { M.quad([s0 - e, ya + 0.05 * (e ? 1 : 0), a], [s1 + e, ya + (e ? 0.05 : 0), a], [s1 + e, yb + (e ? 0.05 : 0), b], [s0 - e, yb + (e ? 0.05 : 0), b], 1, 1, null, null, e ? lids(COPE) : null); if (e && !M.lod) for (const s of [s0 - e, s1 + e]) { const l = s < s0; M.quad(l ? [s, yb, b] : [s, ya, a], l ? [s, ya, a] : [s, yb, b], l ? [s, ya + 0.05, a] : [s, yb + 0.05, b], l ? [s, yb + 0.05, b] : [s, ya + 0.05, a], 2, 0.9, null, null, lips(COPE, 0.05)); } } else M.quad([s0 - e, ya, a], [s1 + e, ya, a], [s1 + e, yb, b], [s0 - e, yb, b], 0, 1);
+      const e = cap && M.lod < 2 ? 0.04 : 0, on = Math.abs(yb - ya) < 1.7 * Math.abs(a - b) ? COPE : 0;   // none beside a mansard: it slides off
+      if (a !== b) { M.quad([s0 - e, ya + 0.05 * (e ? 1 : 0), a], [s1 + e, ya + (e ? 0.05 : 0), a], [s1 + e, yb + (e ? 0.05 : 0), b], [s0 - e, yb + (e ? 0.05 : 0), b], 1, 1, null, null, e ? lids(on) : null); if (e && !M.lod) for (const s of [s0 - e, s1 + e]) { const l = s < s0; M.quad(l ? [s, yb, b] : [s, ya, a], l ? [s, ya, a] : [s, yb, b], l ? [s, ya + 0.05, a] : [s, yb + 0.05, b], l ? [s, yb + 0.05, b] : [s, ya + 0.05, a], 2, 0.9, null, null, lips(on, 0.05)); } } else M.quad([s0 - e, ya, a], [s1 + e, ya, a], [s1 + e, yb, b], [s0 - e, yb, b], 0, 1);
     }
   }
 }

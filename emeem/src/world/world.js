@@ -1535,6 +1535,11 @@ export function createWorld(ctx) {
     _view.far = ((e && e.look && e.look.far) || W.fogFar) + 5;
     props.fill(chunks.values(), centreX, centreZ, _view);
   }
+  /** Is something this wide and high beside the picture, or behind houses in it? For whoever is drawn by itself. */
+  function outOfSight(x, z, r, top) {
+    if (_view.free) return false;
+    return Math.abs(x - fillX) - r > 14 + Math.max(0, fillZ + 8 - z) * _view.tan || props.buildings.hides(x, z, r, top);
+  }
 
   // Whoever is walking about gets the same soft patch of shade under them that
   // the rocks have. In open shade it is the only thing that puts them ON the
@@ -1754,7 +1759,7 @@ export function createWorld(ctx) {
   litter.reset(centreX, centreZ);
 
   return {
-    group, colliders, perches, pickPerch, queryAABB, sampleGroundY, update, reset,
+    group, colliders, perches, pickPerch, queryAABB, sampleGroundY, update, reset, outOfSight,
     /** Wind, water and weather. Runs every frame, whatever the phase. */
     animate,
     stir: motes.stir,                                          // [learn]

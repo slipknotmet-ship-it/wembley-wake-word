@@ -97,7 +97,7 @@ export function createFriends(ctx) {
     group.add(f.mesh);
     return {
       f, m: f.m, kind, kid: kind === 'kid', i, band: null,
-      mode: 'calm', t: 0, wallH: 0, wallT: -9, goalX: 0, goalZ: 0, goalAt: -9, path: new Float32Array(128), steps: 0, sawAt: 0, tight: true, gx: 0, gz: 0, way: 0, side: 0, planIn: 0, spin: 0, near: 99, best: 99, slow: 0,
+      mode: 'calm', t: 0, wallH: 0, wallT: -9, goalX: 0, goalZ: 0, goalAt: -9, path: new Float32Array(128), steps: 0, tight: true, gx: 0, gz: 0, way: 0, side: 0, planIn: 0, spin: 0, near: 99, best: 99, slow: 0,
       delay: -1, watchIn: i * 0.05, dodgeX: 0, dodgeZ: 0, dodgeFor: 0, dodgeV: 0, letBy: false,
       waveIn: 1, waveT: 0, waveGap: 0, waves: 0, clear: false, clearIn: i * 0.08, framed: false, unseen: 9, act: '', actT: 0, actIn: 1, skipIn: 3, skipT: 0, long: false,
     };
@@ -546,7 +546,7 @@ export function createFriends(ctx) {
   }
   function fright(w) {
     if (w.mode === 'startle' || w.mode === 'flee') return;
-    w.mode = 'startle'; w.t = 0; w.delay = -1; w.waveT = 0; w.act = ''; w.sawAt = clock;
+    w.mode = 'startle'; w.t = 0; w.delay = -1; w.waveT = 0; w.act = '';
     w.f.startle();
     // As long a start as there is time for.
     w.dodgeFor = clock - w.goalAt < 4 ? 0 : clamp((w.near - bulk - 2.6) / Math.max(itV, 2.5) - 1.0, 0, 0.45);
@@ -627,16 +627,12 @@ export function createFriends(ctx) {
     }
     // For a grown-up of his party that comes before any comfort of his own.
     const mates = !!pal && pal.band === w.band;
-    // Something between them all the same? Then being back together counts for more with every moment of it.
-    if (!mates || plain(m.x, ground(m.x, m.z) + 1.2, m.z, pal.m.x, pal.m.z, 1.2)) w.sawAt = clock;
-    const lost = mates ? clamp((clock - w.sawAt - 0.3) * 1.5, 0, 1.5) : 0;
-    if (!w.kid) much *= 1 + lost;
-    const cap = mates ? (pal.kid ? 34 : w.kid ? 24 : 14) * (1 + lost) : pal && pal.kid ? 14 : 7;
+    const cap = mates ? (pal.kid ? 34 : w.kid ? 24 : 14) : pal && pal.kid ? 14 : 7;
     // Counted from the nearest to it that this map goes, or from far enough away
     // every square would be as bad as every other, and nobody would come back.
     const even = pal ? Math.max(0, Math.hypot(pal.goalX - m.x, pal.goalZ - m.z) - PATCH) : 0;
     const own = clock - w.goalAt < 0.6;
-    const with_ = mates ? (w.kid ? 0.03 : 0.07) * (1 + lost) : 0;
+    const with_ = mates ? (w.kid ? 0.03 : 0.07) : 0;
     if (with_) follow(pal, ox, oz);
     // If there is no way out with time to spare then the one with the least of it
     // missing: better a close shave than a safe corner that is a trap.
