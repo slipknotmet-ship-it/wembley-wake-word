@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MATTER } from '../engine/matter.js';
+import { FIELD } from './ground.js';
 
 /**
  * world/buildingBatch.js - every house in sight, drawn in one go.
@@ -41,17 +42,17 @@ class Draws {
 }
 
 /** What a house tells the shader, in numbers a float holds exactly. */
-export function pack(row, lod, cut, cutAt, storey) {
-  return row + 512 * (lod + 4 * (cut + 16 * (cutAt + 4 * Math.round((storey - 2) * 20))));
+export function pack(row, cut, cutAt, storey) {
+  return row + 512 * (cut + 16 * (cutAt + 4 * Math.round((storey - 2) * 20)));
 }
 
 export class HouseBatch extends THREE.Mesh {
-  /** @param {object} eye  what buildingSkin.js wants to know of where you stand: see FADE there */
-  constructor(yard, material, depth, eye) {
+  /** @param {{value:number}} since  how old the list is, for FADE in buildingSkin.js */
+  constructor(yard, material, depth, since) {
     super(HouseBatch.geometry(yard), material);
     this.name = 'houses';
     this.isBatchedMesh = true;
-    this.eye = { x: 0, z: 0, slack: 0, near: 0, far: 0, value: eye };
+    this.since = since; this.made = 0;
     this.customDepthMaterial = depth;
     this.castShadow = this.receiveShadow = true;
     this.frustumCulled = false;
@@ -87,18 +88,14 @@ export class HouseBatch extends THREE.Mesh {
     this._multiDrawStarts = d.starts; this._multiDrawCounts = d.counts; this._multiDrawCount = d.n;
     this._indirectTexture = d.texture;
   }
-  onBeforeRender(renderer, scene, camera) {
+  onBeforeRender() {
     this.pick(MATTER.uMirrored.value > 0.5 ? this.pool : this.main);
-    // The list was made for an eye at (x, z), and holds for one that is `slack` away from it.
-    const e = this.eye, m = camera.matrixWorld.elements;
-    let dx = m[12] - e.x, dz = m[14] - e.z;
-    const l = Math.sqrt(dx * dx + dz * dz);
-    if (l > e.slack) { dx *= e.slack / l; dz *= e.slack / l; }
-    e.value.at.value.set(e.x + dx, e.z + dz, e.near, e.far);
+    const t = FIELD.uTime.value - this.made;
+    this.since.value = t >= 0 && t < 9 ? t : 9;
   }
   onBeforeShadow() { this.pick(this.sun); }
 
-  begin() { this.slots = 0; for (const d of [this.main, this.sun, this.pool]) { d.n = 0; d.corners = 0; } }
+  begin() { this.made = FIELD.uTime.value; this.slots = 0; for (const d of [this.main, this.sun, this.pool]) { d.n = 0; d.corners = 0; } }
 
   /** @returns {number} a place for one more piece, or -1: its matrix is in m from `at` on; then the four numbers of the house */
   slot(m, at, a, b, c, d) {

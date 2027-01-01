@@ -84,22 +84,22 @@ export async function loadCity({ image, renderer, max, anisotropy }) {
 
 /**
  * Reads what a house says of itself (pack() in buildingBatch.js) and puts the matrix right.
- * hLod 3 means: this one does not fade, it is for the sun or for the puddles.
+ * hTurn 128 means: this one does not fade. Under 64 it is coming, from 64 on it is going, since so many hundredths of a second.
  */
 const DRAW = /* glsl */`
 	float hq = batchingMatrix[ 0 ].w;
 	float hRow = mod( hq, 512.0 ); hq = floor( hq / 512.0 );
-	float hLod = mod( hq, 4.0 ); hq = floor( hq / 4.0 );
 	float hCut = mod( hq, 16.0 ); hq = floor( hq / 16.0 );
 	float hAt = mod( hq, 4.0 ), hStorey = 2.0 + floor( hq / 4.0 ) * 0.05;
-	float hSeed = fract( batchingMatrix[ 1 ].w ), hReach = floor( batchingMatrix[ 1 ].w ) * 0.25;
-	vec2 hMid = vec2( batchingMatrix[ 2 ].w, batchingMatrix[ 3 ].w );
+	float hSeed = fract( batchingMatrix[ 1 ].w ), hTurn = floor( batchingMatrix[ 1 ].w );
+	float hGone = hTurn > 127.5 ? 0.0 : ( mod( hTurn, 64.0 ) * 0.01 + uSince ) * 3.0;
 	batchingMatrix[ 0 ].w = batchingMatrix[ 1 ].w = batchingMatrix[ 2 ].w = 0.0; batchingMatrix[ 3 ].w = 1.0;
 `;
 /** Leaves storeys out: theirs fold up into a point, and everything above comes down. */
 const CUT = /* glsl */`
 	float hDown = 0.0;
-	if ( hCut > 0.5 && aKind.z > hAt - 0.5 ) {
+	if ( hTurn > 63.5 && hGone >= 1.0 ) transformed = vec3( 0.0, - 9.0, 0.0 );      // has gone
+	else if ( hCut > 0.5 && aKind.z > hAt - 0.5 ) {
 		if ( aKind.z < hAt + hCut - 0.5 ) transformed = vec3( 0.0, - 9.0, 0.0 );
 		else { hDown = hCut * hStorey; transformed.y -= hDown; }
 	}
@@ -108,7 +108,7 @@ const CUT = /* glsl */`
 const VERT_PARS = /* glsl */`
 	attribute vec4 aKind; attribute vec4 aDirt; attribute vec4 aWin;
 	uniform highp sampler2D tLook;
-	uniform vec4 uEye;
+	uniform float uSince;
 	varying vec3 vPW; varying vec3 vPN; varying vec2 vU; varying vec4 vDirt;
 	flat varying vec4 vTint; flat varying vec4 vWin; flat varying vec4 vWho; flat varying vec2 vFade;
 `;
@@ -137,13 +137,10 @@ const VERT = /* glsl */`
 			vU.x = 1.0 - uv.x; vDirt.x = aWin.x * 0.01 - aDirt.x - aDirt.z;
 		}
 	}
-	{
-		// FADE. Where one shape takes over from the next both are drawn, and every pixel
-		// belongs to one of them: to which, goes by how far off the house is.
-		float d = distance( hMid, uEye.xy ) - hReach * 0.5;
-		float a = 1.0 - smoothstep( uEye.z - 2.0, uEye.z + 2.0, d ), b = 1.0 - smoothstep( uEye.w - 2.0, uEye.w + 2.0, d );
-		vFade = hLod > 2.5 ? vec2( -1.0, 2.0 ) : hLod > 1.5 ? vec2( b > 0.0 ? b : -1.0, 2.0 ) : hLod > 0.5 ? vec2( a > 0.0 ? a : -1.0, b < 1.0 ? b : 2.0 ) : vec2( -1.0, a < 1.0 ? a : 2.0 );
-	}
+	// FADE. When another shape takes over both are drawn for a third of a second, and every
+	// pixel belongs to one of them. By the clock and not by how far off the house is: who
+	// stops to look must not see it half changed.
+	vFade = hTurn > 127.5 ? vec2( -1.0, 2.0 ) : hTurn > 63.5 ? vec2( hGone, 2.0 ) : vec2( -1.0, hGone < 1.0 ? hGone : 2.0 );
 `;
 const FADE = /* glsl */`
 	if ( vFade.x > -0.5 || vFade.y < 1.5 ) {
@@ -586,16 +583,16 @@ const DISPLAY = /* glsl */`
 /**
  * @param {object} tex     what loadCity() gave
  * @param {{data:Float32Array, n:number}} looks  from buildLooks()
- * @returns {{material:THREE.Material, depth:THREE.Material, eye:{at:{value:THREE.Vector4}}}}
- *   eye.at: where you stand (x, z), and how far the near and the middle shapes go
+ * @returns {{material:THREE.Material, depth:THREE.Material, since:{value:number}}}
+ *   since: seconds since the list of what is drawn was made
  */
 export function createSkin(tex, looks, night) {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const table = new THREE.DataTexture(looks.data, 16, looks.n, THREE.RGBAFormat, THREE.FloatType);
   table.magFilter = table.minFilter = THREE.NearestFilter;
   table.needsUpdate = true;
-  const eye = { at: { value: new THREE.Vector4() } };
-  const uniforms = { ...FIELD, ...SKY, uThru: { value: 1 }, uNightP: night, uEye: eye.at, tLook: { value: table }, tWallD: { value: tex.wallD }, tWallN: { value: tex.wallN }, tBitsD: { value: tex.bitsD }, tBitsN: { value: tex.bitsN }, tShops: { value: tex.shops } };
+  const since = { value: 9 };
+  const uniforms = { ...FIELD, ...SKY, uThru: { value: 1 }, uNightP: night, uSince: since, tLook: { value: table }, tWallD: { value: tex.wallD }, tWallN: { value: tex.wallN }, tBitsD: { value: tex.bitsD }, tBitsN: { value: tex.bitsN }, tShops: { value: tex.shops } };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -619,9 +616,9 @@ export function createSkin(tex, looks, night) {
   // Its shadow has to lose the same storeys, and railings are holes in a sheet.
   const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   depth.onBeforeCompile = (shader) => {
-    shader.uniforms.tBitsD = uniforms.tBitsD;
+    shader.uniforms.tBitsD = uniforms.tBitsD; shader.uniforms.uSince = since;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aKind;\nvarying vec3 vCard;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aKind;\nuniform float uSince;\nvarying vec3 vCard;')
       .replace('#include <batching_vertex>', `#include <batching_vertex>\n${DRAW}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${CUT}\nvCard = vec3( uv, aKind.x );`);
     shader.fragmentShader = shader.fragmentShader
@@ -629,5 +626,5 @@ export function createSkin(tex, looks, night) {
       .replace('#include <map_fragment>', 'if ( abs( vCard.z - 35.0 ) < 0.5 && texture2D( tBitsD, vCard.xy ).a < 0.4 ) discard;');
   };
   depth.customProgramCacheKey = () => 'emeem-house-depth';
-  return { material: mat, depth, eye };
+  return { material: mat, depth, since };
 }

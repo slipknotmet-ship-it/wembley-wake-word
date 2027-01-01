@@ -7,6 +7,7 @@ import { DOORS, STEPS, REACH, HIGH, LOW } from './buildingDoors.js';
 import { HEADS, THINGS, DEEP } from './buildingTops.js';
 import { FLANKS, BACKS } from './buildingSides.js';
 import { PANELS, CROWNS } from './buildingGreat.js';
+import { WORKS } from './buildingWorks.js';
 import { HouseBatch, pack } from './buildingBatch.js';
 import { createBreath } from './buildingBreath.js';
 import { layBlock } from './buildingBlocks.js';
@@ -80,8 +81,8 @@ import { createSkin } from './buildingSkin.js';
  * counts is triangles. Each piece exists three times over: `near` has real frames, sills,
  * railings and lamps; `middle` has depth but draws its frames on the glass; `far` is a
  * box with windows that line up with the real ones to the centimetre. Where one takes over
- * from the other both are there for a few metres, each pixel either the one or the other
- * (FADE in buildingSkin.js). detail (0..1) sets how fine and how far: 1 is a computer.
+ * from the other both are there for a third of a second, each pixel either the one or the
+ * other (FADE in buildingSkin.js). detail (0..1) sets how fine and how far: 1 is a computer.
  */
 
 const computer = () => typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
@@ -138,6 +139,7 @@ export function buildStock(detail) {
     for (const W of k === 'deck' ? [7.4] : k === 'glass' ? [9] : [6.9, 8.6]) add(`head ${k} ${W}`, W, 9, (M) => HEADS[k].make(M, W));
   }
   for (const k in THINGS) add(`thing ${k}`, 1, 9, (M) => THINGS[k].make(M));
+  for (const k in WORKS) add(`works ${k}`, WORKS[k].w, 9, (M) => WORKS[k].make(M));
   for (const k in FLANKS) add(`flank ${k}`, DEEP, FLANKS[k].out ?? 0.5, (M) => FLANKS[k].make(M), null, C.PARTY);
   for (const k in BACKS) add(`back ${k}`, 7.2, BACKS[k].out ?? 0.5, (M) => BACKS[k].make(M), null, C.PARTY);
   for (const k in CROWNS) { const K = CROWNS[k], F = K.n ? grid({ ...K }) : null; add(`crown ${k}`, K.W ?? 1, 9, (M) => K.make(M, F), F); }
@@ -172,7 +174,7 @@ export function createBuildings({ kinds, tex, night, group }) {
   const looks = buildLooks();
   const { yard, parts } = buildStock(detail);
   const skin = createSkin(tex, looks, night);
-  const mesh = new HouseBatch(yard, skin.material, skin.depth, skin.eye);
+  const mesh = new HouseBatch(yard, skin.material, skin.depth, skin.since);
   group.add(mesh);
   // The cheapest phones go without: see THIRTEEN, what to leave out first.
   const breath = detail > 0 ? createBreath(night) : null;
@@ -456,13 +458,13 @@ export function createBuildings({ kinds, tex, night, group }) {
       // Which way it looks: what turns its back on you is not drawn. Roofs look everywhere.
       const nx = b * mx, nz = a; face[i * 4] = nx * c + nz * s; face[i * 4 + 1] = -nx * s + nz * c;
       face[i * 4 + 2] = face[i * 4] * at[j + 12] + face[i * 4 + 1] * at[j + 14]; face[i * 4 + 3] = e.part.out === 9 ? 1e6 : e.part.out;
-      list.push(e.part.g, [0, 1, 2, 3].map((l) => pack(p.row, l, e.cut, e.at, e.f)));
+      list.push(e.part.g, pack(p.row, e.cut, e.at, e.f));
       for (const [from, to] of [[e.part.lamps, lamps], [e.part.vents, vents]]) for (const [u, v, w, k] of from) to.push(at[j] * u + at[j + 8] * w + at[j + 12], v * e.sy + at[j + 13], at[j + 2] * u + at[j + 10] * w + at[j + 14], k);
     }
     // One fire in three is lit, and it is in one grate of the house; every other cellar has its boiler on.
     const fire = hash(Math.round(x * 7), Math.round(z * 7) + 5), breathes = [];
     for (let i = 0, hot = false; i < vents.length; i += 4) if (vents[i + 3] ? fire > 0.5 : fire < 0.34 && !hot) { if (!vents[i + 3]) hot = true; breathes.push(vents[i], vents[i + 1], vents[i + 2], vents[i + 3]); }
-    items.push({ k: house_, x, z, r: p.r, p, at, face, list, n, lamps, vents: breathes, on: p.on, flip: p.flip, die: p.die, tall: p.h });
+    items.push({ k: house_, x, z, r: p.r, p, at, face, list, n, lv: -1, was: -1, at_: 0, seen: false, lamps, vents: breathes, on: p.on, flip: p.flip, die: p.die, tall: p.h });
     // After dark the shops light the pavement in front of them (`pool` is props.js's own).
     if (kinds.pool) {
       for (const [gx, gz, w, turn] of p.glow) {
@@ -473,6 +475,19 @@ export function createBuildings({ kinds, tex, night, group }) {
         items.push({ k: kinds.pool, m, x: _g.x, z: _g.z, r: w, c: null });
       }
     }
+  }
+
+  /**
+   * Something to climb on that belongs in a street (buildingWorks.js), filling a box 2hx by 2hz by `top`.
+   * Low ones are for hopping on, high ones are reached from a low one; `r` 0..1 says which, and of what colour.
+   */
+  function works(items, x, z, yaw, hx, hz, top, r, y = 0) {
+    const names = Object.keys(WORKS).filter((k) => !!WORKS[k].low === top < 1.5), name = names[Math.floor(r * names.length * 0.9999)], W = WORKS[name];
+    const across = turnOf(yaw) % 2 === 1, a = across ? hz : hx, b = across ? hx : hz, rows = looks.rows.tenement;
+    const p = base(Math.floor(r * 1e6), KINDS.tenement, WIDTHS[0], {}, a * 2, b * 2, top, 1);
+    p.kind = 'works'; p.shape = name; p.row = rows[Math.floor(r * 9973) % rows.length];
+    piece(p, `works ${name}`, 0, 0, 0, 0, (a * 2) / W.w, (top + 0.02) / W.h, (b * 2) / W.d);
+    put(items, x, z, yaw, p, y);
   }
 
   function place(p, x, z, yaw, lx, lz, out = {}) {
@@ -496,16 +511,14 @@ export function createBuildings({ kinds, tex, night, group }) {
   // How far the near and the middle shape go, in `near`s of the tier, measured from the
   // wall and not from the middle of the house.
   const REACHES = detail > 0.8 ? [2.3, 5.2] : detail > 0 ? [1.0, 2.6] : [-9, 1.15];
-  /** The camera may have moved this far before the list is made again (world.js, drawProps). */
-  const SLACK = 3.2, BAND = 2.0;      // BAND is the one in FADE, buildingSkin.js
-  const eye = mesh.eye;
+  /** How long one shape takes to give way to the next (FADE, buildingSkin.js), and how far back you go before it does so again. */
+  const TURN = 1 / 3, BACK = 1.5;
   let ex = 0, ez = 0, dn = 0, dm = 0, view = null;
 
   /** Before the first house of a list. px, pz: where the player is; the camera stands 5.4 m behind. */
   function begin(px, pz, v) {
     view = v; ex = px; ez = pz + 5.4;
     dn = Math.max(-50, v.near * REACHES[0]); dm = Math.max(dn + 8, v.near * REACHES[1]);
-    eye.x = ex; eye.z = ez; eye.slack = SLACK; eye.near = dn; eye.far = dm;
     mesh.begin();
     if (breath) breath.begin();
   }
@@ -519,18 +532,23 @@ export function createBuildings({ kinds, tex, night, group }) {
       if (d < 42 && night.value > 0.01) for (let i = 0, a = it.lamps; i < a.length; i += 4) breath.halo(a[i], a[i + 1], a[i + 2], a[i + 3], 0.8);
       if (d < 62) for (let i = 0, a = it.vents; i < a.length; i += 4) breath.puffs(a[i], a[i + 1], a[i + 2], a[i + 3], 0.55 + 0.4 * it.die, it.die);
     }
-    const s = SLACK + BAND;
-    const l0 = seen && d < dn + s, l1 = seen && d > dn - s && d < dm + s, l2 = seen && d > dm - s;
-    const a = Math.floor(it.r * 4) + it.die * 0.998, { main, sun: shade, pool: wet } = mesh, back = view.free ? 1e9 : 3.6;
+    // Which of its three shapes: near, middle or far. One that was not in sight before has nothing to turn from.
+    const now = mesh.made, lv = d < dn + (it.lv === 0 ? BACK : 0) ? 0 : d < dm + (it.lv < 2 ? BACK : 0) ? 1 : 2;
+    if (it.lv !== lv) { if (seen && it.seen) { it.was = it.lv; it.at_ = now; } else it.was = -1; it.lv = lv; }
+    it.seen = seen;
+    let age = it.was >= 0 ? now - it.at_ : 9;
+    if (!(age >= 0 && age < TURN)) { it.was = -1; age = 1.28; }
+    const a = Math.round(age * 100) + it.die * 0.998, w = a + 64, { main, sun: shade, pool: wet } = mesh, back = view.free ? 1e9 : 3.6;
     for (let i = 0; i < it.n; i++) {
       const j = i * 4, f = it.face, facing = ex * f[j] + ez * f[j + 1] - f[j + 2] > -(f[j + 3] + back);
       if (!facing && !sun) continue;
       const g = it.list[i * 2], code = it.list[i * 2 + 1];
-      if (facing && l0) runs(main, g[0], mesh.slot(it.at, i * 16, code[0], a, it.x, it.z), it);
-      if (facing && l1) runs(main, g[1], mesh.slot(it.at, i * 16, code[1], a, it.x, it.z), it);
-      if (facing && l2) runs(main, g[2], mesh.slot(it.at, i * 16, code[2], a, it.x, it.z), it);
+      if (facing && seen) {
+        runs(main, g[lv], mesh.slot(it.at, i * 16, code, a, it.x, it.z), it);
+        if (it.was >= 0) runs(main, g[it.was], mesh.slot(it.at, i * 16, code, w, it.x, it.z), it);
+      }
       if (sun || (pool && facing)) {
-        const slot = mesh.slot(it.at, i * 16, code[3], a, it.x, it.z);
+        const slot = mesh.slot(it.at, i * 16, code, 128 + it.die * 0.998, it.x, it.z);
         if (sun) runs(shade, g[d < 24 ? 1 : 2], slot, it);
         if (pool && facing) runs(wet, g[2], slot, it);
       }
@@ -544,7 +562,7 @@ export function createBuildings({ kinds, tex, night, group }) {
   /** A lamp in the street that is lit, told between begin() and end(): it gets the same glow as the ones on the houses. */
   const halo = (x, y, z, size = 1.5, much = 1) => { if (breath && night.value > 0.01) breath.halo(x, y, z, size, much); };
 
-  const H = { breath, halo, plan, row, put, place, colliders, detail, kinds: Object.keys(KINDS), material: skin.material, mesh, parts, begin, draw, end, looks, high: HIGH, low: LOW, kerb: KERB, paved: false };
+  const H = { breath, halo, plan, row, put, works, place, colliders, detail, kinds: Object.keys(KINDS), material: skin.material, mesh, parts, begin, draw, end, looks, high: HIGH, low: LOW, kerb: KERB, paved: false };
   H.block = (seed, o) => layBlock(H, seed, o);
   return H;
 }

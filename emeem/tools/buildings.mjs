@@ -84,7 +84,7 @@ await page.evaluate(() => {
   E.world.props.fill = (chunks, ...rest) => {
     const all = [...chunks];
     T.biome = Object.fromEntries(all.map((c) => [c.id, c.biome]));
-    if (listening) for (const c of all) for (const it of c.items) if (it.k.house) list.push({ x: it.x, z: it.z, p: it.p, f: [it.face[0], it.face[1]] });
+    if (listening) for (const c of all) for (const it of c.items) if (it.k.house && it.p.kind !== 'works') list.push({ x: it.x, z: it.z, p: it.p, f: [it.face[0], it.face[1]] });
     return fill(all, ...rest);
   };
 });
@@ -353,7 +353,7 @@ const low = tier === 0, missed = (d, mean = 0.25, share = 3) => d.mean >= mean &
 ok('the same frame twice is the same frame', points.again.mean === 0, say(points.again));
 ok(' 1 noise', low || missed(points.noise), low ? 'left out on the lowest level' : say(points.noise));
 ok(' 2 relief', missed(points.normal), say(points.normal));
-ok(' 3 roughness, by the texel', low || missed(points.rough, 0.05, 0.5), say(points.rough)); ok(' 3 and the rain changes it', missed(points.wet, 1, 20), say(points.wet));
+ok(' 3 roughness, by the texel', low || missed(points.rough, 0.05, 0.5), low ? 'left out on the lowest level' : say(points.rough)); ok(' 3 and the rain changes it', missed(points.wet, 1, 20), say(points.wet));
 ok(' 4 shade in the joints', missed(points.crevice), say(points.crevice)); ok(' 4 and in the corners', missed(points.baked), say(points.baked));
 ok(' 5 the measured sky, in the panes and on the walls', missed(points.sky, 1, 20), say(points.sky));
 ok(' 6 shadows fall on them, and they throw some', missed(points.shade, 0.1, 1) && points.thrown > 0, `${say(points.shade)}; ${points.thrown} stretches thrown`);

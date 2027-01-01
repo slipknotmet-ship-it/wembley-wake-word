@@ -37,7 +37,7 @@ const VERT = /* glsl */`
 			cover = smoothstep( 0.0, 0.10, k ) * pow( 1.0 - k, 1.5 ) * aSay.z;
 			// Cold damp air shows it better than dry.
 			cover *= mix( 0.50, 0.62, steam ) * ( 1.0 + 0.3 * uWet );
-			vec3 lit = uSkyL * mix( vec3( 0.36, 0.355, 0.35 ), vec3( 0.56, 0.57, 0.585 ), steam );
+			vec3 lit = uSkyL * mix( vec3( 0.25, 0.245, 0.24 ), vec3( 0.44, 0.45, 0.46 ), steam );
 			vC = vec4( min( lit, vec3( 1.0 ) ), cover );
 		} else {
 			// Twice as far in the rain, when there is more for the light to meet.

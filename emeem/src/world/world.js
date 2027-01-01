@@ -907,6 +907,14 @@ export function createWorld(ctx) {
    * plateau is. The stone is scaled so that plateau lands exactly on `h`.
    */
   function emitStone(rng, px, pz, radius, h, wantCollider, bucket, list) {
+    if (biomeNow === 3 && wantCollider) {
+      // No boulder ever lay in this street, but it is always being mended.
+      const half = radius * ROCK_COLLIDER_SHRINK, turn = rng() < 0.5;
+      props.buildings.works(items, px, pz, turn ? Math.PI / 2 : 0, half, half, h, rng(), W.groundY);
+      pushCollider(bucket, px, pz, half, half, h);
+      contact(px, pz, half * 1.35, half * 1.35, 0);
+      return h;
+    }
     const key = oneOf(rng, list || SMALL_ROCKS[biomeNow]);
     const R = props.info[key];
     const aspect = range(rng, 0.70, 1.0);
@@ -976,7 +984,7 @@ export function createWorld(ctx) {
     pushCollider(bucket, px, pz, hx, hz, top);
     const yaw = (across ? Math.PI / 2 : 0) + (rng() < 0.5 ? Math.PI : 0) + range(rng, -0.05, 0.05);
     if (key === 'block') {
-      props.put(items, 'block', px, W.groundY - 0.02, pz, across ? hz : hx, top + 0.02, across ? hx : hz, yaw, reach, { tint: tint(rng, 0.95, 0.15, 0.03) });
+      props.buildings.works(items, px, pz, across ? Math.PI / 2 : 0, hx, hz, top, rng(), W.groundY);
     } else {
       props.put(items, key, px, W.groundY, pz, k, k, k, yaw, reach, { tint: tint(rng, 1.05, 0.12, 0.05) });
     }
