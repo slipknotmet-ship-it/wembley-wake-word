@@ -216,6 +216,8 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
     } else if (what === 'spell') { q.title = 'Spell it'; q.word = a; q.want = pieces(a); q.more = letters(q.want, q.want.length < 5 ? 3 : 2, q.want.some((p) => p.length > 1)); }
     else if (what === 'mem') { q.title = 'Find them'; const all = mix(SHAPE_NAMES); q.want = all.slice(0, A); q.more = all.slice(A, A + (A < 5 ? 3 : 2)); }
     if (!q.need) q.need = q.want.length;
+    // On a small screen there is room for fewer; but always some that do not fit.
+    q.more = q.more.slice(0, q.way === 'sum' ? Math.max(4, most) : Math.max(1, most - q.want.length));
     q.field = row([...q.want, ...q.more]);
     return q;
   }
@@ -260,7 +262,7 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
     return Object.keys(data.due).filter((id) => homeOf(id).kind === kind && (data.due[id][0] < AGAIN.length ? data.due[id][1] <= round : data.due[id][2] <= today())).sort(by((id) => data.due[id][1]));
   }
 
-  let choice = 'numbers', turn = 0, R = null;
+  let choice = 'numbers', turn = 0, R = null, most = MOST_SIGNS;
 
   /** Begins one of the four. Mix takes them in turn. */
   function start(what) { choice = CHOICES.includes(what) ? what : 'numbers'; turn = 0; R = null; }
@@ -459,6 +461,8 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
     start, nextRound, ask, take, fits, caught, endRound, question, recent, row,
     tick, breakDue, oneMore, rested, get isLast() { return lastOne; },
     dinner, report, startOver, keep,
+    /** How many signs there is room for beside each other. */
+    set most(n) { most = Math.max(4, Math.min(MOST_SIGNS, n)); },
     setMinutes(m) { if (MINUTES.includes(m)) { data.minutes = m; keep(); } },
     /** For the suite: what is waiting to come back. */
     owed, rnd,

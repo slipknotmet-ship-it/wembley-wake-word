@@ -22,6 +22,9 @@ const LINE = [-0.34, 1.02];
 const CSS = `
 .${PRE}{ --bone:#ece7de; --amber:#e0ab62; position:absolute; inset:0; z-index:11; pointer-events:none; color:var(--bone); overflow:hidden;
   font:600 16px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-user-select:none; user-select:none; }
+/* index.html gives everything that lies in #ui-root the finger, and by its id, so this has to say
+   it with the id as well: else the sheet with nothing on it takes every tap meant for the arrows. */
+#ui-root > .${PRE}{ pointer-events:none; }
 .${PRE}.${PRE}-pages{ z-index:75; }          /* over the start card, which is 70; the rest is under the pause card */
 .${PRE} *{ box-sizing:border-box; }
 .${PRE} svg{ display:block; }
@@ -104,7 +107,7 @@ body.${PRE}-open #edition{ visibility:hidden; }
 .${PRE}-acts .${PRE}-btn{ padding:0 10px; }
 
 /* ---- for parents */
-.${PRE}-parents{ overflow:auto; touch-action:pan-y; padding:14px calc(var(--safe-r,0px) + 22px) 20px calc(var(--safe-l,0px) + 22px); align-content:start; justify-items:center; background:rgba(10,12,14,.97); }
+.${PRE}-parents{ overflow:auto; touch-action:pan-y; padding:14px calc(var(--safe-r,0px) + 22px) 20px calc(var(--safe-l,0px) + 22px); align-content:start; justify-items:center; background:#0a0c0e; }
 .${PRE}-parents > div{ width:min(900px,100%); display:grid; gap:14px; font-size:15px; font-weight:400; line-height:1.4; }
 .${PRE}-parents h2{ margin:0; font-size:22px; font-weight:600; }
 .${PRE}-parents h3{ margin:0 0 6px; font-size:15px; font-weight:600; }
@@ -172,7 +175,8 @@ function numberLine(a, b, step, marks, { full = null, hops = null } = {}) {
   }
   return `<svg class="${PRE}-line" viewBox="0 0 340 46">${s}</svg>`;
 }
-const frame = (n, was, goal) => `<div class="${PRE}-frame">${[...Array(goal)].map((_, i) => `<i class="${i < n ? `${PRE}-on${i >= was ? ` ${PRE}-two` : ''}` : ''}"></i>`).join('')}</div>`;
+/** Two rows of five. What was added last has the other colour, so that 6 and 4 can be seen in the ten. */
+const frame = (parts, goal) => { const of = parts.flatMap((v, k) => Array(v).fill(k % 2)); return `<div class="${PRE}-frame">${[...Array(goal)].map((_, i) => `<i class="${i < of.length ? `${PRE}-on${of[i] ? ` ${PRE}-two` : ''}` : ''}"></i>`).join('')}</div>`; };
 const pic = (w) => `<div class="${PRE}-pic">${pictureOf(w)}</div>`;
 /** What there is to say takes the place of the title for a moment, where you are looking anyway. */
 let saying = '';
@@ -202,7 +206,7 @@ export function cardOf(q, { look = false, peek = false, say = '' } = {}) {
     return `<div class="${PRE}-chips">${q.got.map((v) => chip(v)).join('')}${[...Array(q.need - n)].map((_, i) => chip('', `${PRE}-empty${i ? '' : ` ${PRE}-here`}`)).join('')}</div>`
       + main(title(q.title), numberLine(0, top, A, [...lo.map((v) => [v, v, '']), ...q.got.map((v) => [+v, v, 'on'])]));
   }
-  if (what === 'make') return frame(q.total, q.start, q.goal) + main(title(head), numberLine(0, q.goal, 1, [[0, 0, ''], [q.goal, q.goal, q.done ? 'on' : ''], ...(q.total && !q.done ? [[q.total, q.total, 'on']] : [])], { full: q.total }));
+  if (what === 'make') return frame([...(q.start ? [q.start] : []), ...q.got.map(Number)], q.goal) + main(title(head), numberLine(0, q.goal, 1, [[0, 0, ''], [q.goal, q.goal, q.done ? 'on' : ''], ...(q.total && !q.done ? [[q.total, q.total, 'on']] : [])], { full: q.total }));
   const chips = (list, cls = '') => `<div class="${PRE}-chips">${list.map(([s, how]) => `<div class="${PRE}-chip ${cls} ${how ? how.split(' ').map((c) => `${PRE}-${c}`).join(' ') : ''}">${s}</div>`).join('')}</div>`;
   if (what === 'miss') return pic(q.word) + main(title(q.title), chips([...q.word].map((c, i) => (i !== q.hole ? [glyph(c)] : q.done ? [glyph(c), 'new'] : [q.hint ? glyph(c, 30, 'rgba(236,231,222,.45)') : glyph('?', 30, 'rgba(236,231,222,.0)'), 'empty here']))));
   if (what === 'spell') {

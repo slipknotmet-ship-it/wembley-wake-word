@@ -41,7 +41,7 @@ const DAZED = 3.2, CAUGHT = 5;      // seconds he sits
 const KNOCK = 5;                    // what monster.js divides a shove by: see KNOCK_DAMP there
 const LOOK_TIME = 3;                // to look at what has to be remembered
 const SIDE = [-0.70, 0.86];         // how far out a sign may be, as the camera sees it, and no further than this on any screen
-const CLEAR = [8, 24, 122];         // and dots of the screen from the middle of it to the arrows, the same where the arrows reach up to the signs, and to the edge his picture is at
+const CLEAR = [8, 10, 108];         // and dots of the screen from the middle of it to the arrows, the same where the arrows reach up to the signs, and to the edge his picture is at
 
 /** `next` is how long "4 + 6 = 10" stands there: somebody of seven is reading it. */
 const TIMES = { ready: 0.35, cheer: 3.0, next: 1.5, veil: 0.35, lift: 0.5, yawn: 2.0, bed: 2.2 };
@@ -239,7 +239,6 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     }
     return true;
   }
-  /** The same, in a window narrower than a phone on its side. */
   const sides = [0, 0];
   let room = 0.185, thumb = -1;
   /** Where the arrows end, if there are any. Asked once, and again when the phone is turned. */
@@ -250,9 +249,14 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     return thumb;
   }
   window.addEventListener('resize', () => { thumb = -1; });
-  function picture(n) {
-    const whole = 1 / ctx.camera.projectionMatrix.elements[0], half = whole - 0.14, p = state.player.pos, px = 2 * whole / (window.innerWidth || 844), pad = thumbs();
+  /** What is left of the picture between the arrows and his own. */
+  function free() {
+    const whole = 1 / ctx.camera.projectionMatrix.elements[0], half = whole - 0.14, px = 2 * whole / (window.innerWidth || 844), pad = thumbs();
     sides[0] = Math.max(SIDE[0], -half, pad ? (pad + CLEAR[window.innerHeight < 384 ? 1 : 0]) * px - whole : -9); sides[1] = Math.min(SIDE[1], half, whole - CLEAR[2] * px);
+  }
+  function picture(n) {
+    free();
+    const p = state.player.pos;
     // And no wider than the glade, past which there are trees and houses, as long as there is room for all of them.
     const mid = (laneX(p.z - 12) - p.x) / 17.5, wide = (lane.w - 1) / 17.5, a = Math.max(sides[0], mid - wide), b = Math.min(sides[1], mid + wide);
     // When there is not, a little past it, and two figures on a stone need more than one.
@@ -325,7 +329,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
    */
   function shuffle(o, q) {
     for (const l of lying) signs.sink(l.key);
-    lying = [];
+    lying = []; later = [];
     const stone = signs.all.find((x) => x.key === o.key), on = () => view.q === q && !q.done && stage === 'play';
     let f = null;
     later.push({ t: 0.2, run: () => {
@@ -379,6 +383,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       p.yaw += Math.sin(hop * 34) * 0.16;
     }
 
+    if (stage === 'round' || stage === 'next') { free(); core.most = Math.floor((sides[1] - sides[0]) / 0.16); }
     if (stage === 'round') {
       const R = core.nextRound(); void R;
       view.q = core.ask(); view.cheer = null; lying = [];

@@ -344,13 +344,14 @@ export function createSigns(ctx, sweets) {
         const rock = o.nudge ? Math.sin(clock * 5.2) * 0.075 * Math.max(0, Math.sin(clock * 1.3)) : 0;
         _q.setFromEuler(_e.set(BACK, o.yaw, rock));
         const deep = (1 - o.up) * h * 2.12;
-        _p.set(o.x, o.y + h * 0.95 - deep, o.z); _s.set(o.half[0] * size, h, h);
+        _p.set(o.x, o.y + h * 0.92 - deep, o.z); _s.set(o.half[0] * size, h, h);
         _m.compose(_p, _q, _s);
         stones.setMatrixAt(n, _m);
         aSign.setXYZW(n, o.layer, o.em, o.y, 0); aHalf.setXY(n, o.half[0], o.half[1]);
         o.copy.matrixWorld.copy(_m); o.copy.visible = true;
         const k = clamp01(o.up * 1.3);
-        _m.makeScale(o.half[0] * size * 1.35 * k + 1e-4, 1, h * 0.95 * k + 1e-4).setPosition(o.x, o.y + 0.03, o.z - 0.12 * size);
+        // Seen from so low down, only what comes out towards you of this shade is ever seen.
+        _m.makeScale(o.half[0] * size * 1.42 * k + 1e-4, 1, h * 1.3 * k + 1e-4).setPosition(o.x, o.y + 0.03, o.z + 0.06 * size);
         foot.setMatrixAt(n, _m);
         n++;
         // The top of the stone, where the sweet sits.

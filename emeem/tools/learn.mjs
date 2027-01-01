@@ -113,8 +113,9 @@ await page.evaluate(() => {
       const V = E.ctx.THREE.Vector3, c = E.engine.camera, w = innerWidth / 2, h = innerHeight / 2;
       const pad = [...document.querySelectorAll('.emtc-btn, .emhud-port, .emln-card')].map((b) => b.getBoundingClientRect()).filter((b) => b.width);
       const list = L.lying.map((o) => { const s = L.signs.find(o.key), mid = new V(s.x, s.y + s.half[1] * s.size * 0.95, s.z), m = mid.clone().project(c), e = mid.clone().setX(mid.x + s.half[0] * s.size).project(c), u = mid.clone().setY(mid.y + s.tall * s.size * 0.5).project(c); return { t: o.text, x: (m.x + 1) * w, y: (1 - m.y) * h, w: (e.x - m.x) * w, h: (u.y - m.y) * h }; });
+      let gap = 1e9; for (const a of list) for (const b of list) if (a !== b) gap = Math.min(gap, Math.abs(a.x - b.x) / (a.w + b.w));
       return {
-        n: list.length, text: list.map((s) => s.t).join(' '),
+        n: list.length, gap, text: list.map((s) => s.t).join(' '),
         out: list.filter((s) => s.x - s.w < 0 || s.x + s.w > w * 2 || s.y < 0 || s.y > h * 2).map((s) => s.t),
         under: list.filter((s) => pad.some((b) => s.x + s.w * 0.6 > b.left && s.x - s.w * 0.6 < b.right && s.y + s.h * 0.8 > b.top && s.y - s.h * 0.8 < b.bottom)).map((s) => s.t),
       };
@@ -153,7 +154,21 @@ if (doing('door')) {
 await page.click('.emln-tile[data-kind=numbers]');
 ok('a tap on a picture and the round is on', await T(() => { const L = __EMEEM__.learn, n = __EMEEM__.engine.renderer.info.programs.length; __T.until(() => L.stage === 'play', 120); __T.step(25, false); __T.step(1, true); window.__new = __EMEEM__.engine.renderer.info.programs.length - n; window.__names = __EMEEM__.engine.renderer.info.programs.slice(n).map((p) => p.name + ' ' + p.cacheKey.slice(0, 60)); return L.on && __EMEEM__.state.mode === 'learn' && __EMEEM__.state.phase === 'playing' && L.lying.length > 0; }));
 
+/** What a finger would touch in the middle of each of these, if it is not the thing itself. */
+const covered = (list) => T((list) => list.flatMap((q) => [...document.querySelectorAll(q)].filter((b) => getComputedStyle(b).visibility === 'visible').map((b) => { const r = b.getBoundingClientRect(), e = r.width ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null; return e && (e === b || b.contains(e)) ? '' : `${q}: ${r.width ? e && (e.className.baseVal ?? e.className) : 'not shown'}`; })).filter(Boolean), list);
 if (doing('door')) {
+  // With a finger, as on a phone: everything else in here is steered with keys, which nothing can lie on top of.
+  const over = await covered(['.emtc-btn', '.empz-btn']);
+  ok('nothing lies over the arrows, JUMP or the pause button', !over.length, over.slice(0, 3).join(', '));
+  const up = await page.locator('.emtc-btn[data-dir]').evaluateAll((b) => { const r = b.map((x) => x.getBoundingClientRect()).sort((p, q) => p.top - q.top || 0), m = r.slice(0, 3).sort((p, q) => p.left - q.left)[1]; return [m.left + m.width / 2, m.top + m.height / 2]; });
+  const cdp = await page.context().newCDPSession(page), z = await T(() => __EMEEM__.state.player.pos.z);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: up[0], y: up[1] }] }); await T(() => __T.step(12));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); const z2 = await T(() => { __T.step(6); return __EMEEM__.state.player.pos.z; });
+  ok('a finger on the arrow makes the hand run', z - z2 > 1, `${(z - z2).toFixed(1)} m`);
+  await page.tap('.empz-btn', { timeout: 5000 }).catch(() => {}); const held = await T(() => __EMEEM__.pause.held);
+  ok('a tap on the pause button holds it all', held);
+  await page.tap('.empz button:has-text("Carry on")', { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(100); await T(() => { for (let i = 0; i < 20000 && __EMEEM__.pause.held; i++) __T.step(); });
+  ok('and it goes on from there, with the same question', await T(() => !__EMEEM__.pause.held && __EMEEM__.learn.stage === 'play' && __EMEEM__.learn.lying.length > 0));
   const first = await T(() => { const L = __EMEEM__.learn, q = L.view.q && L.view.q.id; __T.halt(); const say = __T.until(() => L.view.say === 'Run to one!', 200); __T.fetch(L.fits()[0]); __T.until(() => L.stage === 'play'); let again = 0; for (let i = 0; i < 240; i++) { __T.step(); if (L.view.say === 'Run to one!') again++; } return [q, say, again]; });
   ok('the first question ever: who stands there is told to run to one, and never again after that', first[1] && !first[2], first.join());
 }
@@ -287,7 +302,7 @@ if (doing('sizes')) {
   for (const [w, h] of [[667, 375], [568, 320], [1000, 360], [1024, 768]]) {
     await page.setViewportSize({ width: w, height: h });
     const r = await T(() => {
-      const L = __EMEEM__.learn, o = { n: 0, out: [], under: [], over: [] }; __T.step(3);
+      const L = __EMEEM__.learn, o = { n: 0, out: [], under: [], over: [], gap: 1e9 }; __T.step(3);
       for (const [kind, step] of [['numbers', 3], ['numbers', 9], ['words', 2], ['numbers', 7], ['remember', 2]]) {
         __T.at(kind, step); L.start(kind, 'forest');
         if (kind === 'remember') __T.until(() => L.stage === 'look');
@@ -298,12 +313,12 @@ if (doing('sizes')) {
           if (c.left < 0 || c.right > innerWidth) o.over.push('off the screen');
         };
         card(); __T.until(() => L.stage === 'play'); __T.step(26); card();
-        const s = __T.seen(); o.n += s.n; o.out.push(...s.out); o.under.push(...s.under);
+        const s = __T.seen(); o.n += s.n; o.out.push(...s.out); o.under.push(...s.under); o.gap = Math.min(o.gap, s.gap);
       }
       return o;
     });
     ok(`${w} x ${h}: the card keeps clear of the pause button and of his picture`, !r.over.length, [...new Set(r.over)].slice(0, 4).join(', '));
-    ok(`${w} x ${h}: every sign is there to be seen`, !r.out.length && !r.under.length, `${r.n} signs${r.out.length ? `, off the picture: ${r.out.join(' ')}` : ''}${r.under.length ? `, under something: ${r.under.join(' ')}` : ''}`);
+    ok(`${w} x ${h}: every sign is there to be seen`, !r.out.length && !r.under.length && r.gap > 0.66, `${r.n} signs, the nearest two share ${Math.max(0, 100 - r.gap * 100).toFixed(0)}% of their width${r.out.length ? `, off the picture: ${r.out.join(' ')}` : ''}${r.under.length ? `, under something: ${r.under.join(' ')}` : ''}`);
   }
   await page.setViewportSize({ width: WIDE, height: HIGH }); await T(() => __T.step(3));
 }
@@ -351,6 +366,9 @@ if (doing('break')) {
   await T(() => { const g = __EMEEM__.engine, set = g.setPortraitRect; g.setPortraitRect = (r) => { window.__face = r; set(r); }; window.__face = 'not asked'; });
   await page.click('.emln-rest >> text=Home'); await T(() => __T.step(12));
   ok('and then the ordinary start card, with no lock on anything', await T(() => !__EMEEM__.learn.on && __EMEEM__.state.phase === 'menu' && !__EMEEM__.learn.core.breakDue()));
+  const over = await covered(['.emhud-btns .emhud-btn']);
+  ok('and every button of it can be tapped', over.length === 0, over.join(', '));
+  await page.tap('.emhud-btn:has-text("Learn")', { timeout: 5000 }).catch(() => {}); ok('Learn opens again', await page.isVisible('.emln-tile')); await page.tap('.emln-x', { timeout: 5000 }).catch(() => {});
   ok('his picture does not stay on it', (await T(() => window.__face)) === null, String(await T(() => window.__face)));
 }
 
