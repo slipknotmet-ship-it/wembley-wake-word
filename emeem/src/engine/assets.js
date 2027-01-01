@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadCity } from '../world/buildingSkin.js';
+import { fresh } from './fresh.js';
 
 /**
  * engine/assets.js
@@ -13,7 +14,8 @@ import { loadCity } from '../world/buildingSkin.js';
  */
 const BASE = 'assets/';
 export const SKY_NAMES = ['forest', 'mountain', 'beach', 'city', 'dusk'];
-const GROUND = ['forest', 'mountain', 'beach', 'city'];
+// In the order of GROUNDS in world/ground.js. The smallest phones stop after the fifth.
+const GROUND = ['forest', 'mountain', 'beach', 'city', 'moss', 'mud', 'scree', 'shingle', 'setts'];
 const TREES = ['fir_a', 'fir_c', 'pine_a', 'pine_c'];
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -25,7 +27,7 @@ function online() {
 }
 
 /** Four tries over eight seconds: long enough to ride out a tunnel or a change of network. */
-async function retry(fn) {
+export async function retry(fn) {
   let err;
   for (const pause of [0, 500, 2000, 5000]) {
     if (pause) { await wait(pause); await online(); }
@@ -37,22 +39,22 @@ async function retry(fn) {
 /** A connection can also just stop, with no error, for as long as you care to wait. */
 const STALLED = 45000;
 
-function loadImage(url) {
+export function loadImage(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const t = setTimeout(() => { img.onload = img.onerror = null; img.src = ''; reject(new Error(`stalled ${url}`)); }, STALLED);
     img.decoding = 'async';
     img.onload = () => { clearTimeout(t); resolve(img); };
     img.onerror = () => { clearTimeout(t); reject(new Error(`could not load ${url}`)); };
-    img.src = url;
+    img.src = fresh(url);
   });
 }
 
-async function load(path, as) {
+export async function load(path, as) {
   const stop = new AbortController();
   const t = setTimeout(() => stop.abort(), STALLED);
   try {
-    const r = await fetch(BASE + path, { signal: stop.signal });
+    const r = await fetch(fresh(BASE + path), { signal: stop.signal });
     if (!r.ok && r.status !== 0) throw new Error(`${path}: ${r.status}`);
     return await r[as]();
   } finally { clearTimeout(t); }
@@ -176,10 +178,10 @@ export async function loadAssets(o) {
     skies[n] = { front, pano, light, ...info.skies[n] };
   });
 
-  /** Four grounds in one array texture, so a boundary is a blend and not a second draw. */
+  /** All the grounds in one array texture, so a boundary is a blend and not a second draw. */
   const groundArray = async (suffix, srgb) => {
-    const size = Math.min(1024, max);
-    const imgs = await Promise.all(GROUND.map((n) => image(`ground/${n}_${suffix}.webp`, srgb ? [110, 105, 90] : NORMAL)));
+    const size = max <= 1024 ? Math.min(768, max) : 1024;
+    const imgs = await Promise.all(GROUND.slice(0, max <= 512 ? 5 : 9).map((n) => image(`ground/${n}_${suffix}.webp`, srgb ? [110, 105, 90] : NORMAL)));
     const c = document.createElement('canvas');
     c.width = c.height = size;
     const x = c.getContext('2d', { willReadFrequently: true });
@@ -205,6 +207,7 @@ export async function loadAssets(o) {
   };
 
   const tex = {};
+  let litter = null;
   const put = (k, p) => p.then((t) => { tex[k] = t; });
   const jobs = [
     ...skyJobs,
@@ -215,7 +218,11 @@ export async function loadAssets(o) {
       put(`${n}_d`, texture(`tree/${n}_d.webp`, { srgb: true, repeat: true })),
       put(`${n}_n`, texture(`tree/${n}_n.webp`, { repeat: true, fallback: NORMAL })),
     ]),
-    put('grass', texture('prop/grass.webp', { srgb: true, fallback: NO_LEAF })),
+    // [litter] What lies on the ground: cut-out plants, hard things, and five scanned stones.
+    put('leafD', texture('ground/leaf_d.webp', { srgb: true, cap: maxProp, fallback: NO_LEAF })),
+    put('litterD', texture('ground/litter_d.webp', { srgb: true, flipY: false, cap: maxProp })),
+    put('litterN', texture('ground/litter_n.webp', { flipY: false, cap: maxProp, fallback: NORMAL })),
+    Promise.all([json('ground/litter.json'), binary('ground/litter.bin')]).then(([j, b]) => { litter = { json: j, bin: b }; }, () => { lost++; }),
     put('hullD', texture('prop/hull_d.webp', { srgb: true, repeat: true, cap: maxProp, fallback: [150, 40, 30] })),
     put('woodD', texture('prop/wood_d.webp', { repeat: true, cap: maxProp })),
     put('waterN', texture('prop/water_n.webp', { repeat: true, fallback: NORMAL })),
@@ -240,5 +247,5 @@ export async function loadAssets(o) {
   // One missing picture is a plain rock. A dozen is not the game: say so instead.
   if (lost > 2) throw new Error(`${lost} pictures never arrived`);
 
-  return { skies, skyInfo: await skyP, tex, props: decodeProps(meta, await binP), extras };
+  return { skies, skyInfo: await skyP, tex, litter, props: decodeProps(meta, await binP), extras };
 }

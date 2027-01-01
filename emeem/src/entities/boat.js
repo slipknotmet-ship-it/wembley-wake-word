@@ -23,7 +23,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../core/config.js';
-import { waterAt, lakeIndex, lakeCentreZ, boatSpot, BOATS_PER_LAKE, LAKE_HALF_Z, SHORE_WARP_MAX } from '../world/biome.js';
+import { waterAt, lakeIndex, lakeCentreZ, boatSpot, BOATS_PER_LAKE, LAKE_HALF_Z, SHORE_WARP_MAX, fallsLipZ } from '../world/biome.js';
 
 const B = CONFIG.world.boat;
 const TAU = Math.PI * 2;
@@ -272,7 +272,7 @@ function createWood(tex) {
     shader.uniforms.tHull = { value: tex.hullD };
     shader.uniforms.tWood = { value: tex.woodD };
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aGrain;\nvarying vec2 vGrain;\nvarying vec3 vHullP;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrain = aGrain;\nvHullP = position;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrain = aGrain;\nvHullP = position;\n// Strips from 100 up are loose planks: no part of them is the slimy part below the water.\nvHullP.y += step( 100.0, aGrain.x );');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
       varying vec2 vGrain; varying vec3 vHullP;
       uniform sampler2D tHull; uniform sampler2D tWood;
@@ -447,6 +447,26 @@ export function createBoats(ctx) {
     ctx.bus.emit('unboard', { swamped: !!swamped });
   }
 
+  /**
+   * Over the edge of the first lake, where there is no shore to run up on: you go
+   * over sitting in it. This one is the waterfall's from here on (falls.js), and
+   * only its heading is handed across. Nobody else ever sees it again.
+   */
+  function handOver() {
+    if (riding < 0) return null;
+    const b = boats[riding];
+    const yaw = heading;
+    b.taken = true;
+    b.hull = state.player.hull;
+    b.mesh.visible = false;
+    riding = -1;
+    speed = 0;
+    state.player.boat = 0;
+    ctx.bus.emit('unboard', { swamped: false });
+    return { yaw };
+  }
+  const overTheEdge = (b) => b.lake === 0 && b.z <= fallsLipZ(b.x) + 0.05 && !!ctx.falls && !ctx.falls.used();
+
   function update(dt, c) {
     const s = (c && c.state) || state;
     const p = s.player.pos;
@@ -528,8 +548,8 @@ export function createBoats(ctx) {
         // that exists. Crossing and returning needs 1.36 and cannot happen.
         s.player.hull = Math.max(0, (s.player.hull || 0) - B.drain * dt);
         if (s.player.hull <= 0) leave(true);
-        // Beaching: the far shore takes the boat back.
-        else if (waterAt(b.x, b.z) <= 0) leave(false);
+        // Beaching: the far shore takes the boat back. The falls have no shore.
+        else if (waterAt(b.x, b.z) <= 0 && !overTheEdge(b)) leave(false);
       }
     }
 
@@ -559,6 +579,9 @@ export function createBoats(ctx) {
     group,
     update,
     reset,
+    handOver,
+    /** What it is made of, for when it comes apart. */
+    parts: { hull: hullGeo, paddle: paddleGeo, material },
     /** True while the player is aboard - player.js hands over its controls. */
     riding: () => riding >= 0,
     /**

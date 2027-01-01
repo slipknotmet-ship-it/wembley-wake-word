@@ -5,7 +5,8 @@ Everything in `sky/`, `ground/`, `tree/`, `prop/` and `city/` was made from asse
 credit is required; it is given gladly.
 
 - **Skies**: misty_pines, lago_disola, spiaggia_di_mondello, potsdamer_platz, neuer_zollhof
-- **Ground**: forest_leaves_02, rock_ground_02, aerial_beach_01, asphalt_02
+- **Ground**: dry_decay_leaves, rock_ground_02, aerial_beach_01, asphalt_02, coast_sand_rocks_02, mud_forest, gray_rocks, ganges_river_pebbles, mossy_cobblestone. Their heights are packed beside the colour, and the shadow every pebble throws was worked out from those.
+- **What lies and grows on it** (`ground/leaf_d.webp`, `ground/litter*`): fern_02, celandine_01, dandelion_01, periwinkle_plant, moss_01, grass_medium_01, namaqualand_stones_01, bark_debris_01, lambis_shell, dead_quiver_branch_01, dead_quiver_branch_02. The fallen leaves, mushroom, pebbles, paper and tins among them were drawn for this game.
 - **Trees**: fir and pine tree scans, photographed in slices for the crowns; their bark
 - **Rocks, logs, roots, plants, flowers, street things, crates, lifebuoy, concrete and cliff**: scans, simplified for phones
 - **Walls and roofs of the houses** (`city/`): medieval_red_brick, yellow_brick, brick_wall_10, whitewashed_brick, sandstone_blocks_08, painted_plaster_wall, worn_plaster_wall, red_brick_plaster_patch_02, concrete_wall_008, box_profile_metal_sheet, clay_roof_tiles_03, grey_roof_tiles, large_sandstone_blocks_01, long_white_tiles
@@ -15,3 +16,15 @@ credit is required; it is given gladly.
 - **Canoe**: wood_peeling_paint_weathered, wood_table_001
 
 They were resized, colour-corrected and re-packed for this game.
+
+The car (`car/`) is this project's own work: `tools/car/bake.mjs` builds it from numbers, and nothing in it was downloaded.
+
+The three people in `people/` are made from the core assets of
+[MakeHuman](http://www.makehumancommunity.org), which its team shares under
+**CC0** (public domain): the base mesh and its shapes and expressions; the team's
+own clothes male_casualsuit02, male_casualsuit05, shoes03 and shoes06; Eyelashes01,
+eyebrow001 and Teeth_Base; and the heads and hands of three of the team's
+skins. Nobody's contributed clothes or hair are in them. `tools/bake-people.py`
+gave them faces of their own - nobody in particular - cut their clothes again and
+let them hang, and made everything else: hair, caps, collars, the belt, knitting
+and quilting.

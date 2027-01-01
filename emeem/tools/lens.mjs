@@ -115,11 +115,13 @@ async function open(query, before) {
   await page.addInitScript(() => {
     let s = 12345;
     Math.random = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    // Dice are thrown while files arrive, and those come in any order.
+    window.__dice = () => { s = 777; };
     window.__held = null;
     window.requestAnimationFrame = (f) => { window.__held = f; return 0; };
   });
   if (before) await page.addInitScript(before);
-  await page.goto(URL + (URL.includes('?') ? '&' : '?') + query, { waitUntil: 'load', timeout: 120000 });
+  await page.goto(URL + (URL.includes('?') ? '&' : '?') + query, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 120000, polling: 100 });
   await page.evaluate(() => {
     const E = window.__EMEEM__, S = E.state, THREE = E.ctx.THREE;
@@ -131,7 +133,7 @@ async function open(query, before) {
       step(dt = 1 / 60, drawn = false) { E.engine.render = drawn ? draw : () => {}; now += dt * 1000; window.__held(now); E.engine.render = draw; },
       key(code, down) { window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code, bubbles: true })); },
       calm() { S.monster.pos.set(S.player.pos.x, S.monster.pos.y, S.player.pos.z + 45); S.monster.vel.set(0, 0, 0); },
-      fresh(x, z) { S.env.time = 'day'; S.env.weather = 'clear'; S.spawn.x = x; S.spawn.z = z; E.startRun(); T.calm(); },
+      fresh(x, z) { window.__dice(); S.env.time = 'day'; S.env.weather = 'clear'; S.spawn.x = x; S.spawn.z = z; E.startRun(); T.calm(); },
       /** Only the last few frames are drawn, and the picture remembers no more than those. */
       run(n, drawn = 0) { for (let i = 0; i < n; i++) { T.calm(); T.step(1 / 60, i >= n - drawn); } },
       grab() { const w = R.domElement.width, h = R.domElement.height, b = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b); return { w, h, b }; },
@@ -247,12 +249,16 @@ const seen = await page.evaluate(() => {
   const E = window.__EMEEM__, P = E.engine.lens.post, T = window.__T;
   T.fresh(0, 0); T.key('KeyW', true); T.run(60); T.key('KeyW', false); T.run(20, 8);
   const settle = () => { for (let i = 0; i < 6; i++) T.draw(); return T.grab(); };
-  const all = settle(), out = { still: T.apart(all, settle()), black: T.black(all) };
+  // From one frame to the next, once it has seen everything; and the same when it may remember nothing.
+  const next = (each) => { let d = 0; each(); T.draw(); let a = T.grab(); for (let i = 0; i < 4; i++) { each(); T.draw(); const c = T.grab(); d += T.apart(a, c) / 4; a = c; } return d; };
+  const bare = next(() => P.upscaler.cut());
+  for (let i = 0; i < 32; i++) T.draw();
+  const still = next(() => {}), all = settle(), out = { still, bare, noise: T.apart(all, settle()), black: T.black(all) };
   for (const k of ['ao', 'air', 'grade']) { P.on[k] = false; out[k] = T.apart(all, settle()); P.on[k] = true; }
   return out;
 });
-ok('Standing still, the picture holds still', seen.still < 2.0, `${seen.still.toFixed(2)} of 255 between frames, grain and grass included`);
-for (const [k, name] of [['ao', 'Contact shade'], ['air', 'Misty light'], ['grade', 'The grade']]) ok(`${name} changes the forest`, seen[k] > seen.still + 1, `${seen[k].toFixed(1)} of 255`);
+ok('Standing still, the picture holds still', seen.still < 1 && seen.still < seen.bare * 0.2, `${seen.still.toFixed(2)} of 255 from one frame to the next, grain included; ${seen.bare.toFixed(2)} if it remembered nothing`);
+for (const [k, name] of [['ao', 'Contact shade'], ['air', 'Misty light'], ['grade', 'The grade']]) ok(`${name} changes the forest`, seen[k] > seen.noise + 1, `${seen[k].toFixed(1)} of 255`);
 ok('And nothing has gone black', seen.black < 0.1, `${(seen.black * 100).toFixed(1)}%`);
 
 console.log('\n--- who moves, and what is in the way ---');
@@ -294,17 +300,19 @@ const moves = await page.evaluate(() => {
   // A canoe is not one of the things that open: it must come out the same whether
   // or not the upscaler looks out for them. If it could not tell, `fooled` says by how much.
   T.fresh(0, -240); T.run(2);
-  const c = E.boats.debug().boats[0]; S.player.pos.set(c.x, 0, c.z + 0.3); T.calm(); T.run(20); out.aboard = !!S.player.boat;
-  const settle = () => { for (let i = 0; i < 12; i++) T.draw(); return T.grab(); };
+  const c = E.boats.debug().boats[0]; S.player.pos.set(c.x, 0, c.z + 0.3); T.calm(); T.run(3); out.aboard = !!S.player.boat;
+  // Out of the reeds, and then always sixteen frames: one whole round of nudges.
+  T.key('KeyW', true); T.key('KeyD', true); T.run(50); T.key('KeyD', false); T.run(16); T.key('KeyW', false); T.run(4, 1);
+  const settle = () => { for (let i = 0; i < 16; i++) T.draw(); return T.grab(); };
   const apart = (p, q) => { const v = new THREE.Vector3(S.player.pos.x, S.player.pos.y + 0.4, S.player.pos.z).project(En.camera), x = ((v.x * 0.5 + 0.5) * p.w) | 0, y = ((v.y * 0.5 + 0.5) * p.h) | 0; let d = 0, n = 0; for (let j = y - 50; j < y + 30; j++) for (let k = x - 40; k < x + 40; k++) { const i = (j * p.w + k) * 4 + 1; d += Math.abs(p.b[i] - q.b[i]); n++; } return d / n; };
   Object.assign(P.on, { film: false });
-  const real = settle(), mark = U.uniforms.tMark.value;
+  settle(); const once = settle(), real = settle(), mark = U.uniforms.tMark.value;
   U.uniforms.tMark.value = new THREE.DataTexture(new Uint8Array(4), 1, 1); U.uniforms.tMark.value.needsUpdate = true;
   const all = settle();
   U.uniforms.tMark.value = mark; U.uniforms.uSee = { value: new THREE.Vector4() }; U.materials[0].needsUpdate = true;
   const none = settle();
   U.uniforms.uSee = see; U.materials[0].needsUpdate = true;
-  out.canoe = apart(real, none); out.fooled = apart(all, none);
+  out.canoe = apart(real, none); out.same = apart(real, once); out.fooled = apart(all, none);
   // Rain, which no two frames agree about.
   T.fresh(0, -350); S.env.weather = 'rain'; T.run(80); T.run(8, 8);
   const wet = T.grab(), fall = En.scene.getObjectByName('weather'); out.raining = fall.visible;
@@ -320,7 +328,7 @@ const moves = await page.evaluate(() => {
 });
 ok('He is followed by where he is himself', moves.him.seen > 300 && moves.him.moved / moves.him.truth > 0.97 && moves.him.moved / moves.him.truth < 1.15, `${moves.him.moved?.toFixed(2)} pixels, and ${moves.him.truth.toFixed(2)} for the middle of him, whose front is nearer; over ${moves.him.seen} pixels`);
 ok('Standing in the way he is glass, not dots', moves.glass < moves.plain * 0.4, `${moves.glass} specks round the hand, ${moves.plain} without`);
-ok('A canoe is solid, and is left that way', moves.aboard && moves.canoe < 1 && moves.fooled > moves.canoe * 2, `${moves.canoe.toFixed(2)} of 255 apart, ${moves.fooled.toFixed(2)} if everything were taken for him`);
+ok('A canoe is solid, and is left that way', moves.aboard && moves.canoe < moves.same + 0.6 && moves.fooled > moves.same + 1.2, `${moves.canoe.toFixed(2)} of 255 apart, ${moves.same.toFixed(2)} when nothing is changed, ${moves.fooled.toFixed(2)} if everything were taken for him`);
 ok('The rain can be seen', moves.raining && moves.streaks > 250, `${moves.streaks} pixels of it`);
 ok('His portrait has round corners', moves.corner > moves.top + 60, `${moves.corner} outside the curve, ${moves.top} inside the frame`);
 
@@ -390,6 +398,23 @@ const look = () => { const E = window.__EMEEM__, L = E.engine.lens; __T.fresh(0,
   const p = await open('q=2', () => { const g = WebGL2RenderingContext.prototype, was = g.shaderSource; g.shaderSource = function (s, t) { was.call(this, s, /SHADER_NAME motion/.test(t) ? t + '\nthis is not a shader' : t); }; });
   const r = await p.page.evaluate(look);
   ok('Nor one that says who moves: straight to the screen', !r.on && r.black < 0.2, JSON.stringify(r));
+  await p.page.close();
+}
+{
+  // The lowest level is for the phones that have nothing to spare. It is smoothed
+  // now, and that is all: no dearer texture reads, no second picture of him.
+  const p = await open('q=0');
+  const r = await p.page.evaluate(look);
+  const e = await p.page.evaluate(() => {
+    const E = window.__EMEEM__, T = window.__T, R = E.engine.renderer, gl = R.getContext();
+    T.fresh(0, -640); T.run(30, 2);
+    const hole = document.querySelector('.emhud-porthole').getBoundingClientRect(), g = T.grab();
+    const px = (x, y) => { const i = ((g.h - 1 - Math.round(y)) * g.w + Math.round(x)) * 4; return g.b[i] + g.b[i + 1] + g.b[i + 2]; };
+    const dear = R.info.programs.filter((q) => (gl.getAttachedShaders(q.program) || []).some((s) => /mipRead/.test(gl.getShaderSource(s)))).length;
+    return { dear, of: R.info.programs.length, corner: px(hole.left + 1, hole.top + 1), top: px(hole.left + hole.width / 2, hole.top + 2), gl: gl.getError() };
+  });
+  ok('The lowest level is smoothed, and pays for nothing else', !r.on && r.aa && r.black < 0.2 && e.dear === 0 && e.gl === 0 && p.errors.length === 0, `${e.dear} of ${e.of} shaders read the dear way` + p.errors.slice(0, 1));
+  ok('And his portrait has round corners there too', e.corner > e.top + 60, `${e.corner} outside the curve, ${e.top} inside the frame`);
   await p.page.close();
 }
 for (const q of ['q=0&up=1', 'q=1&post=1', 'q=2&post=0&up=1']) {

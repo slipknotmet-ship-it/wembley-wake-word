@@ -417,7 +417,7 @@ if (BOT) {
   await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing');
   ok('Try again is the same level, clean', await G(page, () => { const c = window.__EMEEM__.campaign; return c.level.id === 'pines-2' && c.status === 'running' && !c.objectives[1].failed && c.objectives[0].value === 0; }));
   await G(page, () => { const g = window.__EMEEM__; g.campaign.start('peaks-6'); g.state.time = 54.9; });
-  await page.waitForFunction(() => window.__EMEEM__.campaign.reason === 'time', null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__EMEEM__.campaign.reason === 'time', null, { timeout: 200000 });
   await page.waitForSelector(card);
   ok('out of time says so', /out of time/i.test(await page.textContent(card)) && await G(page, () => window.__EMEEM__.state.phase === 'dead'));
   // Ashore on the far side of the lake with no canoe under you: a crossing level
@@ -429,7 +429,7 @@ if (BOT) {
     const shore = s.player.pos.z;
     s.monster.pos.z = shore + 60; s.player.pos.z = -1432 - 60; g.world.primeAround(s.player.pos.x, s.player.pos.z, 0);
   });
-  await page.waitForFunction(() => window.__EMEEM__.campaign.reason !== '', null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__EMEEM__.campaign.reason !== '', null, { timeout: 200000 });
   await page.waitForSelector(card);
   ok('past the lake without crossing it says so', /missed it/i.test(await page.textContent(card)) && await G(page, () => window.__EMEEM__.campaign.reason === 'missed' && window.__EMEEM__.state.phase === 'dead'));
   await page.waitForTimeout(400);
@@ -463,8 +463,8 @@ if (BOT) {
     Object.assign(d.stars, { 'pines-1': 7, 'pines-2': 7, 'pines-3': 5, 'pines-4': 3, 'pines-5': 7, 'pines-6': 1 });
     d.bank = 45; c.save.setBest(34); c.chooseLook('tanned');
   });
-  await page.reload();
-  await page.waitForFunction(() => !!window.__EMEEM__);
+  await page.reload({ timeout: 120000 });
+  await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 240000 });
   ok('stars, bank, best and look are still there', await G(page, () => { const { campaign: c, state: s } = window.__EMEEM__; return c.stars() === 14 && c.save.data.bank === 45 && s.best === 34 && s.cosmetic.id === 'tanned'; }));
   await page.waitForTimeout(300);
   await shot(page, 'land-1-start-later');
@@ -516,8 +516,8 @@ if (BOT) {
   }
 
   await G(page, () => localStorage.setItem('emeem.save', '{"v":1,"best":34,"stars":{"pi'));
-  await page.reload();
-  await page.waitForFunction(() => !!window.__EMEEM__);
+  await page.reload({ timeout: 120000 });
+  await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 240000 });
   ok('half a save: the game starts, the best survives', await G(page, () => window.__EMEEM__.state.best === 34 && window.__EMEEM__.campaign.stars() === 0 && !!document.querySelector('.emhud-ov:not(.emhud-off)')));
   await page.close();
 

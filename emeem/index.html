@@ -61,12 +61,17 @@
   #loading.failed .oops, #loading.failed button { display: block; }
   #loading.failed .wait, #loading.failed .track { display: none; }
   #loading.done { opacity: 0; pointer-events: none; }
+  /* Which update this is, for whoever wonders whether theirs is the new one. */
+  #edition { position: fixed; left: calc(env(safe-area-inset-left, 0px) + 14px); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); z-index: 91; margin: 0;
+    font-size: 13px; opacity: 0.8; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); pointer-events: none; }
+  body.playing #edition { display: none; }
 </style>
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
   <div id="ui-root"></div>
   <p id="skip">Tap to skip</p>
+  <p id="edition">Update %UPDATE%</p>
   <div id="loading"><h1>Emeem</h1><div class="track"><div id="loading-bar"></div></div><p class="wait">Loading the world</p><p class="oops">The game could not finish loading. Check your connection.</p><button type="button">Try again</button></div>
   <div id="rotate-nag"><div><span class="icon">📱↻</span>Turn your device sideways<br /><small style="opacity:.6">Not turning? Switch off its rotation lock</small></div></div>
   <script>
@@ -82,6 +87,19 @@
       }
       window.addEventListener('error', failed, true);
       window.addEventListener('unhandledrejection', failed);
+
+      // Is there a newer one? Ask, past everything that remembers. If there is, go
+      // there by an address nobody has saved; once, whatever comes back. Never in
+      // the middle of a game, and no answer at all means carry on.
+      var mine = '%BUILD%', here = new URL(location.href);
+      if (mine !== 'dev' && window.fetch && /^http/.test(here.protocol)) {
+        fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
+          if (!v || !v.build || v.build === mine || here.searchParams.get('v') === v.build) return;
+          if (document.body.classList.contains('playing')) return;
+          here.searchParams.set('v', v.build);
+          location.replace(here.href);
+        }).catch(function () {});
+      }
     })();
   </script>
   <script type="module" src="/src/main.js"></script>
