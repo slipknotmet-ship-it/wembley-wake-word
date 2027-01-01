@@ -380,7 +380,7 @@ export function createFriend(kind, material, ground = () => 0) {
     waveT += dt * (kid ? 2.5 : long ? 1.25 : 1.45) * (waveNow > 0.25 ? 1 : 0.2);
     stepAmp = damp(stepAmp, standing ? 0 : clamp01(m.v / 1.25), 8, dt);
     const flatOut = m.jog * ss(4, 10, m.v);
-    lean = damp(lean, 0.018 * stepAmp + 0.13 * m.jog + 0.05 * m.skip - 0.10 * fear * flatOut, 5, dt);
+    lean = damp(lean, 0.018 * stepAmp + (0.21 - 0.08 * fear) * m.jog + 0.05 * m.skip - 0.10 * fear * flatOut, 5, dt);
 
     const duty = walkFeet(dt);
     m.y = damp(m.y, ground(m.x, m.z), 14, dt);

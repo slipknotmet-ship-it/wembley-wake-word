@@ -200,6 +200,8 @@ export function createBuilder() {
    *   glow     how much it shines by itself, in units of the light around it
    *   flesh    1 for skin: light goes a little way in and comes out red
    *   thin     1 where the light comes right through, which is only in an ear
+   *   front    metres nearer the lens it counts as being, and only for what hides
+   *            what: a mouth is painted ON a face, however far the jaw has dropped
    *   bones    bone name, or (w, u, v, p) pushing name, weight pairs
    *   swapUV   turn the relief a quarter turn
    *   fit      metres in one repeat of the pattern, for a pattern that must meet itself
@@ -230,6 +232,8 @@ export function createBuilder() {
       const f = typeof o.surf === 'function' ? o.surf(u, v, _p) : o.surf;
       for (let k = 0; k < 3; k++) { pos[at * 3 + k] = _p[k]; nor[at * 3 + k] = _n[k]; col[at * 3 + k] = c[k]; }
       for (let k = 0; k < 4; k++) surf[at * 4 + k] = f[k];
+      // In what is left over of the number of the layer: see friendsSkin.js.
+      if (o.front) surf[at * 4] += o.front * 10;
       lit[at * 4] = typeof o.lit === 'function' ? o.lit(u, v, _p, _n) : (o.lit === undefined ? 1 : o.lit);
       lit[at * 4 + 1] = o.glow || 0; lit[at * 4 + 2] = o.flesh || 0; lit[at * 4 + 3] = o.thin ? o.thin(u, v) : 0;
       W.length = 0;
@@ -469,20 +473,23 @@ export function addFace(b, K, H, F) {
   const up = (s) => M.y + M.lift * s * s - 0.0012 * gauss(s, 0.22);
   const dn = (s) => M.y + M.lift * s * s - M.open * (1 - s * s);
   const onFace = (s, y, h, o) => { const x = s * M.w; o[0] = x; o[1] = ey + y; o[2] = H.faceZ(x, y) + h; };
-  const jawed = (w, u, v) => { w.push('jaw', v, 'head', 1 - v); };
+  // The corners of a mouth stay where they are when the jaw drops, and both lips
+  // with them: what opens is an almond, and not a letter box with loose ends.
+  const drops = (s) => 1 - Math.pow(Math.abs(s), 3);
+  const jawed = (w, u, v) => { const k = v * drops(u); w.push('jaw', k, 'head', 1 - k); };
   const S9 = steps(8, -1, 1);
   b.patch({
-    us: S9, vs: [0, 0.55, 1], bones: jawed, shade: 0, flip: true,
+    us: S9, vs: [0, 0.55, 1], bones: jawed, shade: 0, flip: true, front: 0.014,
     fn: (u, v, o) => onFace(u, mix(up(u), dn(u), v), 0.0014, o),
     color: (u, v) => mix3(COLOUR.mouth, COLOUR.blush, 0.55 * ss(0.4, 1, v)), surf: plain(0.35), lit: (u, v) => 0.35 + 0.5 * v,
   });
   b.patch({
-    us: S9.map((s) => s * 0.90), vs: [0, 1], bones: 'head', shade: 0, flip: true,
+    us: S9.map((s) => s * 0.90), vs: [0, 1], bones: 'head', shade: 0, flip: true, front: 0.016,
     fn: (u, v, o) => onFace(u, mix(up(u), mix(up(u), dn(u), 0.52), v), 0.0024, o),
     color: (u) => scale3(COLOUR.teeth, 1 - 0.22 * u * u), surf: plain(0.18), lit: 0.95,
   });
   const lip = (edge, w, h, bone, tint) => b.patch({
-    us: steps(4), vs: S9, wrap: true, flip: true, bones: bone, shade: 0,
+    us: steps(4), vs: S9, wrap: true, flip: true, bones: bone, shade: 0, front: 0.016,
     fn: (u, v, o) => {
       const t = u * Math.PI * 2, k = Math.sqrt(Math.max(0.02, 1 - v * v * 0.93));
       onFace(v * 1.04, edge(v) + Math.sin(t) * w * k, 0, o);
@@ -492,7 +499,7 @@ export function addFace(b, K, H, F) {
   });
   const rose = F.lip || COLOUR.lip;
   lip(up, M.lipU, 0.0030, 'head', mix3(F.skin, rose, 0.75));
-  lip(dn, M.lipL, 0.0042, 'jaw', rose);
+  lip(dn, M.lipL, 0.0042, (w, u, v) => { const k = drops(v); w.push('jaw', k, 'head', 1 - k); }, rose);
 
   // --- ears: a flattened shell with a hollow in it
   const E = F.ear;

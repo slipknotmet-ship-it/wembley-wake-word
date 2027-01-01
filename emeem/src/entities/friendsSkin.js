@@ -248,7 +248,7 @@ function paint(S) {
 }
 
 const VERT_PARS = /* glsl */`
-attribute vec4 aSurf;      // layer, roughness, relief depth, crease depth
+attribute vec4 aSurf;      // layer (and a fraction: see VERT_FRONT), roughness, relief depth, crease depth
 attribute vec4 aLit;       // sky it sees, how much it shines by itself, how much it is flesh, how thin
 varying vec4 vSurf;
 varying vec4 vLit;
@@ -262,6 +262,16 @@ vSurf = aSurf;
 vLit = aLit;
 vMetres = uv;
 vTile = uv * TILES[ int( aSurf.x + 0.5 ) ];
+`;
+/** Some of it is painted on: a mouth lies on a face that is pulled about under it,
+ *  so it is drawn where it is but counts as a centimetre or so nearer the lens. */
+const VERT_FRONT = /* glsl */`
+#include <project_vertex>
+float front = ( aSurf.x - floor( aSurf.x + 0.5 ) ) * 0.1;
+if ( front > 0.001 ) {
+	vec4 nearer = projectionMatrix * vec4( mvPosition.xyz * ( 1.0 - front / max( - mvPosition.z, 0.2 ) ), 1.0 );
+	gl_Position.z = nearer.z / nearer.w * gl_Position.w;
+}
 `;
 const FRAG_PARS = /* glsl */`
 uniform sampler2DArray uRelief;
@@ -355,7 +365,8 @@ export function createFriendsMaterial(THREE, renderer) {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERT_PARS)
-      .replace('#include <uv_vertex>', VERT_BODY);
+      .replace('#include <uv_vertex>', VERT_BODY)
+      .replace('#include <project_vertex>', VERT_FRONT);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + FRAG_LIGHT)

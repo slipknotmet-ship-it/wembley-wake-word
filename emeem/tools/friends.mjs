@@ -15,13 +15,15 @@
  * is taken out and a driver put in its place that goes straight for whoever is
  * nearest, at every size and speed it has.
  *
- * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/] [--tall] [--only live,feet,fright,chase,aside,ground,away,part,cost]
+ * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/] [--tall] [--fps 30] [--only live,feet,fright,chase,aside,ground,away,part,cost]
  */
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : ''; };
 const URL = arg('--url') || 'http://127.0.0.1:4199/';
+/** How fast the phone is: legs, springs and plans all have to hold at any of them. */
+const FPS = +(arg('--fps') || 30);
 const ONLY = arg('--only') ? arg('--only').split(',') : null, TALL = process.argv.includes('--tall');
 const doing = (name) => !ONLY || ONLY.includes(name);
 const PINNED = '/opt/pw-browsers/chromium';
@@ -48,18 +50,18 @@ await page.addInitScript(() => {
 await page.goto(URL + (URL.includes('?') ? '&' : '?') + 'q=1&post=0', { waitUntil: 'load', timeout: 60000 });
 await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 120000, polling: 100 });
 
-await page.evaluate(() => {
+await page.evaluate((DT) => {
   const E = window.__EMEEM__, S = E.state, M = S.monster, F = E.friends, draw = E.engine.render, own = E.monster.fixedUpdate, v = new E.ctx.THREE.Vector3(), hits = [];
   let now = performance.now();
   const T = window.__T = {
     /** One frame of the game, `dt` later than the last. Not drawn unless asked. */
-    step(dt = 1 / 30, drawn = false) { E.engine.render = drawn ? draw : () => {}; now += dt * 1000; window.__held(now); E.engine.render = draw; },
-    draw,
+    step(dt = DT, drawn = false) { E.engine.render = drawn ? draw : () => {}; now += dt * 1000; window.__held(now); E.engine.render = draw; },
+    draw, dt: DT,
     key(code, down) { window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code, bubbles: true })); },
     /** A fresh run somewhere, standing still, with the Protector kept well away. */
     fresh(x, z) { T.tame(); S.spawn.x = x; S.spawn.z = z; E.startRun(); S.spawn.x = S.spawn.z = 0; T.halt(); T.calm(); },
     calm() { M.pos.set(S.player.pos.x, M.pos.y, S.player.pos.z + 60); M.vel.set(0, 0, 0); },
-    wait(n) { for (let k = 0; k < n; k++) { T.calm(); T.step(); } },
+    wait(n) { for (let k = 0; k < n / 30 / DT; k++) { T.calm(); T.step(); } },
     /** Runs the way a player does: hops what can be hopped (the beach is all
      *  dunes, and they are there to be jumped), steps round what cannot. */
     stuck: 0,
@@ -132,9 +134,10 @@ await page.evaluate(() => {
     freeze(scale = 1) { E.monster.fixedUpdate = () => { M.vel.set(0, 0, 0); M.scale = scale; }; },
     tame() { E.monster.fixedUpdate = own; },
     /** A frame in which nothing it does to YOU counts. */
-    safe(dt) { S.player.invuln = 9; T.step(dt); if (S.phase !== 'playing') S.phase = 'playing'; },
+    safe(dt) { deaf = true; T.step(dt); deaf = false; },
   };
-});
+  let deaf = false; const emit = E.bus.emit; E.bus.emit = (name, e) => { if (!(deaf && name === 'caught')) emit.call(E.bus, name, e); };
+}, 1 / FPS);
 
 const PLACES = [['forest', 0], ['mountain', -165], ['beach', -640], ['city', -345]];
 
@@ -182,7 +185,7 @@ if (doing('live')) {
       all.pops.push(...r.pops.map((p) => name + ': ' + p)); all.what.push(...r.what); all.off += r.off; all.hit += r.hit; all.wet += r.wet; all.frames += r.frames; if (r.clutter) all.clutter += ` ${name}:${r.clutter}`;
       if (how === 'still') all.gaps.push(...r.gaps);
       const on = r.on / r.n, near = r.near / r.n, far = TALL ? 45 : 25;
-      const say = `somebody within ${far} m in ${(on * 100).toFixed(0)}% of ${(r.n / 30).toFixed(0)} s on dry land, within 14 m in ${(near * 100).toFixed(0)}%`;
+      const say = `somebody within ${far} m in ${(on * 100).toFixed(0)}% of ${(r.n / FPS).toFixed(0)} s on dry land, within 14 m in ${(near * 100).toFixed(0)}%`;
       if (how === 'still') {
         ok(`${name}, standing still: somebody in the picture more than 70% of the time, and soon`, on > 0.7 && r.first.every((t) => t < 6), `${say}, first after ${r.first.map((t) => t.toFixed(1)).join(', ')} s`);
         ok(`${name}: all three of them wave`, r.waves.every((n) => n >= 3), `${r.waves.join(', ')} times in ${secs * runs} s`);
@@ -269,7 +272,7 @@ if (doing('fright')) {
           T.wait(40); if (!(at = spot(d, hidden, n + w))) continue;
           T.freeze(); let t = 0, got = false; const y = M.pos.y;
           // Not for long: strolling, they come round the corner in the end.
-          for (; t < (d > 9 ? 0.3 : 1.5) && !got; t += 1 / 30) { M.pos.set(at[0], y, at[1]); T.safe(); got = F.info().folk.some((g) => g.mode === 'startle' || g.mode === 'flee'); }
+          for (; t < (d > 9 ? 0.3 : 1.5) && !got; t += T.dt) { M.pos.set(at[0], y, at[1]); T.safe(); got = F.info().folk.some((g) => g.mode === 'startle' || g.mode === 'flee'); }
           // (Out of your sight behind a house, he may be somewhere else already.)
           T.tame(); if (!got && d < 9 && nearest(at[0], at[1]) > 12) continue;
           into[0]++; if (got && into === o.wall) { const g = F.info().folk.find((q) => q.mode === 'startle' || q.mode === 'flee'); o.why = `, the ${g.kind} ${Math.hypot(g.x - at[0], g.z - at[1]).toFixed(1)} m off after ${t.toFixed(2)} s, doing ${g.v.toFixed(1)} m/s`; }
@@ -364,9 +367,9 @@ if (doing('aside')) {
       P.pos.x = x0; P.pos.z = z0; o[what][0]++; let aside = false;
       // Straight at him, and on, the way somebody does who is not looking.
       const t = F.info().folk[k], dx = t.x - x0, dz = t.z - z0, d = Math.hypot(dx, dz), vx = (dx / d) * speed, vz = (dz / d) * speed;
-      for (let q = 0; q < (from / speed) * 30 + 12; q++) {
-        P.vel.x = vx; P.vel.z = vz; T.calm(); T.safe(); P.pos.x = x0 + (vx * (q + 1)) / 30; P.pos.z = z0 + (vz * (q + 1)) / 30;
-        for (const g of F.info().folk) { const n = Math.hypot(g.x - P.pos.x, g.z - P.pos.z); if (n < o[what][1]) { o[what][1] = n; o[what][3] = `the ${g.kind}, ${g.mode}, try ${r}, ${(q / 30).toFixed(1)} s in`; } if (g.mode === 'aside') aside = true; }
+      for (let q = 0; q < (from / speed + 0.4) / T.dt; q++) {
+        P.vel.x = vx; P.vel.z = vz; T.calm(); T.safe(); P.pos.x = x0 + vx * (q + 1) * T.dt; P.pos.z = z0 + vz * (q + 1) * T.dt;
+        for (const g of F.info().folk) { const n = Math.hypot(g.x - P.pos.x, g.z - P.pos.z); if (n < o[what][1]) { o[what][1] = n; o[what][3] = `the ${g.kind}, ${g.mode}, try ${r}, ${(q * T.dt).toFixed(1)} s in`; } if (g.mode === 'aside') aside = true; }
       }
       if (aside) o[what][2]++;
     }
@@ -433,7 +436,7 @@ if (doing('away')) {
     for (let r = 0; r < 8; r++) {
       T.fresh(r * 7 - 20, [0, -165, -640, -345][r % 4]); T.wait(20); const f = F.info().folk[0]; S.monster.pos.x = f.x + 6; S.monster.pos.z = f.z; T.hunt(6, 1.5, false); for (let k = 0; k < 25; k++) T.safe(); T.tame();
       T.fresh(r * 7 - 16, [0, -165, -640, -345][r % 4]); let t = 0, clean = true;
-      for (; t < 8; t += 1 / 30) { T.calm(); T.step(); const i = F.info(); if (t < 0.2 && i.folk.some((q) => q.mode !== 'calm')) clean = false; if (i.folk.some((q) => T.away(q) < 30 && T.seen(q.x, q.y + 1.2, q.z))) break; }
+      for (; t < 8; t += T.dt) { T.calm(); T.step(); const i = F.info(); if (t < 0.2 && i.folk.some((q) => q.mode !== 'calm')) clean = false; if (i.folk.some((q) => T.away(q) < 30 && T.seen(q.x, q.y + 1.2, q.z))) break; }
       if (clean) o.fresh++; o.soon.push(t);
     }
     return o;

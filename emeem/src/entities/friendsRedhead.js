@@ -75,7 +75,7 @@ export function buildRedhead() {
     return nose + wing + ridge + socket + cheek + muzzle + chin;
   });
   b.patch({
-    us: headUs(24), vs: [-0.131, -0.126, -0.110, -0.092, -0.076, -0.064, -0.055, -0.047, -0.040, -0.031, -0.018, -0.004, 0.012, 0.030, 0.056, 0.100], wrap: true, shade: 0, flesh: 1,
+    us: headUs(24), vs: [-0.131, -0.126, -0.110, -0.092, -0.076, -0.064, -0.055, -0.047, -0.040, -0.031, -0.018, -0.004, 0.012, 0.032, 0.066, 0.128], wrap: true, shade: 0, flesh: 1,
     fn: (u, v, o) => H.point(u, v, o),
     bones: (w, u, v, p) => { const j = ss(-0.062, -0.096, v) * ss(-0.01, 0.05, p[2]); w.push('jaw', j, 'head', 1 - j); },
     color: (u, v, p) => {
@@ -128,9 +128,10 @@ export function buildRedhead() {
   };
   const trunkBones = (w, u, v, p) => {
     const y = p[1], ax = Math.abs(p[0]);
-    if (y < 0.89) {
-      // The bottom of it gives way to a knee coming up.
-      const k = 0.42 * ss(0.89, 0.79, y) * ss(-0.05, 0.06, p[2]), l = ss(-0.06, 0.06, p[0]);
+    if (y < 0.90) {
+      // The bottom of it gives way to a knee coming up, and nearly all of the way:
+      // any less and the trousers come through the ribbing at a run.
+      const k = 0.88 * ss(0.90, 0.800, y) * ss(-0.05, 0.05, p[2]), l = ss(-0.045, 0.045, p[0]);
       w.push('pelvis', 1 - k, 'thighL', k * l, 'thighR', k * (1 - l));
       return;
     }
@@ -240,9 +241,11 @@ export function buildRedhead() {
     fn: (u, y, o) => legPoint(u, y, 0, o), color: TONE.trousers, surf: (u, y) => [LAYER.TWILL, 0.86, 1, 0.10 + 0.20 * gauss(y - K.knee, 0.07) + 0.16 * ss(0.18, 0.08, y)],
     bones: (w, u, v, p) => { const y = p[1]; if (y > 0.60) { const k = ss(0.890, 0.730, y); w.push('pelvis', 1 - k, 'thighL', k); } else hinge(w, 'shinL', 'thighL', y - K.knee, 0.050); },
   });
-  const hips = curve([[0.806, 0.132, 0.056, 0.082], [0.826, 0.148, 0.088, 0.108], [0.870, 0.150, 0.100, 0.115]]);
+  // They come up well inside the wool: a knee lifts the hem higher than the waist,
+  // and there has to be something behind it.
+  const hips = curve([[0.806, 0.132, 0.056, 0.082], [0.826, 0.148, 0.088, 0.108], [0.945, 0.150, 0.112, 0.108]]);
   b.patch({
-    us: steps(12, -Math.PI, Math.PI), vs: [0.806, 0.826, 0.870], wrap: true, shade: 0, bones: 'pelvis', color: TONE.trousers, surf: [LAYER.TWILL, 0.86, 1, 0.2],
+    us: steps(12, -Math.PI, Math.PI), vs: [0.806, 0.826, 0.945], wrap: true, shade: 0, bones: 'pelvis', color: TONE.trousers, surf: [LAYER.TWILL, 0.86, 1, 0.2],
     fn: (u, y, o) => { hips(y, _t); const s = Math.sin(u), c = Math.cos(u), R = box(s, c, _t[0], c > 0 ? _t[1] : _t[2], 2.3); o[0] = R * s; o[1] = y; o[2] = R * c - 0.003; },
   });
   addShoe(b, K, {
@@ -257,7 +260,7 @@ export function buildRedhead() {
   const hang = (bone) => (w, u, v, p) => { const k = ss(1.430, 1.300, p[1]); w.push('head', 1 - k, bone, k); };
 
   // --- close to the skull
-  const edge = curve([[0, 0.096], [0.50, 0.090], [0.90, 0.068], [1.22, 0.026], [1.46, -0.006], [1.80, -0.050], [2.40, -0.086], [3.1416, -0.096]]);
+  const edge = curve([[0, 0.121], [0.34, 0.116], [0.62, 0.094], [0.90, 0.066], [1.22, 0.026], [1.46, -0.006], [1.80, -0.050], [2.40, -0.086], [3.1416, -0.096]]);
   const _g = [0];
   b.patch({
     us: headUs(20), vs: [0, 0.12, 0.45, 1], wrap: true, shade: 0, bones: 'head',
