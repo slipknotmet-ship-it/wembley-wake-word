@@ -8,6 +8,7 @@ import { GREAT } from './buildingStyles.js';
  * look down the street at you; some are one large building. Which, is a matter of the part
  * of town: TOWN lists what each part is made of, and partOf() says where it lies. What you
  * see in the first half minute after the falls is not left to the dice (FIRST).
+ * Long rows mostly have an alley through them, five metres wide, as a way out (ALLEY).
  *
  *   for (const b of H.block(seed, { cx, cz, length })) H.put(items, mid + b.x, near - b.z, b.yaw, b.p);
  *

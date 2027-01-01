@@ -338,7 +338,7 @@ const points = await page.evaluate(async (tier) => {
     const at = mesh.at, coming = () => { let n = 0; for (let i = 0; i < mesh.slots; i++) { const k = Math.floor(at[i * 16 + 7]); if (k < 64) n++; } return n; };
     T.stand(0, -345, 'day', 12); const t0 = mesh.made; mesh.made = t0 - 5; const rest = shot(); mesh.made = t0;
     r.rest = { half: coming(), d: diff(rest, shot(), new Uint8Array(rest.length / 4).fill(1)) };
-    let n = 0; for (let k = 0; k < 24 && !n; k++) { E.state.player.pos.z -= 1.5; E.world.refreshProps(); n = coming(); }
+    let n = 0; for (let k = 0; k < 160 && !n; k++) { E.state.player.pos.z -= 0.25; T.calm(); T.step(); n = coming(); }
     const now = mesh.made, all = (b) => new Uint8Array(b.length / 4).fill(1), look = (t) => { mesh.made = now - t; const x = shot(); mesh.made = now; return x; };
     const first = look(0), last = look(1), whole = diff(first, last, all(first)).mean, worst = (fps) => { let was = first, w = 0; for (let t = 1 / fps; t < 0.37; t += 1 / fps) { const x = look(t); w = Math.max(w, diff(was, x, all(x)).mean); was = x; } return +(w / whole * 100).toFixed(0); };
     r.turn = { n, whole, at30: worst(30), at60: worst(60) };
