@@ -1,6 +1,6 @@
 # Where the pictures and models come from
 
-Everything in `sky/`, `ground/`, `tree/` and `prop/` was made from assets by
+Everything in `sky/`, `ground/`, `tree/`, `prop/` and `gorge/` was made from assets by
 [Poly Haven](https://polyhaven.com), released under **CC0** (public domain). No
 credit is required; it is given gladly.
 
@@ -11,6 +11,7 @@ credit is required; it is given gladly.
 - **Rocks, logs, roots, plants, flowers, street things, crates, lifebuoy, facades, concrete and cliff**: scans, simplified for phones
 - **Light**: the same five skies' HDR originals, as small light maps (`sky/*_light.webp`)
 - **Roughness and occlusion**: the same scans' own maps, packed beside their normals (`*_nor.webp`, `*_n.webp`)
+- **The gorge of the waterfall** (`gorge/`): coastal_cliff_01, coastal_cliff_02, coastal_cliff_04, namaqualand_cliff_02, rock_face_01, rock_face_02 and mountainside, set into a wall that was made for this game; boulder_01, namaqualand_boulder_02, namaqualand_boulder_03 and namaqualand_boulder_04 among the fallen stones; marble_cliff_02, marble_cliff_03 and rock_face_03 for the grain of it. `tools/gorge/` puts them together and works out the light
 - **Canoe**: wood_peeling_paint_weathered, wood_table_001
 
 They were resized, colour-corrected and re-packed for this game.

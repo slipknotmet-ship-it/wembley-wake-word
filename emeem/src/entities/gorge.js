@@ -30,8 +30,6 @@ const SUN = [-0.5612, 0.6815, -0.4710];
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 /** The stones a hand's breadth away: three of its own, and moss and gravel, which the forest has already. */
 const TILES = ['gorge/rock_a', 'gorge/rock_b', 'gorge/rock_c', 'ground/moss', 'ground/scree'];
-/** The smallest phones never fetched the last of those. */
-const FEWER = [...TILES.slice(0, 4), 'ground/mountain'];
 
 /* ------------------------------------------------------------ the stone */
 
@@ -68,6 +66,12 @@ float window( vec3 n, float rough ) {
 }
 `;
 
+const PARS_LEAN = /* glsl */`
+varying vec3 vPW; varying vec3 vQ; varying vec3 vPN;
+uniform float uTime; uniform float uWet; uniform float uSnow; uniform sampler2D tOne;
+vec3 gBounce = vec3( 0.0 ); float gGlint = 0.0; vec3 gN;
+`;
+
 /** Colour, and everything else that is known about the place while we are at it. */
 const MAP = /* glsl */`
 	{
@@ -97,11 +101,13 @@ const MAP = /* glsl */`
 		// How wet: where it runs, and everywhere in the rain.
 		gDamp = clamp( ww.r * ( 1.0 - moss * 0.7 ) + uWet * 0.7, 0.0, 1.0 );
 		float l = clamp( s.b * 2.0, 0.25, 1.9 );
-		diffuseColor.rgb = wd.rgb * mix( 1.0, l, mix( 0.85, 0.6, gDamp ) ) * mix( 1.0, 0.62, gDamp );
+		diffuseColor.rgb = wd.rgb * 0.94 * mix( 1.0, l, mix( 0.78, 0.6, gDamp ) ) * mix( 1.0, 0.62, gDamp );
 		gN = normalize( gN + tip * mix( 1.0, 0.55, gDamp ) );
 		gRough = clamp( mix( 0.92 - 0.22 * l + 0.1 * moss, 0.13 + 0.16 * l, gDamp * ( 1.0 - 0.8 * moss ) ), 0.06, 1.0 );
 		gOcc = ( wl.g * wl.g * 0.72 + wl.g * 0.42 + 0.03 ) * mix( 0.4, 1.0, wn.b ) * white( gN ); gShine = 1.0 + gDamp * 0.9; gGlint = MATTER_ON ? window( gN, gRough ) * gDamp : 0.0;
 		gSun = wl.r; gBounce = diffuseColor.rgb * wl.b * wl.b * 0.5 * vec3( 1.0, 0.86, 0.66 );
+		// Moss is a sponge of little leaves: light goes in on one side of a cushion and comes out green on the other.
+		gBounce += diffuseColor.rgb * vec3( 0.9, 1.15, 0.5 ) * moss * wl.r * 0.13;
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.45, 0.8, gN.y ) * smoothstep( 0.1, 0.4, wl.g ) );
 	}
 `;
@@ -136,12 +142,42 @@ const LOOSE = /* glsl */`
 		gRough = clamp( mix( 0.92 - 0.22 * l + 0.1 * moss, 0.11 + 0.16 * l, gDamp * ( 1.0 - 0.8 * moss ) ), 0.06, 1.0 );
 		gOcc = ( vLit.g * vLit.g * 0.72 + vLit.g * 0.42 + 0.03 ) * white( gN ); gShine = 1.0 + gDamp * 0.9; gGlint = MATTER_ON ? window( gN, gRough ) * gDamp : 0.0;
 		gSun = vLit.r; gBounce = diffuseColor.rgb * vLit.b * vLit.b * 0.5 * vec3( 1.0, 0.86, 0.66 );
+		gBounce += diffuseColor.rgb * vec3( 0.9, 1.15, 0.5 ) * moss * vLit.r * 0.13;
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.45, 0.8, gN.y ) );
+	}
+`;
+
+/* The same two for the smallest phones, which have never heard of roughness: the pictures, one look at one kind of stone
+   laid along the wall, and nothing worked out that could be left alone. */
+const MAP_LEAN = /* glsl */`
+	{
+		vec4 wd = texture2D( tWallD, vUvW ), wn = texture2D( tWallN, vUvW ), wl = texture2D( tWallL, vUvW );
+		vec2 p = ( wn.rg - 0.5 ) * 3.0; float r2 = dot( p, p ), o = ( 1.0 - r2 ) / ( 1.0 + r2 ); p *= 1.0 + o;
+		vec3 s = texture2D( tOne, vUvW * vec2( 33.0, 13.0 ) ).rgb;
+		gN = normalize( vec3( vOut.x * o + vOut.y * p.x, p.y, vOut.y * o - vOut.x * p.x ) + vec3( ( s.r - 0.5 ) * vOut.y, s.g - 0.5, ( 0.5 - s.r ) * vOut.x ) * 2.0 );
+		diffuseColor.rgb = wd.rgb * clamp( s.b * 1.7 + 0.1, 0.25, 1.7 ) * ( 1.0 - 0.3 * uWet );
+		gOcc = ( wl.g * wl.g + wl.g * 0.5 + 0.04 ) * mix( 0.45, 1.3, wn.b );
+		gSun = wl.r; gBounce = diffuseColor.rgb * wl.b * wl.b * vec3( 0.5, 0.43, 0.33 );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.45, 0.8, gN.y ) );
+	}
+`;
+const LOOSE_LEAN = /* glsl */`
+	{
+		vec3 g = normalize( vPN ), a = abs( g );
+		vec2 q = a.y > max( a.x, a.z ) ? vQ.xz : a.x > a.z ? vQ.zy : vQ.xy;
+		vec3 s = textureGrad( tOne, q * 0.4, dFdx( vQ.xz + vQ.yy ) * 0.4, dFdy( vQ.xz + vQ.yy ) * 0.4 ).rgb;
+		float h = vQ.y + POOL, moss = smoothstep( 0.55, 0.85, g.y + ( s.b - 0.5 ) * 0.5 ) * smoothstep( 0.4, 1.0, h ) * smoothstep( 0.15, 0.4, vLit.g );
+		vec3 c = vec3( 0.185, 0.161, 0.129 ) * ( 0.55 + 0.9 * vLit.a ) * mix( 0.42, 1.0, smoothstep( 0.2, 0.9, h ) );
+		diffuseColor.rgb = mix( c, vec3( 0.066, 0.086, 0.019 ), moss * 0.9 ) * clamp( s.b * 1.7 + 0.1, 0.25, 1.7 ) * ( 1.0 - 0.3 * uWet );
+		gN = normalize( g + vec3( s.r - 0.5, 0.0, s.g - 0.5 ) * 1.4 );
+		gOcc = vLit.g * vLit.g + vLit.g * 0.5 + 0.04;
+		gSun = vLit.r; gBounce = diffuseColor.rgb * vLit.b * vLit.b * vec3( 0.5, 0.43, 0.33 );
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.45, 0.8, gN.y ) );
 	}
 `;
 
 /** Stone that carries its own shadows. `loose`: what lies about, and not the wall. */
-function createStone(tex, loose, DROP) {
+function createStone(tex, loose, DROP, lean) {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const uniforms = { ...FIELD };
   for (const k of Object.keys(tex)) uniforms[k] = { value: tex[k] };
@@ -152,13 +188,13 @@ function createStone(tex, loose, DROP) {
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvQ = position; vPW = ( modelMatrix * vec4( position, 1.0 ) ).xyz; vPN = objectNormal; ${loose ? 'vLit = aLit;' : 'vUvW = aAt; vOut = aOut;'}`);
     s.fragmentShader = giveMatter(s.fragmentShader
       .replace('#include <common>', `#include <common>\n${loose ? 'varying vec4 vLit;' : 'varying vec2 vOut; varying vec2 vUvW;'} float gSun = 1.0;`)
-      .replace('#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>\n${loose ? '' : 'uniform sampler2D tWallD; uniform sampler2D tWallN; uniform sampler2D tWallW; uniform sampler2D tWallL;'}\n${PARS}`)
-      .replace('#include <map_fragment>', loose ? LOOSE.replace(/POOL/g, DROP.toFixed(1)) : MAP)
+      .replace('#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>\n${loose ? '' : 'uniform sampler2D tWallD; uniform sampler2D tWallN; uniform sampler2D tWallW; uniform sampler2D tWallL;'}\n${lean ? PARS_LEAN : PARS}`)
+      .replace('#include <map_fragment>', (loose ? (lean ? LOOSE_LEAN : LOOSE) : lean ? MAP_LEAN : MAP).replace(/POOL/g, DROP.toFixed(1)))
       .replace('#include <normal_fragment_maps>', `normal = normalize( ( viewMatrix * vec4( gN, 0.0 ) ).xyz );\n${grain('vPW', 'gN', '2.4', '0.9')}`)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\nreflectedLight.directDiffuse += gBounce * directionalLights[ 0 ].color;\n#endif\nreflectedLight.indirectSpecular += ambientLightColor * gGlint * 1.3;'))
       .replace('vec3 irradiance = dotNL * directLight.color;', 'vec3 irradiance = dotNL * directLight.color * gSun;');
   };
-  m.customProgramCacheKey = () => (loose ? 'emeem-gorge-loose' : 'emeem-gorge');
+  m.customProgramCacheKey = () => `emeem-gorge${loose ? '-loose' : ''}${lean ? '-lean' : ''}`;
   return m;
 }
 
@@ -267,7 +303,7 @@ export function createGorge(ctx, { DROP, old }) {
     return r;
   }
 
-  async function picture(name, srgb, max) {
+  async function picture(name, srgb, max, over = THREE.ClampToEdgeWrapping) {
     const img = await retry(() => loadImage(`assets/${name}.webp`));
     let src = img;
     const k = Math.min(1, max / img.width);
@@ -276,7 +312,7 @@ export function createGorge(ctx, { DROP, old }) {
     const t = new THREE.Texture(src);
     t.flipY = false;
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.wrapS = t.wrapT = over;
     t.minFilter = THREE.LinearMipmapLinearFilter;
     t.anisotropy = Math.min(4, renderer().capabilities.getMaxAnisotropy());
     t.needsUpdate = true;
@@ -359,9 +395,15 @@ export function createGorge(ctx, { DROP, old }) {
     // The smallest phones get half the faces, a third of the ferns, and no beams.
     const lean = level() < 1;
     const small = lean ? 1024 : 2048;
-    const [tWallD, tWallN, tWallW, tWallL] = [await picture('gorge/wall_d', true, small), await picture('gorge/wall_n', false, small), await picture('gorge/wall_w', false, small / 2), await picture('gorge/wall_l', false, small / 2)];
-    const tStone = await tiles(level() < 1 ? 256 : level() < 2 ? 512 : 1024, level() < 1 ? FEWER : TILES);
-    const stone = createStone({ tWallD, tWallN, tWallW, tWallL, tStone }, false, DROP);
+    const maps = { tWallD: await picture('gorge/wall_d', true, small), tWallN: await picture('gorge/wall_n', false, small), tWallL: await picture('gorge/wall_l', false, small / 2) };
+    const grit = {};
+    if (lean) {
+      grit.tOne = await picture('gorge/rock_b', false, 512, THREE.RepeatWrapping);
+    } else {
+      maps.tWallW = await picture('gorge/wall_w', false, small / 2);
+      grit.tStone = await tiles(level() < 2 ? 512 : 1024, TILES);
+    }
+    const stone = createStone({ ...maps, ...grit }, false, DROP, lean);
 
     /* the wall */
     const W = head.wall;
@@ -448,6 +490,7 @@ export function createGorge(ctx, { DROP, old }) {
     const s3 = new THREE.Vector3();
     let pi = 0;
     let ii = 0;
+    let one = 0;
     for (let from = 0; from < head.stones.length; from += 24) {
       await step('stones laid', () => {
         for (const t of head.stones.slice(from, from + 24)) {
@@ -465,9 +508,9 @@ export function createGorge(ctx, { DROP, old }) {
             N[at4] = v.x * 127; N[at4 + 1] = v.y * 127; N[at4 + 2] = v.z * 127;
             light[at4 + 3] = (t[11] - 0.5) * 255;
           }
-          for (let k = 0; k < g.i.length; k++) I[ii + k] = g.i[k] + pi;
+          // Every other pebble is left out on the smallest phones: its points are there, and nothing joins them up.
+          if (!(lean && t[1] && one++ % 2 && t[5] < 0.7)) { for (let k = 0; k < g.i.length; k++) I[ii + k] = g.i[k] + pi; ii += g.i.length; }
           pi += n;
-          ii += g.i.length;
         }
       });
     }
@@ -475,8 +518,8 @@ export function createGorge(ctx, { DROP, old }) {
     heap.setAttribute('position', new THREE.BufferAttribute(P, 3));
     heap.setAttribute('normal', new THREE.BufferAttribute(N, 4, true));
     heap.setAttribute('aLit', new THREE.BufferAttribute(light, 4, true));
-    heap.setIndex(new THREE.BufferAttribute(I, 1));
-    const stones = new THREE.Mesh(heap, createStone({ tStone }, true, DROP));
+    heap.setIndex(new THREE.BufferAttribute(I.subarray(0, ii), 1));
+    const stones = new THREE.Mesh(heap, createStone(grit, true, DROP, lean));
     stones.name = 'gorge-stones';
     await step('bounds', () => heap.computeBoundingSphere());
     rocks.push(stones);
@@ -486,7 +529,7 @@ export function createGorge(ctx, { DROP, old }) {
     await step('green', () => {
       const mats = {};
       head.kinds.forEach((kind, k) => {
-        const list = head.green.filter((t, i) => t[0] === k && (!lean || i % 3 === 0));
+        const list = head.green.filter((t, i) => t[0] === k && (!lean || i % 4 === 0));
         const info = props.info[kind];
         if (!list.length || !info) return;
         const g = info.lods[Math.min(1, info.lods.length - 1)].clone();
@@ -505,8 +548,8 @@ export function createGorge(ctx, { DROP, old }) {
     await step('trees', () => {
       const rim = [];
       head.trees.forEach((t, i) => {
-        if (lean && i % 5 === 4) return;
         const [x, y, z, H, yaw, tilt, pine, sun, sky] = t;
+        if (lean && i % 2) return;
         const k = 0.5 + 0.3 * sun + 0.25 * sky;
         props.trees.put(rim, { x, y, z, yaw, H, wide: H * (H < 7 ? 0.105 : 0.058), foot: 0.026 * H, base: H * (pine ? 0.42 : 0.16), crown: pine ? 'pine_a' : H < 7 ? (i % 2 ? 'fir_y' : 'fir_z') : i % 2 ? 'fir_a' : 'fir_b', trunk: i % 2, bend: 0.5 + tilt * 2, bendDir: i, tint: [k, k, k], pine: !!pine });
         // Those beside the fall stand against the sky in the first second.

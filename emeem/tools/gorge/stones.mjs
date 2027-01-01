@@ -117,6 +117,12 @@ export async function dress({ G, F, scans, work }) {
   const ledges = []; for (let j = G.CAP + 4; j < H; j += 2) for (let i = 4; i < W - 4; i += 2) { const a = j * W + i; if (F.N[a * 3 + 1] > 0.72 && G.Y[a] < 0 && G.Y[a] > -36 && G.loose[a] < 0.2 && Math.abs(G.X[a]) > 8.5) ledges.push(a); }
   for (let t = 0, m = 0; t < 400 && m < 24; t++) { const a = ledges[rnd() * ledges.length | 0]; const r = 0.22 + rnd() * 0.5; if (!free(G.X[a], G.Z[a], r, G.Y[a])) continue; lay(pick(SHARP), G.X[a], G.Y[a] + r * 0.3, G.Z[a], r, { few: 1 }); m++; }
 
+  /* and along the top, where the edge is coming away: nowhere a clean line against the sky */
+  for (let t = 0, m = 0; t < 3000 && m < 44; t++) {
+    const beside = m < 10; const a = (G.CAP - (rnd() * 4 | 0)) * W + 4 + (rnd() * (W - 8) | 0); const x = G.X[a]; const z = G.Z[a]; const r = 0.22 + rnd() * rnd() * 0.85; if (beside ? !(x > 8.4 && x < 17 && z > -9) : Math.abs(x) < 8.4 + r && z > -5) continue;
+    if (Math.hypot(...longShot(0).at.map((v, q) => v - [x, G.Y[a], z][q])) < 5 || !free(x, z, r * 0.7, G.Y[a])) continue; lay(pick(SHARP), x, G.Y[a] + r * 0.2, z, r, { few: 1 }); m++;
+  }
+
   // As they will be written down, so that nothing stands a hair from its own light.
   for (const t of items) for (const k of ['x', 'y', 'z', 'sx', 'sy', 'sz', 'yaw', 'tip', 'roll', 'tone']) t[k] = +t[k].toFixed(2);
   const made = items.map((t) => { const s = S[t.shape]; return put(t.few ? s.few : s, t); });
@@ -155,7 +161,7 @@ export async function dress({ G, F, scans, work }) {
     save(box, V, L, pic) {
       const o2 = [0, 0]; const tell = (x, y, z, nx, ny, nz, turn) => { const s = sunAt(V, x + nx * 0.3, y + ny * 0.3, z + nz * 0.3, turn); skyAt(V, L.lit, x + nx * 0.3, y + ny * 0.3, z + nz * 0.3, nx, ny, nz, turn, o2, true); return [s, o2[0], o2[1]]; };
       const four = (v) => Math.round(clamp(v) * 31) * 8;
-      box.head.shapes = S.map((s, i) => { const less = box.index(fewer(s.P, s.I, 0.36)); if (s.prop) return { prop: s.prop, by: +s.by.toFixed(5), less }; const one = (m) => { const c = m.P.length / 3; const q = new Int16Array(c * 4); const nn = new Int8Array(c * 4); for (let k = 0; k < c; k++) for (let d = 0; d < 3; d++) { q[k * 4 + d] = Math.round(m.P[k * 3 + d] * 4000); nn[k * 4 + d] = Math.round(m.N[k * 3 + d] * 127); } return { p: box.add(q, c, 8), n: box.add(nn, c, 4), i: box.index(new Uint32Array(m.I)) }; }; return { full: one(s), few: one(s.few), less }; });
+      box.head.shapes = S.map((s, i) => { const less = box.index(fewer(s.P, s.I, s.name === 'slab' ? 0.7 : 0.36)); if (s.prop) return { prop: s.prop, by: +s.by.toFixed(5), less }; const one = (m) => { const c = m.P.length / 3; const q = new Int16Array(c * 4); const nn = new Int8Array(c * 4); for (let k = 0; k < c; k++) for (let d = 0; d < 3; d++) { q[k * 4 + d] = Math.round(m.P[k * 3 + d] * 4000); nn[k * 4 + d] = Math.round(m.N[k * 3 + d] * 127); } return { p: box.add(q, c, 8), n: box.add(nn, c, 4), i: box.index(new Uint32Array(m.I)) }; }; return { full: one(s), few: one(s.few), less }; });
       box.head.stones = items.map((t) => [t.shape, t.few, ...[t.x, t.y, t.z, t.sx, t.sy, t.sz, t.yaw, t.tip, t.roll, t.tone].map((v) => +v.toFixed(2))]);
       const all = made.reduce((s, m) => s + m.P.length / 3, 0); const lit = new Uint8Array(all * 4); let at = 0;
       for (const m of made) for (let i = 0; i < m.P.length; i += 3) { const r = tell(m.P[i], m.P[i + 1], m.P[i + 2], m.N[i], m.N[i + 1], m.N[i + 2], hash(at, 3, 900)); lit[at * 4] = four(r[0]); lit[at * 4 + 1] = four(Math.sqrt(r[1])); lit[at * 4 + 2] = four(Math.sqrt(r[2] * 2)); at++; }
