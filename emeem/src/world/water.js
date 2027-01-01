@@ -82,11 +82,12 @@ uniform vec3 uFan;
 vec3 fanAt( vec2 at, out float ahead ) {
 	ahead = at.y;
 	vec2 to = uSeaEye.zw, side = vec2( - to.y, to.x );
-	vec2 q = uSeaEye.xy + side * at.x * max( uFan.x, at.y * uFan.y ) + to * at.y - uLake.xy;
+	vec2 q = lakeTurn( uSeaEye.xy + side * at.x * max( uFan.x, at.y * uFan.y ) + to * at.y - uLake.xy );
 	q.x = clamp( q.x, - ${(LAKE_HALF_X + RUNUP).toFixed(2)}, ${(LAKE_HALF_X + RUNUP).toFixed(2)} );
-	float hz = 36.0 + sin( q.x / 19.0 ) * 4.0 + sin( q.x / 7.0 + 1.7 ) * 2.0;
-	q.y = clamp( q.y, - hz - ${RUNUP.toFixed(2)} * ( 1.0 - uLake.z ), hz + ${RUNUP.toFixed(2)} );
-	return vec3( q + uLake.xy, 0.0 );
+	vec3 e = lakeEdge( q.x );
+	float low = - e.y - ${RUNUP.toFixed(2)} * ( 1.0 - uLake.z );
+	q.y = clamp( q.y, low, max( low, e.x + ${RUNUP.toFixed(2)} / e.z ) );
+	return vec3( lakeBack( q ) + uLake.xy, 0.0 );
 }
 `;
 
@@ -198,7 +199,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
       ${FOAM_PARS}
       void main() {
         vec2 p = vW.xz;
-        vec2 q = p - uLake.xy;
+        vec2 q = lakeTurn( p - uLake.xy );
         // No water in the canoe. What you would see of the lake through her side is not there.
         float hull = 9.0, dark = 1.0;           // dark: what stands in the water keeps the sky from it
         if ( uHullOn > 0.0 ) {
@@ -213,8 +214,9 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         vec3 v = cameraPosition - vW;
         float dist = length( v );
         v /= dist;
-        float lip = 36.0 + sin( q.x / 19.0 ) * 4.0 + sin( q.x / 7.0 + 1.7 ) * 2.0 + q.y;
-        float near = lip - 2.0 * q.y;
+        vec3 edge = lakeEdge( q.x );
+        float lip = edge.y + q.y;
+        float near = ( edge.x - q.y ) * edge.z;
         float flow = uLake.z * smoothstep( 30.0, 2.0, lip );
         if ( uLake.z > 0.5 ) f = min( near, ${LAKE_HALF_X.toFixed(1)} - abs( q.x ) );
         float ruffle = vG;
@@ -418,7 +420,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
           float sheet = smoothstep( 0.0, 0.05, deepness );
           float turned = clamp( ( e - 0.5 ) * 2.0, 0.0, 1.0 );
           float kr = f > 0.8 ? 0.0 : sheet * rollAt( deepness, na, nb, smoothstep( 0.55, 0.12, e ), turned ) * ( 1.0 - smoothstep( 0.1, 0.8, f ) );
-          vec2 at_ = vec2( ( abs( q.x ) > ${(LAKE_HALF_X - 5).toFixed(1)} ? q.y : q.x ) + 0.5 * na, drawnOut( deepness, turned ) + r.y * 9.0 );
+          vec2 at_ = vec2( ( uCove == 0.0 && abs( q.x ) > ${(LAKE_HALF_X - 5).toFixed(1)} ? q.y : q.x ) + 0.5 * na, drawnOut( deepness, turned ) + r.y * 9.0 );
           // The lake's own edge is a ruled line on the map. So the wash does not begin there: over
           // the last steps the one turns into the other, or you would see where they are sewn up.
           if ( f < 0.8 ) {

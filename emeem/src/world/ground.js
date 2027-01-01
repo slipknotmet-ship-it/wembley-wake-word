@@ -3,6 +3,8 @@ import {
   BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_WARP_A, BIOME_WARP_K,
   LAKE_HALF_X, LAKE_HALF_Z,
 } from './biome.js';
+import { COVE_HALF, SWING } from './coast.js';
+import { WAY_PARS, FRONT } from './way.js';
 import { BUILD, giveMatter, noiseAt } from '../engine/matter.js';
 import { PUDDLE_PARS, PUDDLES } from '../engine/mirror.js';
 import { LYING } from '../engine/field.js';
@@ -21,12 +23,16 @@ const f = (v) => { const s = String(v); return s.includes('.') || s.includes('e'
 
 export const FIELD = {
   uLake: { value: new THREE.Vector4(0, 1e6, 0, 0) },   // centre x, centre z, 1 if it ends in the falls
+  uCove: { value: 0 },                                 // 1 if it is the sea, on the right of the road, -1 on the left: coast.js
+  uRoad: { value: 0 },                                 // 1 on the road through endless, where the borders have a wall and a park: way.js
   uTime: { value: 0 },
   ...LYING,                                            // uWet and uSnow, place by place
 };
 
 export const FIELD_PARS = /* glsl */`
 uniform vec4 uLake;
+uniform float uCove;
+uniform float uRoad;
 uniform float uTime;
 uniform float uWet;
 uniform float uSnow;
@@ -43,11 +49,23 @@ vec3 biomeField( vec2 p ) {
 	w = i < 1.0 ? 1.0 : w;
 	return vec3( mod( i - 1.0 + 4.0, 4.0 ), mod( i, 4.0 ), w );
 }
+// Everything about the water is said in the lake's own measure: x along its near shore, y
+// toward it. The sea beside the road is a lake turned by a quarter, and that is all it is.
+vec2 lakeTurn( vec2 v ) { return uCove == 0.0 ? v : vec2( uCove * v.y, - uCove * v.x ); }
+vec2 lakeBack( vec2 g ) { return uCove == 0.0 ? g : vec2( - uCove * g.y, uCove * g.x ); }
+// Where the land begins at x: on the near side, on the far side, and how much nearer than
+// that it really is, because the shore runs off at a slant there. The twin of coveField().
+vec3 lakeEdge( float x ) {
+	float w = sin( x / 19.0 ) * 4.0 + sin( x / 7.0 + 1.7 ) * 2.0;
+	if ( uCove == 0.0 ) return vec3( ${f(LAKE_HALF_Z)} + w, ${f(LAKE_HALF_Z)} + w, 1.0 );
+	float a = max( 0.0, - uCove * x - ${f(SWING.on)} ), b = max( 0.0, uCove * x - ${f(SWING.back)} ), k = 2.0 * ( a * ${f(SWING.onBy)} + b * ${f(SWING.backBy)} );
+	return vec3( ${f(COVE_HALF)} + w - a * a * ${f(SWING.onBy)} - b * b * ${f(SWING.backBy)}, ${f(COVE_HALF)}, 1.0 / sqrt( 1.0 + k * k ) );
+}
 // Metres inside the waterline: positive in the lake, negative on the shore.
 float lakeField( vec2 p ) {
-	float ox = p.x - uLake.x;
-	float hz = ${f(LAKE_HALF_Z)} + sin( ox / 19.0 ) * 4.0 + sin( ox / 7.0 + 1.7 ) * 2.0;
-	return min( hz - abs( p.y - uLake.y ), ${f(LAKE_HALF_X)} - abs( ox ) );
+	vec2 q = lakeTurn( p - uLake.xy );
+	vec3 e = lakeEdge( q.x );
+	return min( min( ( e.x - q.y ) * e.z, e.y + q.y ), uCove == 0.0 ? ${f(LAKE_HALF_X)} - abs( q.x ) : 1e3 );
 }
 `;
 
@@ -298,6 +316,7 @@ export function createGroundMaterial(assets) {
         float gR, gO;           // roughness and occlusion, from the same picture as the bumps
         float gSun = 1.0;       // and whether the next stone is in the light
         ${SNOW_GLOBALS}
+        ${WAY_PARS}
         const float gScale[ 9 ] = ${floats(GROUNDS.map((g) => 1 / g.tile))};
         const float gDeep[ 9 ] = ${floats(GROUNDS.map((g) => g.deep / g.tile))};
         const float gLast = ${f(layers - 1)};
@@ -365,6 +384,20 @@ export function createGroundMaterial(assets) {
           float shore = smoothstep( - 7.0, - 1.5, f );
           if ( abs( bf.x - 2.0 ) < 0.5 ) w = min( w, 1.0 - shore );
           else { if ( shore > 0.0 && abs( bf.y - 2.0 ) > 0.5 ) { bf.x = bf.y; bf.y = 2.0; w = 0.0; } w = max( w, shore ); }
+          // Where the road has a wall, a kerb or a lawn, the ground changes on that line.
+          vec3 way = wayField( p, lake );
+          float front = 0.0, lawn = 0.0;
+          if ( way.z > - 20.0 && way.y < 0.0 ) {
+            // The sand stops at the wall, and the wind carries some of it over.
+            float blown = max( 0.0, n1 * 7.0 - 4.4 + ( n2 - 0.5 ) * 2.0 );
+            bf = vec3( 2.0, 3.0, 0.0 );
+            w = smoothstep( blown - 0.1, blown + 0.1 + 0.25 * blown + foot, way.x );
+            front = step( 0.0, way.x ) * step( way.x, ${f(FRONT + 0.3)} );
+          } else if ( way.y >= 0.0 && way.y < 70.0 ) {
+            bf = vec3( 3.0, 0.0, 1.0 );
+            w = 1.0 - smoothstep( - 0.10 - foot, 0.10 + foot, wayPath( p.x, way.y ) + ( n2 - 0.5 ) * 0.35 - smoothstep( 20.0, 46.0, way.y ) * max( 0.0, n1 * 3.0 + n2 * 2.2 - 1.6 ) );
+            lawn = 1.0 - smoothstep( 18.0, 42.0, way.y + ( n1 - 0.5 ) * 24.0 );
+          }
 
           // The ground that is mostly here first. Within reach of the lens it has DEPTH:
           // the eye's ray is followed down between the stones until it meets one.
@@ -398,7 +431,11 @@ export function createGroundMaterial(assets) {
           vec2 at; int lb = 2;
           vec4 c4 = gLayer( la, ua, at );
           int top = la;
+          // Turf between the last trees and the first rocks, and scree and shingle down to the sand.
+          float turf = 1.0 - smoothstep( 8.0, 30.0, abs( way.z - 192.0 ) ), loose = 1.0 - smoothstep( 4.0, 20.0, min( abs( way.z - 288.0 ), abs( way.z + 96.0 ) ) );
+          if ( la < 3 ) lie += la == 0 ? 0.20 * turf : la == 1 ? 0.24 * loose - 0.26 * turf : 0.36 * loose;
           float k = gDrift( float( la ), lie, lb );
+          if ( lawn > 0.0 && la == 0 ) { k = max( lb == 4 ? k : 0.0, lawn ); lb = 4; }
           // The line of shells and pebbles the water leaves, a stride above where it stops.
           if ( la == 2 ) { k = max( k, smoothstep( - 3.4, - 2.3, f ) * smoothstep( 0.9, - 0.6, f ) * 0.66 ); lb = 7; }
           // On a border the smaller half keeps to its plain ground: two reads there are enough.
@@ -445,7 +482,8 @@ export function createGroundMaterial(assets) {
           gTown = street;
 
           #ifndef LEAN
-          if ( top == 3 && eye < 44.0 ) streetMarks( p, foot * 0.75, c, high );
+          if ( top == 3 && front > 0.5 ) wayPaving( p - slip, way.x, foot * 0.75, c, high );
+          else if ( top == 3 && eye < 44.0 && way.y < 0.0 ) streetMarks( p, foot * 0.75, c, high );
           // The old paving was photographed in the sun. Under this sky, and with a street's dirt on it:
           if ( top == 8 ) c = mix( vec3( dot( c, vec3( 0.3, 0.6, 0.1 ) ) ), c, 0.62 ) * ( 0.66 + 0.30 * n2 );
           #endif

@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { giveMatter } from '../engine/matter.js';
 import { FIELD, driftAt, lieAt } from './ground.js';
-import { biomeMix, lakeIndex, lakeCentreX, lakeCentreZ, shoreWarp, LAKE_HALF_X, LAKE_HALF_Z, carKeep, inFallsVoid } from './biome.js';
+import { coveAt, coveField } from './coast.js';
+import { layMix } from './way.js';
+import { lakeIndex, lakeCentreX, lakeCentreZ, shoreWarp, LAKE_HALF_X, LAKE_HALF_Z, carKeep, inFallsVoid } from './biome.js';
 import { createTracks } from './tracks.js';
 import { plantShapes, createPlantMaterial, PLACE_PARS, TRAIL } from './grass.js';
 import { BURY_PARS, SNOW_ON } from './snow.js';
@@ -546,6 +548,13 @@ export function createLitter(ctx, assets, world) {
       else if (q < 0.41) rubbish(x, y, z);
     },
   ];
+  /** Mown grass under old trees: short, a little of it let grow, and what the trees dropped. */
+  function lawn(x, y, z) {
+    const q = rng();
+    if (q < 0.55) { const n = 2 + ((rng() * 3) | 0); for (let i = 0; i < n; i++) grass(x + (rng() - 0.5) * 1.1, y, z + (rng() - 0.5) * 1.1, between(0.10, 0.22), 0.16); }
+    else if (q < 0.80) leaves(x, y, z, between(0.28, 0.6), rng());
+    else if (q < 0.84) add(K.celandine, x, y, z, between(0.18, 0.30), rng() * TAU, 15, 0.9, 1, 0.9, 1, 0.03);
+  }
   function shell(x, y, z) {
     const k = between(0.8, 1.1);
     if (rng() < 0.2) add(K.lambis, x, y - 0.02, z, between(0.08, 0.13), rng() * TAU, 15, k, k * 0.97, k * 0.94, 1, 0.05, between(-0.4, 0.4), rng() * TAU);
@@ -607,6 +616,8 @@ export function createLitter(ctx, assets, world) {
 
   /** Metres inside the waterline, as in the shader: positive in the lake. */
   function lakeIn(x, z) {
+    const c = coveAt(z, ctx.state.env);
+    if (c) return coveField(x, z, c);
     const i = lakeIndex(z);
     const ox = x - lakeCentreX(i);
     return Math.min(LAKE_HALF_Z + shoreWarp(ox) - Math.abs(z - lakeCentreZ(i)), LAKE_HALF_X - Math.abs(ox));
@@ -619,7 +630,7 @@ export function createLitter(ctx, assets, world) {
     const x0 = px * PATCH; const z0 = pz * PATCH;
     const mine = dice((px * 374761393) ^ (pz * 668265263) ^ 0x5bd1e995);
     rng = mine;
-    biomeMix(x0 + 2, z0 + 2, mix);
+    layMix(x0 + 2, z0 + 2, ctx.state.env, mix);
     const B = mix.w > 0.5 ? mix.b : mix.a;
     const lake = lakeIn(x0 + 2, z0 + 2);
     if (lake < 5) {
@@ -646,12 +657,14 @@ export function createLitter(ctx, assets, world) {
           rank = (i + 0.5) / tries;
           const x = x0 + rng() * PATCH; const z = z0 + rng() * PATCH;
           const go = rng();
-          biomeMix(x, z, mix);
+          layMix(x, z, ctx.state.env, mix);
           const b = rng() < mix.w ? mix.b : mix.a;
+          if (mix.front && go > 0.16) continue;           // somebody sweeps the promenade
           // Nothing is strewn evenly: some of it lies thick and some of it not at all.
           if (go > 0.22 + 1.1 * smooth(0.32, 0.62, lieAt(x * 3.1 + 40, z * 3.1))) continue;
           if (inFallsVoid(x, z, 0.5) || (cars && carKeep(x, z, 0.15, false)) || inside(x, z)) continue;
           if (lakeIn(x, z) > -5) continue;
+          if (mix.lawn > 0 && b < 2 && rng() < mix.lawn) { lawn(x, GY, z); continue; }
           LAY[b](x, world.sampleGroundY(x, z), z, driftAt(b, x, z));
         }
         // From here on with dice of its own, or the dunes would change with the quality.
@@ -831,7 +844,7 @@ export function createLitter(ctx, assets, world) {
     return true;
   }
 
-  const tracks = createTracks(world.sampleGroundY);
+  const tracks = createTracks(world.sampleGroundY, ctx.state.env);
   group.add(tracks.mesh);
   const _f = new THREE.Vector3();
   let trailAt = 0; let lastX = 1e9; let lastZ = 1e9;

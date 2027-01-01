@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { SKY } from '../engine/atmosphere.js';
-import { lakeIndex, waterAt as lakeAt } from './biome.js';
-import { lakeFrozen } from '../core/seasons.js';
+import { wetAt } from './coast.js';
 import { gustAt } from '../engine/matter.js';
 import { waterHeight } from './waves.js';
 
@@ -45,7 +44,7 @@ function instanced(geo, names, n) {
 
 export function createWakes(ctx, tier) {
   /** [ice] A frozen lake has no wake, and nobody splashes on it. */
-  const waterAt = (x, z) => (lakeFrozen(lakeIndex(z), ctx.state.env) ? 0 : lakeAt(x, z));
+  const waterAt = (x, z) => wetAt(x, z, ctx.state.env);
   const size = tier === 0 ? 128 : 256;
   const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
   target.texture.name = 'wakes';

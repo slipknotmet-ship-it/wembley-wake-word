@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import {
-  cityIndex, carSpot, CAR_PITCH, fallsLipZ, inFallsVoid, waterAt, biomeMix, CITY,
+  cityIndex, carSpot, CAR_PITCH, fallsLipZ, inFallsVoid, biomeMix, CITY,
 } from '../world/biome.js';
+import { wetOrIce, shoreNear } from '../world/coast.js';
 import { NIGHT } from '../world/props.js';
 import { createCarArt, HELM_TURN, WHEEL_R } from './carBody.js';
 
@@ -71,6 +72,8 @@ const _hit = { depth: 0, nx: 0, nz: 0, at: 0 };
 
 export function createCars(ctx) {
   const { state, bus } = ctx;
+  /** Lakes and the sea are walls to a car, and so is ice. */
+  const waterAt = (x, z) => wetOrIce(x, z, state.env);
   const group = new THREE.Group();
   group.name = 'cars';
   const art = createCarArt(ctx, group);
@@ -203,6 +206,7 @@ export function createCars(ctx) {
       for (let k = at - 2; k <= at + 2; k++) {
         carSpot(n, row, k, _spot);
         if (Math.hypot(_spot.x - p.x, _spot.z - p.z) > SHOW) continue;
+        if (shoreNear(_spot.x, _spot.z, 5, state.env)) continue;       // where the sea comes round to the first streets
         const key = keyOf(n, row, k);
         if (taken.has(key)) continue;
         let free = null;

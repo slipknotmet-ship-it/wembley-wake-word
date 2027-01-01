@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { FOREST, BEACH, MOUNTAIN, biomeMix, waterAt } from './biome.js';
+import { FOREST, BEACH, MOUNTAIN, biomeMix } from './biome.js';
+import { wetOrIce } from './coast.js';
 import { driftAt } from './ground.js';
 import { coverAt } from '../core/seasons.js';
 
@@ -24,7 +25,7 @@ const GY = CONFIG.world.groundY;
 /** Where the sun stands, seen from above. It never moves: see GROUNDS in ground.js. */
 const SUN = new THREE.Vector2(-0.56, 0.47).normalize();
 
-export function createTracks(sampleGroundY) {
+export function createTracks(sampleGroundY, env) {
   const g = new THREE.InstancedBufferGeometry();
   const plane = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   g.index = plane.index;
@@ -125,7 +126,7 @@ export function createTracks(sampleGroundY) {
 
   /** How well the ground takes a print, 0 to 1. */
   function soft(x, z, snow) {
-    if (waterAt(x, z) > 0) return 0;
+    if (wetOrIce(x, z, env) > 0) return 0;
     biomeMix(x, z, mix);
     const b = mix.w > 0.5 ? mix.b : mix.a;
     let k = 0;
