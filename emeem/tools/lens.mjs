@@ -255,10 +255,20 @@ const seen = await page.evaluate(() => {
   for (let i = 0; i < 32; i++) T.draw();
   const still = next(() => {}), all = settle(), out = { still, bare, noise: T.apart(all, settle()), black: T.black(all) };
   for (const k of ['ao', 'air', 'grade']) { P.on[k] = false; out[k] = T.apart(all, settle()); P.on[k] = true; }
+  // The shade itself, before it is laid over the picture: how much light it takes off what is near.
+  settle();
+  const t = P.targets.airA, px = new Uint16Array(t.width * t.height * 4), R = E.engine.renderer, num = E.ctx.THREE.DataUtils.fromHalfFloat;
+  R.readRenderTargetPixels(t, 0, 0, t.width, t.height, px); R.setRenderTarget(null);
+  let sum = 0, n = 0;
+  for (let i = 0; i < px.length; i += 4) if (num(px[i + 3]) < 30) { sum += 1 - num(px[i]); n++; }
+  out.shade = sum / n; out.near = n / (px.length / 4);
   return out;
 });
 ok('Standing still, the picture holds still', seen.still < 1 && seen.still < seen.bare * 0.2, `${seen.still.toFixed(2)} of 255 from one frame to the next, grain included; ${seen.bare.toFixed(2)} if it remembered nothing`);
-for (const [k, name] of [['ao', 'Contact shade'], ['air', 'Misty light'], ['grade', 'The grade']]) ok(`${name} changes the forest`, seen[k] > seen.noise + 1, `${seen[k].toFixed(1)} of 255`);
+for (const [k, name] of [['air', 'Misty light'], ['grade', 'The grade']]) ok(`${name} changes the forest`, seen[k] > seen.noise + 1, `${seen[k].toFixed(1)} of 255`);
+// Needles fall and crowns sway, which is a good part of any difference between two pictures. So the shade is asked for twice.
+ok('Contact shade changes the forest', seen.ao > seen.noise * 1.5, `${seen.ao.toFixed(2)} of 255, and ${seen.noise.toFixed(2)} with nothing changed`);
+ok('And it takes light off what is near', seen.near > 0.2 && seen.shade > 0.08 && seen.shade < 0.5, `${(seen.shade * 100).toFixed(1)}% on average, over ${(seen.near * 100).toFixed(0)}% of the picture`);
 ok('And nothing has gone black', seen.black < 0.1, `${(seen.black * 100).toFixed(1)}%`);
 
 console.log('\n--- who moves, and what is in the way ---');
