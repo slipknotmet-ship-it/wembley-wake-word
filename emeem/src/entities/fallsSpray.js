@@ -30,7 +30,7 @@ vec3 sprayAt( vec3 p, vec4 t, vec3 right, vec3 up, vec3 to, float low ) {
 	return whiteAt( p, n, mix( open, open * 0.80, low ), t.a );
 }`;
 
-export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, maps, basin }) {
+export function createSpray({ DROP, FALL_HALF, lean, sharp, top, light, uMist, fog, maps, basin }) {
   let seed = 911;
   const rnd = () => { seed = (Math.imul(seed, 48271) >>> 0) % 2147483647; return seed / 2147483647; };
   const card = new THREE.PlaneGeometry(1, 1);
@@ -53,7 +53,7 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
 
   /* ------------------------------------------------------- off the foot of the fall */
   // Most of them at the foot. The rest come away from the fall at its edges, and go down beside it on their own.
-  const AWAY = lean ? 8 : 22, BURSTS = (lean ? 26 : 56) + AWAY;
+  const AWAY = lean ? 8 : 22, BURSTS = (lean ? 26 : top ? 56 : 42) + AWAY;
   const bursts = mesh('falls-burst', 5, many(BURSTS, {
     // across, out from the fall, when, and how hard
     aAt: [4, (i) => { if (i >= BURSTS - AWAY) return [(i % 2 ? 1 : -1) * (FALL_HALF - 0.1 - rnd() * rnd() * 5), -1.3 - rnd() * 0.8, rnd(), 0.5 + rnd() * 0.9]; const u = (i + rnd()) / (BURSTS - AWAY) * 2 - 1; return [u * (FALL_HALF + 0.9), -1.2 - rnd() * 2.6 - (1 - Math.abs(u)) * 0.5, rnd(), 0.45 + rnd() * rnd() * 0.75]; }],
@@ -107,12 +107,14 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
         // Most of a card is empty, and empty costs nothing if it is found out at once.
         if ( t.a < 0.012 && t.r < 0.02 ) discard;
         // It does not fade like a picture, it thins like spray: the thin of it goes first.
+        float gone = mix( - 0.05, 0.62, smoothstep( 0.30, 1.0, vAge ) );
       #ifndef LEAN
+        // And what would be gone whatever is added to it need not be added to.
+        if ( mix( min( t.r + 0.46, 1.0 ), t.a, 0.25 + 0.45 * vAge ) <= gone ) discard;
         // Close to, there is always more in it: the same again, smaller, going the same way.
         float bit = texture2D( tFoam, vec2( dot( vP, vRight ), vP.y - uT * 1.6 ) * 0.62 + k * 0.37 ).r * 0.6 + texture2D( tFoam, vec2( dot( vP, vRight ), vP.y - uT * 2.4 ) * 1.7 + k * 0.21 ).r * 0.4 - 0.46;
         t.r = clamp( t.r + bit * 0.85 * smoothstep( 0.02, 0.35, t.a ), 0.0, 1.0 );
       #endif
-        float gone = mix( - 0.05, 0.62, smoothstep( 0.30, 1.0, vAge ) );
         float a = smoothstep( gone, gone + 0.42, mix( t.r, t.a, 0.25 + 0.45 * vAge ) ) * ( 1.0 - smoothstep( 0.78, 1.0, vAge ) ) * smoothstep( 0.0, 0.06, vAge );
         a *= mix( 0.85 * step( ${POOL_Y}, vP.y ), smoothstep( 0.0, 0.9, vP.y - ${POOL_Y} - swellAt( vP.xz ) ) * 0.92, vLow );
         if ( a < 0.01 ) discard;
@@ -125,7 +127,7 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
   /* ------------------------------------------------------------------------- mist */
   // Cut into slices that face the eye. Each only adds what hangs between it and the next, and
   // the rock in between hides its share of them, which is all that soft edges are.
-  const SLICES = lean ? 4 : 7, R = 17;
+  const SLICES = lean ? 4 : top ? 7 : 5, R = 17;
   const mist = mesh('falls-mist', 8, many(SLICES, { aI: [1, (i) => [SLICES - 1 - i]] }), new THREE.ShaderMaterial({
     name: 'falls-mist',
     uniforms: { ...fog(), ...SKY, ...light, uMist, uHit: { value: new THREE.Vector4(0, 0, 0, -1) }, tNoise: MATTER.tNoise, tRock: basin.tRock, uPool: basin.uPool, tSwell: basin.tSwell },

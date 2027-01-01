@@ -534,8 +534,8 @@ export function createGorge(ctx, { DROP, old }) {
             N[at4] = v.x * 127; N[at4 + 1] = v.y * 127; N[at4 + 2] = v.z * 127;
             light[at4 + 3] = (t[11] - 0.5) * 255;
           }
-          // Every other pebble is left out on the smallest phones: its points are there, and nothing joins them up.
-          if (!(lean && t[1] && one++ % 2 && t[5] < 0.7)) { for (let k = 0; k < g.i.length; k++) I[ii + k] = g.i[k] + pi; ii += g.i.length; }
+          // Two pebbles of three are left out on the smallest phones: its points are there, and nothing joins them up.
+          if (!(lean && t[1] && one++ % 3 && t[5] < 0.7)) { for (let k = 0; k < g.i.length; k++) I[ii + k] = g.i[k] + pi; ii += g.i.length; }
           pi += n;
         }
       });

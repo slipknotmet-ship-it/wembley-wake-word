@@ -73,7 +73,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
 
   const fall = createCurtain();
   const pool = createPool();
-  const spray = createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, maps, basin });
+  const spray = createSpray({ DROP, FALL_HALF, lean, sharp, top: (ctx.engine.level ?? 2) > 2, light, uMist, fog, maps, basin });
   group.add(pool, fall, ...spray.meshes);
 
   /* ------------------------------------------------------------------- the fall */
@@ -535,7 +535,8 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
       light.uShadeC.value.set(even(t.x, 0.96), 1.035 * even(t.y, 1.0), 1.05 * even(t.z, 1.10)).multiplyScalar(k);
     },
     splash: {
-      hit(x, y, z, big) { flow.hit(x, z, big); spray.hit(x, y, z, big); },
+      // On the widest squares it would knock a hole in the pool, with the foot of the boulder bare at the bottom of it.
+      hit(x, y, z, big) { flow.hit(x, z, lean ? big * 0.55 : big); spray.hit(x, y, z, big); },
       run(dt) { spray.fly(dt); },
       off() { spray.off(); },
     },
