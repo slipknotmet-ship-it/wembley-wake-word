@@ -109,7 +109,7 @@ await page.evaluate(() => {
       T.own = own; T.unseeded(); return r;
     },
     /** Every sign as it is in the picture: middle and half size in dots, and what of it is not as it should be. */
-    seen() {
+    looked() {
       const V = E.ctx.THREE.Vector3, c = E.engine.camera, w = innerWidth / 2, h = innerHeight / 2;
       const pad = [...document.querySelectorAll('.emtc-btn, .emhud-port, .emln-card')].map((b) => b.getBoundingClientRect()).filter((b) => b.width);
       const list = L.lying.map((o) => { const s = L.signs.find(o.key), mid = new V(s.x, s.y + s.half[1] * s.size * 0.95, s.z), m = mid.clone().project(c), e = mid.clone().setX(mid.x + s.half[0] * s.size).project(c), u = mid.clone().setY(mid.y + s.tall * s.size * 0.5).project(c); return { t: o.text, x: (m.x + 1) * w, y: (1 - m.y) * h, w: (e.x - m.x) * w, h: (u.y - m.y) * h }; });
@@ -217,7 +217,7 @@ if (doing('after')) {
       __T.fetch(no.text); if (q.misses !== 1) continue;
       __T.step(3); o.gone += L.lying.length === 0; const t = __T.time; __T.until(() => L.lying.length === q.field.length, 90); o.slow.push(__T.time - t); __T.step(22);
       // All of them are there again, and as well to be seen as the first time.
-      const s = __T.seen(); o.n++; o.out.push(...s.out); o.under.push(...s.under); o.same += s.text.split(' ').join() === was; o.short = o.short || (s.n !== q.field.length && `${s.n} of ${q.field.length}`);
+      const s = __T.looked(); o.n++; o.out.push(...s.out); o.under.push(...s.under); o.same += s.text.split(' ').join() === was; o.short = o.short || (s.n !== q.field.length && `${s.n} of ${q.field.length}`);
     }
     return o;
   });
@@ -313,7 +313,7 @@ if (doing('sizes')) {
           if (c.left < 0 || c.right > innerWidth) o.over.push('off the screen');
         };
         card(); __T.until(() => L.stage === 'play'); __T.step(26); card();
-        const s = __T.seen(); o.n += s.n; o.out.push(...s.out); o.under.push(...s.under); o.gap = Math.min(o.gap, s.gap);
+        const s = __T.looked(); o.n += s.n; o.out.push(...s.out); o.under.push(...s.under); o.gap = Math.min(o.gap, s.gap);
       }
       return o;
     });
