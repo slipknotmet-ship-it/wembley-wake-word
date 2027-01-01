@@ -69,13 +69,14 @@ def cap(D):
     for t in ts:
         a = t * np.pi / 2; r = np.cos(a) ** .78; y = np.sin(a) ** 1.04; rows.append(np.stack([R * r * np.sin(az), rim + (top + .024 - rim) * y, cz + R * r * np.cos(az) - .006 * t], 1))
     G = np.array(rows).transpose(1, 0, 2); W1 = np.zeros((G.shape[0] * G.shape[1], len(BONES))); W1[:, B['head']] = 1; x, y, w, h = BOX['extra']
-    D.strap('cap', G, (x, y, 180, 92), LAYER['CANVAS'], Wo=W1, rough=.86, count=(420, 190, 96, 48))
+    D.strap('cap', G, (x, y, 180, 92), LAYER['CANVAS'], Wo=W1, rough=.86, count=(480, 330, 96, 48))
     a = np.linspace(-1.12, 1.12, 15); base = np.stack([np.interp(a % (2 * np.pi), az, R) * np.sin(a), np.interp(a % (2 * np.pi), az, rim) + .002, cz + np.interp(a % (2 * np.pi), az, R) * np.cos(a)], 1); prof = []
     for o, lift in ((-.06, .004), (.25, .001), (.55, 0), (.85, 0), (1, -.0015), (.985, -.0042), (.55, -.0038), (-.06, .0005)):
         # It leaves the cap nearly level in the middle, turns down at the sides, and drops as it goes out.
         L = .076 * np.maximum(np.cos(a * 1.30), 0) ** .60; out = np.stack([np.sin(a) * .22, a * 0, np.ones(len(a))], 1); X = base + out * (L * o)[:, None]; X[:, 1] += lift - .30 * L * max(o, 0) - 1.6 * L * max(o, 0) * np.abs(a) ** 2 * .55; prof.append(X)
     G = np.array(prof).transpose(1, 0, 2); W1 = np.zeros((G.shape[0] * G.shape[1], len(BONES))); W1[:, B['head']] = 1
-    D.strap('brim', G, (x, y + 96, 180, 68), LAYER['CANVAS'], Wo=W1, rough=.86, closed=True, count=(196, 84, 40, 20))
+    # Four millimetres thick and bent: thinned out, its underside comes through the top. So close to it is left whole.
+    D.strap('brim', G, (x, y + 96, 180, 68), LAYER['CANVAS'], Wo=W1, rough=.86, closed=True, count=(400, 400, 60, 20))
 
 
 # -------------------------------------------------------------------- redhead
@@ -133,15 +134,15 @@ def short_hair(D, dark):
     else:
         # It all runs away from the crown, a little behind the top and to one side; what starts nearer the crown lies over what starts further down, like tiles.
         P, N, h = scalp(D, line, .0076, rng); swirl = np.array([.012, e[1] + .108, D.J['head'][2] - .050]); r = P - swirl; far = np.linalg.norm(r, axis=1); flow = unit(r - N * (r * N).sum(1)[:, None]) * ss(.0, .03, far)[:, None] + np.array([.5, 0, .6]) * ss(.03, 0, far)[:, None]; fr = ss(-.01, .06, P[:, 2] - c[2]) * ss(.0, .05, P[:, 1] - e[1])
-        side = np.tile([.42, -.35, .84], (len(P), 1)); comb = unit(flow * (1 - fr * .55)[:, None] + side * (fr * .55)[:, None] + np.array([0, -.25, 0]) + rng.normal(0, .15, (len(P), 3)))
+        side = np.tile([.42, -.35, .84], (len(P), 1)); comb = unit(flow * (1 - fr * .55)[:, None] + side * (fr * .55)[:, None] + np.array([0, -.25, 0]) + rng.normal(0, .085, (len(P), 3)))
         top = ss(.02, .07, P[:, 1] - e[1]); ln = (.028 + .026 * top + .006 * fr) * rng.uniform(.60, 1.32, len(P)) * np.clip(.45 + h / .03, .45, 1); over = ss(.16, .03, far); L, O, s = H.grow(solid, P, N, comb, ln, rng, step=.007, gap=.0025 + .0065 * over + .0035 * rng.random(len(P)) + .010 * np.maximum(rng.random(len(P)) - .80, 0) / .2, fall=.60, stiff=.82, lift=.0, pull=lambda X, d: .16 * solid.down(X)); wd = rng.uniform(.009, .016, len(P)); segs = np.full(len(P), 3)
-    lanes = rng.integers(0, 4, len(P)); order = rng.permutation(len(P)); hair_part(D, 'hair', L, O, s, ln, wd, segs, lanes, order, [(2600, 1), (620, 2), (240, 2), (0, 1)] if dark else [(5600, 1), (1250, 2), (420, 3), (60, 3)], lambda P, S: head_only(len(P)), centre=c, twist=.5 if dark else .2, taper=(.75, 1.0, .45) if dark else (.9, 1.0, .8), edge=.45 if dark else .12)
+    lanes = rng.integers(0, 4, len(P)); order = rng.permutation(len(P)); hair_part(D, 'hair', L, O, s, ln, wd, segs, lanes, order, [(2600, 1), (620, 2), (240, 2), (0, 1)] if dark else [(5600, 1), (1250, 2), (420, 3), (60, 3)], lambda P, S: head_only(len(P)), centre=c, root=.026, twist=.5 if dark else .2, taper=(.75, 1.0, .45) if dark else (.8, 1.0, .5), edge=.45 if dark else .08)
 
 
 def head_only(n): W = np.zeros((n, len(BONES))); W[:, B['head']] = 1; return W
 
 
-def hair_part(D, name, L, O, s, ln, wd, segs, lanes, order, levels, weigh, centre=None, twist=.5, taper=(.75, 1.0, .45), edge=.45):
+def hair_part(D, name, L, O, s, ln, wd, segs, lanes, order, levels, weigh, centre=None, twist=.5, taper=(.75, 1.0, .45), edge=.45, root=0.0):
     """
     Hair is thinned out with distance, not simplified: fewer locks, each of them
     wider, with fewer bends. Every level gets its own points, because a strip made
@@ -155,7 +156,10 @@ def hair_part(D, name, L, O, s, ln, wd, segs, lanes, order, levels, weigh, centr
         wide = min((len(order) / n) ** .62, 3.4)
         D.rng.bit_generator.state = st; i = order[:n]; P, N, Q, U, S, K = H.ribbons(L[i], O[i], s, ln[i], wd[i] * wide, np.maximum(1, segs[i] // skip), lanes[i], BOX['hair'], D.rng, twist=twist, taper=taper, centre=centre, round_=edge)
         Ps.append(P); Ns.append(N); Qs.append(Q + off); Us.append(U); Ss.append(S); off += len(P); t = tris_of(Q + off - len(P)); lev.append(t)
-    P, N, Q, U, S = (np.concatenate(v) for v in (Ps, Ns, Qs, Us, Ss)); p = D.add(name, P, weigh(P, S), Q, Q, U, LAYER['HAIR'], rough=.5, N=N, two=True, count=None); p.levels = lev; p.along = S; return p
+    P, N, Q, U, S = (np.concatenate(v) for v in (Ps, Ns, Qs, Us, Ss)); p = D.add(name, P, weigh(P, S), Q, Q, U, LAYER['HAIR'], rough=.5, N=N, two=True, count=None); p.levels = lev
+    # A lock of hair is dark for its first few centimetres. Of short hair that is all of it, and every lock would
+    # run from dark to light and lie on the next like a roof tile: so short hair is told it is already some way out.
+    p.along = S + root; return p
 
 
 def long_hair(D):
