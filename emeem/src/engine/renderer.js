@@ -5,7 +5,8 @@ import { state as globalState } from '../core/state.js';
 import { SKY, createSkyDome, buildEnvironments } from './atmosphere.js';
 import { createLook } from './look.js';
 import { createPost } from './post.js';
-import { TIERS, wantsPost } from './quality.js';
+import { canDrawHalfFloat } from './upscale.js';
+import { TIERS, pickLens, isComputer } from './quality.js';
 import { buildNoise, tickMatter, MATTER, BUILD } from './matter.js';
 import { createSoftShadows } from './shadows.js';
 import { createMirror } from './mirror.js';
@@ -105,7 +106,14 @@ function noise(t, seed) {
  * @param {{level:number}} [quality]  starting quality tier, see quality.js
  */
 export function createRenderer(canvasEl, quality) {
-  let tier = TIERS[(quality && quality.level) ?? 2];
+  const startLevel = (quality && quality.level) ?? 2;
+  let tier = TIERS[startLevel];
+  // What the picture goes through between the scene and the screen, decided once:
+  // whether the screen itself is multisampled cannot be changed afterwards, and
+  // smoothing edges the scene is never drawn onto would be paid for and unseen.
+  const lens = pickLens(startLevel);
+  if ((lens.up || lens.lens) && !canDrawHalfFloat()) lens.up = lens.lens = false;
+  const lensed = lens.up || lens.lens;
   // A phone that starts at the bottom stays there, and gets shaders to match.
   BUILD.lean = tier === TIERS[0];
   const level = () => (BUILD.lean ? 0 : TIERS.indexOf(tier));
@@ -113,7 +121,7 @@ export function createRenderer(canvasEl, quality) {
   // ------------------------------------------------------------- renderer
   const renderer = new THREE.WebGLRenderer({
     canvas: canvasEl || undefined,
-    antialias: tier.msaa,
+    antialias: !lensed,
     powerPreference: 'high-performance',
     alpha: false,
     stencil: false,
@@ -348,6 +356,9 @@ export function createRenderer(canvasEl, quality) {
   /** Changes quality while running. Antialiasing is fixed when the context is made. */
   function setTier(level) {
     tier = TIERS[level] || tier;
+    step = 0;
+    setLens();
+    if (post) post.cut();
     if (tier.shadow !== shadowMapSize) {
       shadowMapSize = tier.shadow;
       sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
@@ -380,7 +391,7 @@ export function createRenderer(canvasEl, quality) {
         ? window.devicePixelRatio
         : 1,
       CONFIG.render.maxPixelRatio,
-      tier.dpr,
+      post && lens.up ? tier.up.dpr : tier.dpr,
     );
 
     if (w === lastW && h === lastH && dpr === lastDpr) return;
@@ -660,6 +671,25 @@ export function createRenderer(canvasEl, quality) {
     portraitRect = rect && rect.w > 0 && rect.h > 0 ? rect : null;
   }
 
+  let portraitFrame = null;
+  function createPortraitFrame() {
+    const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8' });
+    target.isXRRenderTarget = true;               // tone mapped as it is drawn; see post.js
+    const tri = new THREE.BufferGeometry();
+    tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    const m = new THREE.Mesh(tri, new THREE.ShaderMaterial({
+      name: 'portrait', depthTest: false, depthWrite: false, toneMapped: false,
+      uniforms: { tA: { value: target.texture } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+      fragmentShader: 'varying vec2 vUv; uniform sampler2D tA; void main() { gl_FragColor = vec4( texture2D( tA, vUv ).rgb, 1.0 ); }',
+    }));
+    m.frustumCulled = false;
+    m.layers.set(PORTRAIT_LAYER);
+    const s = new THREE.Scene();
+    s.add(m);
+    return { target, scene: s };
+  }
+
   function renderPortrait() {
     if (!portraitRect || !portraitSubject || !portraitSubject.obj) return;
     // The waterfall has the screen to itself, and has put him away: without this
@@ -740,13 +770,28 @@ export function createRenderer(canvasEl, quality) {
     scene.background = null;
     renderer.autoClear = false;
 
-    renderer.setScissorTest(true);
-    renderer.setViewport(px, py, pw, ph);
-    renderer.setScissor(px, py, pw, ph);
     renderer.setClearColor(portraitBg, 1);
-    renderer.clear(true, true, false);
-    renderer.render(scene, portraitCam);
-    renderer.setScissorTest(false);
+    if (post) {
+      // The screen is not multisampled while the lens is on, because the scene
+      // never touches it. This does, so it is smoothed in a small picture of its
+      // own first and then laid down.
+      const k = renderer.getPixelRatio();
+      const frame = portraitFrame;
+      frame.target.setSize(Math.round(pw * k), Math.round(ph * k));
+      renderer.setRenderTarget(frame.target);
+      renderer.clear(true, true, false);
+      renderer.render(scene, portraitCam);
+      renderer.setRenderTarget(null);
+      renderer.setViewport(px, py, pw, ph);
+      renderer.render(frame.scene, portraitCam);
+    } else {
+      renderer.setScissorTest(true);
+      renderer.setViewport(px, py, pw, ph);
+      renderer.setScissor(px, py, pw, ph);
+      renderer.clear(true, true, false);
+      renderer.render(scene, portraitCam);
+      renderer.setScissorTest(false);
+    }
 
     renderer.setViewport(0, 0, w, h);
     renderer.setScissor(0, 0, w, h);
@@ -781,13 +826,15 @@ export function createRenderer(canvasEl, quality) {
     // Before the picture itself: what the water mirrors, and how soft the shadows are.
     mirror.render(level(), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map, elapsed);
     shade.prepare(level());
-    aimSeeThrough(!cinePos && !deathCam && globalState.phase === 'playing', camera, globalState.player.pos, _buf);
-    const finishing = post && tier.post > 0;
+    const finishing = post;
     if (finishing) {
-      post.resize(_buf.x, _buf.y);
-      renderer.setRenderTarget(post.target);
+      post.resize(_buf.x, _buf.y, lens.up ? steps[step] : 1);
+      _buf.set(post.width, post.height);          // what is really being drawn on
     }
+    aimSeeThrough(!cinePos && !deathCam && globalState.phase === 'playing', camera, globalState.player.pos, _buf);
+    if (finishing) post.begin();
     renderer.render(scene, camera);
+    if (finishing) post.end();
     const ri = renderer.info.render;
     gpu.calls = ri.calls;
     gpu.triangles = ri.triangles;
@@ -798,36 +845,108 @@ export function createRenderer(canvasEl, quality) {
     renderPortrait();
   }
 
-  /**
-   * Behind the loading card: two frames nobody sees and a look in the mirror.
-   * The passes that are not part of the scene build their shaders here, and the
-   * soft shadows find out whether this chip can do them - that takes a shadow
-   * map to look at and one read-back, which would be a hitch in play.
-   */
-  function warm() {
-    render();
-    mirror.render(level(), _buf, look ? look.out : null, false, elapsed, true);
-    render();
-  }
-
   // ------------------------------------------------------- the camera's part
-  /**
-   * The photographic finish, on computers only: a phone spends its whole frame
-   * drawing the world, and this would take a third of it back. `?post=1` forces
-   * it on and `?post=0` off.
-   */
-  const post = wantsPost() ? createPost(renderer, camera, sun) : null;
+  /** Drawing small and rebuilding sharp, the air, the film: see post.js. Null draws straight to the screen. */
+  let post = lensed ? createPost(renderer, camera, sun, lens) : null;
+  /** What this level spends on them. */
+  const spend = { post: 0, taps: 0, steps: 0 };
+  let steps = [1];
+  let step = 0;
+  const pc = isComputer() ? 1 : 0;
+  function setLens() {
+    const T = lens.forced && tier.post < 2 ? TIERS[2] : tier;
+    spend.post = T.post;
+    spend.taps = T.taps[pc];
+    spend.steps = T.steps[pc];
+    steps = pc ? tier.up.pc : tier.up.phone;
+  }
+  setLens();
+
   const _focus = new THREE.Vector3();
   const shade = createSoftShadows(renderer, sun);
   const mirror = createMirror(renderer, scene, camera);
+  /** Balls round the hand and the Protector, as the camera sees them: their skin is left as it is. */
+  const _keep = [new THREE.Vector4(), new THREE.Vector4()];
+  const finishing = { time: 0, focus: 6, blur: 0, dread: 0, x: 0, z: 0, env: null, keep: _keep, floor: new THREE.Vector2() };
+  function ball(out, p, r) {
+    out.set(p.x, p.y + r * 0.5, p.z, 1).applyMatrix4(camera.matrixWorldInverse);
+    out.w = r;
+  }
 
   function drawFinish() {
     // Only the staged shots throw the background out of focus. While you are
     // playing you need to see all of it.
-    let blur = 0;
-    let focus = 6;
-    if (deathCam) { blur = 0.75; focus = camera.position.distanceTo(_focus.copy(globalState.player.pos).setY(1.2)); }
-    post.finish(tier.post, look ? look.out : null, { time: elapsed, focus, blur });
+    const S = globalState;
+    const f = finishing;
+    f.blur = 0;
+    f.focus = 6;
+    if (deathCam) { f.blur = 0.75; f.focus = camera.position.distanceTo(_focus.copy(S.player.pos).setY(1.2)); }
+    f.time = elapsed;
+    f.dread = S.dread || 0;
+    f.x = S.player.pos.x;
+    f.z = S.player.pos.z;
+    f.env = S.env;
+    ball(_keep[0], S.player.pos, HAND_BALL);
+    ball(_keep[1], S.monster.pos, HIM_BALL * (S.monster.scale || 1));
+    finishing.floor.set(S.player.pos.y, S.monster.pos.y);
+    post.finish(spend, look ? look.out : null, f);
+  }
+
+  /** Metres round a thing's feet that hold all of it, for following and for keeping its colours. */
+  const HAND_BALL = 1.15;
+  const HIM_BALL = 2.5;
+  const addMover = (getPos, radius, body) => (post && post.upscaler ? post.upscaler.addMover(getPos, radius, body) : () => {});
+  /** Found by name the first time it is there: these are built long after this is. */
+  const named = (name) => { let o = null; return () => o || (o = scene.getObjectByName(name) || null); };
+  // Everybody who moves by themselves, sweets included. The canoe is among them
+  // for when you are in it, and the two walkers for when they come by.
+  for (const who of ['player', 'monster', 'friends', 'boats']) addMover(null, 0, named(who));
+  if (post && post.upscaler) post.upscaler.addSwarm(named('emeems'));
+
+  /** Back to drawing straight to the screen, for good. Nothing on screen is worth a black one. */
+  function dropLens(why) {
+    if (!post) return;
+    console.warn('Lens effects off: ' + why);
+    renderer.setRenderTarget(null);
+    post.dispose();
+    post = null;
+    lens.up = lens.lens = false;
+    lastDpr = -1;
+    resize();
+  }
+
+  /**
+   * Behind the loading card. Everything that is not part of the scene builds its
+   * shaders here, on frames nobody sees: the lens, the picture in the water, and
+   * the soft shadows, which find out whether this chip can do them by looking at
+   * a real shadow map and reading one value back. In play each would be a hitch.
+   */
+  async function warm() {
+    if (!post) { rehearse(); return; }
+    const keep = renderer.debug.onShaderError;
+    let broken = '';
+    renderer.debug.onShaderError = (gl, program, vs, fs) => { broken = broken || gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(program) || 'a shader would not build'; };
+    try {
+      await post.warm();
+      if (!portraitFrame) portraitFrame = createPortraitFrame();
+      await renderer.compileAsync(portraitFrame.scene, portraitCam);
+      const gl = renderer.getContext();
+      while (gl.getError()) { /* whatever came before is not ours */ }
+      rehearse();
+      if (!broken && !post.sound()) broken = 'a picture could not be made';
+      if (!broken && gl.getError()) broken = 'the graphics chip refused a step';
+      post.cut();
+    } catch (e) { broken = String((e && e.message) || e); }
+    renderer.debug.onShaderError = keep;
+    if (broken) dropLens(broken);
+  }
+
+  /** Two frames and a look in the mirror: the second frame has the soft shadows the first one made possible. */
+  function rehearse() {
+    render();
+    renderer.getDrawingBufferSize(_buf);
+    mirror.render(level(), _buf, look ? look.out : null, false, elapsed, true);
+    render();
   }
 
   // --------------------------------------------------------------- reset
@@ -844,6 +963,7 @@ export function createRenderer(canvasEl, quality) {
     camera.updateProjectionMatrix();
 
     globalState.camera.shake = 0;
+    if (post) post.cut();
     // Snap rather than ease, so a restart doesn't fly the camera across the map.
     snapTo(globalState.player.pos);
     followShadowCamera(globalState.player.pos);
@@ -857,6 +977,21 @@ export function createRenderer(canvasEl, quality) {
 
   return {
     renderer, scene, camera, sun, ambient, resize, render, reset, update, setDread, setSky, setTier,
+    // --- the picture pipeline: see post.js, upscale.js and quality.js
+    addMover, warm,
+    /** Steps of resolution inside this level, for the governor. 1 when there is only one. */
+    get scaleSteps() { return post && lens.up ? steps.length : 1; },
+    setScaleStep: (i) => { step = Math.max(0, Math.min(steps.length - 1, i | 0)); },
+    /** For the suites and the comparison pictures. */
+    lens: {
+      get on() { return !!post; },
+      get up() { return !!post && lens.up; },
+      get post() { return post; },
+      get scale() { return post && lens.up ? steps[step] : 1; },
+      get spend() { return spend; },
+      setScale(k) { steps = [k]; step = 0; },
+      drop: dropLens,
+    },
     /** Direction toward the sun, for anything that wants a glint. */
     sunDir: SUN_DIR,
     /** The resolved light: wetness, snow, night, fog range. Read only. */
@@ -864,7 +999,7 @@ export function createRenderer(canvasEl, quality) {
     get tier() { return tier; },
     get level() { return level(); },
     /** The reflection pass, and the map behind the soft shadows. Read only. */
-    mirror, shade, warm, matter: MATTER,
+    mirror, shade, matter: MATTER,
     /** Average brightness of each sky's own light, against which look.js's ambient is checked. */
     get skyMean() { return skyMean; },
     setPortraitSubject, setPortraitRect, PORTRAIT_LAYER,
@@ -873,12 +1008,13 @@ export function createRenderer(canvasEl, quality) {
      * main.js on 'caught' and cleared by reset(), so it is structurally
      * impossible for it to be running while the game is playable.
      */
-    deathCamera: () => { deathCam = true; deathSwing = null; },
+    deathCamera: () => { deathCam = true; deathSwing = null; if (post) post.cut(); },
     /**
      * Put the camera exactly here, looking exactly there, until called again
      * with nulls. Vectors are COPIED, so the caller may reuse its scratch.
      */
     setCinematic: (pos, look, fov) => {
+      if (post && !!pos !== !!cinePos) post.cut();
       if (pos && look) {
         cinePos = (cinePos || new THREE.Vector3()).copy(pos);
         cineLook = (cineLook || new THREE.Vector3()).copy(look);
@@ -902,7 +1038,7 @@ export function createRenderer(canvasEl, quality) {
      * next scene looking up at the world from underneath its own ground plane,
      * which - the plane being single-sided - is a city floating in an empty sky.
      */
-    snapCamera: (pos) => { snapTo(pos || globalState.player.pos); },
+    snapCamera: (pos) => { snapTo(pos || globalState.player.pos); if (post) post.cut(); },
     /** For the suites: is the camera off its fixed heading right now? */
     isDeathCamera: () => deathCam,
     /** Main-pass draw stats. See the comment on `gpu` above before trusting

@@ -1,16 +1,31 @@
 import * as THREE from 'three';
+import { createUpscaler, SKY_Z } from './upscale.js';
+import { createGrade, GRADE_PARS } from './grade.js';
 
 /**
- * engine/post.js - what a lens and the air do to a picture, for computers.
+ * engine/post.js - what a lens and the air do to a picture.
  *
- * Four things separate a lit scene from a photograph of one:
+ * Six things separate a lit scene from a photograph of one:
  *
  *   contact   light fails to reach into corners. Measured from the depth buffer,
  *             everywhere at once, so grass has depth and feet touch the ground.
  *   air       in a misty wood you see the sunbeams themselves. Each pixel walks
- *             toward its surface asking the shadow map "is it lit HERE?".
+ *             toward its surface asking the shadow map "is it lit HERE?", through
+ *             mist that hangs in banks and drifts.
+ *   detail    drawn small and put back together sharp. See upscale.js.
  *   glare     bright things bleed, because no lens is perfect.
- *   film      a gentle curve, a darker rim, a little grain.
+ *   grade     the film each place was shot on. See grade.js.
+ *   film      a darker rim, a little grain.
+ *
+ * The order of a frame, and the size each step is drawn at:
+ *
+ *   scene (small) -> contact and air (half of small) -> put together (small)
+ *         -> upscale (full) -> glare (a quarter of full, and down) -> finish (full)
+ *
+ * Contact and air go in BEFORE the upscale on purpose. They are measured with a
+ * handful of samples in a different pattern every frame, and the upscaler's
+ * memory averages those frames, so a phone gets the look of forty steps for the
+ * price of eight.
  *
  * EVERYTHING HERE WORKS ON THE FINISHED PICTURE. The sky and the fog live in
  * display space (see atmosphere.js), so the scene is tone mapped as it is drawn
@@ -26,8 +41,63 @@ void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }`;
 /** Interleaved gradient noise: the cheapest dither that blurs away cleanly. */
 const DITHER = /* glsl */`float ign( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }`;
 
-export function createPost(renderer, camera, sun) {
-  const size = new THREE.Vector2(1, 1);
+/** Screen colour to light and back. A square and a root: near enough, exact there and back, and a tenth of the price. */
+const SPACES = /* glsl */`
+vec3 lin( vec3 c ) { return c * c; }
+vec3 dis( vec3 c ) { return sqrt( max( c, 0.0 ) ); }`;
+
+const GLOWS = 5;
+/** Metres the air is walked. Past this the fog in atmosphere.js has taken over. */
+const REACH = 46;
+
+/**
+ * A block of smoke: three sizes of soft noise that repeats without a seam.
+ * Made here rather than downloaded, and small enough that reading it costs a
+ * phone about what reading a pixel of a photograph does.
+ */
+function smoke() {
+  const N = 32;
+  const data = new Uint8Array(N * N * N);
+  const sum = new Float32Array(N * N * N);
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  let amp = 1;
+  for (const cells of [4, 8, 16]) {
+    const g = new Float32Array(cells * cells * cells);
+    for (let i = 0; i < g.length; i++) g[i] = rnd();
+    const at = (x, y, z) => g[(x % cells) + cells * ((y % cells) + cells * (z % cells))];
+    const k = cells / N;
+    for (let z = 0, o = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++, o++) {
+      const X = x * k, Y = y * k, Z = z * k;
+      const i = X | 0, j = Y | 0, l = Z | 0;
+      let a = X - i, b = Y - j, c = Z - l;
+      a *= a * (3 - 2 * a); b *= b * (3 - 2 * b); c *= c * (3 - 2 * c);
+      const p = (at(i, j, l) * (1 - a) + at(i + 1, j, l) * a) * (1 - b) + (at(i, j + 1, l) * (1 - a) + at(i + 1, j + 1, l) * a) * b;
+      const q = (at(i, j, l + 1) * (1 - a) + at(i + 1, j, l + 1) * a) * (1 - b) + (at(i, j + 1, l + 1) * (1 - a) + at(i + 1, j + 1, l + 1) * a) * b;
+      sum[o] += (p * (1 - c) + q * c) * amp;
+    }
+    amp *= 0.5;
+  }
+  let lo = 1e9, hi = -1e9;
+  for (const v of sum) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  for (let i = 0; i < sum.length; i++) data[i] = Math.round(((sum[i] - lo) / (hi - lo)) * 255);
+  const t = new THREE.Data3DTexture(data, N, N, N);
+  t.format = THREE.RedFormat;
+  t.type = THREE.UnsignedByteType;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
+  t.unpackAlignment = 1;
+  t.needsUpdate = true;
+  return t;
+}
+
+/**
+ * @param {THREE.WebGLRenderer} renderer
+ * @param {THREE.PerspectiveCamera} camera
+ * @param {THREE.DirectionalLight} sun
+ * @param {{up:boolean, lens:boolean}} want  the upscaler, and the lens effects
+ */
+export function createPost(renderer, camera, sun, want) {
   const scene = new THREE.Scene();
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const tri = new THREE.BufferGeometry();
@@ -36,127 +106,229 @@ export function createPost(renderer, camera, sun) {
   const quad = new THREE.Mesh(tri);
   quad.frustumCulled = false;
   scene.add(quad);
-  function pass(mat, target) {
-    quad.material = mat;
+  function pass(m, target) {
+    quad.material = m;
     renderer.setRenderTarget(target);
     renderer.render(scene, cam);
   }
   const mat = (name, uniforms, fragmentShader, defines = {}) => new THREE.ShaderMaterial({
     name, defines, uniforms, vertexShader: VS, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false,
   });
+  const half = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
 
-  const half = (o) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
-  const main = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, colorSpace: THREE.SRGBColorSpace });
+  // Ten bits a colour, in the four bytes eight would take: enough that lifting
+  // the shadows of a night does not show the steps. Without the upscaler the
+  // edges have to be smoothed as they are drawn, so then it is multisampled.
+  const main = new THREE.WebGLRenderTarget(1, 1, { type: 'UNSIGNED_INT_2_10_10_10_REV', internalFormat: 'RGB10_A2', samples: want.up ? 0 : 4, colorSpace: THREE.SRGBColorSpace });
   main.isXRRenderTarget = true;
   main.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
+  /** The scene with its contact shade and its air, and view distance in alpha. This frame's and the last. */
+  const whole = [half(), half()];
+  let turn = 0;
   const airA = half();
   const airB = half();
-  const LEVELS = 6;
-  const down = Array.from({ length: LEVELS }, () => half());
-  const up = Array.from({ length: LEVELS - 1 }, () => half());
+  const down = Array.from({ length: GLOWS }, half);
+  const up = Array.from({ length: GLOWS - 1 }, half);
 
   const common = {
     tDepth: { value: main.depthTexture },
     uProj: { value: new THREE.Vector4() },          // to unproject: 1/P00, 1/P11, near, far
     uTexel: { value: new THREE.Vector2() },
+    uFrame: { value: 0 },
+    uUp: { value: new THREE.Vector4(0, 1, 0, 0) },  // from a place in front of the lens to its height in the world
   };
+  const film = createGrade();
+  const upscaler = want.up ? createUpscaler({ renderer, mat, pass, half, common }, camera) : null;
+
+  /** What is switched on. The suites and the comparison pictures turn these off one by one. */
+  const on = { ao: true, air: true, glow: true, grade: true, film: true, sharpen: true, stretch: false, sharp: 0.5 };
+
   const DEPTH = /* glsl */`
     uniform highp sampler2D tDepth; uniform vec4 uProj; uniform vec2 uTexel;
     float linZ( float d ) { return uProj.z * uProj.w / ( uProj.w - d * ( uProj.w - uProj.z ) ); }
     vec3 viewAt( vec2 uv ) { float z = linZ( textureLod( tDepth, uv, 0.0 ).r ); return vec3( ( uv * 2.0 - 1.0 ) * uProj.xy * z, - z ); }`;
 
   /* ------------------------------------------------ contact shade and air */
+  /** three's shadow map answers "is it lit" itself, unless it is told to keep raw depths. */
+  const answers = () => {
+    const map = sun.shadow.map;
+    if (map && map.depthTexture) return !!map.depthTexture.compareFunction;
+    return renderer.shadowMap.type === THREE.PCFShadowMap || renderer.shadowMap.type === THREE.PCFSoftShadowMap;
+  };
   // Two programs, not one with a switch in it: a shadow sampler with nothing
   // bound makes the whole draw fail, and a failed draw here is a black world.
   const makeAir = (beams) => mat(`post-air-${beams}`, {
     ...common,
-    uFrame: { value: 0 },
+    uTaps: { value: 8 }, uSteps: { value: 8 },
     uInvView: { value: new THREE.Matrix4() },
     uShadowM: { value: new THREE.Matrix4() },
-    tShadow: { value: null },
+    uMist: { value: new THREE.Vector4() },          // density, how fast it thins with height, banks, canopy
+    uTime: { value: 0 },
+    uAcross: { value: new THREE.Vector3(1, 0, 0) }, uAlong: { value: new THREE.Vector3(0, 0, 1) },
+    ...(beams ? { tShadow: { value: null }, tSmoke: { value: null } } : {}),
   }, /* glsl */`
     varying vec2 vUv;
     ${DEPTH}
     ${DITHER}
-    
+    uniform float uFrame; uniform int uTaps; uniform int uSteps; uniform vec4 uUp;
     #if BEAMS
-    uniform mat4 uInvView; uniform mat4 uShadowM; uniform highp sampler2DShadow tShadow;
+    uniform mat4 uInvView; uniform mat4 uShadowM; uniform vec4 uMist; uniform float uTime; uniform vec3 uAcross; uniform vec3 uAlong;
+    uniform highp sampler3D tSmoke;
+    #if ANSWERS
+    uniform highp sampler2DShadow tShadow;
+    float open( vec3 s ) { return texture( tShadow, s ); }
+    #else
+    uniform highp sampler2D tShadow;
+    float open( vec3 s ) { return step( s.z, textureLod( tShadow, s.xy, 0.0 ).r ); }
+    #endif
     #endif
 
     void main() {
       float raw = textureLod( tDepth, vUv, 0.0 ).r;
-      vec3 p = viewAt( vUv );
-      float dither = ign( gl_FragCoord.xy );
+      float z = linZ( raw );
+      vec3 p = vec3( ( vUv * 2.0 - 1.0 ) * uProj.xy * z, - z );
+      // A different pattern every frame, and one that fills in evenly over them.
+      float dither = ign( gl_FragCoord.xy + 5.588238 * uFrame );
       float ao = 1.0;
-      if ( raw < 0.99999 && - p.z < 90.0 ) {
+      if ( uTaps > 0 && raw < 0.99999 && - p.z < 90.0 ) {
         // The surface's facing, from whichever neighbours are really on it.
         vec3 r = viewAt( vUv + vec2( uTexel.x, 0.0 ) ), l = viewAt( vUv - vec2( uTexel.x, 0.0 ) );
         vec3 t = viewAt( vUv + vec2( 0.0, uTexel.y ) ), b = viewAt( vUv - vec2( 0.0, uTexel.y ) );
         vec3 dx = abs( r.z - p.z ) < abs( p.z - l.z ) ? r - p : p - l;
         vec3 dy = abs( t.z - p.z ) < abs( p.z - b.z ) ? t - p : p - b;
-        vec3 n = normalize( cross( dx, dy ) );
-        float occ = 0.0;
+        // Leaning upward: grass is flat cards facing the lens, and going by those
+        // every tuft would be black all over. Light comes from above, so what
+        // counts is what is over a blade: dark at the root, bright at the tip.
+        vec3 flat1 = normalize( cross( dx, dy ) );
+        vec3 n = normalize( flat1 + uUp.xyz * 0.9 );
+        float occ = 0.0, taps = float( uTaps );
+        // Each tap a golden angle on from the last, turned rather than worked out.
+        vec2 aim = vec2( cos( dither * 8.68318 ), sin( dither * 8.68318 ) );
+        const mat2 golden = mat2( - 0.737369, 0.675490, - 0.675490, - 0.737369 );
+        vec2 lens = 0.5 / ( uProj.xy * - p.z );
         // A tight ring for creases and a wide one for "under the log".
-        for ( int i = 0; i < 14; i ++ ) {
-          float f = ( float( i ) + dither ) / 14.0;
-          float rad = mix( 0.10, 1.55, f * f );
-          float a = ( float( i ) + dither ) * 2.39996;
-          vec2 o = vec2( cos( a ), sin( a ) ) * rad / ( - p.z * uProj.xy * 2.0 );
+        for ( int i = 0; i < 16; i ++ ) {
+          if ( i >= uTaps ) break;
+          float f = ( float( i ) + dither ) / taps;
+          float rad = mix( 0.10, 2.1, f * sqrt( f ) );
+          vec2 o = aim * rad * lens;
+          aim = golden * aim;
           vec3 s = viewAt( vUv + clamp( o, -0.25, 0.25 ) ) - p;
           float d = length( s );
-          float c = max( 0.0, dot( s, n ) / ( d + 1e-4 ) - 0.10 );
+          // And never by its own surface: leaning up, a bare wall would find the
+          // rest of itself overhead and go grey from top to bottom.
+          float c = max( 0.0, dot( s, n ) / ( d + 1e-4 ) - 0.10 ) * smoothstep( 0.04, 0.22, dot( s, flat1 ) / ( d + 1e-4 ) );
           occ += c * ( 1.0 - smoothstep( rad * 0.9, rad * 2.2 + 0.15, d ) );
         }
-        ao = clamp( 1.0 - occ / 14.0 * 2.7, 0.0, 1.0 );
+        ao = clamp( 1.0 - occ / taps * 5.8, 0.2, 1.0 );
         ao = mix( ao, 1.0, smoothstep( 45.0, 90.0, - p.z ) );
       }
-      float lit = 0.0, seen = 0.0;
+      float lit = 0.0, thru = 1.0;
       #if BEAMS
       {
-        vec3 a = ( uInvView * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
+        vec3 a = uInvView[ 3 ].xyz;
         vec3 w = ( uInvView * vec4( p, 1.0 ) ).xyz - a;
-        float len = min( length( w ), 46.0 );
-        w = normalize( w );
-        const int N = 26;
-        for ( int i = 0; i < N; i ++ ) {
-          float d = len * ( float( i ) + dither ) / float( N );
-          vec3 q = a + w * d;
-          // Mist lies low, and thins as it rises.
-          float dens = exp( - max( q.y, 0.0 ) * 0.10 );
+        float full = length( w );
+        float len = min( full, ${REACH.toFixed(1)} );
+        w /= full;
+        float N = float( uSteps ), size = len / N;
+        for ( int i = 0; i < 32; i ++ ) {
+          if ( i >= uSteps ) break;
+          vec3 q = a + w * size * ( float( i ) + dither );
+          // Mist lies low, thins as it rises, and gathers into banks that drift.
+          float bank = textureLod( tSmoke, q * vec3( 0.031, 0.062, 0.031 ) + vec3( uTime * 0.012, uTime * -0.004, uTime * 0.007 ), 0.0 ).r;
+          float dens = uMist.x * exp( - max( q.y, 0.0 ) * uMist.y ) * mix( 1.0, 2.6 * smoothstep( 0.28, 0.80, bank ), uMist.z );
+          // Never between the lens and the hand, or the sweets you are reaching for:
+          // it is something you run toward, not something you look through.
+          dens *= smoothstep( 5.0, 17.0, size * ( float( i ) + dither ) );
           vec4 s = uShadowM * vec4( q, 1.0 );
           s.xyz /= s.w;
           float v = 1.0;
-          if ( all( greaterThan( s.xy, vec2( 0.002 ) ) ) && all( lessThan( s.xy, vec2( 0.998 ) ) ) && s.z < 1.0 ) v = texture( tShadow, vec3( s.xy, s.z - 0.0012 ) );
-          lit += v * dens; seen += dens;
+          vec2 e = abs( s.xy - 0.5 );
+          float in1 = 1.0 - smoothstep( 0.40, 0.495, max( e.x, e.y ) );
+          if ( in1 > 0.0 && s.z < 1.0 ) v = open( vec3( s.xy, s.z - 0.0012 ) );
+          // Trees higher and farther than the shadow map holds. Looked up along
+          // the sun's own direction, so every gap in the leaves is a shaft.
+          v = mix( 1.0, v, in1 );
+          if ( uMist.w > 0.0 && v > 0.0 ) {
+            float leaf = textureLod( tSmoke, vec3( vec2( dot( q, uAcross ), dot( q, uAlong ) ) * 0.052, 0.37 + uTime * 0.004 ), 0.0 ).r;
+            v *= mix( 1.0, smoothstep( 0.47, 0.58, leaf ), uMist.w );
+          }
+          float x = dens * size, t = 1.0 / ( 1.0 + x + 0.5 * x * x );
+          lit += thru * ( 1.0 - t ) * v;
+          thru *= t;
         }
-        lit *= len / float( N ); seen *= len / float( N );
       }
       #endif
-      gl_FragColor = vec4( ao, lit, seen, - p.z );
-    }`, { BEAMS: beams });
+      gl_FragColor = vec4( ao, lit, thru, min( - p.z, ${SKY_Z.toFixed(1)} ) );
+    }`, { BEAMS: beams, ANSWERS: answers() ? 1 : 0 });
   const airPlain = makeAir(0);
   const airBeams = makeAir(1);
 
-  const blur = mat('post-blur', { tA: { value: null }, uDir: { value: new THREE.Vector2() } }, /* glsl */`
-    varying vec2 vUv; uniform sampler2D tA; uniform vec2 uDir;
+  const blur = mat('post-blur', { tA: { value: null }, uDir: { value: new THREE.Vector2() }, uWide: { value: 4 } }, /* glsl */`
+    varying vec2 vUv; uniform sampler2D tA; uniform vec2 uDir; uniform int uWide;
     void main() {
-      vec4 c = texture2D( tA, vUv );
+      vec4 c = textureLod( tA, vUv, 0.0 );
       vec3 s = c.rgb; float w = 1.0;
-      for ( int i = - 4; i <= 4; i ++ ) {
-        if ( i == 0 ) continue;
-        vec4 q = texture2D( tA, vUv + uDir * float( i ) );
-        // Never blur across an edge: the far side is a different object.
-        float k = exp( - float( i * i ) * 0.09 ) * max( 0.0, 1.0 - abs( q.a - c.a ) / ( 0.06 * c.a + 0.05 ) );
-        s += q.rgb * k; w += k;
+      for ( int i = 1; i <= 4; i ++ ) {
+        if ( i > uWide ) break;
+        for ( int j = - 1; j <= 1; j += 2 ) {
+          vec4 q = textureLod( tA, vUv + uDir * float( i * j ), 0.0 );
+          // Never blur across an edge: the far side is a different object.
+          float k = exp( - float( i * i ) * 0.09 ) * max( 0.0, 1.0 - abs( q.a - c.a ) / ( 0.06 * c.a + 0.05 ) );
+          s += q.rgb * k; w += k;
+        }
       }
       gl_FragColor = vec4( s / w, c.a );
     }`);
 
-  /* ------------------------------------------------------------- the glare */
-  const first = mat('post-bright', { tA: { value: null } }, /* glsl */`
-    varying vec2 vUv; uniform sampler2D tA;
+  /* ---------------------------------------------------------- put together */
+  const join = mat('post-join', {
+    ...common,
+    tA: { value: main.texture }, tAir: { value: airA.texture },
+    uAO: { value: 0 }, uSunC: { value: new THREE.Vector3() }, uHaze: { value: new THREE.Vector3() }, uSunV: { value: new THREE.Vector3(0, 0, -1) },
+    uFog: { value: new THREE.Vector2(20, 100) },
+    uAir: { value: 0 },
+  }, /* glsl */`
+    varying vec2 vUv;
+    ${DEPTH}
+    ${SPACES}
+    uniform sampler2D tA; uniform sampler2D tAir;
+    uniform float uAO; uniform float uAir; uniform vec3 uSunC; uniform vec3 uHaze; uniform vec3 uSunV; uniform vec2 uFog;
     void main() {
-      vec3 c = min( texture2D( tA, vUv ).rgb, vec3( 1.0 ) );
+      float raw = textureLod( tDepth, vUv, 0.0 ).r;
+      float z = linZ( raw );
+      vec3 c = clamp( textureLod( tA, vUv, 0.0 ).rgb, 0.0, 1.0 );
+      if ( uAO + uAir > 0.0 ) {
+        // The contact pass is half size: take the samples that are on this surface.
+        vec4 q = vec4( 0.0 ); float w = 0.0;
+        for ( int i = 0; i < 4; i ++ ) {
+          vec4 s = textureLod( tAir, vUv + uTexel * 1.5 * vec2( i < 2 ? - 0.5 : 0.5, ( i & 1 ) == 0 ? - 0.5 : 0.5 ), 0.0 );
+          float k = 1.0 / ( 0.02 + abs( s.a - z ) / z );
+          q += s * k; w += k;
+        }
+        q /= w;
+        vec3 l = lin( c );
+        float solid = raw < 0.99999 ? 1.0 - smoothstep( uFog.x, uFog.y, z ) : 0.0;
+        l *= mix( 1.0, pow( q.r, 1.15 ), uAO * solid );
+        if ( uAir > 0.0 ) {
+          // Mist throws light onward far more than sideways, so it is brightest in
+          // the part of the picture that faces the sun.
+          float toward = clamp( dot( normalize( vec3( ( vUv * 2.0 - 1.0 ) * uProj.xy, - 1.0 ) ), uSunV ) * 0.5 + 0.5, 0.0, 1.0 );
+          l = l * q.b + uHaze * ( 1.0 - q.b ) + uSunC * q.g * ( 0.6 + 1.35 * toward * toward * toward );
+        }
+        c = dis( l );
+      }
+      gl_FragColor = vec4( c, raw < 0.99999 ? z : ${SKY_Z.toFixed(1)} );
+    }`);
+
+  /* ------------------------------------------------------------- the glare */
+  const first = mat('post-bright', { tA: { value: null }, uT: { value: new THREE.Vector2() } }, /* glsl */`
+    varying vec2 vUv; uniform sampler2D tA; uniform vec2 uT;
+    void main() {
+      vec3 c = textureLod( tA, vUv + uT * vec2( 1, 1 ), 0.0 ).rgb + textureLod( tA, vUv + uT * vec2( - 1, 1 ), 0.0 ).rgb
+        + textureLod( tA, vUv + uT * vec2( 1, - 1 ), 0.0 ).rgb + textureLod( tA, vUv + uT * vec2( - 1, - 1 ), 0.0 ).rgb;
+      c = min( c * 0.25, vec3( 1.0 ) );
       c = c * c * ( c * 0.305 + 0.695 );                        // near enough to linear
       float l = max( c.r, max( c.g, c.b ) );
       gl_FragColor = vec4( c * smoothstep( 0.55, 1.05, l ), 1.0 );
@@ -178,113 +350,166 @@ export function createPost(renderer, camera, sun) {
 
   /* ------------------------------------------------------------ the finish */
   const finish = mat('post-finish', {
-    ...common,
-    tA: { value: main.texture }, tAir: { value: airA.texture }, tGlow: { value: null },
-    uAO: { value: 1 }, uGlow: { value: 0.16 }, uBeams: { value: 0 }, uBeamC: { value: new THREE.Vector3(1, 1, 1) }, uSunV: { value: new THREE.Vector3(0, 0, -1) },
-    uTime: { value: 0 }, uAspect: { value: 1 }, uFog: { value: new THREE.Vector2(20, 100) },
+    uProj: common.uProj, uUp: common.uUp, uFloor: { value: new THREE.Vector2() },
+    tA: { value: null }, tGlow: { value: null }, tZ: { value: null },
+    uOut: { value: new THREE.Vector2() },
+    uGlow: { value: 0.16 }, uSharp: { value: 0.5 }, uFilm: { value: 1 },
+    uTime: { value: 0 }, uAspect: { value: 1 },
     uFocus: { value: new THREE.Vector2(6, 0) },     // distance in focus, and how strongly the rest is not
+    uKeep: { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] },
+    ...film.uniforms,
   }, /* glsl */`
     varying vec2 vUv;
-    ${DEPTH}
+    uniform vec4 uProj; uniform vec4 uUp; uniform vec2 uFloor;
     ${DITHER}
-    uniform sampler2D tA; uniform sampler2D tAir; uniform sampler2D tGlow;
-    uniform float uAO; uniform float uGlow; uniform float uBeams; uniform vec3 uBeamC; uniform vec3 uSunV; uniform float uTime; uniform float uAspect; uniform vec2 uFog; uniform vec2 uFocus;
-    vec3 lin( vec3 c ) { return c * ( c * ( c * 0.305306011 + 0.682171111 ) + 0.012522878 ); }
-    vec3 dis( vec3 c ) { return max( 1.055 * pow( max( c, 0.0 ), vec3( 0.41666 ) ) - 0.055, 0.0 ); }
+    ${SPACES}
+    ${GRADE_PARS}
+    uniform sampler2D tA; uniform sampler2D tGlow; uniform sampler2D tZ; uniform vec2 uOut;
+    uniform float uGlow; uniform float uSharp; uniform float uFilm; uniform float uTime; uniform float uAspect; uniform vec2 uFocus; uniform vec4 uKeep[ 2 ];
     float coc( float z ) { return clamp( abs( z - uFocus.x ) / ( z + 0.5 ) - 0.10, 0.0, 1.0 ) * uFocus.y; }
-    vec4 airUp( float z ) {
-      // The contact pass is half size: take the samples that are on this surface.
-      vec4 s = vec4( 0.0 ); float w = 0.0;
-      vec2 t = uTexel * 1.5;
-      for ( int i = 0; i < 4; i ++ ) {
-        vec4 q = texture2D( tAir, vUv + t * vec2( i < 2 ? - 0.5 : 0.5, ( i & 1 ) == 0 ? - 0.5 : 0.5 ) );
-        float k = 1.0 / ( 0.02 + abs( q.a - z ) / z );
-        s += q * k; w += k;
-      }
-      return s / w;
-    }
     void main() {
-      float raw = textureLod( tDepth, vUv, 0.0 ).r;
-      float z = linZ( raw );
-      vec3 c = texture2D( tA, vUv ).rgb;
-      // Four neighbours: a whisper of sharpening, the way every camera does it.
-      vec3 nb = texture2D( tA, vUv + vec2( uTexel.x, 0.0 ) ).rgb + texture2D( tA, vUv - vec2( uTexel.x, 0.0 ) ).rgb + texture2D( tA, vUv + vec2( 0.0, uTexel.y ) ).rgb + texture2D( tA, vUv - vec2( 0.0, uTexel.y ) ).rgb;
-      c = clamp( c + ( c - nb * 0.25 ) * 0.22, 0.0, 1.0 );
+      vec3 c = textureLod( tA, vUv, 0.0 ).rgb;
+      // Sharpen by as much as the four neighbours allow and no more: never past
+      // the brightest or darkest of them, so an edge gets crisp and grows no halo.
+      vec3 r = textureLod( tA, vUv + vec2( uOut.x, 0.0 ), 0.0 ).rgb, l = textureLod( tA, vUv - vec2( uOut.x, 0.0 ), 0.0 ).rgb;
+      vec3 t = textureLod( tA, vUv + vec2( 0.0, uOut.y ), 0.0 ).rgb, b = textureLod( tA, vUv - vec2( 0.0, uOut.y ), 0.0 ).rgb;
+      vec3 lo = min( min( r, l ), min( t, b ) ), hi = max( max( r, l ), max( t, b ) );
+      vec3 room = max( - lo / max( 4.0 * hi, 1e-3 ), ( 1.0 - hi ) / min( 4.0 * lo - 4.0, - 1e-3 ) );
+      float k = clamp( max( room.r, max( room.g, room.b ) ), - 0.1875, 0.0 ) * uSharp;
+      c = clamp( ( c + k * ( r + l + t + b ) ) / ( 1.0 + 4.0 * k ), 0.0, 1.0 );
       if ( uFocus.y > 0.001 ) {
-        float r = coc( z );
-        if ( r > 0.02 ) {
+        float rr = coc( textureLod( tZ, vUv, 0.0 ).a );
+        if ( rr > 0.02 ) {
           vec3 s = c; float w = 1.0;
           float j = ign( gl_FragCoord.xy ) * 6.283;
           for ( int i = 1; i < 30; i ++ ) {
             float f = sqrt( float( i ) / 30.0 );
             float a = float( i ) * 2.39996 + j;
-            vec2 u = vUv + vec2( cos( a ) / uAspect, sin( a ) ) * f * r * 0.030;
-            float rz = coc( linZ( textureLod( tDepth, u, 0.0 ).r ) );
-            float k = smoothstep( 0.0, 0.25, rz / max( r, 0.001 ) - f * 0.6 + 0.2 );
-            s += texture2D( tA, u ).rgb * k; w += k;
+            vec2 u = vUv + vec2( cos( a ) / uAspect, sin( a ) ) * f * rr * 0.030;
+            float rz = coc( textureLod( tZ, u, 0.0 ).a );
+            float q = smoothstep( 0.0, 0.25, rz / max( rr, 0.001 ) - f * 0.6 + 0.2 );
+            s += textureLod( tA, u, 0.0 ).rgb * q; w += q;
           }
           c = s / w;
         }
       }
-      vec4 q = airUp( z );
-      vec3 l = lin( c );
-      float solid = raw < 0.99999 ? 1.0 - smoothstep( uFog.x, uFog.y, z ) : 0.0;
-      l *= mix( 1.0, pow( q.r, 1.15 ), uAO * solid );
-      if ( uBeams > 0.0 ) {
-        // Mist throws light onward far more than sideways, so the beams live in
-        // the part of the picture that faces the sun. The air standing in shade
-        // is taken away by the same measure: it is the dark between the beams
-        // that makes them beams, and light alone only makes the picture paler.
-        float toward = pow( clamp( dot( normalize( vec3( ( vUv * 2.0 - 1.0 ) * uProj.xy, - 1.0 ) ), uSunV ) * 0.5 + 0.5, 0.0, 1.0 ), 3.0 );
-        float open = q.g / max( q.b, 0.001 );
-        float depthK = 1.0 - exp( - q.b * 0.055 );
-        l *= mix( 1.0, mix( 0.62, 1.0, open ), depthK * min( uBeams * 0.35, 1.0 ) );
-        l += uBeamC * open * open * depthK * uBeams * ( 0.010 + 0.075 * toward );
+      c = dis( lin( c ) + texture2D( tGlow, vUv ).rgb * uGlow );
+      // Skin inside the two balls keeps its own colour: the hand's, and his.
+      float own = smoothstep( 0.02, 0.08, c.r - c.g ) * smoothstep( - 0.02, 0.03, c.g - c.b ) * 0.8 * uTone.z, near = 0.0;
+      if ( own > 0.0 ) {
+        vec3 p = vec3( ( vUv * 2.0 - 1.0 ) * uProj.xy, - 1.0 ) * textureLod( tZ, vUv, 0.0 ).a;
+        for ( int i = 0; i < 2; i ++ ) if ( uKeep[ i ].w > 0.0 ) {
+          // Not the ground they stand on: sand is the colour of skin too.
+          float y = dot( uUp, vec4( p, 1.0 ) ) - uFloor[ i ];
+          near = max( near, ( 1.0 - smoothstep( 0.8, 1.0, distance( p, uKeep[ i ].xyz ) / uKeep[ i ].w ) ) * smoothstep( 0.03, 0.2, y ) );
+        }
+        own *= near;
       }
-      l += texture2D( tGlow, vUv ).rgb * uGlow;
-      c = dis( l );
-      // Film: a soft shoulder and toe, a dark rim, and grain that lives in the mid tones.
-      c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.20 );
+      c = grade( c, own );
       vec2 d = ( vUv - 0.5 ) * vec2( min( uAspect, 1.9 ) * 0.62, 1.0 );
-      c *= 1.0 - 0.34 * smoothstep( 0.30, 0.95, length( d ) );
-      float g = ign( gl_FragCoord.xy + fract( uTime * 7.13 ) * 611.0 ) - 0.5;
-      float y = dot( c, vec3( 0.299, 0.587, 0.114 ) );
-      c += g * 0.022 * ( 1.0 - abs( y * 2.0 - 1.0 ) * 0.6 );
+      c *= 1.0 - 0.34 * uFilm * smoothstep( 0.30, 0.95, length( d ) );
+      // Not the dither above: that one is orderly on purpose, and on a plain wall
+      // the order shows as a weave.
+      vec3 n = fract( vec3( gl_FragCoord.xyx + fract( uTime * 7.13 ) * 611.0 ) * 0.1031 );
+      n += dot( n, n.yzx + 33.33 );
+      float g = fract( ( n.x + n.y ) * n.z ) - 0.5;
+      float y = dot( c, LUMA );
+      c += g * 0.020 * uFilm * ( 1.0 - abs( y * 2.0 - 1.0 ) * 0.6 );
       gl_FragColor = vec4( c, 1.0 );
     }`);
 
-  function resize(w, h) {
-    if (size.x === w && size.y === h) return;
-    size.set(w, h);
-    main.setSize(w, h);
-    const hw = Math.max(1, w >> 1);
-    const hh = Math.max(1, h >> 1);
-    airA.setSize(hw, hh);
-    airB.setSize(hw, hh);
-    for (let i = 0; i < LEVELS; i++) down[i].setSize(Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1)));
-    for (let i = 0; i < LEVELS - 1; i++) up[i].setSize(Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1)));
-    common.uTexel.value.set(1 / w, 1 / h);
-  }
+  /* ----------------------------------------------------------------- sizes */
+  let outW = 0;
+  let outH = 0;
+  let inW = 0;
+  let inH = 0;
+  /** False for the one frame after the small picture changed size. */
+  let sameSize = false;
+  let time = 0;
 
   /**
-   * @param {number} level  2: contact shade and glare. 3: and the air itself.
+   * @param {number} w,h     the screen, in real pixels
+   * @param {number} scale   how much of each side the scene is drawn at
+   */
+  function resize(w, h, scale) {
+    const iw = Math.max(2, Math.round(w * scale));
+    const ih = Math.max(2, Math.round(h * scale));
+    if (outW !== w || outH !== h) {
+      outW = w;
+      outH = h;
+      if (upscaler) upscaler.resize(w, h);
+      for (let i = 0; i < GLOWS; i++) down[i].setSize(Math.max(1, w >> (i + 2)), Math.max(1, h >> (i + 2)));
+      for (let i = 0; i < GLOWS - 1; i++) up[i].setSize(Math.max(1, w >> (i + 2)), Math.max(1, h >> (i + 2)));
+    }
+    if (inW === iw && inH === ih) return;
+    inW = iw;
+    inH = ih;
+    sameSize = false;
+    main.setSize(iw, ih);
+    if (upscaler) upscaler.small(iw, ih);
+    whole[0].setSize(iw, ih);
+    whole[1].setSize(iw, ih);
+    const hw = Math.max(1, iw >> 1);
+    const hh = Math.max(1, ih >> 1);
+    airA.setSize(hw, hh);
+    airB.setSize(hw, hh);
+    common.uTexel.value.set(1 / iw, 1 / ih);
+  }
+
+  /** Points three at the small picture. The scene is drawn between this and finish(). */
+  function begin() {
+    if (upscaler && !on.stretch) upscaler.nudge(inW, inH);
+    renderer.setRenderTarget(main);
+  }
+  /** The scene is drawn. Gives the camera back exactly as it was. */
+  function end() { if (upscaler && !on.stretch) upscaler.release(); }
+
+  const _dir = new THREE.Vector3();
+  const _up = new THREE.Vector3(0, 1, 0);
+
+  /**
+   * @param {{post:number, taps:number, steps:number}} level  see TIERS in quality.js
    * @param {object} look   from look.js
-   * @param {{time:number, focus:number, blur:number}} o
+   * @param {{time:number, focus:number, blur:number, dread:number, x:number, z:number, env:object, keep:THREE.Vector4[]}} o
    */
   function finishFrame(level, look, o) {
     const p = camera.projectionMatrix.elements;
     common.uProj.value.set(1 / p[0], 1 / p[5], camera.near, camera.far);
-    const beams = level >= 3 && look && sun.shadow.map && sun.shadow.map.depthTexture ? look.beams : 0;
-    const rich = level >= 2;
+    // sixty-four frames of pattern, then round again: large numbers lose their fractions
+    common.uFrame.value = (common.uFrame.value + 1) & 63;
+    const e = camera.matrixWorld.elements;
+    common.uUp.value.set(e[1], e[5], e[9], e[13]);
+    time = o.time;
+    const lens = want.lens;
+    const air = film.resolve(o.dread, o.x, o.z, o.env);
+    const lit = sun.shadow.map && sun.shadow.map.depthTexture && look && look.beams > 0;
+    const misty = lens && on.air && level.steps > 0 && lit && air.mist > 0;
+    const shaded = lens && on.ao && level.taps > 0;
     const auto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
-    if (rich) {
-      const air = beams > 0 ? airBeams : airPlain;
-      const u = air.uniforms;
-      u.uInvView.value.copy(camera.matrixWorld);
-      u.uShadowM.value.copy(sun.shadow.matrix);
-      if (beams > 0) u.tShadow.value = sun.shadow.map.depthTexture;
-      pass(air, airA);
+
+    if (shaded || misty) {
+      const m = misty ? airBeams : airPlain;
+      const u = m.uniforms;
+      u.uTaps.value = shaded ? Math.min(16, level.taps) : 0;
+      if (misty) {
+        const asks = answers() ? 1 : 0;
+        if (m.defines.ANSWERS !== asks) { m.defines.ANSWERS = asks; m.needsUpdate = true; }
+        u.uSteps.value = Math.min(32, level.steps);
+        u.uInvView.value.copy(camera.matrixWorld);
+        u.uShadowM.value.copy(sun.shadow.matrix);
+        u.tShadow.value = sun.shadow.map.depthTexture;
+        if (!u.tSmoke.value) u.tSmoke.value = smoke();
+        u.uMist.value.set(air.mist, air.fall, air.bank, air.leaf);
+        // The smoke repeats every thirty-two metres and a bit; so may its clock.
+        u.uTime.value = time % 1000;
+        _dir.copy(sun.position).sub(sun.target.position).normalize();
+        u.uAcross.value.copy(_up).cross(_dir).normalize();
+        u.uAlong.value.copy(_dir).cross(u.uAcross.value).normalize();
+      }
+      pass(m, airA);
+      // The upscaler's memory does most of the smoothing, where there is one.
+      blur.uniforms.uWide.value = upscaler ? 2 : 4;
       blur.uniforms.tA.value = airA.texture;
       blur.uniforms.uDir.value.set(1 / airA.width, 0);
       pass(blur, airB);
@@ -292,37 +517,105 @@ export function createPost(renderer, camera, sun) {
       blur.uniforms.uDir.value.set(0, 1 / airA.height);
       pass(blur, airA);
     }
-    first.uniforms.tA.value = main.texture;
-    pass(first, down[0]);
-    for (let i = 1; i < LEVELS; i++) {
-      downM.uniforms.tA.value = down[i - 1].texture;
-      downM.uniforms.uT.value.set(1 / down[i - 1].width, 1 / down[i - 1].height);
-      pass(downM, down[i]);
-    }
-    let src = down[LEVELS - 1];
-    for (let i = LEVELS - 2; i >= 0; i--) {
-      upM.uniforms.tA.value = src.texture;
-      upM.uniforms.tB.value = down[i].texture;
-      upM.uniforms.uT.value.set(1 / src.width, 1 / src.height);
-      pass(upM, up[i]);
-      src = up[i];
-    }
-    const f = finish.uniforms;
-    f.tGlow.value = src.texture;
-    f.uAO.value = rich ? 1 : 0;
-    f.uBeams.value = beams;
-    f.uSunV.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+
+    const j = join.uniforms;
+    j.uAO.value = shaded ? 1 : 0;
+    j.uAir.value = misty ? 1 : 0;
+    j.uSunV.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
     if (look) {
-      f.uBeamC.value.set(look.sun.r, look.sun.g, look.sun.b);
-      f.uFog.value.set(look.near, look.far);
-      f.uGlow.value = 0.13 + look.night * 0.16;
+      j.uFog.value.set(look.near, look.far);
+      const k = air.sun * Math.min(1.25, look.beams);
+      j.uSunC.value.set(look.sun.r, look.sun.g, look.sun.b).multiplyScalar(k);
+      j.uHaze.value.set(look.haze.r, look.haze.g, look.haze.b).multiplyScalar(0.5);
     }
-    f.uTime.value = o.time;
-    f.uAspect.value = size.x / size.y;
-    f.uFocus.value.set(o.focus || 6, o.blur || 0);
+    turn ^= 1;
+    const now = whole[turn];
+    pass(join, now);
+
+    let out = now.texture;
+    if (upscaler && !on.stretch) out = upscaler.run(now.texture, sameSize ? whole[turn ^ 1].texture : null, inW, inH);
+    sameSize = true;
+
+    const glowing = lens && on.glow && level.post > 0;
+    const f = finish.uniforms;
+    if (glowing) {
+      first.uniforms.tA.value = out;
+      first.uniforms.uT.value.set(1 / outW, 1 / outH);
+      pass(first, down[0]);
+      for (let i = 1; i < GLOWS; i++) {
+        downM.uniforms.tA.value = down[i - 1].texture;
+        downM.uniforms.uT.value.set(1 / down[i - 1].width, 1 / down[i - 1].height);
+        pass(downM, down[i]);
+      }
+      let src = down[GLOWS - 1];
+      for (let i = GLOWS - 2; i >= 0; i--) {
+        upM.uniforms.tA.value = src.texture;
+        upM.uniforms.tB.value = down[i].texture;
+        upM.uniforms.uT.value.set(1 / src.width, 1 / src.height);
+        pass(upM, up[i]);
+        src = up[i];
+      }
+      f.tGlow.value = src.texture;
+    } else f.tGlow.value = down[0].texture;
+    f.uGlow.value = glowing ? 0.13 + (look ? look.night * 0.16 : 0) : 0;
+
+    f.tA.value = out;
+    f.tZ.value = now.texture;
+    f.uOut.value.set(1 / outW, 1 / outH);
+    f.uSharp.value = !on.sharpen ? 0 : upscaler ? on.sharp : 0.4;
+    f.uTone.value.z = lens && on.grade ? 1 : 0;
+    f.uFilm.value = lens && on.film ? 1 : 0;
+    f.uTime.value = time;
+    f.uAspect.value = outW / outH;
+    f.uFocus.value.set(o.focus || 6, lens ? o.blur || 0 : 0);
+    if (o.keep) { f.uKeep.value[0].copy(o.keep[0]); f.uKeep.value[1].copy(o.keep[1]); f.uFloor.value.copy(o.floor); }
     pass(finish, null);
     renderer.shadowMap.autoUpdate = auto;
   }
 
-  return { target: main, resize, finish: finishFrame };
+  /* ------------------------------------------------------------- readiness */
+  /** Every program this file may ask for, built while the loading card is still up. */
+  async function warm() {
+    const one = (m) => { const q = new THREE.Mesh(tri, m); q.frustumCulled = false; return q; };
+    const set = (list) => { const s = new THREE.Scene(); for (const m of list) s.add(one(m)); return s; };
+    airBeams.uniforms.tSmoke.value = smoke();
+    // Built for the place they will be drawn: three keeps a program per kind of target.
+    renderer.setRenderTarget(airA);
+    const a = renderer.compileAsync(set([airPlain, airBeams, blur, join, first, downM, upM, ...(upscaler ? upscaler.materials : [])]), cam);
+    const m = upscaler ? renderer.compileAsync(upscaler.motion.ready(), camera) : null;
+    renderer.setRenderTarget(null);
+    const b = renderer.compileAsync(set([finish]), cam);
+    await Promise.all([a, b, m]);
+    // three only looks at whether a program was any good the first time it is used.
+    // Some of these wait for a dry day or a low sun, and a phone that chokes on one
+    // must be found out now and not halfway through a run.
+    const all = [airPlain, airBeams, blur, join, first, downM, upM, finish, ...(upscaler ? upscaler.materials : [])];
+    if (upscaler) for (const o of upscaler.motion.ready().children) all.push(o.material);
+    for (const q of all) { const p = renderer.properties.get(q).currentProgram; if (p) p.getUniforms(); }
+  }
+
+  /** Are the pictures this draws into really there? Asked once, after they first are. */
+  function sound() {
+    const gl = renderer.getContext();
+    let ok = true;
+    for (const t of [main, whole[0], whole[1], airA, airB, down[0], ...(upscaler ? upscaler.targets : [])]) {
+      renderer.setRenderTarget(t);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) ok = false;
+    }
+    renderer.setRenderTarget(null);
+    return ok;
+  }
+
+  function dispose() {
+    for (const t of [main, ...whole, airA, airB, ...down, ...up]) t.dispose();
+    if (upscaler) upscaler.dispose();
+  }
+
+  return {
+    resize, begin, end, finish: finishFrame, warm, sound, dispose, on, upscaler, film,
+    targets: { main, whole, airA },
+    cut: () => { if (upscaler) upscaler.cut(); },
+    get width() { return inW; },
+    get height() { return inH; },
+  };
 }
