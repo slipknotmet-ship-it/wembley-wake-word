@@ -24,6 +24,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../core/config.js';
 import { waterAt, lakeIndex, lakeCentreZ, boatSpot, BOATS_PER_LAKE, LAKE_HALF_Z, SHORE_WARP_MAX, fallsLipZ } from '../world/biome.js';
+import { waterHeight } from '../world/waves.js';
 
 const B = CONFIG.world.boat;
 const TAU = Math.PI * 2;
@@ -339,7 +340,7 @@ export function createBoats(ctx) {
     paddle.receiveShadow = false;
     mesh.add(paddle);
     group.add(mesh);
-    boats.push({ mesh, paddle, x: 0, z: 0, yaw: 0, taken: false, lake: -1, hull: 1, hold: false, rest: 0 });
+    boats.push({ mesh, paddle, x: 0, z: 0, yaw: 0, taken: false, lake: -1, hull: 1, hold: false, rest: 0, y: 0, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, was: 0, fresh: true });
   }
 
   /**
@@ -399,7 +400,7 @@ export function createBoats(ctx) {
     for (let i = 0; i < boats.length; i++) {
       const b = boats[i];
       boatSpot(n, i, _spot);
-      b.x = _spot.x; b.z = _spot.z; b.yaw = 0; b.taken = false; b.lake = n; b.hull = 1; b.hold = false; b.rest = 0;
+      b.x = _spot.x; b.z = _spot.z; b.yaw = 0; b.taken = false; b.lake = n; b.hull = 1; b.hold = false; b.rest = 0; b.fresh = true;
       b.mesh.visible = true;
       stowPaddle(b);
     }
@@ -408,9 +409,74 @@ export function createBoats(ctx) {
   }
 
   function place(b) {
-    b.mesh.position.set(b.x, CONFIG.world.groundY + 0.06, b.z);
-    b.mesh.rotation.y = b.yaw;
+    b.mesh.position.set(b.x, CONFIG.world.groundY + b.y, b.z);
+    b.mesh.rotation.set(b.pitch, b.yaw, b.roll, 'YXZ');
   }
+
+  /**
+   * AFLOAT. The water under five places of the hull says where she would lie if
+   * she weighed nothing; she is pulled there by springs, a little late and a little
+   * too far, and that lateness is all the weight there is. Called by the world in
+   * every phase, right after the water has moved.
+   */
+  const DRAFT = 0.11;
+  const _oar = { side: 1, wet: false };
+  const _spots = [[0, 0], [0, -1.55], [0, 1.55], [0.46, 0], [-0.46, 0]];
+  const _h = new Float64Array(5);
+  /**
+   * The ground lies flat under every lake, and where the water is thin she is afloat on less than she draws:
+   * then the sand came up through her floor. She lies on it instead, on her keel, or on her bilge if she leans.
+   * (Her keel rises toward both ends, so a nod puts the lowest spot farther out and not so far down.)
+   */
+  const aground = (b) => {
+    const nod = Math.abs(b.pitch);
+    const least = (nod < 0.155 ? 7.2 * nod * nod : 2.2 * nod - 0.168) + 0.11 * Math.abs(b.roll) - 0.015;
+    if (b.y < least) { b.y = least; if (b.vy < 0) b.vy = 0; }
+  };
+  function float(b, dt) {
+    const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+    for (let i = 0; i < 5; i++) {
+      const [lx, lz] = _spots[i];
+      const x = b.x + lx * c + lz * s, z = b.z - lx * s + lz * c;
+      _h[i] = waterHeight(x, z);
+    }
+    const way = riding >= 0 && boats[riding] === b ? speed / B.speed : 0;
+    // Under way the bow lifts; a turn leans her out, and each stroke rocks her.
+    const y = _h[0] * 0.3 + (_h[1] + _h[2]) * 0.25 + (_h[3] + _h[4]) * 0.1 - DRAFT;
+    const pitch = Math.atan((_h[1] - _h[2]) / 3.1) * 0.9 + way * 0.030;
+    const turn = b.yaw - b.was;
+    b.was = b.yaw;
+    const lean = Math.abs(turn) < 1 && dt > 0 ? Math.max(-1.2, Math.min(1.2, turn / dt)) : 0;
+    const roll = Math.atan((_h[3] - _h[4]) / 0.92) * 0.55 - lean * 0.085 * way
+      + (way > 0.1 ? strokeSide * Math.sin(Math.min(1, strokeT / CATCH) * Math.PI) * -0.035 : 0);
+    if (b.fresh || !(dt > 0)) { if (b.fresh) { b.y = y; b.pitch = pitch; b.roll = roll; b.vy = b.vp = b.vr = 0; b.fresh = false; aground(b); } place(b); return; }
+    for (let left = Math.min(dt, 0.1); left > 1e-5;) {
+      const d = Math.min(left, 0.02);
+      left -= d;
+      b.vy += ((y - b.y) * 52 - b.vy * 8.5) * d; b.y += b.vy * d;
+      b.vp += ((pitch - b.pitch) * 30 - b.vp * 5.2) * d; b.pitch += b.vp * d;
+      b.vr += ((roll - b.roll) * 24 - b.vr * 3.0) * d; b.roll += b.vr * d;
+    }
+    // However late she is, and however she leans, the lake never comes in over the side:
+    // a hand's width of rail stays dry at the bow, the stern and amidships.
+    const nod = Math.sin(b.pitch) * 1.55, tip = Math.sin(b.roll) * 0.52;
+    b.y = Math.max(b.y, _h[1] - nod - 0.46, _h[2] + nod - 0.46, _h[3] - tip - 0.30, _h[4] + tip - 0.30);
+    aground(b);
+    place(b);
+  }
+  ctx.world.floaters.push((dt) => {
+    let near = null, best = 400;
+    const p = state.player.pos;
+    for (let i = 0; i < boats.length; i++) {
+      const b = boats[i];
+      if (!b.mesh.visible) continue;
+      const far = (b.x - p.x) * (b.x - p.x) + (b.z - p.z) * (b.z - p.z);
+      if (far > 120 * 120) { b.fresh = true; continue; }
+      float(b, dt);
+      if (far < best) { best = far; near = b; }
+    }
+    ctx.world.water.hull(near ? near.mesh : null);
+  });
 
   function board(i) {
     riding = i;
@@ -582,6 +648,10 @@ export function createBoats(ctx) {
     handOver,
     /** What it is made of, for when it comes apart. */
     parts: { hull: hullGeo, paddle: paddleGeo, material },
+    /** Which side the paddle is on, and whether its blade is in the water. */
+    get oar() { _oar.side = strokeSide; _oar.wet = riding >= 0 && strokeT > 0.02 && strokeT < CATCH; return _oar; },
+    /** The boat under you, for whoever sits in it: it pitches and rolls, and you with it. */
+    get seat() { return riding >= 0 ? boats[riding].mesh : null; },
     /** True while the player is aboard - player.js hands over its controls. */
     riding: () => riding >= 0,
     /**

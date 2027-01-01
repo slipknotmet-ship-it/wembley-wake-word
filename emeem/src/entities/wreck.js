@@ -151,13 +151,13 @@ export function createWreck(ctx, parts) {
     for (const p of all) p.wet = false;
   }
 
-  /** Flying, and then afloat. `pool` is the height of the water. */
-  function fly(dt, pool) {
+  /** Flying, and then afloat. `water` says how high it stands at a point: they ride the wave they made. */
+  function fly(dt, water) {
     for (const p of all) {
       const m = p.m;
       if (!m.visible) continue;
       p.v.y -= GRAVITY * dt;
-      const deep = pool + p.r * 0.25 - m.position.y;
+      const deep = water(m.position.x, m.position.z) + p.r * 0.25 - m.position.y;
       if (deep > 0) {
         const k = Math.exp(-4.5 * dt);
         p.v.multiplyScalar(k); p.w.multiplyScalar(k);
@@ -183,6 +183,8 @@ export function createWreck(ctx, parts) {
     p.m.visible = true;
     p.m.position.set(x, sand(x, z) + y, z);
     p.m.quaternion.setFromEuler(_e.set(pitch, yaw, roll));
+    p.home = { x, y: p.m.position.y, z, pitch, yaw, roll };
+    p.up = p.off = p.turn = 0;
   }
 
   /**
@@ -244,8 +246,42 @@ export function createWreck(ctx, parts) {
     }
   }
 
+  const _in = [];
+  /** What the surf has to go round: you, the two halves, and the nearest wood. */
+  function inTheWay(you) {
+    _in.length = 0;
+    _in.push({ x: you.x, z: you.z, r: 0.3 });
+    for (const p of [bow, stern, paddle, bits[0]]) if (p.m.visible) _in.push({ x: p.m.position.x, z: p.m.position.z, r: p === bow || p === stern ? 0.75 : 0.12 });
+    return _in;
+  }
+
+  /**
+   * The waves that run up the beach lift whatever is light, carry it a little and set
+   * it down again; the two halves only rock. Nothing goes farther than half a metre
+   * from where it was laid, so a wave never puts a plank where there was room for none.
+   */
+  function awash(dt, surf) {
+    if (!group.visible) return;
+    for (const p of all) {
+      const m = p.m;
+      if (!m.visible || !p.home) continue;
+      const d = surf.depth(m.position.x, m.position.z), big = p === bow || p === stern;
+      const go = d > 0.02 ? surf.flow(m.position.x - surf.at.x, surf.at.z - m.position.z) : 0;
+      const lift = big ? Math.min(d, 0.12) * 0.22 : d * 0.92;
+      p.up += (lift - p.up) * Math.min(1, dt * (big ? 5 : 9));
+      if (!big) {
+        // Up the beach is the way to less z.
+        p.off += ((d > 0.035 ? Math.max(-0.5, Math.min(0.5, go * 0.28)) : p.off) - p.off) * Math.min(1, dt * 1.6);
+        m.position.z = p.home.z - p.off;
+      }
+      m.position.y = p.home.y + p.up;
+      p.turn += ((d > 0.02 ? Math.max(-1, Math.min(1, go * 0.35)) : 0) * (big ? 0.022 : 0.16) - p.turn) * Math.min(1, dt * 3);
+      m.quaternion.setFromEuler(_e.set(p.home.pitch + p.turn * (big ? 0.5 : 1), p.home.yaw + (big ? 0 : p.off * 0.5 * (hash(p.home.x) - 0.5)), p.home.roll + p.turn * 0.7));
+    }
+  }
+
   return {
-    group, ride, smash, fly, ashore, drop,
+    group, ride, smash, fly, ashore, drop, awash, inTheWay,
     /** Left well behind: it will not be seen again, so it need not be there. */
     tidy(p) { if (group.visible && Math.hypot(p.x - restX, p.z - restZ) > 60) drop(); },
     debug: () => ({ on: group.visible, solid, boxes: solid ? boxes.map((b) => ({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z })) : [], pieces: all.filter((p) => p.m.visible).length }),

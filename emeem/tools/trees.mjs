@@ -323,7 +323,10 @@ if (part('leak')) {
   // A shape goes to the graphics chip when it is first seen, so first everything is seen once.
   const runs = (pg) => pg.evaluate(() => { const T = window.__T, i = T.R.info, at = [[0, 0], [-22, -165], [6, -640], [-40, -80]]; const take = () => [i.memory.geometries, i.memory.textures, i.programs.length]; const go = (n) => { for (let k = 0; k < n; k++) T.stand(...at[k % 4], 'clear', 'day', 3); return take(); }; return [go(12), go(20), go(20)]; });
   let old = null; if (BASE) { const b = await open(1, { url: BASE }); old = await runs(b); await b.close(); }
-  const p = await open(1), r = await runs(p);
+  const p = await open(1);
+  // The water of the falls is made ready a little at a time, while somebody is already playing. All of it first, or it is counted as left behind.
+  await p.evaluate(async () => { const o = window.__T.E.falls.group.getObjectByName('falls-wet'), w = o && o.userData.water; for (let i = 0; w && i < 4000 && !(w.prepare(30) && w.debug().real); i++) await new Promise((r) => setTimeout(r, 4)); });
+  const r = await runs(p);
   ok('nothing is left behind', r[1].every((v, k) => v <= r[0][k]) && r[2].every((v, k) => v <= r[1][k]), `geometries, textures, shaders ${r.join(' then ')}${old ? `; the build before ${old.join(' then ')}` : ''}`);
   const t = await p.evaluate(() => { const T = window.__T, g = T.trees; T.stand(0, 0, 'clear', 'day', 3); const v = { near: 15, far: 130, tan: 1.5, free: false, cutZ: -1e9 }; const was = g.batches.map((q) => q.buf.array); const t0 = performance.now(); let n = 0; while (performance.now() - t0 < 300) { g.begin(v, 0, 0); g.done(); n++; } return { same: g.batches.every((q, i) => q.buf.array === was[i]), n }; });
   ok('refilling the lists makes nothing new', t.same, `${t.n} times in a third of a second`);

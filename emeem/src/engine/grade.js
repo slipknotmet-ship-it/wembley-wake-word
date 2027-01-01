@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { biomeMix } from '../world/biome.js';
+import { biomeMix, keepCityHidden } from '../world/biome.js';
 
 /**
  * engine/grade.js - what film each place was shot on, and what is in its air.
@@ -95,7 +95,7 @@ export function createGrade() {
   function resolve(dread, x, z, env) {
     const H = HOUR[env && env.time] || HOUR.day;
     const S = SKY[env && env.weather] || SKY.clear;
-    biomeMix(x, z - LOOKAHEAD, _m);
+    keepCityHidden(x, z, biomeMix(x, z - LOOKAHEAD, _m));
     let w = Number.isFinite(_m.w) ? _m.w : 0;
     // The gorge under the falls is mountain country whatever stands above it.
     if (env && env.scene === 'falls') { _m.a = _m.b = 1; w = 0; }

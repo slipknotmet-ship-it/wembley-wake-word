@@ -218,6 +218,8 @@ function trunkMaterial(tex) {
           barkAt = vec2( vMapUv.x, ( vMapUv.y + 1.0 - clamp( bu, 0.01, 0.99 ) ) * 0.5 ); }
         #define vNormalMapUv barkAt
         diffuseColor *= texture2D( map, barkAt );
+        // Down in the gorge of the waterfall trees stand on ledges: there the ground is where their own foot is.
+        float footed = vPW.y < -2.0 ? vLook.z * 2.5 : vPW.y;
         float gFurrow = 0.5, gFurrowX = 0.0, gFurrowY = 0.0;
         if ( MATTER_ON ) {
           // Bark splits as the trunk grows: long plates, half a metre high, with dark cracks between them. Too big
@@ -242,10 +244,10 @@ function trunkMaterial(tex) {
           diffuseColor.rgb = mix( diffuseColor.rgb, fox, vTint.a * smoothstep( 1.8, 6.5, vLook.z + l * 9.0 - 1.0 ) * 0.85 );
           diffuseColor.rgb *= vTint.rgb * vLook.x * 1.25;
           // Moss climbs out of the ground, further where the bark is wet and cracked.
-          float ms = ( 1.0 - smoothstep( 0.05, 0.95, vPW.y + l * 3.2 - 0.25 ) ) * smoothstep( -0.9, 0.5, normalize( vPN ).z * -0.6 + normalize( vPN ).x * 0.5 );
+          float ms = ( 1.0 - smoothstep( 0.05, 0.95, footed + l * 3.2 - 0.25 ) ) * smoothstep( -0.9, 0.5, normalize( vPN ).z * -0.6 + normalize( vPN ).x * 0.5 );
           diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.075, 0.115, 0.022 ) * ( 0.55 + l * 5.0 ), ms * 0.75 * step( vTint.a, 1.5 ) );
         }
-        diffuseColor.rgb *= mix( 0.38, 1.0, smoothstep( -0.05, 0.85, vPW.y ) );
+        diffuseColor.rgb *= mix( 0.38, 1.0, smoothstep( -0.05, 0.85, footed ) );
         diffuseColor.rgb *= mix( 1.0, 0.62, uWet );
         diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.5, 0.85, normalize( vPN ).y ) );`))
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -673,7 +675,7 @@ export function createTrees(assets, group) {
 
   /**
    * A stand of trees that never changes, for somewhere that is not made of chunks.
-   * @param {Array} items  filled with put()
+   * @param {Array} items  filled with put(); one with `fine` set gets the crown that is made to be stood under
    * @param {THREE.Group} parent
    */
   function stand(items, parent) {
@@ -683,7 +685,7 @@ export function createTrees(assets, group) {
       const i = logs.findIndex((l) => l.includes(it.log));
       const T = J && J.trunks[i ? 'b' : 'a'];
       push(open(`t${i}`, () => { const b = batch(T ? decode(B, T.lods[2]) : pole(6), bark, items.length, 'trunks standing', parent); b.mesh.receiveShadow = true; return b; }), it.tree);
-      if (it.c >= 0) push(open(`c${it.c}`, () => batch(shapes[it.c].mid, crownMaterial(tex, shapes[it.c].at, eye, always), items.length, 'crowns standing', parent)), it.tree);
+      if (it.c >= 0) push(open(`c${it.c}${it.fine ? 'n' : ''}`, () => batch(it.fine ? shapes[it.c].near : shapes[it.c].mid, crownMaterial(tex, shapes[it.c].at, eye, always), items.length, 'crowns standing', parent)), it.tree);
     }
     for (const { b } of mine) { b.g.instanceCount = b.n; b.mesh.visible = b.n > 0; b.buf.setUsage(THREE.StaticDrawUsage); }
     return mine.map((e) => e.b.mesh);

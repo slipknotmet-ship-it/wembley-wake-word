@@ -2,6 +2,7 @@ import { seeThrough } from '../engine/see.js';
 import * as THREE from 'three';
 import { buildFace } from './monsterFace.js';
 import { CONFIG } from '../core/config.js';
+import { waterHeight } from '../world/waves.js';
 
 /**
  * EMEEM - the Protector of Emeem Land.
@@ -381,6 +382,7 @@ export function createMonster(ctx) {
   // it. Damping toward zero whenever we are not playing lets it settle into the
   // idle breathing stride instead, and costs nothing during the chase.
   let animSpeed = 0;
+  let riseY = 0;      // how high the waves hold him
   // Own clock: state.time freezes on the menu and after you are caught, but the
   // thing standing over your corpse should still breathe.
   let clock = 0;
@@ -909,6 +911,10 @@ export function createMonster(ctx) {
     const prox = clamp01(m.proximity);
 
     group.position.copy(m.pos);
+    // He swims: the waves carry him, heavily. The chase knows nothing of it.
+    const sea = m.pos.y < 0.5 && m.wet > 0 ? waterHeight(m.pos.x, m.pos.z) * Math.min(1, m.wet * 1.5) : 0;
+    riseY = damp(riseY, sea, 6, step);
+    group.position.y += riseY;
     group.rotation.y = m.yaw;
     // m.scale is already eased toward state.level.scale in fixedUpdate, so this
     // is smooth without a second filter - and it correctly freezes on the menu.
@@ -958,6 +964,7 @@ export function createMonster(ctx) {
       // overarm stroke through ankle-deep water is a comedy, not a threat.
       swim: m.wet > 0.55 ? 1 : 0,
     });
+    m.stroke = face.group.userData.stroke || 0;
   }
 
   /** Fresh run: back behind the player, back to base speed and size. */

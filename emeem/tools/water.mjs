@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs';
 
 const _u = process.argv.indexOf('--url');
 const URL = (_u >= 0 && process.argv[_u + 1]) || 'http://127.0.0.1:4199/';
-/** `--only lake|later|falls` runs one part, so that they can go side by side. */
+/** `--only lake|waves|later|falls` runs one part, so that they can go side by side. */
 const _o = process.argv.indexOf('--only');
 const part = (name) => _o < 0 || process.argv[_o + 1] === name;
 const PINNED = '/opt/pw-browsers/chromium';
@@ -211,47 +211,159 @@ ok('in open water it is IN the water, not on it', inWater.wet === 1 && inWater.d
 ok('and the drop is a real change, not a constant', inWater.drop - onLand.drop > 0.9,
   `${onLand.drop} on land -> ${inWater.drop} in the lake`);
 
+}
+if (part('waves')) {
 /* ------------------------------------------------------------------- wakes
  *
- * The world is flat, so a wader cannot sink: the hand stands ON the water
- * plane. A ring that spreads and fades is the only thing saying "in the water"
- * rather than "walking on it", and it is the sort of cosmetic that rots
- * silently - so check it is there when it should be and gone when it should
- * not, and that the check can tell the difference.
+ * There used to be two rings on the water, one round each swimmer, and the player's
+ * verdict was "no waves, just some circles". What is there now is drawn into a map
+ * (world/wakes.js) which the surface reads; the map must have something in it when
+ * somebody moves in the water, and must cost nothing at all when nobody does.
  */
 console.log('\n== wakes ==');
-const readRings = () => page.evaluate(() => {
-  const out = [];
-  window.__EMEEM__.ctx.scene.traverse((o) => {
-    if (o.isMesh && o.geometry && o.geometry.type === 'RingGeometry') {
-      out.push({ visible: o.visible, opacity: +o.material.opacity.toFixed(3) });
-    }
-  });
+const readWake = (at, him, go) => page.evaluate(async ([at, him, go]) => {
+  const E = window.__EMEEM__, W = E.world.wakes, R = E.engine.renderer, s = E.state;
+  let draws = 0, rings = 0;
+  const real = R.setRenderTarget;
+  R.setRenderTarget = function (t, ...rest) { if (t === W.target) draws++; return real.call(this, t, ...rest); };
+  s.player.pos.set(0, 0, at); s.monster.pos.set(7, 0, him);
+  // A few frames for everybody to notice where they are, and then a clean sheet: what
+  // was in the water a moment ago is allowed to fade out, and that is not what is asked.
+  for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
+  W.reset(); draws = 0;
+  const t0 = s.time;
+  await new Promise((done) => { const tick = () => {
+    s.input.z = go; if (!go) s.player.pos.set(0, 0, at);
+    s.monster.pos.set(7, 0, him);
+    if (s.time - t0 > 1.6 || s.phase !== 'playing') done(); else requestAnimationFrame(tick);
+  }; requestAnimationFrame(tick); });
+  s.input.z = 0;
+  R.setRenderTarget = real;
+  E.ctx.scene.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.type === 'RingGeometry' && /wake|water/.test(`${o.name} ${o.material.name}`)) rings++; });
+  let marked = 0;
+  if (W.on) { const n = W.target.width, px = new Uint8Array(n * n * 4); R.readRenderTargetPixels(W.target, 0, 0, n, n, px); for (let i = 0; i < px.length; i += 4) if (px[i] > 12 || px[i + 2] > 12) marked++; marked /= n * n; }
+  return { draws, rings, on: W.on, spray: W.spray.visible, marked: +marked.toFixed(4), water: E.world.water.mesh.visible, phase: s.phase };
+}, [at, him, go]);
+const wetNow = await readWake(lakeZ(0) + 12, lakeZ(0) - 14, 1);
+ok('no rings lie on the water any more', wetNow.rings === 0, `${wetNow.rings} found`);
+ok('a swimmer leaves marks in the water', wetNow.on && wetNow.marked > 0.002, `${(wetNow.marked * 100).toFixed(1)}% of the map, ${wetNow.phase}`);
+// Deep in the forest: from 40 m off, as it was at first, the lake is there to be seen.
+const dryNow = await readWake(-20, -50, 0);
+ok('and with nobody in the lake the map is not even drawn', !dryNow.on && dryNow.draws === 0 && !dryNow.spray, `${dryNow.draws} draws`);
+ok('nor the lake, when it is out of sight', !dryNow.water);
+
+/* ------------------------------------------------------------------- waves
+ *
+ * The height of the water is worked out twice, once by the card that draws it and
+ * once by everything that floats on it. This takes the very shader that ships, lets it
+ * write its answer down instead of drawing it, and holds the other one against it.
+ */
+console.log('\n== the waves ==');
+const sea = await page.evaluate(() => {
+  const E = window.__EMEEM__, W = E.world, THREE = E.ctx.THREE, R = E.engine.renderer, real = W.water.material;
+  const N = 20, out = { worst: 0, worstAt: null, control: 0, tall: 0, low: 9, calm: 0, shallow: 0, jump0: 0, jump1: 0, lateWorst: 0 };
+  const spots = [];
+  // From the shore to the lip, and to both sides. The lake the game is showing is the first.
+  for (let i = 0; i < N; i++) spots.push([-70 + ((i * 47) % 140), window.__LZ0__ + 33 - ((i * 29) % 64)]);
+  const vs = real.vertexShader
+    .replace(/vec3 at = fanAt\([^;]*;/, 'ahead = 5.0; vec3 at = vec3( position.xy, 0.0 );')
+    .replace(/gl_Position = [^;]*;/, 'gl_Position = vec4( position.z, 0.0, 0.0, 1.0 ); gl_PointSize = 1.0;');
+  if (vs.includes('= fanAt(')) return { broken: 'the shader no longer says where it stands the way this check knows' };
+  const mat = new THREE.ShaderMaterial({ uniforms: { ...real.uniforms, uTrail: { value: new THREE.Vector4() } }, fog: true, vertexShader: vs,
+    fragmentShader: 'varying vec3 vW; void main() { gl_FragColor = vec4( vW.y, 0.0, 0.0, 1.0 ); }', depthTest: false, blending: THREE.NoBlending, toneMapped: false });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(spots.flatMap(([x, z], i) => [x, z, ((i + 0.5) / N) * 2 - 1]), 3));
+  const pts = new THREE.Points(g, mat); pts.frustumCulled = false;
+  const scene = new THREE.Scene(); scene.add(pts); scene.fog = E.engine.scene.fog;
+  const rt = new THREE.WebGLRenderTarget(N, 1, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  const px = new Float32Array(N * 4);
+  const compare = () => {
+    const was = R.getRenderTarget();
+    R.setRenderTarget(rt); R.clear(); R.render(scene, E.engine.camera); R.readRenderTargetPixels(rt, 0, 0, N, 1, px); R.setRenderTarget(was);
+    let w = 0;
+    spots.forEach(([x, z], i) => { const cpu = W.waterHeight(x, z); const d = Math.abs(px[i * 4] - cpu); if (d > w) { w = d; out.worstAt = [x, +z.toFixed(1), +px[i * 4].toFixed(3), +cpu.toFixed(3)]; } });
+    return w;
+  };
+  const L = E.engine.look;
+  // How far the surface ever moves from one frame to the next: if the clock runs out of
+  // figures, it stands still for a few frames and then jumps.
+  const jump = () => { let m = 0; for (let k = 0; k < 240; k++) { const a = spots.map(([x, z]) => W.waterHeight(x, z)); W.tickWaves(1 / 60, L); spots.forEach(([x, z], i) => { m = Math.max(m, Math.abs(W.waterHeight(x, z) - a[i])); }); } return m; };
+  for (let k = 0; k < N; k++) { W.tickWaves(1.37, L); out.worst = Math.max(out.worst, compare()); }
+  // Can this check fail? Ask the two about moments a third of a second apart.
+  { const a = spots.map(([x, z]) => W.waterHeight(x, z)); W.tickWaves(0.33, L); compare(); spots.forEach((_, i) => { out.control = Math.max(out.control, Math.abs(px[i * 4] - a[i])); }); }
+  for (let k = 0; k < 900; k++) { W.tickWaves(1 / 30, L); const h = W.waterHeight(4, window.__LZ0__); out.tall = Math.max(out.tall, h); out.low = Math.min(out.low, h); }
+  out.jump0 = jump();
+  for (let k = 0; k < 40 * 60 * 10; k++) W.tickWaves(0.1, L);           // forty minutes
+  out.jump1 = jump();
+  for (let k = 0; k < N; k++) { W.tickWaves(1.37, L); out.lateWorst = Math.max(out.lateWorst, compare()); }
+  // At the water's edge there is no wave, and half a metre in there is hardly one.
+  for (let x = -90; x <= 90; x += 3) {
+    let z = window.__LZ0__ + 50; while (W.waterAt(x, z) <= 0) z -= 0.02;
+    for (let k = 0; k < 12; k++) { W.tickWaves(0.4, L); out.calm = Math.max(out.calm, W.waterHeight(x, z + 0.03)); out.shallow = Math.max(out.shallow, W.waterHeight(x, z - 0.5)); }
+  }
+  rt.dispose(); mat.dispose(); g.dispose();
   return out;
 });
+if (sea.broken) ok('the check can read the water shader', false, sea.broken);
+else {
+  const cm = (v) => `${(v * 100).toFixed(1)} cm`;
+  ok('what is drawn and what floats agree, at twenty places and times', sea.worst < 0.03, `${(sea.worst * 1000).toFixed(3)} mm apart at worst`);
+  ok('and the check would notice if they did not', sea.control > 0.03, `${cm(sea.control)} apart a third of a second later`);
+  ok('the swell in the open is one you can see', sea.tall - sea.low > 0.25 && sea.tall - sea.low < 0.75, `${cm(sea.tall - sea.low)} from trough to crest`);
+  ok('there is none at the edge of the land', sea.calm < 0.03, `${cm(sea.calm)} at the line, ${cm(sea.shallow)} half a metre in`);
+  ok('after forty minutes it still moves as smoothly', sea.jump1 < sea.jump0 * 1.5 + 0.002, `${cm(sea.jump0)} a frame at first, ${cm(sea.jump1)} then`);
+  ok('and the two still agree', sea.lateWorst < 0.03, `${(sea.lateWorst * 1000).toFixed(3)} mm`);
+}
 
-await page.evaluate(() => {
-  const E = window.__EMEEM__;
-  E.state.player.pos.set(0, 0, window.__LZ0__);  // open water
-  E.state.monster.pos.set(3, 0, window.__L_MID__ - 6);    // in it too, and close
+console.log('\n== and everything floats on them ==');
+const hull = await page.evaluate(() => {
+  const E = window.__EMEEM__, W = E.world, THREE = E.ctx.THREE, s = E.state;
+  const out = { board: 9, heave: 0, pitch: 0, hand: 0, n: 0 };
+  s.player.pos.set(0, 0, window.__L_MOOR__ + 6); s.monster.pos.set(0, 0, window.__L_NEAR__ + 60);
+  E.boats.reset();
+  const d = E.boats.debug().boats[1];
+  s.player.pos.set(d.x, 0, d.z); s.input.x = s.input.z = 0;
+  for (let k = 0; k < 30 && !E.boats.riding(); k++) E.boats.update(1 / 60, E.ctx);
+  if (!E.boats.riding()) return { boarded: false };
+  const boat = E.boats.group.children.filter((o) => Math.hypot(o.position.x - s.player.pos.x, o.position.z - s.player.pos.z) < 1.5)[0];
+  const v = new THREE.Vector3();
+  let lo = 9, hi = -9, look = { ...E.engine.look, wet: 1 };
+  const places = [[0, 0], [30, 14], [-40, -8], [10, -16], [-12, 26]];
+  for (const [x, z] of places) {
+    E.boats.placeRider(x, window.__LZ0__ + z);
+    for (let k = 0; k < 420; k++) {
+      s.player.hull = 1; s.input.z = k % 200 < 90 ? 1 : 0; s.input.x = k % 130 < 50 ? 1 : 0;
+      if (k % 210 === 0) E.boats.placeRider(x, window.__LZ0__ + z);
+      E.boats.update(1 / 60, E.ctx);
+      W.tickWaves(1 / 60, look);                                    // as hard as it ever blows
+      for (const f of W.floaters) f(1 / 60);
+      if (k < 60) continue;                                        // she was dropped here from somewhere else
+      boat.updateMatrixWorld(true);
+      // Along both gunwales, as they are cut in boat.js.
+      for (let i = -8; i <= 8; i++) for (const side of [-1, 1]) {
+        const t = i / 9, t2 = t * t;
+        v.set(side * 0.56 * Math.pow(1 - t2, 0.62), 0.44 + 0.32 * t2, t * 2.2).applyMatrix4(boat.matrixWorld);
+        out.board = Math.min(out.board, v.y - W.waterHeight(v.x, v.z));
+        out.n++;
+      }
+      lo = Math.min(lo, boat.position.y); hi = Math.max(hi, boat.position.y); out.pitch = Math.max(out.pitch, Math.abs(boat.rotation.x));
+    }
+  }
+  s.input.x = s.input.z = 0;
+  out.heave = hi - lo; out.boarded = true;
+  E.boats.reset();
+  return out;
 });
-await mark(); await gameWait(0.8);
-const wet = await readRings();
-ok('there are two wake rings in the scene', wet.length === 2, `${wet.length} found`);
-ok('both show while both are in the water',
-  wet.length === 2 && wet.every((r) => r.visible && r.opacity > 0),
-  wet.map((r) => `${r.visible}/${r.opacity}`).join(' '));
+ok('a canoe could be boarded to try it', hull.boarded);
+if (hull.boarded) {
+  ok('the lake never comes in over her side, in rain and turning', hull.board > 0.04, `${(hull.board * 100).toFixed(0)} cm of side left at worst, of ${hull.n} looks`);
+  ok('and she does ride: up and down, bow and stern', hull.heave > 0.15 && hull.pitch > 0.03, `${(hull.heave * 100).toFixed(0)} cm, ${(hull.pitch * 57.3).toFixed(1)} degrees`);
+}
+await page.evaluate(() => { const E = window.__EMEEM__; E.world.wakes.reset(); E.state.player.pos.set(0, 0, window.__L_NEAR__ + 30); E.state.monster.pos.set(0, 0, window.__L_NEAR__ + 70); });
+await mark(); await gameWait(0.4);
 
-await page.evaluate(() => {
-  const E = window.__EMEEM__;
-  E.state.player.pos.set(0, 0, -200);     // dry forest, nowhere near a lake
-  E.state.monster.pos.set(3, 0, -194);
-});
-await mark(); await gameWait(0.8);
-const dry = await readRings();
-ok('and neither shows on dry land', dry.every((r) => !r.visible),
-  dry.map((r) => r.visible).join(' '));
-
+}
+if (part('lake')) {
 console.log('\n== the boat ==');
 const boarded = await page.evaluate(() => {
   const E = window.__EMEEM__;

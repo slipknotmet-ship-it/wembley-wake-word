@@ -1,6 +1,6 @@
 # Where the pictures and models come from
 
-Everything in `sky/`, `ground/`, `tree/` and `prop/` was made from assets by
+Everything in `sky/`, `ground/`, `tree/`, `prop/` and `gorge/` was made from assets by
 [Poly Haven](https://polyhaven.com), released under **CC0** (public domain). No
 credit is required; it is given gladly.
 
@@ -11,6 +11,7 @@ credit is required; it is given gladly.
 - **Rocks, logs, roots, plants, flowers, street things, crates, lifebuoy, facades, concrete and cliff**: scans, simplified for phones
 - **Light**: the same five skies' HDR originals, as small light maps (`sky/*_light.webp`)
 - **Roughness and occlusion**: the same scans' own maps, packed beside their normals (`*_nor.webp`, `*_n.webp`)
+- **The gorge of the waterfall** (`gorge/`): coastal_cliff_01, coastal_cliff_02, coastal_cliff_04, namaqualand_cliff_02, rock_face_01, rock_face_02 and mountainside, set into a wall that was made for this game; boulder_01, namaqualand_boulder_02, namaqualand_boulder_03 and namaqualand_boulder_04 among the fallen stones; marble_cliff_02, marble_cliff_03 and rock_face_03 for the grain of it. `tools/gorge/` puts them together and works out the light
 - **Canoe**: wood_peeling_paint_weathered, wood_table_001
 
 They were resized, colour-corrected and re-packed for this game.
@@ -21,6 +22,8 @@ They were resized, colour-corrected and re-packed for this game.
 - **Ground**: dry_decay_leaves, rock_ground_02, asphalt_02, mud_forest, gray_rocks, ganges_river_pebbles and mossy_cobblestone again, from their 4K maps; sand_03 and the ripples of aerial_beach_01 for the beach; forrest_ground_01 for the moss (`tools/studio-art/ground.py`).
 
 The car (`car/`) is this project's own work: `tools/car/bake.mjs` builds it from numbers, and nothing in it was downloaded.
+
+The water of the waterfall (`falls.webp`: its ropes, its foam and its spray) is this project's own work too: `tools/bake-falls.py` works it out, and nothing in it was photographed or downloaded.
 
 The three people in `people/` are made from the core assets of
 [MakeHuman](http://www.makehumancommunity.org), which its team shares under

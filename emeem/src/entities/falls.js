@@ -31,7 +31,8 @@
  */
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { createFallsSet, createCloudBank, createWash } from './fallsSet.js';
+import { createFallsSet, createCloudBank } from './fallsSet.js';
+import { createSurf } from '../world/surf.js';
 import { createWreck } from './wreck.js';
 import {
   lakeIndex, lakeCentreZ, lakeCentreX, shoreWarp, LAKE_HALF_Z, fallsLipZ, landingZ,
@@ -96,7 +97,7 @@ export function createFalls(ctx) {
   const bankGroup = bank.group;
   // These two outlive the set: they are on the beach with you when it is gone.
   const wreck = createWreck(ctx, ctx.boats.parts);
-  const wash = createWash(ctx.assets.tex);
+  const wash = createSurf(ctx);
 
   /** Spray on the lens, and the light when you open your eyes. Over everything but the way out. */
   const veil = document.createElement('div');
@@ -189,6 +190,7 @@ export function createFalls(ctx) {
     // before poseCamera ever ran, which left one frame of chase camera aimed at
     // a hand that had just been teleported onto the lip - a visible hitch at
     // the exact moment the cut is supposed to be invisible.
+    set.water.begin();
     drop(0);
     poseCamera(0, 0);
     bus.emit('falls', { x: lipX, z: lipZ });
@@ -236,6 +238,7 @@ export function createFalls(ctx) {
   /** The second shot. `k` is seconds into it, `dt` the seconds of this frame. */
   const H0 = DROP * (1 - (Math.pow(CUT_AT, 3) * 0.30 + CUT_AT * CUT_AT * 0.56 + CUT_AT * 0.14));
   const SLOW = 0.52;
+  const afloat = (x, z) => GY - DROP + set.water.heightAt(x - lipX, z - lipZ);
   function crash(k, dt) {
     const p = state.player;
     const pool = GY - DROP;
@@ -258,7 +261,9 @@ export function createFalls(ctx) {
         hit = true;
         p.boat = 0;
         p.grounded = false;
-        const at = inBoat ? _v.set(ROCK.x, -DROP + 0.25, ROCK.z) : _v.set(tossed.position.x - lipX, -DROP, tossed.position.z - lipZ);
+        // Out of the water as it stands there just now: it heaves by a metre, and a splash under it is no splash.
+        const at = inBoat ? _v.set(ROCK.x, 0, ROCK.z) : _v.set(tossed.position.x - lipX, 0, tossed.position.z - lipZ);
+        at.y = -DROP + Math.max(0, set.water.heightAt(at.x, at.z)) + (inBoat ? 0.25 : 0.05);
         set.splash.hit(at.x - (inBoat ? 0.5 : 0), at.y, at.z - (inBoat ? 0.9 : 0), inBoat ? 1.15 : 0.7);
         if (inBoat) wreck.smash(_v.set(lipX + ROCK.x, pool + ROCK.y, lipZ + ROCK.z));
         thrown.set(-2.2, inBoat ? 7.4 : -5.0, inBoat ? -4.6 : 0);
@@ -268,7 +273,7 @@ export function createFalls(ctx) {
       }
     } else {
       const s = dt * SLOW;
-      if (inBoat) wreck.fly(s, pool);
+      if (inBoat) wreck.fly(s, afloat);
       set.splash.run(s * 1.25);
       thrown.y -= 11 * s;
       tossed.position.addScaledVector(thrown, s);
@@ -317,7 +322,7 @@ export function createFalls(ctx) {
     state.player.boat = 0;
     state.player.hull = 0;
     if (inBoat) wreck.ashore(p.x, p.z);
-    wash.come(p.x, p.y, p.z, set.uLight.value);
+    wash.come(p.x, p.y, p.z, set.uLight.value, inBoat ? wreck.inTheWay(p) : [{ x: p.x, z: p.z, r: 0.3 }]);
 
     // The Protector went over too, and comes up the beach behind you. Put
     // it at its spawn distance rather than calling monster.reset(), which would
@@ -417,7 +422,8 @@ export function createFalls(ctx) {
     // the frame keeps the waterfall in it instead of chasing one small thing.
     // It starts just under the lip, which puts the hand near the top of frame
     // with the drop opening below it.
-    const aimY = py * (1 - 0.55 * ease) - 4.0 - ease * 6.0;
+    // And ends low enough to have the pool in it: what boils down there is half of what there is to see.
+    const aimY = py * (1 - 0.55 * ease) - 4.0 - ease * 9.2;
     _camLook.set(lipX, GY + aimY, lipZ - 1.5);
     if (ctx.engine && ctx.engine.setCinematic) ctx.engine.setCinematic(_camPos, _camLook, cineFov);
   }
@@ -442,7 +448,8 @@ export function createFalls(ctx) {
       bankGroup.visible = false;
       return;
     }
-    bankGroup.position.set(0, GY, lip);
+    // It is as wide as the picture and not as the lake: toward the sides it comes along.
+    bankGroup.position.set(Math.sign(p.x) * Math.max(0, Math.abs(p.x) - 30), GY, lip);
     bankGroup.visible = true;
   }
 
@@ -454,12 +461,14 @@ export function createFalls(ctx) {
     bank.uT.value += dt;
     if (mode !== 'off') {
       // Real water does not know it is in slow motion, but this water is.
-      set.uT.value += dt * (mode === 'falling' ? 0.42 : 0.55);
-      const L = ctx.engine.look;
-      if (L) set.uLight.value = brightness(L);
-    }
+      const slow = dt * (mode === 'falling' ? 0.56 : SLOW), L = ctx.engine.look;
+      set.uT.value += slow;
+      if (L) { set.uLight.value = brightness(L); set.water.light(L); }
+      if (mode !== 'ashore') { set.water.run(slow); set.water.spray.hand(s.player.pos.x - lipX, s.player.pos.y - GY, s.player.pos.z - lipZ); }
+    } else if (s.phase === 'playing' && !usedThisRun) set.water.prepare(1.5);   // it is got ready in the forest, a little a frame
 
-    wash.run(dt, ctx.engine.look);
+    wash.run(dt, ctx.engine.look, ctx.camera);
+    if (wash.on()) wreck.awash(dt, wash);
     if (mode === 'off') {
       if (usedThisRun) wreck.tidy(s.player.pos);
       if (s.phase !== 'playing' || usedThisRun) return 1;
@@ -536,15 +545,18 @@ export function createFalls(ctx) {
     // back to the lip on dry land is not going over it.
     usedThisRun = state.spawn.z < lipZAt(state.spawn.x);
     bankGroup.visible = false;
+    set.gorge.wake();       // the first run has begun: now there is time to fetch the rock
   }
 
   return {
     group,
+    gorge: () => set.gorge,
     /** The cloud bank. Lives in the scene beside `group`, not inside it. */
     bankGroup,
     /** What is left of the boat, and the wave that brought it. Beside `group` as well. */
     wreck,
     wash: wash.mesh,
+    surf: wash,
     update,
     reset,
     skip,
