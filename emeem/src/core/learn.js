@@ -294,6 +294,8 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
     // Two of them have gone by: the rest of the round is something nicer. Nobody is told.
     if (!R.placing && slips[R.kind] >= 2 && R.step > 0 && homeOf(id).i === R.step && !data.due[id]) id = easier(R.kind, R.step, new Set(R.ids));
     R.q = question(id);
+    // Where you start is found out by what you know, so nothing is there to be copied yet.
+    if (R.placing) R.q.first = false;
     return R.q;
   }
 
