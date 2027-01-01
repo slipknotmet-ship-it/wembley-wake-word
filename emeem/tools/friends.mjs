@@ -530,7 +530,7 @@ if (doing('looks')) {
   console.log('\n== people, and not dolls ==');
   // Nobody can test that a face looks real. But each of these once did not, and every one of them can be measured.
   const made = JSON.parse(readFileSync(new globalThis.URL('../src/entities/people.json', import.meta.url))), shapes = Object.fromEntries(Object.entries(made).filter(([, m]) => m.shapes).map(([k, m]) => [k, m.shapes]));
-  const r = await page.evaluate(async (shapes) => {
+  const r = await page.evaluate(async ({ shapes, parting }) => {
     const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, P = F.people, V = E.ctx.THREE.Vector3, a = new V(), o = { bytes: 0, phone: 0, missing: '', rim: 0, straight: 0, who: {} };
     // The sheets, and what they weigh. Of the strips hair is made of: nothing in the outermost pixels, where the next strip on the sheet
     // would show as a line beside it; and no hair that keeps to the edge all the way down, which is an outline round every lock.
@@ -569,7 +569,7 @@ if (doing('looks')) {
         const range = own, skin = [], eyes = { eyeL: new Set(), eyeR: new Set() }, hair = new Set(); for (let t = range.start; t < range.start + range.count; t += 3) { const k = at(idx[t]); if (k === 'head') skin.push([idx[t], idx[t + 1], idx[t + 2]]); else if (eyes[k]) for (let j = 0; j < 3; j++) eyes[k].add(idx[t + j]); else if (k === 'hair') for (let j = 0; j < 3; j++) hair.add(idx[t + j]); }
         const lids = skin.map((t) => t.map(shut)); let brow = 0;
         for (const k in eyes) { const e = [...eyes[k]].map((i) => ({ i, p: open(i) })); let x = 0, y = 0, far = -9; for (const { p } of e) { x += p[0] / e.length; y += p[1] / e.length; far = Math.max(far, p[2]); } brow = y; for (const { i, p } of e) if (Math.hypot(p[0] - x, p[1] - y) < 0.0070 && p[2] > far - 0.004) { const out = shut(i)[2] - over(shut(i), lids, 0, 1, 2); w.iris++; if (out > 0) { w.peep++; w.by = Math.max(w.by || 0, out); } } }
-        if (kind === 'redhead') { const top = skin.map((t) => t.map(open)), crown = Math.max(...top.flat().map((p) => p[1])), high = []; for (const i of hair) { const p = open(i); if (Math.abs(p[0] - 0.024) > 0.012 || p[1] < brow + 0.07) continue; const h = over(p, top, 0, 2, 1); if (h > crown - 0.012) high.push(p[1] - h); } high.sort((a, b) => a - b); w.parting = high[high.length >> 1] || 0; }
+        if (kind === 'redhead') { const top = skin.map((t) => t.map(open)), crown = Math.max(...top.flat().map((p) => p[1])), high = []; for (const i of hair) { const p = open(i); if (Math.abs(p[0] - parting) > 0.012 || p[1] < brow + 0.07) continue; const h = over(p, top, 0, 2, 1); if (h > crown - 0.012) high.push(p[1] - h); } high.sort((a, b) => a - b); w.parting = high[high.length >> 1] || 0; }
       }
       // And at rest his toes are not in line, like a tin soldier's.
       go({}, 60); w.toes = Math.abs(f.foot[0].z - f.foot[1].z); w.out = Math.min(f.foot[0].h, -f.foot[1].h) > 0 || Math.min(-f.foot[0].h, f.foot[1].h) > 0;
@@ -577,7 +577,7 @@ if (doing('looks')) {
     // The dark patch under each shoe is under each shoe, and on the ground.
     T.fresh(4, 0); T.wait(30); const q = S.player.pos; F.put({ grownup: { x: q.x - 1, z: q.z - 4, stay: 9 }, redhead: { x: q.x, z: q.z - 4, stay: 9 }, kid: { x: q.x + 1, z: q.z - 4, stay: 9 } }); T.wait(40);
     return o;
-  }, shapes);
+  }, { shapes, parting: made.redhead.parting });
   const all = Object.values(r.who), list = (f) => Object.entries(r.who).map(([k, w]) => `${k} ${f(w)}`).join(', ');
   ok('under three and a half megabytes for the three of them, and little over one on a phone', !r.missing && r.bytes < 3.5e6 && r.phone < 1.1e6, `${r.bytes} bytes, ${r.phone} of them on a phone${r.missing ? ', missing' + r.missing : ''}`);
   ok('no outline round their hair', r.rim < 1 && r.straight < 0.36, `${r.rim.toFixed(1)} of 255 in the outermost pixels of a strip, and at most ${(r.straight * 100).toFixed(0)}% of its length ends at the same one`);
