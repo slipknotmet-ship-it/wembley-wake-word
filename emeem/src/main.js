@@ -269,7 +269,7 @@ const governor = createGovernor(quality, (level) => {
   engine.setTier(level);
   ctx.world.setGrass(TIERS[level].grass);
   ctx.world.refreshProps();
-}, { count: () => engine.scaleSteps, set: (i) => engine.setScaleStep(i) });
+}, { count: () => engine.scaleSteps, set: (i) => engine.setScaleStep(i), across: (i) => engine.scaleAcross(i) });
 let last = performance.now();
 let acc = 0;
 let wasCinema = false;

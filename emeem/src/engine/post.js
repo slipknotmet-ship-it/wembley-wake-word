@@ -138,7 +138,7 @@ export function createPost(renderer, camera, sun, want) {
     uUp: { value: new THREE.Vector4(0, 1, 0, 0) },  // from a place in front of the lens to its height in the world
   };
   const film = createGrade();
-  const upscaler = want.up ? createUpscaler({ renderer, mat, pass, half, common }, camera) : null;
+  const upscaler = want.up ? createUpscaler({ renderer, mat, pass, half, common, main }, camera) : null;
 
   /** What is switched on. The suites and the comparison pictures turn these off one by one. */
   const on = { ao: true, air: true, glow: true, grade: true, film: true, sharpen: true, stretch: false, sharp: 0.5 };
@@ -652,6 +652,8 @@ export function createPost(renderer, camera, sun, want) {
 
   function dispose() {
     for (const t of [main, ...whole, airA, airB, ...down, ...up]) t.dispose();
+    for (const m of [airPlain, airBeams, blur, join, first, downM, upM, finish]) m.dispose();
+    if (airBeams.uniforms.tSmoke.value) airBeams.uniforms.tSmoke.value.dispose();
     if (upscaler) upscaler.dispose();
   }
 

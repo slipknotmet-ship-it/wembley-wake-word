@@ -83,6 +83,7 @@ src/
     quality.js         the four levels, what each spends, and the frame timer
     post.js            contact shade, misty light, glare, and the order of a frame
     upscale.js         draws small, rebuilds sharp from sixteen nudged frames
+    motion.js          how far the hand, him and the sweets moved, point by point
     grade.js           the film each place is shot on, and what is in its air
   world/
     world.js           deterministic chunk streaming, merged-geometry obstacles,

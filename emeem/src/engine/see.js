@@ -14,9 +14,7 @@ import { patchOf } from './atmosphere.js';
  * not trees or rocks, which are never wide enough to hide you for long.
  */
 export const SEE = { value: new Vector4(0, 0, 0, 0) };   // hand x, y in pixels, its distance, radius in pixels
-/** Nothing lower than this opens up, in metres above the world's nought. */
-export const KNEE = { value: 0 };
-/** Moves the pattern of holes on, frame by frame, where frames are added together. */
+/** Moves the pattern of holes on, frame by frame, where frames are added together. Nought where they are not. */
 const TURN = { value: 0 };
 const _v = new Vector3();
 
@@ -29,6 +27,11 @@ const MAIN = /* glsl */`
     seeK *= 1.0 - smoothstep( uSee.z - 1.5, uSee.z - 0.7, 1.0 / gl_FragCoord.w );
     if ( seeK * 0.92 > fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * uSeeTurn, vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
   }
+`;
+/** Nobody uses the alpha of a solid thing. This leaves word there, for upscale.js, that it is one of those that open.
+ *  A third, and there are only four steps of it: a hair drawn over it may add some without making it solid again. */
+const MARK = /* glsl */`
+  if ( uSee.w > 0.0 && uSeeTurn > 0.5 ) gl_FragColor.a = 1.0 / 3.0;
 `;
 
 /** Lets a material open up. Keeps whatever patch it already carries. */
@@ -43,6 +46,8 @@ export function seeThrough(mat) {
     shader.uniforms.uSee = SEE;
     shader.uniforms.uSeeTurn = TURN;
     shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${PARS}void main() {${MAIN}`);
+    // Asked of the material, not of three's OPAQUE, which cloth cut out by coverage does not have.
+    if (!mat.transparent) shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>${MARK}`);
   };
   mat.customProgramCacheKey = () => `${was}|see`;
   return mat;
@@ -60,7 +65,6 @@ export function aimSeeThrough(on, camera, at, buffer, melt = false) {
   const depth = -_v.z;
   if (!(depth > 0.5)) { SEE.value.w = 0; return; }
   _v.applyMatrix4(camera.projectionMatrix);
-  KNEE.value = at.y + 0.5;
-  TURN.value = melt ? (TURN.value + 1) & 63 : 0;
+  TURN.value = melt ? (TURN.value % 64) + 1 : 0;
   SEE.value.set((_v.x * 0.5 + 0.5) * buffer.x, (_v.y * 0.5 + 0.5) * buffer.y, depth, buffer.y * 0.36);
 }
