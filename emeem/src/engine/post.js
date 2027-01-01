@@ -302,18 +302,19 @@ export function createPost(renderer, camera, sun, want) {
     tA: { value: main.texture }, tAir: { value: airA.texture },
     uAO: { value: 0 }, uSunC: { value: new THREE.Vector3() }, uHaze: { value: new THREE.Vector3() }, uSunV: { value: new THREE.Vector3(0, 0, -1) },
     uFog: { value: new THREE.Vector2(20, 100) },
-    uAir: { value: 0 },
+    uAir: { value: 0 }, uFoam: { value: 0 },
     ...(fine ? { tShade: { value: fine[0].texture }, uFine: { value: 0 }, uSunless: { value: new THREE.Vector3(0.4, 0.4, 0.4) } } : {}),
   }, /* glsl */`
     varying vec2 vUv;
     ${DEPTH}
     ${SPACES}
     uniform sampler2D tA; uniform sampler2D tAir;${fine ? ' uniform sampler2D tShade; uniform float uFine; uniform vec3 uSunless;' : ''}
-    uniform float uAO; uniform float uAir; uniform vec3 uSunC; uniform vec3 uHaze; uniform vec3 uSunV; uniform vec2 uFog;
+    uniform float uAO; uniform float uAir; uniform vec3 uSunC; uniform vec3 uHaze; uniform vec3 uSunV; uniform vec2 uFog; uniform float uFoam;
     void main() {
       float raw = textureLod( tDepth, vUv, 0.0 ).r;
       float z = linZ( raw );
-      vec3 c = clamp( textureLod( tA, vUv, 0.0 ).rgb, 0.0, 1.0 );
+      vec4 a = textureLod( tA, vUv, 0.0 );
+      vec3 c = clamp( a.rgb, 0.0, 1.0 );
       if ( uAO + uAir > 0.0 ) {
         // The contact pass is half size: take the samples that are on this surface.
         vec4 q = vec4( 0.0 ); float w = 0.0;
@@ -327,7 +328,9 @@ export function createPost(renderer, camera, sun, want) {
         float solid = raw < 0.99999 ? 1.0 - smoothstep( uFog.x, uFog.y, z ) : 0.0;
         // Light that gets into a corner has come off its sides, and brings their
         // colour. Plain grey there put a bruise in the crook of his arm.
-        float x = mix( 1.0, pow( q.r, 1.15 ), uAO * solid );
+        // Spray is in no depth picture. What shade there is belongs to the stone behind it, and drawn onto the
+        // white of the falls it hung there in dark bars. All of that water leaves its mark in alpha (upscale.js).
+        float x = mix( 1.0, pow( q.r, 1.15 ), uAO * solid * mix( 1.0, smoothstep( 0.30, 1.0, a.a ), uFoam ) );
         l *= max( vec3( x ), ( ( x * ( 2.0404 * l - 0.3324 ) - 4.7951 * l + 0.6417 ) * x + 2.7552 * l + 0.6903 ) * x );
         if ( uAir > 0.0 ) {
           // Mist throws light onward far more than sideways, so it is brightest in
@@ -610,6 +613,7 @@ export function createPost(renderer, camera, sun, want) {
     j.uAO.value = shaded ? 1 : 0;
     j.uAir.value = misty ? 1 : 0;
     if (fine) j.uFine.value = apart ? 1 : 0;
+    j.uFoam.value = o.env && o.env.scene === 'falls' ? 1 : 0;
     j.uSunV.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
     if (look) {
       j.uFog.value.set(look.near, look.far);
