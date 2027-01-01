@@ -111,9 +111,6 @@ export function createMotes(tier = 2) {
           size = vec2( 7.0 + 4.0 * r2, 0.9 ); kind = 3.0; rise = 0.0; high = 0.5; low = 0.45; lamp = 0.0; soft = 0.6;
           col = vec3( 0.86, 0.90, 0.95 ); alpha = 0.32 * smoothstep( 1.5, 6.0, lake );
         } else if ( lake > 0.0 && place != 0 && kind > 1.5 ) alpha = 0.0;
-        // What is thin in clean air is fainter; leaves and paper are not, there are fewer of them.
-        float still = uStill;
-        if ( ( kind > 0.5 && kind < 1.5 ) || kind > 3.5 ) { size *= smoothstep( 0.0, 0.06, uStill * 1.07 - fract( r1 * 7.3 + r3 * 3.1 ) ); still = 1.0; }
         float y = fract( aSeed.y + rise * t / high );
         float life = smoothstep( 0.0, 0.12, y ) * ( 1.0 - smoothstep( 0.82, 1.0, y ) );
         if ( rise == 0.0 ) life = 1.0;
@@ -144,7 +141,7 @@ export function createMotes(tier = 2) {
         vCol = vec4( col * lit, alpha * life );
         // Not in your face, and not a hard edge at the rim of the box.
         float rim = max( abs( at.x ), abs( at.y ) ) / ( ${BOX}.0 * 0.5 );
-        vCol.a *= smoothstep( 0.8 + size.x * 0.5, 2.0 + size.x * 1.2, far ) * ( 1.0 - smoothstep( 0.80, 0.99, rim ) ) * still;
+        vCol.a *= smoothstep( 0.8 + size.x * 0.5, 2.0 + size.x * 1.2, far ) * ( 1.0 - smoothstep( 0.80, 0.99, rim ) ) * uStill;
         vec4 mvPosition = viewMatrix * vec4( p, 1.0 );
         gl_Position = projectionMatrix * mvPosition;
         // Smaller than a pixel is not smaller, only fainter; so stop it there.
