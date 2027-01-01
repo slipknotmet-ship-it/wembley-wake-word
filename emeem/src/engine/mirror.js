@@ -22,7 +22,7 @@ import { lakeCentreZ } from '../world/biome.js';
  */
 
 /** Never mirrored: the mirror itself, what lies on it, and small stuff. */
-const LEAVE = /^(sky|ground|water|wake.*|weather|motes|puffs|grass|contact.*|pool.*|dune.*|fern.*|weed.*|flower.*|branch.*|trash.*|carton.*|roots.*)$/;
+const LEAVE = /^(sky|ground|water.*|wake.*|weather|motes|puffs|grass|contact.*|pool.*|dune.*|fern.*|weed.*|flower.*|branch.*|trash.*|carton.*|roots.*)$/;
 
 /**
  * All that the FIRST lake may show. Its far side is the lip of the falls, and
@@ -79,6 +79,9 @@ export function createMirror(renderer, scene, camera) {
   let clock = 0;
   let dead = false;                  // this chip cannot do it: plain sky from here on
   const _last = new THREE.Vector3(0, 1e6, 0);
+  /** How high the mirror lies: in the ground for a puddle, at the middle of the waves for a lake. */
+  let level0 = 0;
+  const LAKE_Y = 0.22;
 
   /** What to leave out, looked up now and then: cars and walkers come and go. */
   function scan() {
@@ -109,9 +112,10 @@ export function createMirror(renderer, scene, camera) {
 
   /** Is any of the lake, or any puddle, in the picture? */
   function reflecting(look) {
+    level0 = 0;
     if (water && water.visible && camera.position.z > water.position.z - 60 && camera.position.z - water.position.z < 95) {
       camera.getWorldDirection(_dir);
-      if (_dir.z < 0.2 || camera.position.z < water.position.z + 40) return true;
+      if (_dir.z < 0.2 || camera.position.z < water.position.z + 40) { level0 = LAKE_Y; return true; }
     }
     if (!look || look.gorge) return false;
     if (look.skyA !== 'city' && look.skyB !== 'city' && look.biome !== 3) return false;
@@ -145,11 +149,11 @@ export function createMirror(renderer, scene, camera) {
   function aim() {
     // The eye goes as far below the surface as it was above it.
     const e = camera.position;
-    cam.position.set(e.x, -e.y, e.z);
+    cam.position.set(e.x, 2 * level0 - e.y, e.z);
     camera.getWorldDirection(_dir);
     cam.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
     cam.up.y = -cam.up.y;
-    _at.set(e.x + _dir.x, -e.y - _dir.y, e.z + _dir.z);
+    _at.set(e.x + _dir.x, 2 * level0 - e.y - _dir.y, e.z + _dir.z);
     // Reflected twice over, which is a turn: the picture comes out left for
     // right, and the matrix below, reading it from the same eye, puts it back.
     cam.lookAt(_at);
@@ -161,7 +165,7 @@ export function createMirror(renderer, scene, camera) {
       .multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
     // Tip the near plane until it lies in the surface, so that nothing under
     // the water or under the ground can hang into the picture.
-    _pt.set(0, -0.02, 0);
+    _pt.set(0, level0 - 0.02, 0);
     _plane.setFromNormalAndCoplanarPoint(_up, _pt).applyMatrix4(cam.matrixWorldInverse);
     _clip.set(_plane.normal.x, _plane.normal.y, _plane.normal.z, _plane.constant);
     const p = cam.projectionMatrix.elements;
