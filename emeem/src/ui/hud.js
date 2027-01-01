@@ -994,7 +994,7 @@ export function createHUD(uiRootEl, ctx) {
       }
 
       const dist = Math.hypot(dx, dz);
-      const shown = dist < 100 ? Math.round(dist) : 99;
+      const shown = Math.round(dist);               // as far as it really is: held at 99 it read as him being stuck
       if (shown !== prevDist) {
         prevDist = shown;
         portDist.textContent = `${shown}m`;
