@@ -208,16 +208,27 @@ if (has('--phones') || has('--make')) {
   const list = arg('--list') || arg('--make');
   const known = list && existsSync(list) ? JSON.parse(readFileSync(list, 'utf8')) : {};
   if (!has('--make')) console.log('\n== everybody else ==');
+  // One and the same build has more than one picture of the town, and two shaders more or
+  // less: it depends on which of its files came first. So one load says little. Whatever
+  // this build shows, in any of its loads, has to be something the other one shows too;
+  // where it is not at first, the other one is loaded again, and then this one as well.
+  const one = { shaders: (v) => v.shaders.join(), files: (v) => v.files.join(), seen: (v) => v.seen.join() };
+  const lost = (mine, base, k) => mine.filter((m) => !base.some((b) => one[k](b) === one[k](m)));
   for (const n of names) {
-    const mine = await portrait(n, URL_);
-    if (has('--make')) { known[n] = mine; writeFileSync(list, JSON.stringify(known, null, 1)); console.log(`  ${n}: ${mine.shaders.length} shaders, ${mine.files.length} files`); continue; }
-    const base = arg('--base') ? await portrait(n, arg('--base')) : known[n];
-    if (!base) { ok(`${n}: there is something to compare with`, false); continue; }
-    const not = (a, b) => a.filter((v) => !b.includes(v));
-    const what = (a, b) => `${a.length} now, ${b.length} then${not(a, b).length ? `, new: ${not(a, b).slice(0, 6).join(', ')}` : ''}${not(b, a).length ? `, gone: ${not(b, a).slice(0, 6).join(', ')}` : ''}`;
-    ok(`${n}: the text of every shader is what it was`, mine.shaders.join() === base.shaders.join() && mine.shaders.length > 40, what(mine.shaders, base.shaders));
-    ok(`${n}: and so is the list of downloads`, mine.files.join() === base.files.join() && mine.files.length > 40, what(mine.files, base.files));
-    ok(`${n}: the pictures are the same to the last bit`, mine.seen.join() === base.seen.join(), mine.seen.map((s, i) => (s === base.seen[i] ? 'same' : 'not')).join(', '));
+    const mine = [await portrait(n, URL_)];
+    if (has('--make')) { known[n] = [...(known[n] || []), mine[0]]; writeFileSync(list, JSON.stringify(known, null, 1)); console.log(`  ${n}: ${mine[0].shaders.length} shaders, ${mine[0].files.length} files`); continue; }
+    const base = arg('--base') ? [await portrait(n, arg('--base'))] : [known[n] || []].flat();
+    if (!base.length) { ok(`${n}: there is something to compare with`, false); continue; }
+    const apart = () => Object.keys(one).some((k) => lost(mine, base, k).length);
+    for (let i = 0; i < 8 && arg('--base') && apart(); i++) base.push(await portrait(n, arg('--base')));
+    if (base.length > 1 && arg('--base')) mine.push(await portrait(n, URL_));
+    for (let i = 0; i < 4 && arg('--base') && apart(); i++) base.push(await portrait(n, arg('--base')));
+    const kinds = (a, f) => [...new Set(a.map(f))].join(' or '), loads = `${mine.length} and ${base.length} loads`;
+    const not = (k) => { const b = base.flatMap((v) => v[k]), l = [...new Set(mine.flatMap((v) => v[k]).filter((v) => !b.includes(v)))]; return l.length ? `, never there before: ${l.slice(0, 6).join(', ')}` : ''; };
+    ok(`${n}: the text of every shader is what it was`, !lost(mine, base, 'shaders').length && mine[0].shaders.length > 40, `${kinds(mine, (v) => v.shaders.length)} now, ${kinds(base, (v) => v.shaders.length)} then, ${loads}${not('shaders')}`);
+    ok(`${n}: and so is the list of downloads`, !lost(mine, base, 'files').length && mine[0].files.length > 40, `${kinds(mine, (v) => v.files.length)} now, ${kinds(base, (v) => v.files.length)} then${not('files')}`);
+    const short = (v) => v.seen.map((t) => t.slice(0, 6)).join('/');
+    ok(`${n}: the pictures are the same to the last bit`, !lost(mine, base, 'seen').length, `${kinds(mine, short)} now, ${kinds(base, short)} then`);
   }
 }
 
