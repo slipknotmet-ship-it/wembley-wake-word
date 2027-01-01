@@ -15,7 +15,7 @@
  * is taken out and a driver put in its place that goes straight for whoever is
  * nearest, at every size and speed it has.
  *
- * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/] [--tall] [--fps 30] [--only live,feet,fright,chase,aside,ground,away,part,cost]
+ * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/] [--tall] [--fps 30] [--only live,feet,fright,chase,aside,ground,away,part,play,seams,cost]
  */
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
@@ -44,8 +44,11 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
 await page.addInitScript(() => {
+  // The game-over card counts up on frames of its own, so there can be two asking.
+  let asked = [];
   window.__held = null;
-  window.requestAnimationFrame = (f) => { window.__held = f; return 0; };
+  const all = (now) => { const turn = asked; asked = []; for (const f of turn) f(now); };
+  window.requestAnimationFrame = (f) => { asked.push(f); window.__held = all; return 0; };
 });
 await page.goto(URL + (URL.includes('?') ? '&' : '?') + 'q=1&post=0', { waitUntil: 'load', timeout: 60000 });
 await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 120000, polling: 100 });
@@ -468,6 +471,168 @@ if (doing('part')) {
   });
   ok('the score, the player and the Protector are exactly as they were', part.frames > 300 && !part.changed, `${part.frames} frames compared`);
   ok('and there is nothing solid about them', part.solid === 0);
+}
+
+// ------------------------------------------------------------ played for real
+if (doing('play')) {
+  console.log('\n== played for real ==');
+  await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T;
+    /** Looks at every frame for the one thing that must never happen: somebody
+     *  turning up, or going, or being somewhere else, where it shows. */
+    window.__watch = () => {
+      const o = { n: 0, on: 0, pops: [], odd: 0, wet: 0, was: null, showed: null, waves: 0 };
+      o.look = (dt, tag) => {
+        const i = F.info().folk, show = i.map((f) => f.drawn && T.shows(f)); o.n++;
+        i.forEach((f, k) => {
+          if (!Number.isFinite(f.x + f.y + f.z + f.h + f.v)) o.odd++;
+          if (f.drawn && E.world.waterAt(f.x, f.z) > 0) o.wet++;
+          if (!o.was) return;
+          const w = o.was[k], far = Math.hypot(f.x - w.x, f.z - w.z); o.waves += f.waves > w.waves ? 1 : 0;
+          if ((far > 1 + 12 * dt || w.drawn !== f.drawn) && (o.showed[k] || show[k])) o.pops.push(`${tag}: the ${f.kind} ${o.showed[k] ? 'left' : 'came'}, ${f.mode}`);
+        });
+        if (i.some((f) => f.drawn && T.away(f) < 30 && T.seen(f.x, f.y + 1.2, f.z))) o.on++;
+        o.was = i; o.showed = show;
+      };
+      return o;
+    };
+    /** Two thirds of a real minute has every kind of frame in it: see `hitches`. */
+    let seed = 7; window.__rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    window.__hitch = () => { const r = window.__rnd(); return r < 0.02 ? 2 : r < 0.25 ? 1 / 144 : r < 0.55 ? 1 / 60 : r < 0.9 ? 1 / 30 : 0.08; };
+  });
+  const sum = { n: 0, on: 0, pops: [], odd: 0, frights: 0, waves: 0, gap: 99 };
+  for (const [n, [name, z]] of PLACES.entries()) {
+    const r = await page.evaluate(({ n, name, z }) => {
+      // The Protector itself, after you, with everything it does; and a phone that
+      // stutters. Early in a run and late in one, and a sky of each kind.
+      const E = window.__EMEEM__, S = E.state, M = S.monster, F = E.friends, T = window.__T, o = { frights: 0, gap: 99 }, W = window.__watch(), sky = S.env.weather;
+      for (const lv of [0, 5]) {
+        T.tame(); S.env.weather = ['clear', 'snow', 'rain', 'fog'][(n + lv) % 4]; S.threat.start = lv; S.spawn.x = lv * 6 - 12; S.spawn.z = z + 10; E.startRun(); S.spawn.x = S.spawn.z = 0; S.threat.start = 0; T.halt(); W.was = null;
+        const t0 = S.time; let scared = false;
+        while (S.time - t0 < 24) {
+          if (Math.floor(S.time / 6) % 2) T.onward(); else T.halt();
+          const dt = window.__hitch(); T.safe(dt); W.look(Math.min(dt, 0.05), `${name}, ${S.env.weather}`);
+          const now = W.was.some((f) => f.mode === 'flee'); if (now && !scared) o.frights++; scared = now;
+          for (const f of W.was) if (f.drawn) o.gap = Math.min(o.gap, Math.hypot(f.x - M.pos.x, f.z - M.pos.z) - T.reach());
+        }
+      }
+      T.halt(); S.env.weather = sky; return { ...o, n: W.n, on: W.on, pops: W.pops, odd: W.odd, waves: W.waves };
+    }, { n, name, z });
+    for (const k of ['n', 'on', 'odd', 'frights', 'waves']) sum[k] += r[k]; sum.pops.push(...r.pops); sum.gap = Math.min(sum.gap, r.gap);
+  }
+  ok('with the Protector after you, every weather and a phone that stutters, nobody comes or goes in the picture', sum.pops.length === 0 && sum.odd === 0 && sum.n > 3000, `${sum.n} frames, somebody showing in ${((100 * sum.on) / sum.n).toFixed(0)}% of them, ${sum.pops.length} jumps ${sum.pops.slice(0, 3).join('; ')}`);
+  ok('they still wave, and still run for it', sum.waves >= 8 && sum.frights >= 2 && sum.gap > 1, `${sum.waves} waves, ${sum.frights} frights, its hands never nearer than ${sum.gap.toFixed(1)} m`);
+
+  const ends = await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, o = {};
+    const level = (id, end) => {
+      E.campaign.start(id); for (let k = 0; k < 90; k++) { T.calm(); T.step(); }
+      const W = window.__watch(); W.look(T.dt, id); const up = F.info().on; end();
+      for (let k = 0; k < 200; k++) { T.calm(); T.step(); W.look(T.dt, `${id} ${S.phase}`); }
+      const r = { phase: S.phase, up, there: F.info().on, pops: W.pops.length }; E.campaign.leave(); return r;
+    };
+    // Out of time there is no kill to look at, and won there is nothing wrong: the
+    // world stands still behind the card, and it still has people in it.
+    o.time = level('peaks-6', () => { S.time = 9999; });
+    o.won = level('pines-1', () => { for (let k = 0; k < 200 && S.phase === 'playing'; k++) { E.bus.emit('collect', { kind: 'emeem', points: 1 }); T.calm(); T.step(); } });
+    // Out on the water there is nobody, and nobody steps off the shore after you.
+    T.fresh(0, -232); T.wait(20); const b = E.boats.debug().boats[1], W = window.__watch(); S.player.pos.set(b.x, 0, b.z); let rode = 0;
+    for (let k = 0; k < 420 && S.phase === 'playing'; k++) { T.calm(); S.player.hull = 1; T.key('KeyW', k < 80); T.key('KeyS', k > 130 && k < 330); T.step(); if (E.boats.riding()) rode++; W.look(T.dt, 'canoe'); }
+    T.halt(); o.boat = { rode, pops: W.pops.length, wet: W.wet, phase: S.phase };
+    // The card at the end of a run, and what its button does.
+    T.fresh(3, 0); T.wait(40); E.bus.emit('caught'); for (let k = 0; k < 100; k++) T.step(); E.bus.emit('restart'); T.wait(30); o.again = F.info().on && S.phase === 'playing' && S.time > 0.5;
+    const held = () => JSON.stringify(F.info().folk.map((f) => [f.x, f.z, f.h])); E.pause.pause(); const a = held(); for (let k = 0; k < 60; k++) T.step(0.1); o.paused = S.held && a === held(); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true })); T.fresh(0, 0);
+    return o;
+  });
+  ok('out of time or won, they are still there behind the card', ends.time.phase === 'dead' && ends.won.phase === 'won' && [ends.time, ends.won].every((e) => e.up && e.there && !e.pops), JSON.stringify([ends.time, ends.won]));
+  ok('nobody follows a canoe into the lake', ends.boat.rode > 200 && !ends.boat.wet && !ends.boat.pops && ends.boat.phase === 'playing', JSON.stringify(ends.boat));
+  ok('they are back with the button on the card, and stand still while the game is held', ends.again && ends.paused);
+
+  // Turning the phone in the middle of it, and run after run after run.
+  const turned = [];
+  const was = page.viewportSize();
+  for (const [width, height] of [[390, 844], [1280, 720], [was.width, was.height]]) {
+    await page.setViewportSize({ width, height }); await page.waitForTimeout(100);
+    turned.push(await page.evaluate(() => { const T = window.__T, E = window.__EMEEM__; const W = window.__watch(); for (let k = 0; k < 90; k++) { T.calm(); T.step(); W.look(T.dt, 'turned'); } return { aspect: E.engine.camera.aspect, pops: W.pops.length, odd: W.odd }; }));
+  }
+  ok('turning the phone moves nobody', turned.every((t) => !t.pops && !t.odd) && turned[0].aspect < 1 && turned[1].aspect > 1.5, JSON.stringify(turned.map((t) => +t.aspect.toFixed(2))));
+  const held = await page.evaluate(() => {
+    const E = window.__EMEEM__, T = window.__T, R = E.engine.renderer.info, out = [];
+    for (let r = 0; r < 36; r++) { T.fresh(r * 13 - 220, [0, -165, -640, -345][r % 4]); for (let k = 0; k < 8; k++) { T.calm(); T.step(T.dt, k === 7); } if (r >= 23 && r % 4 === 3) out.push([R.memory.geometries, R.memory.textures, R.programs.length]); }
+    return out;
+  });
+  const [first, final] = [held[0], held[held.length - 1]];
+  ok('thirty-six runs on, no more is held than after twenty-four', final[0] <= first[0] + 4 && final[1] <= first[1] + 1 && final[2] <= first[2] + 2, held.map((h) => h.join('/')).join('  ') + ' geometries/textures/programs');
+}
+
+// ------------------------------------------------------- held together at a run
+if (doing('seams')) {
+  console.log('\n== held together ==');
+  const seams = await page.evaluate(() => {
+    const E = window.__EMEEM__, THREE = E.ctx.THREE, F = E.friends, T = window.__T, P = E.state.player.pos, v = new THREE.Vector3(), cv = document.getElementById('game-canvas'), o = { mouth: {}, hem: { asked: 0, buried: 0, holes: 0 } };
+    T.fresh(6, -640); T.wait(20);
+    const pose = (f, n, set) => { for (let k = 0; k < n; k++) { set(f.m, k); f.update(1 / 60); } f.mesh.updateMatrixWorld(true); f.mesh.skeleton.update(); };
+    const at = (f, i) => f.mesh.localToWorld(f.mesh.getVertexPosition(i, new THREE.Vector3()));
+    for (const kind in F.people) {
+      const f = F.people[kind], g = f.mesh.geometry, surf = g.attributes.aSurf, lit = g.attributes.aLit, pos = g.attributes.position; f.far = false; f.place(P.x, P.z - 6, 0);
+      const lips = []; for (let i = 0; i < pos.count; i++) if (surf.getX(i) % 1 > 0.1 && lit.getZ(i) === 1) lips.push(i);
+      if (!lips.length) { o.mouth[kind] = { lips: 0, open: 0, torn: 99, cheek: 1, asked: 0 }; continue; }
+      const half = lips.length / 2, up = lips.slice(0, half), low = lips.slice(half), wide = Math.max(0, ...lips.map((i) => Math.abs(pos.getX(i))));
+      const mid = (list, side) => { const c = new THREE.Vector3(); let n = 0; for (const i of list) if (side ? pos.getX(i) * side > wide * 0.999 : Math.abs(pos.getX(i)) < wide * 0.05) { c.add(at(f, i)); n++; } return c.multiplyScalar(1 / n); };
+      pose(f, 50, (m) => { m.fright = 1; m.look = 1; m.lookX = m.x; m.lookY = m.y + f.height * 0.9; m.lookZ = m.z + 6; });
+      const open = mid(up, 0).distanceTo(mid(low, 0)), torn = Math.max(mid(up, 1).distanceTo(mid(low, 1)), mid(up, -1).distanceTo(mid(low, -1)));
+      // And what is between the lips is mouth: lit as it is in the game, and looked
+      // at from close to, there is no cheek showing through it anywhere.
+      const a = mid(up, 0), b = mid(low, 0), c = a.clone().add(b).multiplyScalar(0.5), r = mid(up, 1).sub(mid(up, -1)).multiplyScalar(0.5);
+      F.group.visible = true; for (const q in F.people) F.people[q].mesh.visible = q === kind;
+      E.engine.setCinematic(new THREE.Vector3(c.x + 0.05, c.y, c.z + 0.75), c, 20); E.engine.update(0.016, E.ctx); E.engine.render();
+      const shot = document.createElement('canvas'); shot.width = cv.width; shot.height = cv.height; const x2 = shot.getContext('2d', { willReadFrequently: true }); x2.drawImage(cv, 0, 0);
+      let cheek = 0, asked = 0;
+      for (let s = -0.7; s <= 0.71; s += 0.1) for (let t = 0.25; t <= 0.76; t += 0.1) {
+        // The edges of it between corner and middle: both lips are curves that meet.
+        const k = 1 - s * s, top = a.clone().lerp(mid(up, Math.sign(s) || 1), s * s), bot = top.clone().addScaledVector(b.clone().sub(a), k * 0.92);
+        v.copy(top).lerp(bot, t); v.x = a.x + r.x * s; v.project(E.engine.camera);
+        const [red, green, blue] = x2.getImageData(Math.round((v.x * 0.5 + 0.5) * cv.width), Math.round((0.5 - v.y * 0.5) * cv.height), 1, 1).data;
+        asked++; if (green > 95 && red - blue > 30) cheek++;
+      }
+      o.mouth[kind] = { lips: lips.length, open: +(open * 1000).toFixed(0), torn: +(torn * 1000).toFixed(1), cheek, asked };
+    }
+    // The jumper, at a run: nothing of the trousers in front of its hem, and no
+    // daylight between the two.
+    const f = F.people.redhead, g = f.mesh.geometry, surf = g.attributes.aSurf, pos = g.attributes.position, ray = new THREE.Raycaster(), RIB = 9, TWILL = 4, hem = []; f.far = false;
+    for (let i = 0; i < pos.count; i++) if (Math.floor(surf.getX(i) + 0.5) === RIB && pos.getY(i) < 0.9 && pos.getZ(i) > 0.07 && Math.abs(pos.getX(i)) < 0.12) hem.push(i);
+    const low = Math.min(...hem.map((i) => pos.getY(i))), first = (p, back) => { ray.set(v.set(p.x, p.y, p.z + 0.4), new THREE.Vector3(0, 0, -1)); ray.far = 0.4 + back; const h = ray.intersectObject(f.mesh, false)[0]; return h ? [Math.floor(surf.getX(h.face.a) + 0.5), 0.4 - h.distance] : null; };
+    for (const pace of [3.7, 8]) {
+      f.place(P.x, P.z - 8, 0); pose(f, 60, (m) => { m.v = pace; m.z += pace / 60; m.jog = 1; m.fright = 0; });
+      for (let n = 0; n < 8; n++) {
+        pose(f, 5, (m) => { m.v = pace; m.z += pace / 60; m.jog = 1; }); f.mesh.boundingSphere = null; f.mesh.boundingBox = null;
+        for (const i of hem) {
+          const p = at(f, i), hit = first(p, 0.01); o.hem.asked++;
+          if (hit && hit[0] === TWILL && hit[1] > 0.004) o.hem.buried++;
+          if (pos.getY(i) < low + 0.002) { p.y -= 0.004; const under = first(p, 0.5); if (!under || (under[0] !== TWILL && under[1] < -0.02)) o.hem.holes++; }
+        }
+      }
+    }
+    // And the dark under the shoes: on the ground under every sole that is flat on
+    // it, whatever the ground does, and under nobody who is in the air.
+    const mesh = F.group.getObjectByName('tread'), at3 = mesh.geometry.attributes.aTread, spot = mesh.geometry.attributes.position, d = o.tread = { flat: 0, light: 0, up: 0, left: 0, off: 0 };
+    for (const [n, z] of [0, -165, -640, -345].entries()) {
+      T.fresh(n * 9 - 8, z); T.wait(20);
+      for (let k = 0; k < 260; k++) {
+        T.calm(); T.step(); const i = F.info().folk; if (k % 4) continue;
+        i.forEach((w, q) => w.feet.forEach((t, s) => {
+          const c = (q * 2 + s) * 4, dark = at3.getZ(c), h = F.people[w.kind].foot[s].py; if (!w.drawn) { if (dark > 0) d.left++; return; }
+          if (h > 0.13) { d.up++; if (dark > 0.02) d.left++; } else if (h < 0.005) { d.flat++; if (dark < 0.5) d.light++; for (let e = 0; e < 4; e++) d.off = Math.max(d.off, Math.abs(spot.getY(c + e) - E.world.sampleGroundY(spot.getX(c + e), spot.getZ(c + e))), Math.hypot(spot.getX(c + e) - t.x, spot.getZ(c + e) - t.z) - 0.36); }
+        }));
+      }
+    }
+    T.fresh(0, 0); return o;
+  });
+  const faces = Object.entries(seams.mouth);
+  ok('a mouth wide open is in one piece', faces.length === 3 && faces.every(([, m]) => m.lips > 20 && m.open > 12 && m.torn < 6), faces.map(([k, m]) => `${k} open ${m.open} mm, corners ${m.torn} mm apart`).join('; '));
+  ok('and no cheek shows through it', faces.every(([, m]) => m.cheek === 0), faces.map(([k, m]) => `${k} ${m.cheek} of ${m.asked}`).join(', '));
+  ok('the jumper hangs over the trousers at a run, with no gap', seams.hem.asked > 100 && seams.hem.buried <= seams.hem.asked * 0.06 && seams.hem.holes === 0, JSON.stringify(seams.hem));
+  ok('it is dark under a shoe on the ground, and not under one in the air', seams.tread.flat > 300 && seams.tread.up > 5 && !seams.tread.light && !seams.tread.left && seams.tread.off < 0.03, JSON.stringify(seams.tread));
 }
 
 // --------------------------------------------------------------------- cost

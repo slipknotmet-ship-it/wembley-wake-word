@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { waterNear, inFallsVoid, fallsLipZ, biomeAt, BEACH, LAKE_Z0, LAKE_HALF_Z } from '../world/biome.js';
 import { createFriendsMaterial } from './friendsSkin.js';
 import { createFriend, wrapPi } from './friendsRig.js';
+import { createTread } from './friendsTread.js';
 
 /**
  * entities/friends.js  -  three people who live here.
@@ -88,6 +89,8 @@ export function createFriends(ctx) {
       waveIn: 1, waveT: 0, waveGap: 0, waves: 0, clear: false, clearIn: i * 0.08, framed: false, unseen: 9, act: '', actT: 0, actIn: 1, skipIn: 3, skipT: 0,
     };
   });
+  const tread = createTread(folk.map((w) => w.f), ground);
+  group.add(tread.mesh);
   const patch = () => ({ x: 1e9, z: 0, at: -9, n: 0, box: new Float64Array(4 * 260), m: 0, soft: new Float64Array(3 * 300), cell: new Uint8Array(CELLS), charted: false, wet: false, dunes: false });
   const [grownup, redhead, kid] = folk;
   for (const w of folk) w.own = patch();
@@ -1087,6 +1090,7 @@ export function createFriends(ctx) {
       w.f.mesh.visible = !(d > fogFrom + 1);
       w.f.update(dt);
     }
+    tread.update();
   }
   const gone = (w) => hidden(w.m.x, w.m.z) || covered(w.m.x, w.m.z);
 
