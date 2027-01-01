@@ -1061,7 +1061,7 @@ if (part('the body and its lamps')) {
   }
 
   // Half a file is no file: the street gets plain cars, and they drive.
-  const p3 = await open('q=0&post=0', { width: 480, height: 222 }, (p) => p.route('**/car.bin', async (route) => {
+  const p3 = await open('q=0&post=0', { width: 480, height: 222 }, (p) => p.route('**/car.bin*', async (route) => {
     const got = await route.fetch();
     await route.fulfill({ status: 200, body: (await got.body()).subarray(0, 40000) });
   }));

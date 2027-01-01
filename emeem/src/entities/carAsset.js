@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TIERS } from '../engine/quality.js';
+import { fresh } from '../engine/fresh.js';
 
 /**
  * EMEEM - the car's geometry, as tools/car/bake.mjs left it.
@@ -43,7 +44,7 @@ export async function loadCarModel(level = 0) {
   const get = async (file) => {
     for (let i = 0; i < 2; i++) {
       try {
-        const r = await fetch(HOME + file);
+        const r = await fetch(fresh(HOME + file));
         if (!r.ok) throw new Error(`${r.status}`);
         return read(await r.arrayBuffer());
       } catch (err) {
