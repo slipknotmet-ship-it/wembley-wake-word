@@ -33,7 +33,8 @@ import { buildLooks, createSkin } from './buildingSkin.js';
  * place(p, x, z, yaw, lx, lz) turns a point of the house into a point of the world.
  *
  * A whole side of a street at once: row(seed, length, wishes) returns plans that fill
- * `length` to the centimetre, each with `at`, the middle of its front along the row.
+ * `length` to the centimetre (from 12 m up; 6.3 to 8.1 m is a width no house has, and
+ * leaves a gap), each with `at`, the middle of its front along the row.
  * Neighbours never share a kind, and no roofline runs on for more than one house.
  * For a row on the left of the street (fronts toward +x) going away from the camera:
  *   for (const p of H.row(seed, 48)) H.put(items, frontX - p.d / 2, z0 - p.at, Math.PI / 2, p);
@@ -131,8 +132,8 @@ export function createBuildings({ batch, kinds, tex, night }) {
       far: batch(far, skin.material, 48, false),
       max: 160,
       // Measured from the wall and not from the middle of the house, in `near`s of the tier.
-      lod: detail > 0.8 ? 1.9 : 1.15,
-      midLod: detail > 0.8 ? 4.2 : 2.6,
+      lod: detail > 0.8 ? 2.6 : detail > 0 ? 1.15 : 0.8,
+      midLod: detail > 0.8 ? 5 : 2.6,
       name,
       K,
       W: K.bay * K.nb,
@@ -181,39 +182,40 @@ export function createBuildings({ batch, kinds, tex, night }) {
     };
   }
 
-  /** Widths a row can be made of, so that they come out at exactly `length`. */
-  function row(seed, length, o = {}) {
-    const out = [];
-    let left = length;
-    let not = '';
-    for (let i = 0; i < 40 && left > 0.5; i++) {
-      const s = Math.floor(hash(seed, i * 7 + 3) * 1e9);
-      const fits = list.filter((k) => k.name !== not && (!o.kinds || o.kinds.includes(k.name)) && k.W * 0.94 <= left)
-        // Whatever stays over has to hold another house, or be nothing.
-        .filter((k) => left - k.W < 0.6 || left - k.W >= 5.4);
-      if (!fits.length) break;
+  /** Kinds to stand side by side so that, each stretched alike, they come out at `length`. */
+  function line(seed, left, not, among, i, sum, length) {
+    // Close enough to share the rest out. Of two near misses the one that stretches less.
+    if (sum && Math.abs(length / sum - 1) <= STRETCH * 0.8 && left < 5) return [];
+    if (i > 24) return null;
+    const pool = among.filter((k) => k.name !== not && (sum + k.W) * (1 - STRETCH * 0.8) <= length);
+    while (pool.length) {
       let t = 0;
-      for (const k of fits) t += SHARE[k.name];
-      t *= hash(s, 5);
-      let k = fits[fits.length - 1];
-      for (const q of fits) { t -= SHARE[q.name]; if (t <= 0) { k = q; break; } }
-      const p = plan(s, { ...o, kind: k.name });
-      out.push(p);
-      left -= k.W;
-      not = k.name;
+      for (const k of pool) t += SHARE[k.name];
+      t *= hash(seed, i * 31 + pool.length);
+      let n = pool.length - 1;
+      for (let j = 0; j < pool.length; j++) { t -= SHARE[pool[j].name]; if (t <= 0) { n = j; break; } }
+      const [k] = pool.splice(n, 1);
+      const rest = line(seed, left - k.W, k.name, among, i + 1, sum + k.W, length);
+      if (rest) return [k, ...rest];
     }
-    // Share out what is missing or too much: centimetres a house.
+    return null;
+  }
+
+  function row(seed, length, o = {}) {
+    const among = o.kinds ? list.filter((k) => o.kinds.includes(k.name)) : list;
+    // No set of houses comes out at seven metres. Then as many as fit, and a gap.
+    let ks = line(seed, length, '', among, 0, 0, length);
+    if (!ks) { const k = among.filter((q) => q.W * (1 - STRETCH) <= length).sort((a, b) => b.W - a.W)[0]; ks = k ? [k] : []; }
     let sum = 0;
-    for (const p of out) sum += p.w;
+    for (const k of ks) sum += k.W;
     const f = sum ? Math.max(1 - STRETCH, Math.min(1 + STRETCH, length / sum)) : 1;
     let at = 0;
-    for (const p of out) {
-      p.sx *= f; p.w *= f;
-      for (const q of p.doors) { q.x *= f; q.w *= f; }
+    return ks.map((k, i) => {
+      const p = plan(Math.floor(hash(seed, i * 7 + 3) * 1e9), { ...o, kind: k.name, width: k.W * f });
       p.at = at + p.w / 2;
       at += p.w;
-    }
-    return out;
+      return p;
+    });
   }
 
   function put(items, x, z, yaw, p, y = 0) {

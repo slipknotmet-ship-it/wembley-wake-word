@@ -15,14 +15,15 @@ bits   one picture with everything that is a THING and not a surface: doors,
        shelves you see through the windows. Each is a real model looked at
        straight on. Whatever carried lettering was left out or painted over.
 
-The rectangles of the bits are written here and read in src/world/buildingSkin.js.
+The rectangles of the bits are written here and read in src/world/buildingKit.js (BITS).
 """
 import json
 import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-# name, asset, metres per tile, keep its own colour (0 = a neutral one to be tinted), levelling, normal strength
+# name, asset, how much of its own colour differences it keeps, levelling, normal strength
+# (how many metres a tile covers is in src/world/buildingSkin.js, SIZES)
 WALLS = [
     ('red', 'medieval_red_brick', 1.0, 0.75, 1.0),
     ('stock', 'yellow_brick', 1.0, 0.7, 1.0),

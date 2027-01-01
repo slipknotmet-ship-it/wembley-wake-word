@@ -550,7 +550,7 @@ export function fireEscape(M, s0, s1, y, H, out, up, last) {
     }
     M.use(S.PAINT, slot);
   }
-  if (M.lod === 2) { railing(M, s0, s1, y, 0.95, out, { ends: false, slot }); M.mat = was[0]; M.slot = was[1]; return; }
+  if (M.lod === 2) { railing(M, s0, s1, y, 0.95, out, { ends: false, slot }); if (!last) { const a = up > 0 ? s0 + 0.35 : s1 - 0.35, b = up > 0 ? s1 - 0.55 : s0 + 0.55, l = Math.min(a, b), r = Math.max(a, b), q = a < b ? 0 : H; M.quad([l, y + q - 0.1, out - 0.1], [r, y + H - q - 0.1, out - 0.1], [r, y + H - q + 0.14, out - 0.1], [l, y + q + 0.14, out - 0.1], 0, 0.8); } M.mat = was[0]; M.slot = was[1]; return; }
   railing(M, s0, s1, y, 0.95, out, { slot });
   if (near) {
     M.box(s0, y + 0.5, out - 0.012, s1, y + 0.53, out + 0.012, 'FTB');

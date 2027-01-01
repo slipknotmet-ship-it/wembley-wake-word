@@ -135,6 +135,7 @@ const LIVERIES = {
   cinema: [
     { wall: [5, 0xd8b98e], base: [13, 0x64302c], trim: [5, 0xefe2c8], frame: 0x2e2a28, door: 0x7a2420, accent: 0x8e2622, roof: 0x55524e, party: [0, 0x9a5544] },
     { wall: [5, 0x7c9a9c], base: [13, 0x1f3a48], trim: [5, 0xe6dcc4], frame: 0x24282b, door: 0x8a6a30, accent: 0x1f5260, roof: 0x55524e, party: [1, 0xa08660] },
+    { wall: [5, 0xd9d4c6], base: [13, 0x2b3330], trim: [5, 0xb98f4a], frame: 0x24282b, door: 0x6a2a24, accent: 0x2f5f4a, roof: 0x55524e, party: [2, 0x5a463c] },
   ],
   terrace: [
     { wall: [1, 0xc0a068], base: [1, 0xa08458], trim: [5, 0xe6ddca], frame: 0xf0ebe0, door: 0x1f3550, accent: 0x6a2f2a, roof: 0x5a626c, party: [1, 0xa88c60] },
@@ -174,6 +175,8 @@ export function buildLooks() {
         // What looks right on a swatch is a toy the size of a house.
         const y = 0.2126 * _c.r + 0.7152 * _c.g + 0.0722 * _c.b;
         const k = slot === C.WALL || slot === C.BASE || slot === C.PARTY ? 0.74 : 0.62;
+        // Brick is brown more than it is red; only the paint on a tin is red.
+        if (_c.r > _c.g * 1.7 && slot !== C.ACCENT && slot !== C.DOOR) { _c.g += (_c.r - _c.g) * 0.06; _c.r *= 0.96; }
         _c.setRGB(y + (_c.r - y) * k, y + (_c.g - y) * k, y + (_c.b - y) * k);
         d.set([_c.r, _c.g, _c.b, a], (r * WIDE + slot) * 4);
       };
@@ -254,6 +257,16 @@ const FRAG_PARS = /* glsl */`
 	${SKY_PARS}
 #endif
 
+	// Nothing on a shelf is as loud as its label.
+	vec3 goods( vec3 c ) { return mix( vec3( dot( c, vec3( 0.3, 0.55, 0.15 ) ) ), c, 0.66 ) * 0.85; }
+	/** What stands on a ledge at height y0: four metres of picture, shrunk to the size things are. */
+	vec4 setOut( vec2 s, float y0, float pick ) {
+		vec2 q = vec2( s.x / 2.7, ( s.y - y0 ) / 0.84 );
+		if ( q.y < 0.0 || q.y > 1.0 ) return vec4( 0.0 );
+		vec4 b = bitAt( vec4( 2.0 + floor( h1( floor( q.x ) * 3.0 + pick ) * 4.0 ) * 512.0, 802.0, 508.0, 156.0 ), vec2( fract( q.x ), q.y ) );
+		return vec4( goods( b.rgb ), smoothstep( 0.35, 0.65, b.a ) );
+	}
+
 	/**
 	 * The room behind a pane. at: where on the pane, in metres from the room's own
 	 * corner; d: the line of sight, x to the right, y up, z inwards.
@@ -272,6 +285,7 @@ const FRAG_PARS = /* glsl */`
 		if ( shop ) lampC = k2 < 0.6 ? vec3( 1.0, 0.80, 0.54 ) : vec3( 0.94, 0.97, 1.0 );
 		if ( life > 0.5 ) lampC = mix( vec3( 1.0, 0.86, 0.66 ), vec3( 0.86, 0.95, 1.0 ), k2 );
 		vec3 wall = mix( vec3( 0.62, 0.56, 0.46 ), k0 < 0.3 ? vec3( 0.34, 0.44, 0.42 ) : k0 < 0.6 ? vec3( 0.62, 0.42, 0.30 ) : vec3( 0.66, 0.63, 0.57 ), 0.8 );
+		if ( shop ) wall *= 0.72;
 		if ( life > 0.5 ) wall = mix( vec3( 0.42, 0.42, 0.40 ), vec3( 0.30, 0.22, 0.17 ), step( 1.5, life ) * k0 );
 		vec3 c = wall;
 		vec3 lamp = vec3( wh.x * ( 0.35 + 0.3 * k0 ), wh.y - ( shop ? 0.25 : 0.55 ), deep * 0.5 );
@@ -281,7 +295,7 @@ const FRAG_PARS = /* glsl */`
 			if ( shop ) {
 				float cell = floor( q.x / 6.0 );
 				vec4 s = bitAt( vec4( 2.0 + floor( h1( cell + die ) * 4.0 ) * 512.0, 578.0, 508.0, 220.0 ), vec2( fract( q.x / 6.0 ), q.y / 2.6 ) );
-				if ( q.y < 2.6 ) c = mix( c, s.rgb, smoothstep( 0.3, 0.6, s.a ) );
+				if ( q.y < 2.6 ) c = mix( c, goods( s.rgb ), smoothstep( 0.3, 0.6, s.a ) );
 			} else {
 				vec4 s = bitAt( vec4( 2.0 + floor( k2 * 7.99 ) * 256.0, 386.0, 252.0, 188.0 ), vec2( fract( q.x / 4.0 + k0 ), q.y / 3.0 ) );
 				if ( q.y < 3.0 ) c = mix( c, s.rgb, smoothstep( 0.3, 0.6, s.a ) );
@@ -298,7 +312,7 @@ const FRAG_PARS = /* glsl */`
 			if ( ! shop && abs( p.z - deep * 0.62 ) < 0.45 && p.y < 2.1 ) c = vec3( 0.46, 0.40, 0.33 ) * ( abs( p.z - deep * 0.62 ) < 0.38 ? 1.0 : 1.35 );
 			if ( shop && p.y < 2.6 ) {
 				vec4 s = bitAt( vec4( 2.0 + ( d.x > 0.0 ? 0.0 : 2.0 ) * 512.0, 578.0, 508.0, 220.0 ), vec2( p.z / 6.0 + 0.02, p.y / 2.6 ) );
-				c = mix( c, s.rgb * 0.8, smoothstep( 0.3, 0.6, s.a ) );
+				c = mix( c, goods( s.rgb ) * 0.8, smoothstep( 0.3, 0.6, s.a ) );
 			}
 			ao = smoothstep( -0.4, 0.6, min( p.z, deep - p.z ) );
 		}
@@ -306,7 +320,7 @@ const FRAG_PARS = /* glsl */`
 		vec3 day = uSkyL * ( 0.44 * exp( - p.z * 0.8 ) + 0.04 ) * ( 0.5 + 0.5 * ao );
 		vec3 L = lamp - p;
 		float near = 1.0 / ( 0.55 + dot( L, L ) * 0.42 );
-		vec3 lit = lampC * on * ( near * ( shop ? 2.3 : 1.9 ) + ( shop ? 0.42 : 0.16 ) ) * ( 0.5 + 0.5 * ao );
+		vec3 lit = lampC * on * ( near * ( shop ? 2.0 : 1.9 ) + ( shop ? 0.22 : 0.16 ) ) * ( shop ? 0.72 + 1.15 * uNightP : 1.0 ) * ( 0.4 + 0.6 * ao );
 		c *= day + lit;
 		// The lamp itself: a shade hanging from the ceiling.
 		if ( ! shop && life < 0.5 ) {
@@ -358,16 +372,24 @@ const MAP = /* glsl */`
 			int L = int( m + 0.5 );
 			vec2 w = vU + vec2( seed * 13.7, 0.0 );
 			vec3 uvw = vec3( w / SIZE[ L ], float( L ) );
-			vec4 t = texture( tWallD, uvw );
-			vec4 n = texture( tWallN, uvw );
-			vec3 c = t.rgb * 4.0;
+			vec4 t, n;
 			#ifndef LEAN
-			if ( L > 3 && L < 9 ) {
-				// Plaster and stone without courses: a second helping from elsewhere, laid
-				// over the first in patches, and no eye finds the repeat.
-				float b = smoothstep( 0.38, 0.62, textureLod( tNoise, w * 0.11, 0.0 ).a );
-				if ( L == 5 || L == 8 ) { vec3 u2 = vec3( w.yx / SIZE[ L ] * 0.83 + 0.37, float( L ) ); c = mix( c, texture( tWallD, u2 ).rgb * 4.0, b ); }
-			}
+			if ( L > 4 && L < 9 ) {
+				// Stains and patches are what an eye counts. So every region of the wall takes
+				// its piece from another corner of the scan, and runs over into the next one.
+				float l = textureLod( tNoise, w * 0.10 + seed, 0.0 ).a * 7.0, i = floor( l ), b = l - i;
+				vec2 oa = sin( vec2( 3.0, 7.0 ) * i ), ob = sin( vec2( 3.0, 7.0 ) * ( i + 1.0 ) ), gx = dFdx( w ) / SIZE[ L ], gy = dFdy( w ) / SIZE[ L ];
+				vec4 ta = textureGrad( tWallD, uvw + vec3( oa, 0.0 ), gx, gy ), tb = textureGrad( tWallD, uvw + vec3( ob, 0.0 ), gx, gy );
+				b = smoothstep( 0.25, 0.75, b - 0.35 * dot( ta.rgb - tb.rgb, vec3( 1.0 ) ) );
+				t = mix( ta, tb, b );
+				n = textureGrad( tWallN, uvw + vec3( b < 0.5 ? oa : ob, 0.0 ), gx, gy );
+			} else
+			#endif
+			{ t = texture( tWallD, uvw ); n = texture( tWallN, uvw ); }
+			vec3 c = t.rgb * 4.0;
+			// Where the plaster has come off, the scan is two walls at once and shouts.
+			if ( L == 6 || L == 7 ) c = mix( vec3( dot( c, vec3( 0.3, 0.55, 0.15 ) ) * 0.4 + 0.6 ), c, L == 6 ? 0.48 : 0.62 );
+			#ifndef LEAN
 			vec4 f = texture( tNoise, w * 0.083 + seed );
 			vec4 g = texture( tNoise, w * vec2( 0.61, 0.57 ) + 0.3 );
 			c *= 0.80 + 0.22 * f.b + 0.18 * g.a;
@@ -400,9 +422,9 @@ const MAP = /* glsl */`
 		} else if ( m < 32.5 ) {
 			// Paint on iron or wood. Where it is knocked or weathered the primer shows.
 			vec4 g = texture( tNoise, vec2( vPW.x + vPW.z, vPW.y ) * 1.9 + seed );
-			float chip = smoothstep( 0.90, 0.95, g.a ) * ( 0.3 + 0.7 * smoothstep( 1.4, 0.0, vPW.y ) );
+			float chip = smoothstep( 0.92, 0.97, g.a ) * ( 0.15 + 0.85 * smoothstep( 1.4, 0.0, vPW.y ) );
 			diffuseColor.rgb = vTint.rgb * ( 0.86 + 0.24 * g.b );
-			diffuseColor.rgb = mix( diffuseColor.rgb, dot( vTint.rgb, vec3( 0.33 ) ) < 0.08 ? vec3( 0.16, 0.075, 0.04 ) : vTint.rgb * 0.45 + 0.05, chip * 0.7 );
+			diffuseColor.rgb = mix( diffuseColor.rgb, dot( vTint.rgb, vec3( 0.33 ) ) < 0.08 ? vec3( 0.16, 0.075, 0.04 ) : vTint.rgb * 0.45 + 0.05, chip * 0.5 );
 			diffuseColor.rgb *= mix( 0.66, 1.0, smoothstep( 0.0, 0.5, vPW.y ) ) * mix( 0.8, 1.0, vDirt.x );
 			gR = mix( 0.42, 0.75, max( chip, g.a * 0.5 ) );
 			#ifdef LEAN
@@ -435,15 +457,14 @@ const MAP = /* glsl */`
 				if ( shop ) {
 					// What is set out in the window stands a hand's breadth behind the glass.
 					vec2 s = at + d.xy / d.z * 0.35;
-					vec4 b = bitAt( vec4( 2.0 + floor( h1( floor( s.x / 4.0 ) + die ) * 4.0 ) * 512.0, 802.0, 508.0, 156.0 ), vec2( fract( s.x / 4.0 ), ( s.y - 0.58 ) / 1.25 ) );
-					dr = vec4( b.rgb * ( 0.75 + uSkyL * 0.35 ), step( 0.58, s.y ) * step( s.y, 1.82 ) * smoothstep( 0.35, 0.65, b.a ) * ( life > 0.5 ? 0.0 : 1.0 ) );
+					dr = life > 0.5 ? vec4( 0.0 ) : setOut( s, 0.58, die );
+					dr.rgb *= 0.55 + uSkyL * 0.35 + 0.35 * uNightP;
 					if ( dr.a < 0.5 && life < 0.5 ) {
 						// And a table further in, past which you see the back of the shop.
 						s = at + d.xy / d.z * 1.9 + vec2( 1.7, 0.0 );
-						b = bitAt( vec4( 2.0 + floor( h1( floor( s.x / 4.0 ) * 3.0 + die + 5.0 ) * 4.0 ) * 512.0, 802.0, 508.0, 156.0 ), vec2( fract( s.x / 4.0 ), ( s.y - 0.80 ) / 1.25 ) );
-						float top = step( 0.0, s.y ) * step( s.y, 0.80 ) * step( 0.16, fract( s.x / 4.0 ) ) * step( fract( s.x / 4.0 ), 0.84 );
-						float on2 = step( 0.80, s.y ) * step( s.y, 2.04 ) * smoothstep( 0.35, 0.65, b.a );
-						dr = vec4( mix( vec3( 0.20, 0.13, 0.08 ) * ( s.y > 0.74 ? 1.8 : 0.6 ), b.rgb * 0.8, on2 ), max( top, on2 ) );
+						vec4 b = setOut( s, 0.80, die + 5.0 );
+						float u = fract( s.x / 2.7 ), top = step( 0.0, s.y ) * step( s.y, 0.80 ) * step( 0.14, u ) * step( u, 0.86 );
+						dr = vec4( mix( vec3( 0.16, 0.10, 0.06 ) * ( s.y > 0.74 ? 1.8 : 0.35 + s.y * 0.5 ), b.rgb * 0.75, b.a ), max( top, b.a ) );
 					}
 				} else {
 					vec2 s = d.xy / d.z * 0.10;
@@ -454,7 +475,21 @@ const MAP = /* glsl */`
 				room = mix( room, dr.rgb, dr.a );
 			}
 			#else
-			{ float on = shop ? 1.0 : step( 1.0 - 0.55 * uNightP, h1( die * 0.71 + 4.1 ) ); room = mix( vec3( 0.035, 0.04, 0.045 ), vec3( 0.95, 0.60, 0.28 ) * 0.6, on * ( shop ? 0.35 + 0.65 * uNightP : uNightP ) * ( 0.5 + 0.5 * vU.y ) ); }
+			// The smallest phones get a picture hung a little way in, for one read of the sheet.
+			{
+				float on = shop ? 1.0 : step( 1.0 - 0.5 * uNightP, h1( die * 0.71 + 4.1 ) );
+				vec2 s = at + d.xy / max( d.z, 0.2 ) * ( shop ? 1.6 : 0.1 );
+				if ( shop ) {
+					vec4 b = bitAt( vec4( 2.0 + floor( h1( floor( s.x / 6.0 ) + die ) * 4.0 ) * 512.0, 578.0, 508.0, 220.0 ), vec2( fract( s.x / 6.0 ), s.y / 2.6 ) );
+					vec3 wall = mix( vec3( 0.44, 0.38, 0.29 ), vec3( 0.34, 0.38, 0.36 ), step( 0.5, h1( die * 0.37 + 1.7 ) ) );
+					room = ( s.y < 0.12 ? vec3( 0.16, 0.10, 0.06 ) : mix( wall, b.rgb * 0.75, step( 0.45, b.a ) * step( s.y, 2.6 ) ) ) * vec3( 1.0, 0.86, 0.66 ) * ( 0.55 + 0.55 * uNightP );
+				} else {
+					float open = 0.10 + 0.40 * h1( die * 0.29 + 8.8 ), e = min( vU.x, 1.0 - vU.x );
+					vec3 dye = mix( vec3( 0.70, 0.66, 0.58 ), vec3( 0.34, 0.24, 0.18 ), step( 0.6, h1( die * 0.91 + 6.1 ) ) );
+					float cl = step( e, open );
+					room = mix( vec3( 0.03 ), dye * ( 0.8 + 0.2 * sin( at.x * 40.0 ) ), cl ) * uSkyL * 0.28 + vec3( 0.95, 0.58, 0.26 ) * on * ( cl > 0.5 ? 0.42 : 0.62 ) * uNightP;
+				}
+			}
 			#endif
 			// The pane is set back: its head lies in the shade of the wall above.
 			diffuseColor.rgb = mix( vec3( 0.0 ), vTint.rgb * 0.9, bar );
@@ -465,9 +500,10 @@ const MAP = /* glsl */`
 		} else if ( m < 35.5 ) {
 			vec4 t = texture( tBitsD, vU );
 			float px = max( length( fwidth( vU ) * vec2( 2048.0, 1024.0 ) ), 1.0 );
-			// Close by, iron has an edge. Further off a railing is a grey veil: pixels by turns.
-			vec2 gp = floor( mod( gl_FragCoord.xy, 4.0 ) );
-			float di = ( mod( gp.x * 2.0 + gp.y * 3.0, 4.0 ) * 4.0 + mod( gp.x + gp.y * 2.0, 4.0 ) + 0.5 ) / 16.0;
+			// Close by, iron has an edge. Further off a railing is a veil: columns of the
+			// screen by turns, which is what bars come down to.
+			float gp = mod( floor( gl_FragCoord.x ), 4.0 );
+			float di = gp < 0.5 ? 0.14 : gp < 1.5 ? 0.62 : gp < 2.5 ? 0.30 : 0.80;
 			if ( t.a * 1.15 < mix( 0.45, di, smoothstep( 1.6, 3.2, px ) ) ) discard;
 			vec4 n = texture( tBitsN, vU );
 			diffuseColor.rgb = t.rgb * vTint.rgb;
@@ -526,7 +562,7 @@ const DISPLAY = /* glsl */`
 		vec3 tip = vec3( 0.0 );
 		#ifndef LEAN
 		tip = vec3( h2( pane ), h2( pane + 7.7 ), h2( pane + 3.1 ) ) - 0.5;
-		tip = tip * 0.045 + ( texture( tNoise, vU * span * 0.16 + vWho.x ).rgr - 0.5 ) * 0.035;
+		tip = tip * 0.045 + ( textureLod( tNoise, vU * span * 0.07 + vWho.x, 2.5 ).rgr - 0.5 ) * 0.05;
 		#endif
 		vec3 rf = reflect( vd, normalize( wn + tip ) );
 		float up = abs( rf.y ) + 0.03;

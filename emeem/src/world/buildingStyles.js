@@ -112,6 +112,8 @@ function shop(M, s0, s1, g, o = {}) {
   M.run(near ? [[st, 0], [st, 0.2], [st + 0.05, 0.27], [st + 0.08, 0.32], [st + 0.13, 0.32], [st + 0.17, 0]] : [[st, 0], [st + 0.06, 0.32], [st + 0.13, 0.32], [st + 0.17, 0]], s0, s1, 'c', 'c');
   // Glass and door.
   const a0 = s0 + e + 0.03, a1 = s1 - e - 0.03, L = a1 - a0;
+  // The cheeks of the opening, or you would look past the glass and out at the back.
+  if (M.lod < 2) { wood(); M.quad([a0, 0, 0.01], [a0, 0, -0.14], [a0, sb, -0.14], [a0, sb, 0.01], 2, 0.6); M.quad([a1, 0, -0.14], [a1, 0, 0.01], [a1, sb, 0.01], [a1, sb, -0.14], 2, 0.6); }
   const dw = o.door === 'none' ? 0 : Math.min(1.5, L * 0.42);
   const d0 = o.door === 'l' ? a0 : o.door === 'r' ? a1 - dw : a0 + (L - dw) / 2, d1 = d0 + dw;
   const gl = -0.12, rs = 0.55;
@@ -122,6 +124,7 @@ function shop(M, s0, s1, g, o = {}) {
     if (p1 - p0 < 0.15) return;
     wood();
     M.face(p0, 0, p1, rs, gl + 0.07, [[0.7], [0.7], [0.9], [0.9]]);
+    if (M.lod < 2) { M.left(p0, 0, rs, gl, gl + 0.07, 0.8); M.right(p1, 0, rs, gl, gl + 0.07, 0.8); }
     if (near) {
       M.top(p0, gl, p1, 0.06, rs, 0.95); M.box(p0, rs - 0.06, gl, p1, rs, 0.06, 'FB');
       const k = Math.max(1, Math.round((p1 - p0) / 0.8));
@@ -207,6 +210,7 @@ function entrance(M, s0, s1, g, o = {}) {
   const w = o.w || 1.5, door = o.door || 'double', H = o.h || 2.55, arch = o.arch || 0, up = 0.34;
   const m = (s0 + s1) / 2 + (o.shift || 0), h0 = m - w / 2, h1 = m + w / 2;
   const v1 = up + H + (o.fan ?? 0.45), deep = o.deep || 0.62;
+  ground(M, { s0, s1, y0: 0, y1: g });
   M.hole(s0, 0, s1, g, h0, 0, h1, v1, 0, 0, arch);
   M.reveal(h0, 0, h1, v1, -deep, 0, { arch, bottom: false, deep: 0.4 });
   const face = M.lod === 2 ? 0.035 : -deep + 0.03;
@@ -343,6 +347,9 @@ function quoins(M, B, k, y0, y1) {
 /** Paper pasted on a wall, sheet by sheet, by somebody in a hurry. */
 function paste(M, s0, s1, y, r) {
   if (M.lod === 2) return;
+  // A handful side by side, somewhere along the wall, and never a whole street of them.
+  const room = Math.max(0, s1 - s0 - 2.9);
+  s0 += room * r(); s1 = Math.min(s1, s0 + 2.9);
   for (let s = s0, i = 0; s + 0.62 < s1; s += 0.66 + (r() < 0.2 ? 0.5 : 0), i++) {
     const t = (r() - 0.5) * 0.05;
     if (r() < 0.2) continue;
@@ -704,7 +711,7 @@ export const KINDS = {
           const c = { f, y0: B.y(f), y1: B.y(f + 1), last: f === B.n - 1 };
           M.die = (f * 29 + Math.round(along * 3)) & 255;
           M.use(S.LOOK, f ? C.WALL : C.BASE);
-          if (M.lod === 2) M.face(0, c.y0, L, c.y1, 0);
+          if (M.lod === 2 && (f || t === 'k')) M.face(0, c.y0, L, c.y1, 0);
           if (f === 0) {
             if (t === 'f') {
               const m = L / 2;
@@ -713,8 +720,8 @@ export const KINDS = {
               M.use(S.LOOK, C.BASE); shop(M, m + 1.5, L, B.g, { door: 'r', pier: 0.14, slot: C.FRAME });
             } else if (t === 'c') {
               M.room = [-1, 0, 5, 3.4];
-              if (M.lod < 2) { M.face(0, 0, L, 0.55, 0); M.face(0, 3.05, L, B.g, 0); M.glass(0, 0.55, L, 3.05, -0.0 + 0.0, null, bars(1, 0, 0, 1), true); } else M.glass(0, 0.55, L, 3.05, 0.03, null, 0, true);
-            } else if (t === 'k') { if (M.lod < 2) M.face(0, 0, L, B.g, 0); } else { if (M.lod < 2) M.face(0, 0, 1.2, B.g, 0); shop(M, 1.2, 6.2, B.g, { door: 'none', slot: C.FRAME }); M.use(S.LOOK, C.BASE); if (M.lod < 2) M.face(6.2, 0, L, B.g, 0); }
+              M.face(0, 0, L, 0.55, 0); M.face(0, 3.05, L, B.g, 0); M.glass(0, 0.55, L, 3.05, 0, null, bars(1, 0, 0, 1), true);
+            } else if (t === 'k') { if (M.lod < 2) M.face(0, 0, L, B.g, 0); } else { M.face(0, 0, 1.2, B.g, 0); shop(M, 1.2, 6.2, B.g, { door: 'none', slot: C.FRAME }); M.use(S.LOOK, C.BASE).face(6.2, 0, L, B.g, 0); }
             continue;
           }
           if (t === 'f') {
@@ -766,7 +773,7 @@ export const KINDS = {
         // A loggia: a room with its front left off.
         const a = s0 + 0.13, b = s1 - 0.13, d = -1.15, t = y1 - 0.2;
         if (M.lod === 2) {
-          M.use(S.PAINT, C.BLACK).face(a, y0 + 1.0, b, t, 0.02, 0.35);
+          M.use(S.LOOK, C.WALL).face(a, y0 + 1.0, b, t, 0.02, 0.22);
           M.glass(a + 0.9, y0 + 0.9, b - 0.15, t - 0.1, 0.04, null, bars(2, 1, 0, 1));
         } else {
           const wall = () => M.use(S.LOOK, C.WALL);
@@ -900,7 +907,7 @@ export const KINDS = {
             if (M.lod < 2 || true) M.face(s0, 0, s1, B.g, 0);
             M.use(S.PAINT, C.TRIM);
             const m = (s0 + s1) / 2;
-            for (const q of [-0.68, 0.68]) { M.box(m + q - 0.55, 0.85, 0, m + q + 0.55, 2.35, 0.08, M.lod === 2 ? 'F' : 'FLRTB'); M.bit(`poster${(c.i + (q > 0 ? 1 : 0)) % 5}`, m + q - 0.48, 0.92, m + q + 0.48, 2.28, 0.088); }
+            for (const q of [-0.68, 0.68]) { M.box(m + q - 0.55, 0.85, 0, m + q + 0.55, 2.35, 0.08, M.lod === 2 ? 'F' : 'FLRTB'); M.bit(`poster${(c.i + (q > 0 ? 1 : 0)) % 5}`, m + q - 0.48, 0.92, m + q + 0.48, 2.28, 0.088, { slot: C.STONE, ao: 0.85 }); }
             return;
           }
           const d = -1.6, t = 3.0;
