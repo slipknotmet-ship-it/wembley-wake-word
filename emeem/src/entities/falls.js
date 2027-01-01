@@ -462,7 +462,7 @@ export function createFalls(ctx) {
       const slow = dt * (mode === 'falling' ? 0.56 : SLOW), L = ctx.engine.look;
       set.uT.value += slow;
       if (L) { set.uLight.value = brightness(L); set.water.light(L); }
-      if (mode !== 'ashore') set.water.run(slow);
+      if (mode !== 'ashore') { set.water.run(slow); set.water.spray.hand(s.player.pos.x - lipX, s.player.pos.y - GY, s.player.pos.z - lipZ); }
     } else if (s.phase === 'playing' && !usedThisRun) set.water.prepare(1.5);   // it is got ready in the forest, a little a frame
 
     wash.run(dt, ctx.engine.look);

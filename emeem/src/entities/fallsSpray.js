@@ -130,7 +130,7 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, top, light, uMist, f
   const SLICES = lean ? 4 : top ? 7 : 5, R = 17;
   const mist = mesh('falls-mist', 8, many(SLICES, { aI: [1, (i) => [SLICES - 1 - i]] }), new THREE.ShaderMaterial({
     name: 'falls-mist',
-    uniforms: { ...fog(), ...SKY, ...light, uMist, uHit: { value: new THREE.Vector4(0, 0, 0, -1) }, tNoise: MATTER.tNoise, tRock: basin.tRock, uPool: basin.uPool, tSwell: basin.tSwell },
+    uniforms: { ...fog(), ...SKY, ...light, uMist, uHand: { value: new THREE.Vector3(0, 99, 0) }, uHit: { value: new THREE.Vector4(0, 0, 0, -1) }, tNoise: MATTER.tNoise, tRock: basin.tRock, uPool: basin.uPool, tSwell: basin.tSwell },
     vertexShader: /* glsl */`
       attribute float aI; varying vec3 vP; varying float vStep; varying float vNear;
       void main() {
@@ -145,7 +145,7 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, top, light, uMist, f
         gl_Position = projectionMatrix * vec4( v, 1.0 );
       }`,
     fragmentShader: /* glsl */`
-      varying vec3 vP; varying float vStep; varying float vNear; uniform float uMist; uniform sampler2D tNoise; uniform sampler2D tRock; uniform vec4 uHit;
+      varying vec3 vP; varying float vStep; varying float vNear; uniform float uMist; uniform sampler2D tNoise; uniform sampler2D tRock; uniform vec4 uHit; uniform vec3 uHand;
       ${WET_LIGHT}
       ${OVER_POOL}
       void main() {
@@ -173,6 +173,10 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, top, light, uMist, f
         // the water is known, and the picture of where the rock stands says the rest.
         float rock = smoothstep( - 0.6, 1.8, texture2D( tRock, ( vP.xz - uPool.xy ) * uPool.zw ).r * 8.0 - 2.0 + h * 0.3 );
         rho *= smoothstep( 0.0, 1.3, h );
+        // Nor about the hand, in whichever slice it is just falling through: the line went right across its palm.
+        vec3 f = vec3( viewMatrix[ 0 ][ 2 ], viewMatrix[ 1 ][ 2 ], viewMatrix[ 2 ][ 2 ] ), q2 = vP - uHand;
+        float deep = dot( q2, f );
+        rho *= mix( smoothstep( 0.6, 1.6, abs( deep ) ), 1.0, smoothstep( 1.0, 2.3, length( q2 - f * deep ) ) );
         float a = 1.0 - exp( - rho * vStep * 0.46 * uMist * vNear * mix( 0.25, 1.0, rock ) );
         if ( a < 0.004 ) discard;
         gl_FragColor = vec4( whiteAt( vP, normalize( vec3( ( n - 0.5 ) * 2.0, 0.75, - 0.5 ) ), 0.80 + 0.35 * ( n - 0.4 ), 0.35 ), a * 0.94 );
@@ -322,5 +326,7 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, top, light, uMist, f
     hit(x, y, z, big) { uHit.value.set(x, y, z, 0.0001); uBig.value = big; crown.visible = thrown.visible = true; },
     fly(dt) { if (uHit.value.w > 0) { uHit.value.w += dt; if (uHit.value.w > 2.4) crown.visible = thrown.visible = false; } },
     off() { crown.visible = thrown.visible = false; uHit.value.w = -1; },
+    /** Where the hand is, in the set's own space. */
+    hand(x, y, z) { mist.material.uniforms.uHand.value.set(x, y, z); },
   };
 }
