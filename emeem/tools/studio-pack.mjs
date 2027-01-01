@@ -112,7 +112,8 @@ if (part('--phones') || part('--swap') || part('--blocked')) {
         E.engine.render = draw;
         const p = E.ctx.assets.pack;
         if (!p) return { over: false };
-        return { ...p.state, over: await Promise.race([p.over.then(() => true), false]), most: Math.max(...window.__handed), size: E.ctx.assets.tex.groundD.image.width, gl: r.getContext().getError(), skies: Object.fromEntries(Object.entries(E.ctx.assets.skies).map(([n, k]) => [n, k.front.image.width])) };
+        // A bare false would win this race every time: a promise kept long ago still answers a step later.
+        return { ...p.state, over: await Promise.race([p.over.then(() => true), new Promise((d) => setTimeout(d, 0, false))]), most: Math.max(...window.__handed), size: E.ctx.assets.tex.groundD.image.width, gl: r.getContext().getError(), skies: Object.fromEntries(Object.entries(E.ctx.assets.skies).map(([n, k]) => [n, k.front.image.width])) };
       });
       if (s.over || Date.now() - t0 > 420000) break;
     }
