@@ -102,8 +102,8 @@ export async function dress({ G, F, S: see, scans, work }) {
   lay('hero', 4.7, -DROP + 0.72, -9.6, 3.55, { sx: 1.18, sy: 1.16, sz: 0.98, yaw: 2.15, tip: 0.05, roll: -0.06 });
   /* big ones, standing in the pool; the way the camera and the boat come is left free */
   for (const [k, x, z, r, up, yaw] of [['cut3', 10.6, -3.4, 2.6, 0.55, 0.5], ['b2', 11.6, -12.5, 3.4, 0.35, 2.7], ['cut1', -8.9, -4.0, 2.5, 0.50, 1.1], ['rockA1', -9.9, -12.8, 2.3, 0.15, 0.4], ['b3', 14.2, -19.5, 3.0, 0.25, 0.9], ['cut5', -12.5, -20.5, 3.1, 0.35, 2.2], ['rockA4', 7.3, -18.0, 1.5, 0.05, 1.9], ['cut0', 15.0, -28.5, 3.3, 0.3, 0.3], ['b4', -13.6, -30.0, 2.3, 0.1, 2.9], ['rockB11', 8.6, -6.6, 1.5, 0.15, 4.0], ['rockA5', 1.6, -12.9, 0.95, -0.05, 1.0], ['rockD1', 7.9, -13.3, 1.15, 0.0, 2.0], ['rockB13', -6.9, -7.4, 1.2, 0.05, 5.1], ['cut2', -14.0, -13.0, 2.7, 0.7, 4.2]]) lay(k, x, -DROP + r * up * 0.8, z, r, { yaw });
-  /* the slab: eleven metres of wall, standing on its own foot and leaning on where it came from */
-  items.push({ shape: idx.slab, x: 16.9, y: -39.9, z: -10.6, sx: 5.4, sy: 1.9, sz: 3.3, yaw: 0.16, tip: 0.10, roll: 1.36, few: 0, tone: 1.02 });
+  /* the slab: eleven metres of wall that has come down and lies half over on where it came from */
+  items.push({ shape: idx.slab, x: 18.0, y: -41.0, z: -9.8, sx: 5.4, sy: 2.4, sz: 3.6, yaw: -0.5, tip: 0, roll: 1.1, few: 0, tone: 0.9 });
   /* the slope: on whatever is loose, smaller higher up, and never two in one place */
   const cand = []; const { W, H } = G; for (let j = G.CAP; j < H; j += 3) for (let i = 0; i < W; i += 3) { const a = j * W + i; if (G.loose[a] > 0.45 && G.Y[a] > -DROP - 0.9 && G.Y[a] < -33) cand.push(a); }
   const free = (x, z, r, y) => { for (const t of items) { const d = Math.hypot(t.x - x, t.z - z, (t.y - y) * 0.8); if (d < (Math.max(t.sx, t.sz) + r) * 0.62) return false; } for (const s of [shortShot(0), shortShot(2.4), { at: [ROCK[0], -DROP, ROCK[2]] }, { at: [0, -DROP, -4] }]) if (Math.hypot(s.at[0] - x, s.at[2] - z) < r + 2.6) return false; return true; };
@@ -195,9 +195,12 @@ export async function dress({ G, F, S: see, scans, work }) {
         const g = pack3(P); for (let k = 0; k < all; k++) for (let d = 0; d < 3; d++) q[k * 8 + d] = g[k * 4 + d]; box.head.runs = { p: box.add(q, all, 16), list: wets.map((w) => [w.p.length / 3, +w.w.toFixed(2), +w.n[0].toFixed(3), +w.n[1].toFixed(3), w.drip || 0]) }; }
       /* where the sun comes between two trees: lines along which it is light, with shade beside them */
       const S0x = SUN; const side = (() => { const l = Math.hypot(S0x[2], S0x[0]); return [S0x[2] / l, 0, -S0x[0] / l]; })(); const up = [S0x[1] * side[2] - S0x[2] * side[1], S0x[2] * side[0] - S0x[0] * side[2], S0x[0] * side[1] - S0x[1] * side[0]];
-      const shafts = []; const open = (x, y, z) => sunAt(V, x, y, z, 0.5); for (let t = 0; t < 1500 && shafts.length < 7; t++) {
-        const c = [(r2() - 0.5) * 24, -12 - r2() * 22, -6 - r2() * 24]; if (open(...c) < 0.9) continue; let dark = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785; const d = 2.6; dark += 1 - open(...c.map((v, q) => v + (side[q] * Math.cos(a) + up[q] * Math.sin(a)) * d)); } if (dark < 2.6) continue; if (shafts.some((h) => { const d = c.map((v, q) => v - h[q]); const l = d[0] * S0x[0] + d[1] * S0x[1] + d[2] * S0x[2]; return Math.hypot(...d.map((v, q) => v - S0x[q] * l)) < 3.4; })) continue;
-        let e = 0; while (e < 60 && !(solidAt(V, c[0] - S0x[0] * e, c[1] - S0x[1] * e, c[2] - S0x[2] * e))) e += 0.4; shafts.push([...c.map((v) => +v.toFixed(1)), +Math.min(e, (c[1] + DROP) / S0x[1]).toFixed(1), +(0.9 + dark * 0.12).toFixed(2)]);
+      const shafts = []; const open = (x, y, z) => sunAt(V, x, y, z, 0.5); for (let t = 0; t < 9000 && shafts.length < 7; t++) {
+        const c = [(r2() - 0.5) * 38, -12 - r2() * 24, -6 - r2() * 28]; if (open(...c) < 0.9) continue; let dark = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785; const d = 2.6; dark += 1 - open(...c.map((v, q) => v + (side[q] * Math.cos(a) + up[q] * Math.sin(a)) * d)); } if (dark < 2.6) continue; if (shafts.some((h) => { const d = c.map((v, q) => v - h[q]); const l = d[0] * S0x[0] + d[1] * S0x[1] + d[2] * S0x[2]; return Math.hypot(...d.map((v, q) => v - S0x[q] * l)) < 3.4; })) continue;
+        let e = 0; while (e < 60 && !(solidAt(V, c[0] - S0x[0] * e, c[1] - S0x[1] * e, c[2] - S0x[2] * e))) e += 0.4;
+        // Never between the eye and the fall: drawn over white water a beam is a smear on the lens.
+        if ([0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.93].some((u) => { const { at } = longShot(u); for (let d = -e; d < 30; d += 1) { const p = c.map((v, q) => v + S0x[q] * d); const k = (-1.5 - at[2]) / (p[2] - at[2]); if (p[2] <= at[2] || k < 1) continue; const x = at[0] + (p[0] - at[0]) * k; const y = at[1] + (p[1] - at[1]) * k; if (Math.abs(x) < 8.5 && y > -DROP && y < 1) return true; } return false; })) continue;
+        shafts.push([...c.map((v) => +v.toFixed(1)), +Math.min(e, (c[1] + DROP) / S0x[1]).toFixed(1), +(0.9 + dark * 0.12).toFixed(2)]);
       }
       box.head.shafts = shafts; console.log(JSON.stringify({ trickles, drips: wets.length - trickles, green: green.length, shafts }));
       box.head.logs = logs.map((t) => { const r = tell(t.x, t.y + 0.4, t.z, 0, 1, 0, 0.7); return { ...t, lit: [+r[0].toFixed(2), +Math.sqrt(r[1]).toFixed(2)] }; });

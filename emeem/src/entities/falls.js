@@ -260,7 +260,9 @@ export function createFalls(ctx) {
         hit = true;
         p.boat = 0;
         p.grounded = false;
-        const at = inBoat ? _v.set(ROCK.x, -DROP + 0.25, ROCK.z) : _v.set(tossed.position.x - lipX, -DROP, tossed.position.z - lipZ);
+        // Out of the water as it stands there just now: it heaves by a metre, and a splash under it is no splash.
+        const at = inBoat ? _v.set(ROCK.x, 0, ROCK.z) : _v.set(tossed.position.x - lipX, 0, tossed.position.z - lipZ);
+        at.y = -DROP + Math.max(0, set.water.heightAt(at.x, at.z)) + (inBoat ? 0.25 : 0.05);
         set.splash.hit(at.x - (inBoat ? 0.5 : 0), at.y, at.z - (inBoat ? 0.9 : 0), inBoat ? 1.15 : 0.7);
         if (inBoat) wreck.smash(_v.set(lipX + ROCK.x, pool + ROCK.y, lipZ + ROCK.z));
         thrown.set(-2.2, inBoat ? 7.4 : -5.0, inBoat ? -4.6 : 0);

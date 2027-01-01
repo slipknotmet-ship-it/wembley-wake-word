@@ -121,7 +121,7 @@ const LOOSE = /* glsl */`
 		float away = length( vPW - cameraPosition );
 		// The stream goes up and down: as high as it has been this week it is black, and below that slimy.
 		float h = vQ.y + POOL + ( ragged - 0.5 ) * 0.7, low = 1.0 - smoothstep( 0.35, 0.95, h );
-		float spray = exp( - length( max( abs( vQ.xz + vec2( 0.0, 2.0 ) ) - vec2( 7.0, 2.0 ), 0.0 ) ) * 0.22 );
+		float spray = exp( - length( max( abs( vQ.xz + vec2( 0.0, 2.0 ) ) - vec2( 7.0, 2.0 ), 0.0 ) ) * 0.15 );
 		float moss = smoothstep( 0.42, 0.80, g.y * 0.62 + ( broad - 0.5 ) * 0.9 + ( ragged - 0.5 ) * 0.5 + spray * 0.12 ) * smoothstep( 0.5, 1.1, h ) * smoothstep( 0.15, 0.4, vLit.g );
 		float kind = smoothstep( 0.42, 0.58, fract( vLit.a * 7.3 ) + ( ragged - 0.5 ) * 0.2 );
 		vec3 s = vec3( 0.0 );
@@ -189,12 +189,14 @@ function createStone(tex, loose, DROP, lean) {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vPW; varying vec3 vQ; varying vec3 vPN;\n${loose ? 'attribute vec4 aLit; varying vec4 vLit;' : 'attribute vec3 aOut; attribute vec2 aAt; varying vec3 vOut; varying vec2 vUvW;'}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvQ = position; vPW = ( modelMatrix * vec4( position, 1.0 ) ).xyz; vPN = objectNormal; ${loose ? 'vLit = aLit;' : 'vUvW = aAt; vOut = aOut;'}`);
+    // Little of the sky gets down here, and much off the white of the fall and off pale stone, which is not blue light: hence
+    // the two lines at lights_fragment_end.
     s.fragmentShader = giveMatter(s.fragmentShader
       .replace('#include <common>', `#include <common>\n${loose ? 'varying vec4 vLit;' : 'varying vec3 vOut; varying vec2 vUvW;'} float gSun = 1.0;`)
       .replace('#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>\n${loose ? '' : 'uniform sampler2D tWallD; uniform sampler2D tWallN; uniform sampler2D tWallW; uniform sampler2D tWallL;'}\n${lean ? PARS_LEAN : PARS}`)
       .replace('#include <map_fragment>', (loose ? (lean ? LOOSE_LEAN : LOOSE) : lean ? MAP_LEAN : MAP).replace(/POOL/g, DROP.toFixed(1)))
       .replace('#include <normal_fragment_maps>', `normal = normalize( ( viewMatrix * vec4( gN, 0.0 ) ).xyz );\n${grain('vPW', 'gN', '2.4', '0.9')}`)
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\nreflectedLight.directDiffuse += gBounce * directionalLights[ 0 ].color;\n#endif\n${lean ? '' : 'if ( gGlint > 0.0 ) reflectedLight.indirectSpecular += skyLight( vec3( 0.0, 1.0, 0.0 ), 0.9 ) * gGlint * 1.7;'}`))
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\nreflectedLight.directDiffuse += gBounce * directionalLights[ 0 ].color;\n#endif\nreflectedLight.indirectDiffuse *= vec3( 1.10, 1.0, 0.82 ); reflectedLight.indirectSpecular *= vec3( 1.10, 1.0, 0.84 );\n${lean ? '' : 'if ( gGlint > 0.0 ) reflectedLight.indirectSpecular += skyLight( vec3( 0.0, 1.0, 0.0 ), 0.9 ) * gGlint * 1.7;'}`))
       .replace('vec3 irradiance = dotNL * directLight.color;', 'vec3 irradiance = dotNL * directLight.color * gSun;');
   };
   m.customProgramCacheKey = () => `emeem-gorge${loose ? '-loose' : ''}${lean ? '-lean' : ''}`;
@@ -568,7 +570,7 @@ export function createGorge(ctx, { DROP, old }) {
         // What has come up on a ledge is young: thin, and lighter than the old ones along the top.
         const young = H < 7;
         const k = (0.5 + 0.3 * sun + 0.25 * sky) * (young ? 1.35 : 1) * (0.9 + 0.2 * ((i * 0.618) % 1));
-        props.trees.put(rim, { x, y, z, yaw, H, wide: H * (H < 7 ? 0.105 : 0.058), foot: (young ? 0.016 : 0.026) * H, base: H * (pine ? 0.42 : 0.16), crown: pine ? 'pine_a' : H < 7 ? (i % 2 ? 'fir_y' : 'fir_z') : i % 2 ? 'fir_a' : 'fir_b', trunk: i % 2, bend: 0.5 + tilt * 2, bendDir: i, tint: young ? [k * 1.3, k * 1.04, k * 0.72] : [k, k, k], pine: !!pine });
+        props.trees.put(rim, { x, y, z, yaw, H, wide: H * (H < 7 ? 0.105 : 0.058), foot: (young ? 0.016 : 0.026) * H, base: H * (pine ? 0.42 : 0.16), crown: pine ? 'pine_a' : H < 7 ? (i % 2 ? 'fir_y' : 'fir_z') : i % 2 ? 'fir_a' : 'fir_b', trunk: i % 2, bend: 0.5 + tilt * 2, bendDir: i, tint: young ? [k * 1.02, k * 1.12, k * 0.86] : [k, k, k], pine: !!pine });
         // Those beside the fall stand against the sky in the first second.
         rim[rim.length - 1].fine = level() > 1 && H > 7 && Math.abs(x) < 24 && z > -16;
       });
@@ -644,7 +646,7 @@ export function createGorge(ctx, { DROP, old }) {
       beam.frustumCulled = false;
       beam.renderOrder = 7;
       // As bright as the sun is today, and as there is mist for it to fall on.
-      beam.onBeforeRender = () => { const { sun } = ctx.engine; beam.material.uniforms.uSun.value.copy(sun.color).multiplyScalar(sun.intensity * 0.062); };
+      beam.onBeforeRender = () => { const { sun } = ctx.engine; beam.material.uniforms.uSun.value.copy(sun.color).multiplyScalar(sun.intensity * 0.036); };
       parts.push(beam);
     });
   }
