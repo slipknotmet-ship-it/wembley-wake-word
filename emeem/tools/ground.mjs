@@ -151,9 +151,9 @@ if (part('pop')) {
   for (const [n, x, z] of PLACES.slice(0, 4)) {
     const r = await page.evaluate(({ x, z }) => {
       const E = window.__EMEEM__, T = window.__T, S = E.state, cam = E.engine.camera; T.stand(x, z);
-      const swap = T.L.uniforms.uSwap.value, eye = T.L.uniforms.uEye.value; const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+      const eye = T.L.uniforms.uEye.value; const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
       // How big a thing really is drawn from here: the same sum as here() in grass.js.
-      const size = (d) => { const r = Math.hypot(d[1] - eye.x, d[2] - eye.y, d[3] - eye.z); const w = swap * (0.72 + 0.9 * d[4]); const k = 1 - smooth(d[5] * 0.86, d[5], r); return d[6] ? k * smooth(w * 0.72, w * 0.86, r) : k; };
+      const size = (d) => { const r = Math.hypot(d[1] - eye.x, d[2] - eye.y, d[3] - eye.z); const w = T.L.swapAt(d[4]); const k = 1 - smooth(d[5] * 0.86, d[5], r); return d[6] ? k * smooth(w * 0.72, w * 0.86, r) : k; };
       const p = { x: 0, y: 0 };
       const seen = (d) => { p.v = cam.position.clone().set(d[1], d[2], d[3]).project(cam); return p.v.z < 1 && Math.abs(p.v.x) < 1 && Math.abs(p.v.y) < 1; };
       let was = null, worst = 0, who = '', frames = 0;
@@ -196,13 +196,21 @@ if (part('tracks')) {
 if (part('cost')) {
   console.log('\n== what it costs ==');
   const cpu = await page.evaluate(() => {
-    const E = window.__EMEEM__, T = window.__T, L = T.L, u = L.update; let all = 0, worst = 0, n = 0; T.stand(-22, -165);
-    L.update = (...a) => { const t = performance.now(); u(...a); const d = performance.now() - t; all += d; worst = Math.max(worst, d); n++; };
-    for (let i = 0; i < 240; i++) { E.state.player.pos.z -= 0.15; T.him(); T.step(1 / 60); }
-    L.update = u; return { mean: all / n, worst };
+    const E = window.__EMEEM__, T = window.__T, L = T.L, u = L.update, out = {};
+    for (const level of [2, 0]) {
+      E.engine.setTier(level); E.world.setGrass(); T.stand(-22, -165); const batch = []; let ms = 0, worst = 0;
+      L.update = (...a) => { const t = performance.now(); u(...a); const d = performance.now() - t; ms += d; worst = Math.max(worst, d); };
+      // Three metres to a batch, so that every one of them has new ground to lay.
+      for (let b = 0; b < 16; b++) { ms = 0; for (let i = 0; i < 20; i++) { E.state.player.pos.z -= 0.15; T.him(); T.step(1 / 60); } batch.push(ms / 20); }
+      L.update = u; batch.sort((a, b) => a - b); out[level] = [batch[4], batch[8], worst];
+    }
+    E.engine.setTier(2); E.world.setGrass(); return out;
   });
-  // This machine is shared and slow; a phone of the middle sort is about as quick.
-  ok('walking all day costs the processor next to nothing', cpu.mean < 1.5, `${cpu.mean.toFixed(2)} ms a frame, ${cpu.worst.toFixed(1)} at the worst`);
+  // As in friends.mjs: in batches, and the better quarter of them, because all that the
+  // other work on this machine can do to a batch is make it longer.
+  const say = (c) => `${c[0].toFixed(2)} ms a frame running, in the better quarter of 16 batches (${c[1].toFixed(2)} in the middle one, ${c[2].toFixed(1)} the worst frame)`;
+  ok('running all day costs the processor next to nothing', cpu[2][0] < 1, say(cpu[2]));
+  ok('and the smallest phone less than half of that', cpu[0][0] < 0.5, say(cpu[0]));
   for (const size of quick ? [[844, 390]] : [[844, 390], [1280, 720]]) {
     await page.setViewportSize({ width: size[0], height: size[1] });
     for (const level of [2, 1, 0]) {
@@ -229,10 +237,13 @@ if (part('poor')) {
   const rich = await pc.evaluate((P) => { const T = window.__T, E = window.__EMEEM__; return P.map(([n, x, z]) => { T.chase = true; T.stand(x, z, 'clear', 'day', 20); return [n, E.engine.gpu.calls, E.engine.gpu.triangles]; }); }, PLACES);
   ok('a computer gets more, within its own limits', rich.every((v) => v[1] < 600 && v[2] < 1.2e6), rich.map((v) => `${v[0]} ${v[1]}/${Math.round(v[2] / 1000)}k`).join(', '));
   await pc.close();
-  const bare = await open(1, { block: /ground\/(leaf_d|litter)/ }).catch((e) => ({ failed: String(e) }));
-  const r = bare.failed ? bare : await bare.evaluate(() => { const E = window.__EMEEM__, T = window.__T; T.stand(0, 0); const px = T.shot(); let s = 0; for (let i = 0; i < px.length; i += 4) s += px[i + 1]; return { mean: s / px.length * 4, phase: E.state.phase }; });
-  ok('with all of its pictures lost there is an error card, and no half a game', !!bare.failed || r.mean > 15, JSON.stringify(r).slice(0, 120));
-  if (!bare.failed) await bare.close();
+  // Without any of it the loading card has to say so. Nothing may wait for ever for a frame that never comes.
+  const bare = await browser.newPage({ viewport: { width: 844, height: 390 } });
+  await bare.route(/ground\/(leaf_d|litter)/, (r) => r.abort());
+  await bare.goto(URL_, { waitUntil: 'commit', timeout: 60000 });
+  const card = await bare.waitForFunction(() => { const c = document.getElementById('loading'); return c && c.classList.contains('failed') && getComputedStyle(c.querySelector('.oops')).display !== 'none' && c.querySelector('.oops').textContent; }, null, { timeout: 120000, polling: 200 }).then((h) => h.jsonValue()).catch(() => '');
+  ok('with all of its pictures lost there is an error card, and no half a game', card.length > 10 && !(await bare.evaluate(() => !!window.__EMEEM__)), `"${card}"`);
+  await bare.close();
   for (const [what, block] of [['plants', /leaf_d/], ['stones', /litter\.(bin|json)/]]) {
     const p = await open(0, { block });
     const v = await p.evaluate(() => { const E = window.__EMEEM__, T = window.__T; T.stand(0, 0); const px = T.shot(); let s = 0; for (let i = 0; i < px.length; i += 4) s += px[i + 1]; return { mean: s / px.length * 4, phase: E.state.phase, things: T.L.stats.things }; });

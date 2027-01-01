@@ -184,7 +184,7 @@ function hardShapes() {
     twig_a: [twig(5), twig(5, true)],
     twig_b: [twig(19), twig(19, true)],
     cone: [cone(8, 6), cone(5, 3)],
-    mushroom: [mushroom(9), null],
+    mushroom: [mushroom(9), mushroom(5)],
     scallop: [scallop, null],
     plate: [plate, null],
     root: [finish(stick(null, 'bark', 5, 5, (t) => [t * 2, 0.20 * (1 - t) ** 1.5 - 0.03 + 0.06 * Math.sin(t * 7), 0.22 * Math.sin(t * 4.2), 0.17 * (1 - t) ** 0.8 + 0.015], 2)), null],
@@ -605,8 +605,8 @@ export function createLitter(ctx, assets, world) {
     return Math.min(LAKE_HALF_Z + shoreWarp(ox) - Math.abs(z - lakeCentreZ(i)), LAKE_HALF_X - Math.abs(ox));
   }
 
-  /** Spots tried in one patch, place by place. A computer tries `level.more` times as many. */
-  const TRIES = [92, 72, 64, 48];
+  /** Spots tried in one patch, place by place. Times `level.share`, which is more than one on a computer. */
+  const TRIES = [92, 72, 52, 48];
   function lay(px, pz) {
     drafted = 0;
     const x0 = px * PATCH; const z0 = pz * PATCH;
@@ -631,24 +631,29 @@ export function createLitter(ctx, assets, world) {
       }
       if (lake < -1.5) {
         const tries = TRIES[B];
+        // Asked once for the patch: nearly all of them are nowhere near a street.
+        const cars = carKeep(x0 + 2, z0 + 2, 3.2, false);
         // What only a computer has comes after the rest, so the rest lies the same everywhere.
-        for (let i = 0; i < tries * level.more; i++) {
+        // And what is too fine for a small phone to draw is not laid on one.
+        for (let i = 0; i < tries * level.share; i++) {
           rank = (i + 0.5) / tries;
           const x = x0 + rng() * PATCH; const z = z0 + rng() * PATCH;
           const go = rng();
           biomeMix(x, z, mix);
           const b = rng() < mix.w ? mix.b : mix.a;
-          if (inFallsVoid(x, z, 0.5) || carKeep(x, z, 0.15, false) || inside(x, z)) continue;
-          if (lakeIn(x, z) > -5) continue;
           // Nothing is strewn evenly: some of it lies thick and some of it not at all.
           if (go > 0.22 + 1.1 * smooth(0.32, 0.62, lieAt(x * 3.1 + 40, z * 3.1))) continue;
+          if (inFallsVoid(x, z, 0.5) || (cars && carKeep(x, z, 0.15, false)) || inside(x, z)) continue;
+          if (lakeIn(x, z) > -5) continue;
           LAY[b](x, world.sampleGroundY(x, z), z, driftAt(b, x, z));
         }
+        // From here on with dice of its own, or the dunes would change with the quality.
+        rng = dice((px * 668265263) ^ (pz * 374761393) ^ 0x2545f491);
         if (B === 2 && !inFallsVoid(x0 + 2, z0 + 2, 3)) {
           // Marram holds the tops of the dunes, and every clump of it starts another.
           const many = smooth(0.50, 0.70, lieAt(x0 * 1.7 + 11, z0 * 1.7)) * 16 + (world.sampleGroundY(x0 + 2, z0 + 2) > GY + 0.25 ? 9 : 0);
           const cx = x0 + rng() * PATCH; const cz = z0 + rng() * PATCH;
-          for (let i = 0; i < many; i++) { rank = i / 25; const x = cx + (rng() + rng() - 1) * 2.1; const z = cz + (rng() + rng() - 1) * 1.8; if (!inside(x, z) && !carKeep(x, z, 0.2, false)) marram(x, world.sampleGroundY(x, z), z, between(0.35, 0.95)); }
+          for (let i = 0; i < many; i++) { rank = i / 25; const x = cx + (rng() + rng() - 1) * OVER; const z = cz + (rng() + rng() - 1) * 1.8; if (!inside(x, z) && !(cars && carKeep(x, z, 0.2, false))) marram(x, world.sampleGroundY(x, z), z, between(0.35, 0.95)); }
         }
       }
     }
@@ -678,12 +683,11 @@ export function createLitter(ctx, assets, world) {
   /* ----------------------------------------------- what is drawn just now */
 
   /** One number for how much there is: 0 the smallest phone, 1 a desktop computer. */
-  const level = { share: 1, far: 1, near: 8, reach: 30, shade: true, more: 1 };
+  const level = { share: 1, far: 1, near: 8, reach: 30, shade: true };
   function setDetail(tier, detail) {
-    const more = 1 + detail * 0.9;
-    if (more > level.more) again = true;      // what is laid already has not got the rest
-    level.more = more;
-    level.share = [0.22, 0.55, 0.9, 1][tier] * more;
+    const share = [0.22, 0.55, 0.9, 1][tier] * (1 + detail * 0.9);
+    if (share > level.share) again = true;    // what is laid already has not got the rest
+    level.share = share;
     level.far = [0.55, 0.75, 0.9, 1][tier] + detail * 0.5;
     level.near = [0, 5.5, 7.6, 9][tier] + detail * 6;
     uniforms.uSwap.value = Math.max(0.01, level.near);
@@ -701,6 +705,8 @@ export function createLitter(ctx, assets, world) {
    * has no size yet, or none any more.
    */
   const SPARE = 1.5;
+  /** And how far outside its own patch a thing may stand: a clump of marram is not square. */
+  const OVER = 2.1;
   const eyeWas = new THREE.Vector3(1e9, 0, 0);
 
   function put(l, a, o, far, f, sign) {
@@ -713,20 +719,26 @@ export function createLitter(ctx, assets, world) {
     stats.things++;
   }
 
-  function fill(ex, ey, ez, yaw, tan, cutZ) {
+  /** Where something this big gives its fine shape away: a pebble close by, a boulder further off. Twin of here() in grass.js. */
+  const swapAt = (size) => level.near * (0.38 + Math.min(size, 0.5) * 1.7);
+
+  function fill(ex, ey, ez, yaw, tan, cutZ, dip) {
     for (const k of kinds) { k.lod[0].n = 0; if (k.lod[1]) k.lod[1].n = 0; }
     shade.n = 0;
     const cs = Math.cos(yaw); const sn = Math.sin(yaw);
     const hz = ctx.hazards && ctx.hazards.near ? ctx.hazards : null;
     const R = level.reach;
+    // Looking down, and more so from the top of a dune, the foot of the picture takes in
+    // as much ground to either side as a level look does this many metres further on.
+    const low = Math.max(0, ey - GY) * dip;
     stats.things = 0;
     for (const p of live.values()) {
       const mx = p.px * PATCH + 2 - ex; const mz = p.pz * PATCH + 2 - ez;
       // Ahead of the lens is -z when yaw is 0. How far along the view, and how far across it?
       const along = -mz * cs - mx * sn; const across = mx * cs - mz * sn;
-      if (tan < 50 && (along < -4.5 || Math.abs(across) > Math.max(along, 0) * tan + 6.4)) continue;
-      // From here to the nearest corner of it, and the spare.
-      const pd = Math.hypot(mx, mz) - 2.9 - SPARE;
+      if (tan < 50 && (along < -2.9 - OVER || Math.abs(across) > (Math.max(along + 2.9 + OVER, 0) + low) * tan + 2.9 + OVER + SPARE + 1)) continue;
+      // From here to the nearest of it, and the spare.
+      const pd = Math.hypot(mx, mz) - 2.9 - OVER - SPARE;
       if (pd > R) continue;
       const risky = hz && hz.near(p.px * PATCH + 2, p.pz * PATCH + 2, 3);
       const a = p.a;
@@ -739,11 +751,16 @@ export function createLitter(ctx, assets, world) {
         const dx = x - ex; const dz = z - ez;
         const d = Math.sqrt(dx * dx + dz * dz + ey * ey);
         if (d > far + SPARE) continue;
+        // Most of a patch near by is beside the picture or under the lens.
+        if (tan < 50) {
+          const to = -dz * cs - dx * sn;
+          if (to < -0.8 || Math.abs(dx * cs - dz * sn) > (Math.max(to, 0) + low) * tan + SPARE + a[o + 6]) continue;
+        }
         if (risky && hz.near(x, z, 0.1)) continue;
         const k = kinds[a[o]];
         // Big things are worth their fine shape from further off. Round the distance
         // where they swap, both are there for a stride or two: see here() in grass.js.
-        const S = level.near * (0.72 + a[o + 6] * 0.9);
+        const S = swapAt(a[o + 6]);
         const fine = k.lod[1] ? Math.min(S, far) : level.near ? far : 0;
         if (d < fine + SPARE) put(k.lod[0], a, o, fine, WHITE, 1);
         if (k.lod[1] && d > S * 0.72 - SPARE) put(k.lod[1], a, o, far, k.pale, -1);
@@ -778,8 +795,13 @@ export function createLitter(ctx, assets, world) {
    * @param budget how many patches may be laid now. Each is a thousandth of a second.
    * @returns true if every patch in reach is there
    */
+  let doneX = 1e9; let doneZ = 1e9;
   function stream(ex, ez, budget) {
-    const R = level.reach + 5;
+    // All there, and not half a metre on: three hundred questions with the same answers.
+    if (Math.abs(ex - doneX) + Math.abs(ez - doneZ) < 0.5) return true;
+    doneX = 1e9;
+    let missing = 0;
+    const R = level.reach + 5.6;      // half a patch, what overhangs it, and the half metre above
     const r = Math.ceil(R / PATCH);
     const cx = Math.floor(ex / PATCH); const cz = Math.floor(ez / PATCH);
     for (const [k, p] of live) {
@@ -793,10 +815,12 @@ export function createLitter(ctx, assets, world) {
           const dx = (cx + i) * PATCH + 2 - ex; const dz = (cz + j) * PATCH + 2 - ez;
           if (dx * dx + dz * dz > R * R || live.has(key(cx + i, cz + j))) continue;
           if (budget <= 0) return false;
-          if (make(cx + i, cz + j)) budget--;
+          // No world there yet to lay it on: ask again next time.
+          if (make(cx + i, cz + j)) budget--; else missing++;
         }
       }
     }
+    if (!missing) { doneX = ex; doneZ = ez; }
     return true;
   }
 
@@ -831,7 +855,7 @@ export function createLitter(ctx, assets, world) {
     const yaw = Math.atan2(-_f.x, -_f.z);
     // Looking straight down there is no "behind": then all of it is drawn.
     const tan = _f.y < -0.7 ? 99 : Math.tan((cam.fov * Math.PI) / 360) * Math.max(0.4, cam.aspect) * 1.12 * (1 + Math.max(0, -_f.y) * 0.5);
-    if (again) { for (const p of live.values()) spare.push(p); live.clear(); again = false; }
+    if (again) { for (const p of live.values()) spare.push(p); live.clear(); again = false; doneX = 1e9; }
     const whole = stream(e.x, e.z, live.size ? 2 : 1e9);
     let dy = Math.abs(yaw - filled.yaw); if (dy > Math.PI) dy = TAU - dy;
     // Up and down counts as well: a lens that comes down to the hand at the start of a
@@ -842,19 +866,19 @@ export function createLitter(ctx, assets, world) {
     if (gone < SPARE - 0.1 && dy < 0.07 && Math.abs(tan - filled.tan) < 0.1 && whole === !filled.holes && cutZ === filled.cutZ) return;
     if (!whole && gone < 0.5 && dy < 0.07 && cutZ === filled.cutZ && filled.holes) return;
     filled.x = e.x; filled.y = e.y; filled.z = e.z; filled.yaw = yaw; filled.tan = tan; filled.holes = !whole; filled.cutZ = cutZ;
-    fill(e.x, e.y, e.z, yaw, tan, cutZ);
+    fill(e.x, e.y, e.z, yaw, tan, cutZ, Math.max(0, -_f.y));
   }
 
   /** A new run: lay all of it at once, while nobody is looking. */
   function reset(x, z) {
     for (const p of live.values()) spare.push(p);
     live.clear();
-    filled.x = 1e9;
+    filled.x = doneX = 1e9;
     stream(x, z + 5, 1e9);
     for (const t of trail) t.z = 0;
     lastX = 1e9;
     tracks.reset();
   }
 
-  return { group, update, reset, setDetail, uniforms, stats, kinds, tracks, materials: [plants, hard, shadeMat, tracks.mesh.material] };
+  return { group, update, reset, setDetail, swapAt, uniforms, stats, kinds, tracks, materials: [plants, hard, shadeMat, tracks.mesh.material] };
 }
