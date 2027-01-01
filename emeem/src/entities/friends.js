@@ -415,9 +415,10 @@ export function createFriends(ctx) {
     const P = state.player.pos, haze = fogFrom - CAM_BACK + 0.6, d = corner ? rand(34, 90) : rand(haze < 96 ? Math.max(haze, 62) : 60, 97), lane = world.street(P.x + clamp(run.x, -2.5, 2.5) * 0.8, P.z - d);
     if (Math.abs(down + d - place) > (corner ? 24 : 16)) return false;
     const x = lane + coin() * (corner ? rand(3, 17) : rand(2.2, 7.5)), z = P.z - d;
+    // In the city not where a house hides them until you are past. Three seconds off they have
+    // to be in plain sight; and from behind a corner it has to be a straight walk out to the street.
+    if (biomeAt(x, z) === CITY && !(corner ? plain(lane + Math.sign(x - lane) * 3, 1.2, z + 6, x, z, 1.2) : plain(lane, 1.8, z + 24, x, z, 1.2))) return false;
     if (corner) return put(b, x, z, Math.atan2(lane - x, d), 'come');
-    // In the city not where a house hides them until you are past: three seconds off they have to be in plain sight.
-    if (biomeAt(x, z) === CITY && !plain(lane, 1.8, z + 24, x, z, 1.2)) return false;
     return put(b, x, z, Math.atan2(lane - x, d) + rand(-0.5, 0.5), Math.random() < 0.5 ? 'come' : 'stay');
   }
   /** Out of the wings at a walk, for somebody who is not going anywhere. */
@@ -996,9 +997,10 @@ export function createFriends(ctx) {
       // You have gone by, or they have: out of the picture, they are gone. Not while
       // they are still on their way into it, nor just off the side of it, where one
       // step back would have shown them.
+      // (Nor while you are still on your way to them: in a street they are behind a corner for a while.)
       if (!visit.keep && b.age > 1 && b.who.every(gone)) {
         const past = b.z > state.player.pos.z + 3;
-        if (visit.seen ? b.unseen > (past || b.leaving ? 0.6 : scared ? 0.9 : 3) && (past || off > 11 || b.leaving) : past || off > 130 || (b.mode === 'enter' && b.age > 20)) { leave(); return; }
+        if (visit.seen ? b.unseen > (past || b.leaving ? 0.6 : scared ? 0.9 : !b.greeted && going() === 'on' ? 9 : 3) && (past || off > 11 || b.leaving) : past || off > 130 || (b.mode === 'enter' && b.age > 20)) { leave(); return; }
       }
       if (scared) {
         b.calmT = near > 24 ? b.calmT + dt : 0;

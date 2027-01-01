@@ -522,6 +522,10 @@ export function createBuildings({ kinds, tex, night, group }) {
   // How far the near and the middle shape go, in `near`s of the tier, measured from the
   // wall and not from the middle of the house.
   const REACHES = detail > 0.8 ? [2.3, 5.2] : detail > 0 ? [1.0, 2.6] : [-9, 1.15];
+  // The shadow is thrown by the middle shape close by and by the far one beyond. On the
+  // smallest phone always by the far one: its outline is the same, and there the shadows
+  // cost more than the houses did.
+  const fine = detail > 0 ? 24 : -99;
   /** How long one shape takes to give way to the next (FADE, buildingSkin.js), and how far back you go before it does so again. */
   const TURN = 1 / 3, BACK = 1.5;
   let ex = 0, ez = 0, dn = 0, dm = 0, view = null;
@@ -560,7 +564,7 @@ export function createBuildings({ kinds, tex, night, group }) {
       }
       if (sun || (pool && facing)) {
         const slot = mesh.slot(it.at, i * 16, code, 128 + it.die * 0.998, it.x, it.z);
-        if (sun) runs(shade, g[d < 24 ? 1 : 2], slot, it);
+        if (sun) runs(shade, g[d < fine ? 1 : 2], slot, it);
         if (pool && facing) runs(wet, g[2], slot, it);
       }
     }
