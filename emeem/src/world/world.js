@@ -6,9 +6,10 @@ import {
   BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_COUNT, BIOME_WARP_A, BIOME_WARP_K,
   biomeAt, biomeMix, BIOME_NAMES,
 } from './biome.js';
-import { FIELD, createGroundMaterial } from './ground.js';
+import { FIELD, createGroundMaterial, setGroundDetail } from './ground.js';
+import { isComputer } from '../engine/quality.js';
 import { createWaterMaterial } from './water.js';
-import { createGrass } from './grass.js';
+import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
 import { createMotes } from './motes.js';
 import { createProps, NIGHT, duneHeight } from './props.js';
@@ -412,8 +413,18 @@ export function createWorld(ctx) {
   const props = createProps(ctx, assets, groundMaterial);
   group.add(props.group);
   const FALLS_Z = lakeCentreZ(0) - LAKE_HALF_Z;
-  const grass = createGrass(assets, (ctx.engine && ctx.engine.tier.grass) || 2400, new THREE.Vector2(FALLS_Z, 24));
-  group.add(grass.mesh);
+  const litter = createLitter(ctx, assets, { solids, sampleGroundY });
+  /**
+   * DETAIL, 0 to 1: how finely the ground is traced and how much lies on it. The
+   * tier decides unless somebody else does; 1 is a desktop computer.
+   */
+  function setDetail(d) {
+    const t = ctx.engine ? ctx.engine.level : 2;
+    const v = d ?? (t < 2 ? 0 : t === 2 ? (isComputer() ? 0.3 : 0) : isComputer() ? 1 : 0.3);
+    setGroundDetail(v);
+    litter.setDetail(t, v);
+  }
+  group.add(litter.group);
   const weather = createWeather();
   group.add(weather.mesh);
   const motes = createMotes(ctx.engine ? ctx.engine.level : 2);
@@ -1571,6 +1582,7 @@ export function createWorld(ctx) {
    * dropped, the player has moved a few metres, or the camera has left its
    * fixed heading and may now be looking anywhere.
    */
+  const cityHides = () => (centreZ > FALLS_Z - 4 && !(ctx.falls && ctx.falls.used()) ? FALLS_Z - 2 : -Infinity);
   let fillX = 1e9;
   let fillZ = 1e9;
   let fillFree = false;
@@ -1592,7 +1604,7 @@ export function createWorld(ctx) {
     _view.free = free;
     // The city is a surprise. Until you have gone over the falls there is only
     // cloud past the lip, however tall the buildings behind it are.
-    _view.cutZ = centreZ > FALLS_Z - 4 && !(ctx.falls && ctx.falls.used()) ? FALLS_Z - 2 : -Infinity;
+    _view.cutZ = cityHides();
     _view.tan = tan * 1.06;
     _view.near = (e && e.tier.near) || 18;
     _view.far = ((e && e.look && e.look.far) || W.fogFar) + 5;
@@ -1639,21 +1651,14 @@ export function createWorld(ctx) {
     }
     const p = s.player && s.player.pos;
     if (p) {
-      // The field sits where the camera is looking: ahead of you, or behind you
-      // once it has swung round to see who caught you.
-      if (e && e.isDeathCamera() && ctx.camera) {
-        ctx.camera.getWorldDirection(_facing);
-        const k = 13 / Math.max(0.2, Math.hypot(_facing.x, _facing.z));
-        grass.uniforms.uCentre.value.set(p.x + _facing.x * k, p.z + _facing.z * k);
-      } else grass.uniforms.uCentre.value.set(p.x, p.z - 13);
       const mp = s.monster && s.monster.pos;
       shade(feet[0], p.x, p.y - W.groundY, p.z + 0.1, 0.72);
       if (mp) shade(feet[1], mp.x, mp.y - W.groundY, mp.z, 0.95 * (s.monster.scale || 1));
-      grass.uniforms.uFeet.value.set(p.x, p.z, mp ? mp.x : 1e6, mp ? mp.z : 1e6);
       const w = waterMaterial.uniforms;
       w.uP.value.set(p.x, p.z, waterAt(p.x, p.z), 0);
       if (mp) w.uM.value.set(mp.x, mp.z, waterAt(mp.x, mp.z), (s.monster.scale) || 1);
     }
+    litter.update(dt, s, L, cityHides());
     weather.update(clock, L);
     if (ctx.camera) {
       ctx.camera.getWorldDirection(_facing);
@@ -1732,6 +1737,22 @@ export function createWorld(ctx) {
   }
 
   /**
+   * [litter] What stands in a patch of ground, cars left out: they drive away.
+   * False if the chunks it lies in are not all built yet.
+   */
+  function solids(x0, z0, x1, z1, out) {
+    out.length = 0;
+    for (let cx = Math.floor(x0 / CS); cx <= Math.floor(x1 / CS); cx++) {
+      for (let cz = Math.floor(z0 / CS); cz <= Math.floor(z1 / CS); cz++) {
+        const chunk = chunks.get(chunkKey(cx, cz));
+        if (chunk === undefined) return false;
+        for (const c of chunk.colliders) if (c.max.x > x0 && c.min.x < x1 && c.max.z > z0 && c.min.z < z1) out.push(c);
+      }
+    }
+    return true;
+  }
+
+  /**
    * Ground height under a point: flat, except where a dune is. The single source
    * of truth for the player controller, the monster and the emeems. Cheap away
    * from a beach, where every chunk's list is empty.
@@ -1782,6 +1803,7 @@ export function createWorld(ctx) {
     primeAround(centreX, centreZ, s.levelIndex | 0);
     placeWater(centreX, centreZ);
     drawProps();
+    litter.reset(centreX, centreZ);
   }
 
   // main.js never adds the world group itself, so we do it here. ctx.scene is
@@ -1794,13 +1816,18 @@ export function createWorld(ctx) {
   primeAround(centreX, centreZ, ctx.state.levelIndex | 0);
   placeWater(centreX, centreZ);
   drawProps();
+  setDetail();
+  litter.reset(centreX, centreZ);
 
   return {
     group, colliders, perches, pickPerch, queryAABB, sampleGroundY, update, reset,
     /** Wind, water and weather. Runs every frame, whatever the phase. */
     animate,
     refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); },
-    setGrass: grass.setCount,
+    /** [litter] The tier has changed: as much ground as it can afford. Or say how much. */
+    setGrass: () => setDetail(),
+    setDetail,
+    litter,
     props,
     /** Shared so the boat costs no new material and no new draw call class. */
     barkMaterial,
