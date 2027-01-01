@@ -6,7 +6,7 @@ import { SKY, createSkyDome, buildEnvironments } from './atmosphere.js';
 import { createLook } from './look.js';
 import { createPost } from './post.js';
 import { canDrawHalfFloat } from './upscale.js';
-import { TIERS, pickLens, isComputer } from './quality.js';
+import { TIERS, STUDIO, budgetSteps, grade, pickLens, isComputer } from './quality.js';
 import { buildNoise, tickMatter, MATTER, BUILD } from './matter.js';
 import { createSoftShadows } from './shadows.js';
 import { createMirror } from './mirror.js';
@@ -53,10 +53,16 @@ const SUN_DIR = new THREE.Vector3(-0.56, 0.68, 0.47).normalize();
 /** Two axes across the sun's beam, for snapping the shadow map to its texels. */
 const SUN_RIGHT = new THREE.Vector3(0, 1, 0).cross(SUN_DIR).normalize();
 const SUN_UP = new THREE.Vector3().copy(SUN_DIR).cross(SUN_RIGHT).normalize();
-/** How far up the sun sits. Trees are 20m tall, so the box has to be deep. */
-const SUN_DISTANCE = 60;
-/** Half-width of the sun's orthographic shadow box. */
-const SHADOW_EXTENT = 24;
+/**
+ * The sun's shadow box. Half its width; how far ahead of you its middle lies; how
+ * far up the sun sits and how deep the box is, because trees are 20 m tall; and
+ * the bias. Studio's is twice as wide (quality.js) with a map twice as fine, so
+ * its shadows are as sharp and reach into the haze: the line where they begin
+ * used to walk along in front of you in plain sight. Its bias is the same four
+ * centimetres, as a share of a deeper box.
+ */
+const SUN_BOX = { half: 24, ahead: 11, up: 60, far: 60 * 2.2, bias: -0.0003 };
+const SUN_BOX_WIDE = { half: TIERS[STUDIO].box, ahead: TIERS[STUDIO].ahead, up: 92, far: 160, bias: -0.000247 };
 
 /** Height above the player's origin that the camera aims at (chest of the hand). */
 const LOOK_HEIGHT = 0.8;
@@ -108,15 +114,19 @@ function noise(t, seed) {
 export function createRenderer(canvasEl, quality) {
   const startLevel = (quality && quality.level) ?? 2;
   let tier = TIERS[startLevel];
+  /** This page began at studio. It keeps the larger shaders and counts pixels, whatever it steps down to. */
+  const studio = startLevel === STUDIO;
   // What the picture goes through between the scene and the screen, decided once:
   // whether the screen itself is multisampled cannot be changed afterwards, and
   // smoothing edges the scene is never drawn onto would be paid for and unseen.
   const lens = pickLens(startLevel);
   if ((lens.up || lens.lens) && !canDrawHalfFloat()) lens.up = lens.lens = false;
   const lensed = lens.up || lens.lens;
+  lens.studio = studio;
   // A phone that starts at the bottom stays there, and gets shaders to match.
   BUILD.lean = tier === TIERS[0];
-  const level = () => (BUILD.lean ? 0 : TIERS.indexOf(tier));
+  BUILD.studio = studio;
+  const level = () => (BUILD.lean ? 0 : grade(TIERS.indexOf(tier)));
 
   // ------------------------------------------------------------- renderer
   const renderer = new THREE.WebGLRenderer({
@@ -156,23 +166,28 @@ export function createRenderer(canvasEl, quality) {
   scene.add(ambient);
 
   const sun = new THREE.DirectionalLight(0xffffff, 3);
-  sun.position.copy(SUN_DIR).multiplyScalar(SUN_DISTANCE);
   sun.castShadow = !!CONFIG.render.shadows;
 
-  const sc = sun.shadow.camera;
-  sc.left = -SHADOW_EXTENT;
-  sc.right = SHADOW_EXTENT;
-  sc.top = SHADOW_EXTENT;
-  sc.bottom = -SHADOW_EXTENT;
-  sc.near = 1;
-  sc.far = SUN_DISTANCE * 2.2;
-  sc.updateProjectionMatrix();
+  let box = SUN_BOX;
+  function setSunBox() {
+    box = tier.box ? SUN_BOX_WIDE : SUN_BOX;
+    const sc = sun.shadow.camera;
+    sc.left = -box.half;
+    sc.right = box.half;
+    sc.top = box.half;
+    sc.bottom = -box.half;
+    sc.near = 1;
+    sc.far = box.far;
+    sc.updateProjectionMatrix();
+    // Casters are drawn from their far side, so very little of this is needed, and
+    // whatever there is lifts a shadow off the foot of the thing that throws it.
+    sun.shadow.bias = box.bias;
+  }
+  setSunBox();
+  sun.position.copy(SUN_DIR).multiplyScalar(box.up);
 
   let shadowMapSize = tier.shadow;
   sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
-  // Casters are drawn from their far side, so very little of this is needed, and
-  // whatever there is lifts a shadow off the foot of the thing that throws it.
-  sun.shadow.bias = -0.0003;
   sun.shadow.normalBias = 0.03;
   sun.shadow.radius = 2.2;
 
@@ -254,6 +269,8 @@ export function createRenderer(canvasEl, quality) {
   let skyMean = null;
   let skies = null;
   let envName = '';
+  /** Studio's own light: engine/studio/light.js. Nothing anywhere else. */
+  let relit = null;
 
   function setSky(assets) {
     skies = assets.skies;
@@ -279,6 +296,7 @@ export function createRenderer(canvasEl, quality) {
   function setDread(t, x, z) {
     if (!look) return;
     const L = look.resolve(clamp01(t), Number.isFinite(x) ? x : 0, Number.isFinite(z) ? z : 0, globalState.env);
+    if (relit) relit.light(L, SKY);
     const A = skies[L.skyA];
     const B = skies[L.skyB];
     SKY.skyPA.value = A.pano;
@@ -335,18 +353,20 @@ export function createRenderer(canvasEl, quality) {
     if (!sun.castShadow) return;
     // Slide the box only in whole texels ACROSS the beam. Anything finer makes
     // every shadow edge crawl as the camera glides.
-    const texel = (SHADOW_EXTENT * 2) / shadowMapSize;
+    const texel = (box.half * 2) / shadowMapSize;
     // Biased ahead (toward -Z): what you are about to reach needs its shadow,
-    // what is behind the camera does not.
-    _sunAnchor.set(playerPos.x, 0, playerPos.z - 11);
+    // what is behind the camera does not. In the gorge the camera looks back, and a
+    // box that lies far ahead would miss everything in the picture.
+    const gorge = !!(look && look.out.gorge);
+    _sunAnchor.set(playerPos.x, 0, playerPos.z - (gorge && tier.box ? 0 : box.ahead));
     const r = _sunAnchor.dot(SUN_RIGHT);
     const u = _sunAnchor.dot(SUN_UP);
     _sunAnchor.addScaledVector(SUN_RIGHT, Math.round(r / texel) * texel - r);
     _sunAnchor.addScaledVector(SUN_UP, Math.round(u / texel) * texel - u);
-    _sunOffset.copy(SUN_DIR).multiplyScalar(SUN_DISTANCE);
+    _sunOffset.copy(SUN_DIR).multiplyScalar(box.up);
     // In the gorge the camera looks back the way you came, so the sun comes round
     // behind it: a waterfall lit from in front is a grey sheet.
-    if (look && look.out.gorge) _sunOffset.z = -_sunOffset.z;
+    if (gorge) _sunOffset.z = -_sunOffset.z;
 
     sun.target.position.copy(_sunAnchor);
     sun.position.copy(_sunAnchor).add(_sunOffset);
@@ -358,6 +378,7 @@ export function createRenderer(canvasEl, quality) {
     tier = TIERS[level] || tier;
     step = 0;
     setLens();
+    setSunBox();
     if (post) post.cut();
     if (tier.shadow !== shadowMapSize) {
       shadowMapSize = tier.shadow;
@@ -404,6 +425,7 @@ export function createRenderer(canvasEl, quality) {
     // + 100%/100%, and letting three write inline px sizes fights the safe-area
     // layout on notched devices.
     renderer.setSize(w, h, false);
+    if (studio) setSteps();
 
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -855,9 +877,12 @@ export function createRenderer(canvasEl, quality) {
 
   function render() {
     renderer.getDrawingBufferSize(_buf);
+    // A sky may be changed for a sharper one while the game is paused, when nobody asks for the
+    // look of the place again: what hangs there now is what is drawn (studio/pack.js).
+    if (look) { dome.uniforms.skyFA.value = skies[look.out.skyA].front; dome.uniforms.skyFB.value = skies[look.out.skyB].front; }
     camera.updateMatrixWorld();
     // Before the picture itself: what the water mirrors, and how soft the shadows are.
-    mirror.render(level(), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map, elapsed);
+    mirror.render(tier === TIERS[STUDIO] ? STUDIO : level(), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map, elapsed);
     shade.prepare(level());
     const finishing = post;
     if (finishing) {
@@ -882,7 +907,7 @@ export function createRenderer(canvasEl, quality) {
   /** Drawing small and rebuilding sharp, the air, the film: see post.js. Null draws straight to the screen. */
   let post = lensed ? createPost(renderer, camera, sun, lens) : null;
   /** What this level spends on them. */
-  const spend = { post: 0, taps: 0, steps: 0 };
+  const spend = { post: 0, taps: 0, steps: 0, studio: false };
   let steps = [1];
   let step = 0;
   const pc = isComputer() ? 1 : 0;
@@ -891,16 +916,22 @@ export function createRenderer(canvasEl, quality) {
     spend.post = T.post;
     spend.taps = T.taps[pc];
     spend.steps = T.steps[pc];
-    steps = pc ? tier.up.pc : tier.up.phone;
+    spend.studio = T === TIERS[STUDIO];
+    setSteps();
+  }
+  /** Studio's depend on how large the window is, so resize() asks again. */
+  function setSteps() {
+    const el = renderer.domElement;
+    steps = studio ? budgetSteps(tier.up, el.width * el.height) : pc ? tier.up.pc : tier.up.phone;
   }
   setLens();
 
   const _focus = new THREE.Vector3();
-  const shade = createSoftShadows(renderer, sun);
+  const shade = createSoftShadows(renderer, sun, { studio });
   const mirror = createMirror(renderer, scene, camera);
   /** Balls round the hand and the Protector, as the camera sees them: their skin is left as it is. */
   const _keep = [new THREE.Vector4(), new THREE.Vector4()];
-  const finishing = { time: 0, focus: 6, blur: 0, dread: 0, x: 0, z: 0, env: null, keep: _keep, floor: new THREE.Vector2() };
+  const finishing = { time: 0, focus: 6, blur: 0, dread: 0, x: 0, z: 0, env: null, keep: _keep, floor: new THREE.Vector2(), relit: null };
   function ball(out, p, r) {
     out.set(p.x, p.y + r * 0.5, p.z, 1).applyMatrix4(camera.matrixWorldInverse);
     out.w = r;
@@ -922,6 +953,7 @@ export function createRenderer(canvasEl, quality) {
     ball(_keep[0], S.player.pos, HAND_BALL);
     ball(_keep[1], S.monster.pos, HIM_BALL * (S.monster.scale || 1));
     finishing.floor.set(S.player.pos.y, S.monster.pos.y);
+    finishing.relit = relit;
     post.finish(spend, look ? look.out : null, f);
   }
 
@@ -987,7 +1019,7 @@ export function createRenderer(canvasEl, quality) {
     try {
       render();
       renderer.getDrawingBufferSize(_buf);
-      mirror.render(level(), _buf, look ? look.out : null, false, elapsed, true);
+      mirror.render(tier === TIERS[STUDIO] ? STUDIO : level(), _buf, look ? look.out : null, false, elapsed, true);
       render();
     } finally { portraitRect = keep; }
   }
@@ -1043,6 +1075,11 @@ export function createRenderer(canvasEl, quality) {
     get look() { return look ? look.out : null; },
     get tier() { return tier; },
     get level() { return level(); },
+    /** The fifth level, for a computer with power to spare. `level` says 3 then, as on any good computer. */
+    get studio() { return tier === TIERS[STUDIO]; },
+    /** Studio's own light, for as long as the page is open. */
+    relight(l) { relit = l; setDread(globalState.dread || 0, globalState.player.pos.x, globalState.player.pos.z); },
+    get relit() { return relit; },
     /** The reflection pass, and the map behind the soft shadows. Read only. */
     mirror, shade, matter: MATTER,
     /** Average brightness of each sky's own light, against which look.js's ambient is checked. */

@@ -416,7 +416,7 @@ export function createWorld(ctx) {
   function setDetail(d) {
     const t = ctx.engine ? ctx.engine.level : 2;
     const v = d ?? (t < 2 ? 0 : t === 2 ? (isComputer() ? 0.3 : 0) : isComputer() ? 1 : 0.3);
-    setGroundDetail(v);
+    setGroundDetail(ctx.engine && ctx.engine.studio ? 3 : v);
     litter.setDetail(t, v);
   }
   group.add(litter.group);
@@ -1547,6 +1547,7 @@ export function createWorld(ctx) {
     _view.cutZ = cityHides();
     _view.tan = tan * 1.06;
     _view.near = (e && e.tier.near) || 18;
+    _view.cast = e && e.tier.box ? 92 : 26;              // as far as the sun throws shadows at that level
     _view.far = ((e && e.look && e.look.far) || W.fogFar) + 5;
     props.fill(chunks.values(), centreX, centreZ, _view);
   }
