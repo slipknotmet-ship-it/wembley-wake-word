@@ -334,6 +334,15 @@ const points = await page.evaluate(async (tier) => {
     const cam = E.ctx.camera, w = gl.drawingBufferWidth, px = 2 * Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect) / w, q = cam.quaternion.clone(), torn = (sel) => { let e = 0, s2 = 0; for (let i = 0; i < on.length - 1; i++) { if (on[i] !== sel || on[i + 1] !== sel) continue; const j = i * 4; for (let k = 0; k < 3; k++) { const d = b[j + k] - a[j + k], v = a[j + 4 + k] - a[j + k]; e += d * d; s2 += v * v; } } return s2 ? +(e / (s2 / 9)).toFixed(2) : 0; };
     cam.rotateY(px / 3); cam.updateMatrixWorld(); const b = shot(); r.torn = { houses: torn(1), rest: torn(0) }; cam.quaternion.copy(q); cam.updateMatrixWorld();
   }
+  { // One shape giving way to the next: walk on until somebody starts to, then look at every thirtieth and sixtieth of a second of it.
+    const at = mesh.at, coming = () => { let n = 0; for (let i = 0; i < mesh.slots; i++) { const k = Math.floor(at[i * 16 + 7]); if (k < 64) n++; } return n; };
+    T.stand(0, -345, 'day', 12); const t0 = mesh.made; mesh.made = t0 - 5; const rest = shot(); mesh.made = t0;
+    r.rest = { half: coming(), d: diff(rest, shot(), new Uint8Array(rest.length / 4).fill(1)) };
+    let n = 0; for (let k = 0; k < 24 && !n; k++) { E.state.player.pos.z -= 1.5; E.world.refreshProps(); n = coming(); }
+    const now = mesh.made, all = (b) => new Uint8Array(b.length / 4).fill(1), look = (t) => { mesh.made = now - t; const x = shot(); mesh.made = now; return x; };
+    const first = look(0), last = look(1), whole = diff(first, last, all(first)).mean, worst = (fps) => { let was = first, w = 0; for (let t = 1 / fps; t < 0.37; t += 1 / fps) { const x = look(t); w = Math.max(w, diff(was, x, all(x)).mean); was = x; } return +(w / whole * 100).toFixed(0); };
+    r.turn = { n, whole, at30: worst(30), at60: worst(60) };
+  }
   // Puddles in the rain: the houses stand in them on their heads.
   { S_(E).weather = 'rain'; T.stand(3, -372, 'day', 12); S_(E).weather = 'rain'; for (let i = 0; i < 3; i++) { S_(E).weather = 'rain'; T.calm(); T.step(1 / 30, true); } const x = shot(), all = new Uint8Array(x.length / 4).fill(1), n = mesh.pool.n; mesh.pool.n = 0; r.puddle = { ...diff(x, shot(), all), runs: n }; mesh.pool.n = n; S_(E).weather = 'clear'; }
   // After dark: light that comes through curtains, and the glow round the lamps.
@@ -362,6 +371,8 @@ ok(' 8 light through curtains', low || missed(points.through, 0.05, 0.5), low ? 
 ok(' 9 smoke and steam, each out of something', low || (points.smoke.n > 0 && points.smoke.d.share > 0.05), low ? 'left out on the lowest level' : `at ${points.smoke.places} of 7 places; ${say(points.smoke.d)}`);
 ok('10 halos round the lamps', low || (points.halo.n > 0 && points.halo.d.share > 0.1), low ? 'left out on the lowest level' : `${points.halo.n} lamps; ${say(points.halo.d)}`);
 ok('11 colours a real wall can have', points.palette.light < 0.72 && points.palette.brick < 0.6 && points.seen.sat95 < 0.72 && points.seen.burnt < 1, `lightest ${points.palette.light.toFixed(2)}, darkest ${points.palette.dark.toFixed(3)}, strongest wall ${points.palette.brick.toFixed(2)}; on screen saturation ${points.seen.mid}, at most ${points.seen.sat95} for 95 %, ${points.seen.burnt} % burnt out`);
+ok('12 nobody stands there half changed', points.rest.half === 0 && points.rest.d.mean === 0, `${points.rest.half} pieces; ${say(points.rest.d)}`);
+ok('12 and the change goes by in small steps', points.turn.n > 0 && points.turn.at30 <= 25 && points.turn.at60 <= 15, `${points.turn.n} pieces at once, ${points.turn.whole} of 255 in all; the largest step is ${points.turn.at30} % of it at 30 frames a second, ${points.turn.at60} % at 60`);
 ok('12 no more torn edges than the street they stand in', points.torn.houses < Math.max(1.6, points.torn.rest * 1.25), `${points.torn.houses} against ${points.torn.rest} (1 is clean)`);
 console.log('        13 sharp on the move: tools/lens.mjs judges the city against sixteen times the pixels');
 

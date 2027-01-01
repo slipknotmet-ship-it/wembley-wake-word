@@ -62,18 +62,28 @@ import { createSkin } from './buildingSkin.js';
  * put() takes that level as its last argument; the tops colliders() returns are above the
  * house's own foot, so add it there too. Between two rows of houses there are 18.8 m: room
  * for three metres of pavement clear of nearly every step, and a street. When the pavement
- * is laid, set `paved`, and the light of the shop windows falls on it instead of on the road.
+ * is laid, set `paved`: the light of the shop windows, and the benches and bins in front of the
+ * houses (leftOut() in world.js), come up onto it from the road.
  *
  * A chunk owns the houses whose middle lies in it, and nothing may be solid more than
  * about 4.9 m outside the chunk that owns it (world.js, queryAABB). colliders() returns
  * pieces no bigger than that; give each piece to the chunk its own middle is in. Some of
  * them are steps: 1.34 m high and a place to hop onto.
  *
+ * IN THE ROAD. works(items, x, z, yaw, hx, hz, top, r) fills a box with kerbstones, bricks on
+ * pallets or a skip (buildingWorks.js), flat on top and to be climbed: push the collider yourself.
+ * It is drawn with the houses, so it costs no call. Every chunk of the city has to have four
+ * things to climb on, two of them no higher than a metre; world.js sees to it after the houses.
+ *
+ * LAMPS. Call halo(x, y, z) for a street lamp that is lit, between begin() and end() as props.js
+ * does, and it gets the glow in the mist that the lamps on the houses have (buildingBreath.js).
+ * It is there from the second level up (`breath` is null on the lowest).
+ *
  * Leave at least five metres between blocks. The Protector does not plan his way.
  *
  * NO TWO ALIKE. A house is a front, a door with its steps, a roof, two flanks, a back and
  * what stands on the roof, each out of a small stock, each side as likely as its mirror
- * image, in one of 270 liveries. `serial` (a number no other house within two chunks has)
+ * image, in one of 410 liveries. `serial` (a number no other house within two chunks has)
  * deals them so that two houses of one livery are never of one shape: see deal().
  *
  * WHAT IT COSTS. Everything is drawn by one material out of one set of buffers in one
@@ -481,11 +491,12 @@ export function createBuildings({ kinds, tex, night, group }) {
    * Something to climb on that belongs in a street (buildingWorks.js), filling a box 2hx by 2hz by `top`.
    * Low ones are for hopping on, high ones are reached from a low one; `r` 0..1 says which, and of what colour.
    */
+  const dark = looks.rows.tenement.filter((i) => looks.data[(i * 16 + C.ACCENT) * 4 + 1] < 0.12);      // nobody paints a skip cream
   function works(items, x, z, yaw, hx, hz, top, r, y = 0) {
     const names = Object.keys(WORKS).filter((k) => !!WORKS[k].low === top < 1.5), name = names[Math.floor(r * names.length * 0.9999)], W = WORKS[name];
-    const across = turnOf(yaw) % 2 === 1, a = across ? hz : hx, b = across ? hx : hz, rows = looks.rows.tenement;
+    const across = turnOf(yaw) % 2 === 1, a = across ? hz : hx, b = across ? hx : hz;
     const p = base(Math.floor(r * 1e6), KINDS.tenement, WIDTHS[0], {}, a * 2, b * 2, top, 1);
-    p.kind = 'works'; p.shape = name; p.row = rows[Math.floor(r * 9973) % rows.length];
+    p.kind = 'works'; p.shape = name; p.row = dark[Math.floor(r * 9973) % dark.length];
     piece(p, `works ${name}`, 0, 0, 0, 0, (a * 2) / W.w, (top + 0.02) / W.h, (b * 2) / W.d);
     put(items, x, z, yaw, p, y);
   }

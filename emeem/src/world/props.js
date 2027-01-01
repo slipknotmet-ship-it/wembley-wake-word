@@ -206,12 +206,17 @@ function buildMaterials(assets) {
     d.customProgramCacheKey = () => 'emeem-crown-depth';
     M[`depth_${k}`] = d;
   }
-  // Soft dark patches where things meet the ground, beyond the shadow map's reach.
+  // Soft dark patches where things meet the ground, beyond the shadow map's reach. Round ones, and
+  // square ones for crates and houses: a flat card does not care how tall it is, so a height of
+  // 1 + m says that it goes m metres beyond the box that stands on it.
   M.contact = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, depthWrite: false, opacity: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   M.contact.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vC;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvC = position.xz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vC;')
-      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\nfloat cr = 1.0 - smoothstep( 0.35, 1.0, length( vC ) );\ngl_FragColor.a = cr * cr * 0.62;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vC; varying vec3 vBox;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvC = position.xz;\nvBox = vec3( 0.0 );\n#ifdef USE_INSTANCING\nvBox = vec3( length( instanceMatrix[ 0 ].xyz ), length( instanceMatrix[ 2 ].xyz ), length( instanceMatrix[ 1 ].xyz ) - 1.0 );\n#endif');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vC; varying vec3 vBox;')
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        float cr = 1.0 - smoothstep( 0.35, 1.0, length( vC ) );
+        if ( vBox.z > 0.05 ) cr = clamp( 1.0 - length( max( abs( vC ) * vBox.xy - vBox.xy + vBox.z, 0.0 ) ) / vBox.z, 0.0, 1.0 );
+        gl_FragColor.a = cr * cr * ( vBox.z > 0.05 ? 0.74 : 0.62 );`)
       // Fading a shadow into the sky colour would paint a bright disc.
       .replace('#include <fog_fragment>', '#ifdef USE_FOG\ngl_FragColor.a *= 1.0 - smoothstep( fogNear, fogFar, length( vFogDir ) );\n#endif');
   };

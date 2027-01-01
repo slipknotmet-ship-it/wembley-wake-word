@@ -59,6 +59,9 @@ function dice(a, b) {
   return (h >>> 0) / 4294967296;
 }
 
+/** As wide as the one who is after you, and room to pass him. */
+const ALLEY = 5;
+
 /** What it takes at least, for a lot where a car stands in the way. */
 const NEEDS = { rows: 12, heads: 19, corner: 21, deckers: 23.5, warehouse: 23.5, warehouse2: 21, downtown: 19, tower: 17.5, civic: 22, romanesque: 17.5, market: 23.5, church: 21, statehouse: 17, clocktower: 20 };
 
@@ -107,7 +110,15 @@ export function layBlock(H, seed, { cx, cz, length, free, many = {} }) {
   };
   const large = (kind, o, z, yaw) => { const p = H.plan(Math.floor(r(70) * 1e9), { kind, serial: serials(kind), ...o }); put(p, 0, z, yaw); return p; };
 
-  if (lot === 'rows') rows(0, length);
+  if (lot === 'rows') {
+    // Two blocks in three have an alley through the middle. Somebody who is being chased down a
+    // street with a wall of houses on either side needs a way out of it, and not only at the corners.
+    const rest = length - ALLEY;
+    if (rest > 18.5 && r(5) < 0.67) {
+      const a = [rest / 2, rest - 7.1, 7.1][Math.floor(r(6) * 2.999)];
+      rows(0, a); rows(a + ALLEY, length);
+    } else rows(0, length);
+  }
   else if (lot === 'heads') {
     // Two houses that look at you, their flanks along the avenues.
     for (const p of H.row(Math.floor(r(80) * 1e9), HALF * 2, { kinds: T.houses, mix: T.mix, serials })) put(p, p.at - HALF, p.d / 2, 0);
@@ -145,7 +156,7 @@ function settle(H, all, free, r) {
   const box = (e) => { const t = Math.abs(Math.sin(e.yaw)) > 0.5, a = (t ? e.p.d : e.p.w) / 2, b = (t ? e.p.w : e.p.d) / 2; return [e.x - a, e.x + a, e.z - b, e.z + b]; };
   // Nor may its steps come down on the bonnet of a car.
   const list = !free ? all : all.filter((e) => free(...box(e)) && H.colliders(e.p, e.x, -e.z, e.yaw).every((c) => free(c.x - c.hx, c.x + c.hx, -c.z - c.hz, -c.z + c.hz)));
-  const at = list.map(box);
+  const at = list.map(box), from = Math.floor(r(190) * 8);
   return list.map((e, i) => {
     if (GREAT[e.p.kind]) return e;
     const c = Math.round(Math.cos(e.yaw)), s = Math.round(Math.sin(e.yaw)), { w, d } = e.p, sides = {};
@@ -156,6 +167,7 @@ function settle(H, all, free, r) {
       if (j >= 0) sides[name] = list[j].p.h > e.p.h - 0.7 || name === 'back' ? 'blind' : 'party';
       else if (name !== 'back') { const show = SHOW[dz < -1 ? 0 : dz > 1 ? 2 : 1]; sides[name] = show[Math.floor(r(200 + i * 3 + (lx > 0 ? 1 : 0)) * show.length * 0.999)]; }
     }
-    return { ...e, p: H.plan(e.p.seed, { ...e.p.wish, ...sides }) };
+    // And what it sells, if it has a shop: three hatters in a row do not stay in business.
+    return { ...e, p: H.plan(e.p.seed, { ...e.p.wish, ...sides, trade: (from + i * 3) % 8 }) };
   });
 }

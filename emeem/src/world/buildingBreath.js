@@ -30,14 +30,14 @@ const VERT = /* glsl */`
 			// 0 smoke, 1 steam: how old this puff is, how high it gets, how far the wind has it.
 			float steam = aAt.w, k = fract( uTime * mix( 0.13, 0.30, steam ) * ( 0.85 + 0.3 * aSay.w ) + aSay.x );
 			float n = aSay.x * 40.0 + aSay.w * 9.0;
-			w.y += mix( 4.6, 1.7, steam ) * k * ( 1.5 - 0.5 * k );
-			w.xz += vec2( ${WIND_DIR.x.toFixed(3)}, ${WIND_DIR.y.toFixed(3)} ) * mix( 4.2, 0.9, steam ) * k * k;
-			w.xz += vec2( sin( n + k * 5.0 ), cos( n * 1.7 + k * 4.0 ) ) * ( 0.05 + 0.22 * k );
-			size = mix( 0.28 + 2.1 * k, 0.16 + 0.75 * k, steam ) * size;
+			w.y += mix( 3.4, 1.7, steam ) * k * ( 1.6 - 0.6 * k );
+			w.xz += vec2( ${WIND_DIR.x.toFixed(3)}, ${WIND_DIR.y.toFixed(3)} ) * mix( 6.5, 0.9, steam ) * k * mix( k, 1.0, 0.3 );
+			w.xz += vec2( sin( n + k * 5.0 ), cos( n * 1.7 + k * 4.0 ) ) * ( 0.05 + 0.30 * k );
+			size = mix( 0.30 + 2.6 * k, 0.16 + 0.95 * k, steam ) * size;
 			cover = smoothstep( 0.0, 0.10, k ) * pow( 1.0 - k, 1.5 ) * aSay.z;
 			// Cold damp air shows it better than dry.
-			cover *= mix( 0.50, 0.62, steam ) * ( 1.0 + 0.3 * uWet );
-			vec3 lit = uSkyL * mix( vec3( 0.25, 0.245, 0.24 ), vec3( 0.44, 0.45, 0.46 ), steam );
+			cover *= mix( 0.72, 0.38, steam ) * ( 1.0 + 0.3 * uWet );
+			vec3 lit = uSkyL * mix( vec3( 0.185, 0.182, 0.180 ), vec3( 0.25, 0.257, 0.265 ), steam );
 			vC = vec4( min( lit, vec3( 1.0 ) ), cover );
 		} else {
 			// Twice as far in the rain, when there is more for the light to meet.
@@ -51,23 +51,24 @@ const VERT = /* glsl */`
 		vec3 X = normalize( vec3( v.z, 0.0, - v.x ) ), Y = cross( v, X );
 		float turn = aAt.w < 1.5 ? aSay.x * 6.28 + uTime * 0.12 * ( aSay.w - 0.5 ) : 0.0, c = cos( turn ), s = sin( turn );
 		vec2 q = mat2( c, s, - s, c ) * position.xy;
-		float seen = exp( - far * 0.016 ) * smoothstep( 0.6, 2.2, far );
+		float seen = exp( - far * 0.013 ) * smoothstep( 0.6, 2.2, far );
 		if ( aAt.w < 1.5 ) vC.a *= seen; else vC.rgb *= seen;
 		gl_Position = projectionMatrix * viewMatrix * vec4( w + ( X * q.x + Y * q.y ) * size, 1.0 );
 		if ( cover * seen < 0.004 || uMirrored > 0.5 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
 	}`;
 const FRAG = /* glsl */`
-	uniform sampler2D tNoise;
+	uniform sampler2D tNoise; uniform float uTime;
 	varying vec2 vQ; varying vec4 vC; varying vec2 vS;
 	#include <common>
 	void main() {
 		float r = length( vQ );
 		if ( r > 1.0 ) discard;
 		if ( vS.y < 1.5 ) {
-			float n = texture2D( tNoise, vQ * 0.085 + vS.x * 7.0 ).a * 0.65 + texture2D( tNoise, vQ * 0.21 + vS.x * 3.0 ).b * 0.35;
-			float d = 1.0 - r * r, a = d * smoothstep( 0.18, 0.82, n * 0.75 + d * 0.42 ) * vC.a;
+			// Wisps, not balls: the noise eats into the puff from its rim, and turns over inside it as it goes.
+			float n = texture2D( tNoise, vQ * 0.060 + vS.x * 7.0 + uTime * 0.006 ).a * 0.6 + texture2D( tNoise, vQ * 0.17 + vS.x * 3.0 - uTime * 0.011 ).b * 0.4;
+			float d = 1.0 - r, a = d * ( 2.0 - d ) * smoothstep( 0.34, 0.98, n * 1.05 + d * 0.50 ) * vC.a;
 			// The side toward the light is the brighter one.
-			gl_FragColor = vec4( vC.rgb * ( 0.82 + 0.22 * vQ.y ) * a, a );
+			gl_FragColor = vec4( vC.rgb * ( 0.90 + 0.12 * vQ.y ) * a, a );
 		} else {
 			// What a lamp makes of mist falls off with the distance, and then is gone.
 			float g = ( 1.0 - r ) * ( 1.0 - r ), h = 0.55 * g * g + 0.20 * g;

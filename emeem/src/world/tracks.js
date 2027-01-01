@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { FOREST, BEACH, MOUNTAIN, biomeMix, waterAt } from './biome.js';
+import { FOREST, BEACH, MOUNTAIN, groundMix, waterAt } from './biome.js';
 import { driftAt } from './ground.js';
 
 /**
@@ -117,7 +117,7 @@ export function createTracks(sampleGroundY) {
   /** How well the ground takes a print, 0 to 1. */
   function soft(x, z, snow) {
     if (waterAt(x, z) > 0) return 0;
-    biomeMix(x, z, mix);
+    groundMix(x, z, mix);
     const b = mix.w > 0.5 ? mix.b : mix.a;
     let k = 0;
     if (b === BEACH) k = driftAt(b, x, z) > 0.4 ? 0.3 : 1;
