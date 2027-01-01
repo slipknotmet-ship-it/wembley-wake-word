@@ -37,7 +37,7 @@
 export const PLACES = [
   /* forest   */ { sun: 1.55, tone: [1.05, 1.0, 0.88], amb: [0.62, 0.70, 0.82], near: 1.7, cloud: 1, ref: 1.0, wet: 0, sky: [0.56, 0.62, 0.64], deep: 1.45, beams: 1.25, mist: 1.2, leaf: [0.57, 0.62], sat: 1.06, curve: 0.08, glow: 1.6 },
   /* mountain */ { sun: 1.50, tone: [1.04, 1.0, 0.92], amb: [0.62, 0.72, 0.90], near: 1.5, cloud: 1.35, ref: 1.1, wet: 0, sky: [0.90, 0.94, 1.0], deep: 1.25, beams: 1.4, mist: 1, leaf: [0.47, 0.58], sat: 1.10, curve: 0.08, glow: 1.6 },
-  /* beach    */ { sun: 1.40, tone: [1.05, 1.0, 0.90], amb: [0.62, 0.76, 0.98], near: 1.4, cloud: 1, ref: 1.1, wet: 0, sky: [0.94, 0.97, 1.0], deep: 1.20, beams: 1.4, mist: 1, leaf: [0.47, 0.58], sat: 1.10, curve: 0.08, glow: 1.6 },
+  /* beach    */ { sun: 1.20, tone: [1.05, 1.0, 0.90], amb: [0.62, 0.76, 0.98], near: 1.4, cloud: 1, ref: 1.1, wet: 0, sky: [0.94, 0.97, 1.0], deep: 1.20, beams: 1.4, mist: 1, leaf: [0.47, 0.58], sat: 1.10, curve: 0.08, glow: 1.6 },
   /* city     */ { sun: 3.20, tone: [1.16, 1.0, 0.76], amb: [0.58, 0.68, 0.84], near: 1.7, cloud: 1, ref: 1.25, wet: 0.48, sky: [0.92, 0.86, 0.80], deep: 1.30, beams: 1.6, mist: 0.8, leaf: [0.47, 0.58], sat: 1.14, curve: 0.08, glow: 2.1 },
 ];
 
