@@ -110,6 +110,11 @@ const NAMES = ['forest', 'mountain', 'beach', 'city'];
 
 console.log(`\n== the four biomes, at the centre of each band ==`);
 console.log(`   (lead ${geom.lead}m, band ${geom.band}m)\n`);
+// No cloud while we look: one drifting over the rock made it the colour of asphalt.
+await page.evaluate(() => {
+  const M = window.__EMEEM__.engine.matter;
+  if (M) for (const [v, k] of [[M.uCloud.value, 'w'], [M.uMatter.value, 'y']]) Object.defineProperty(v, k, { get: () => 0, set() {} });
+});
 const seen = [];
 for (let i = 0; i < 4; i++) {
   const z = at(i);
@@ -163,10 +168,6 @@ console.log('\n== the boundary is a fade, not a step ==');
 const zb = geom.lead + geom.band;
 // Clouds drift and the crowns let light through: both darken the ground by more
 // than the crossing changes it, and not twice alike. They are held off here.
-await page.evaluate(() => {
-  const M = window.__EMEEM__.engine.matter;
-  if (M) for (const [v, k] of [[M.uCloud.value, 'w'], [M.uMatter.value, 'y']]) Object.defineProperty(v, k, { get: () => 0, set() {} });
-});
 const sampleLane = async (z, x) => {
   await page.evaluate(([d, x]) => {
     const E = window.__EMEEM__;
