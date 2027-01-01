@@ -5,6 +5,8 @@ import {
 } from './biome.js';
 import { BUILD, giveMatter, noiseAt } from '../engine/matter.js';
 import { PUDDLE_PARS, PUDDLES } from '../engine/mirror.js';
+import { LYING } from '../engine/field.js';
+import { SNOW_PARS, SNOW_GLOBALS, SNOW_IS, SNOW_SUN, SNOW_GLINT } from './snow.js';
 
 /**
  * world/ground.js - the photographed ground, and the GLSL twins of the biome
@@ -20,8 +22,7 @@ const f = (v) => { const s = String(v); return s.includes('.') || s.includes('e'
 export const FIELD = {
   uLake: { value: new THREE.Vector4(0, 1e6, 0, 0) },   // centre x, centre z, 1 if it ends in the falls
   uTime: { value: 0 },
-  uWet: { value: 0 },
-  uSnow: { value: 0 },
+  ...LYING,                                            // uWet and uSnow, place by place
 };
 
 export const FIELD_PARS = /* glsl */`
@@ -255,6 +256,7 @@ export function createGroundMaterial(assets) {
   const layers = assets.tex.groundD.image.depth;
   const uniforms = {
     ...FIELD,
+    ...SNOW_IS,
     tGD: { value: assets.tex.groundD },
     tGN: { value: assets.tex.groundN },
     uFine,
@@ -281,7 +283,8 @@ export function createGroundMaterial(assets) {
     shader.fragmentShader = giveMatter(shader.fragmentShader)
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('directionalLightShadow.shadowBias', '( vWPos.y < 0.01 ? 0.0 : directionalLightShadow.shadowBias )'))
       // What one stone takes from the next, on top of what a tree or a cloud does.
-      .replace('vec3 irradiance = dotNL * directLight.color;', 'vec3 irradiance = dotNL * gSun * directLight.color;')
+      .replace('vec3 irradiance = dotNL * directLight.color;', SNOW_SUN)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${SNOW_GLINT}`)
       .replace('#include <common>', /* glsl */`#include <common>
         varying vec3 vWPos;
         varying vec3 vWNor;
@@ -294,6 +297,7 @@ export function createGroundMaterial(assets) {
         float gTown = 0.0;      // whether that is a street
         float gR, gO;           // roughness and occlusion, from the same picture as the bumps
         float gSun = 1.0;       // and whether the next stone is in the light
+        ${SNOW_GLOBALS}
         const float gScale[ 9 ] = ${floats(GROUNDS.map((g) => 1 / g.tile))};
         const float gDeep[ 9 ] = ${floats(GROUNDS.map((g) => g.deep / g.tile))};
         const float gLast = ${f(layers - 1)};
@@ -330,7 +334,7 @@ export function createGroundMaterial(assets) {
         float gDrift( float b, float m, out int l ) {
           ${DRIFTS.map((d, i) => `${i ? 'else ' : ''}${i < 3 ? `if ( b < ${f(i + 0.5)} ) ` : ''}{ l = m > 0.5 ? ${d.high} : ${d.low}; return m > 0.5 ? smoothstep( ${f(d.from)}, ${f(d.to)}, m ) : ${d.under > 0 ? `1.0 - smoothstep( ${f(d.all)}, ${f(d.under)}, m )` : '0.0'}; }`).join('\n          ')}
         }`)
-      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${STREET_PARS}\n${PUDDLE_PARS}\n${MIRROR_PARS}\n${RAIN_PARS}`)
+      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${STREET_PARS}\n${PUDDLE_PARS}\n${MIRROR_PARS}\n${RAIN_PARS}\n${SNOW_PARS}`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         {
           vec2 p = vWPos.xz;
@@ -371,7 +375,7 @@ export function createGroundMaterial(assets) {
           vec2 slip = vec2( 0.0 );
           #ifndef LEAN
           float reach = 1.0 - smoothstep( ${BUILD.studio ? '18.0, 34.0' : '9.0, 17.0'}, eye );
-          if ( uMatter.x > 1.5 && reach > 0.0 && vWPos.y < 0.01 ) {
+          if ( uMatter.x > 1.5 && reach > 0.0 && vWPos.y < 0.01 && uSnow < 0.85 ) {      // and under a foot of snow there is nothing to see
             vec2 dir = - pv.xz / max( pv.y, 0.30 ) * gDeep[ la ] * reach${BUILD.studio ? ' * 1.45' : ''};
             vec2 o = ua + ( gTurn > 0.5 ? gOff.zw : gOff.xy );
             float lod = max( 0.0, log2( foot * gScale[ la ] * float( textureSize( tGD, 0 ).x ) ) );
@@ -398,7 +402,7 @@ export function createGroundMaterial(assets) {
           // The line of shells and pebbles the water leaves, a stride above where it stops.
           if ( la == 2 ) { k = max( k, smoothstep( - 3.4, - 2.3, f ) * smoothstep( 0.9, - 0.6, f ) * 0.66 ); lb = 7; }
           // On a border the smaller half keeps to its plain ground: two reads there are enough.
-          k *= smoothstep( 0.5, 0.62, abs( w - 0.5 ) + 0.5 );
+          k *= smoothstep( 0.5, 0.62, abs( w - 0.5 ) + 0.5 ) * ( uSnow < 0.85 ? 1.0 : 0.0 );
           #ifdef LEAN
             if ( float( lb ) > gLast ) k = 0.0;
           #endif
@@ -462,7 +466,12 @@ export function createGroundMaterial(assets) {
           // Stones and leaf mould hold some while it rains. Sand never does.
           float open = mix( ${PUDDLES.dry.toFixed(2)}, ${PUDDLES.wet.toFixed(2)}, uWet );
           float holds = smoothstep( 0.3, 0.9, street );
-          if ( street < 0.3 ) { open = ${PUDDLES.wild.toFixed(2)}; holds = uWet > 0.5 ? smoothstep( 0.5, 0.1, street + beach ) * smoothstep( - 2.0, - 9.0, f ) : 0.0; }
+          if ( street < 0.3 ) {
+            open = ${PUDDLES.wild.toFixed(2)};
+            // They fill as the ground gets wet, and dry out from the edge.
+            float full = smoothstep( 0.3, 0.9, uWet );
+            open -= 0.10 * ( 1.0 - full );
+            holds = full > 0.0 ? smoothstep( 0.5, 0.1, street + beach ) * smoothstep( - 2.0, - 9.0, f ) * smoothstep( 0.0, 0.3, full ) : 0.0; }
           gPool = vec2( 0.0 );
           if ( MATTER_ON && holds > 0.0 && vWPos.y < 0.01 ) {
             // Water stands in the hollows, and what is high stands out of the water.
@@ -479,11 +488,10 @@ export function createGroundMaterial(assets) {
           // Loose dry stuff swallows its own shine; only what is wet or set has one.
           gShine = mix( mix( 0.75, 0.30, sand ), 1.0, film );
           // Snow fills the gaps first and lies thinnest on what stands up out of it.
-          float sn = uSnow * smoothstep( 0.18, 0.52, n1 * 0.45 + n2 * 0.25 + 0.42 - high * 0.34 ) * smoothstep( 0.6, - 1.2, f );
-          c = mix( c, vec3( 0.60, 0.64, 0.70 ) * ( 0.86 + 0.28 * n2 ), sn );
-          gBump = mix( gBump, vec3( ( st.rg - 0.5 ) * vec2( - 1.0, 1.0 ), 1.0 ), max( sn * 0.8, gPool.x ) );
+          float sn = uSnow > 0.0 ? snowOver( uSnow, st, n2, high ) * smoothstep( 0.6, - 1.2, f ) * ( 1.0 - gPool.x ) : 0.0;
+          if ( sn > 0.0 ) snowLie( sn, uSnow, p - slip, st, n2, foot, eye, pv, c, gBump, gRough );
+          gBump = mix( gBump, vec3( ( st.rg - 0.5 ) * vec2( - 1.0, 1.0 ), 1.0 ), gPool.x );
           if ( gPool.x > 0.0 ) gBump.xy *= 1.0 - gPool.x;
-          gRough = mix( gRough, 0.55, sn );
           gSun = mix( gSun, 1.0, max( sn * 0.7, gPool.x ) );
           // Fine relief turns to shimmer far away; let it go, and let the surface
           // grow rougher by as much as it grows smoother: that is what it looks like.
@@ -501,7 +509,7 @@ export function createGroundMaterial(assets) {
             gSun *= mix( 1.0, 0.55 + ( d.a - 0.4 ) * 0.9, fine );
             c *= 1.0 + ( ( d.a - 0.4 ) * 0.8 - 0.26 + ( d.x - d.y ) * 0.4 ) * 0.8 * fine;
           }
-          if ( gPool.x > 0.0 && uWet > 0.5 ) gBump.xy += rainRings( p - slip ) * 0.16 * gPool.x * ( 1.0 - smoothstep( 8.0, 26.0, eye ) );
+          if ( gPool.x > 0.0 && uWet > 0.45 ) gBump.xy += rainRings( p - slip ) * 0.16 * smoothstep( 0.45, 0.8, uWet ) * gPool.x * ( 1.0 - smoothstep( 8.0, 26.0, eye ) );
           diffuseColor.rgb *= c;
           }
         }`)
@@ -545,6 +553,7 @@ export function createGroundMaterial(assets) {
         #endif
         #include <fog_fragment>`);
   };
+  m.userData.snow = SNOW_IS.uSnowIs;       // for tools/seasons.mjs, which takes things away
   m.customProgramCacheKey = () => 'emeem-ground-photo';
   return m;
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FIELD } from './ground.js';
+import { BURY_PARS } from './snow.js';
 import { giveLeaf, WIND_PARS } from '../engine/matter.js';
 
 /**
@@ -253,6 +254,7 @@ attribute vec4 iB;
 attribute vec4 iC;
 uniform vec3 uEye;
 uniform float uSwap;      // how far off a thing with no size swaps its fine shape for its rough one
+${BURY_PARS}
 vec3 turned( vec3 p ) {
 	float c = cos( iB.x ), s = sin( iB.x );
 	p = vec3( p.x * c - p.z * s, p.y, p.x * s + p.z * c );
@@ -269,7 +271,7 @@ vec3 turned( vec3 p ) {
 float here() {
 	float d = distance( uEye, iA.xyz );
 	float swap = uSwap * ( 0.38 + 1.7 * min( iA.w, 0.5 ) );   // swapAt() in litter.js
-	float k = 1.0 - smoothstep( iB.w * 0.86, iB.w, d );
+	float k = ( 1.0 - smoothstep( iB.w * 0.86, iB.w, d ) ) * buried( iA.xz, iA.w );      // and goes under in the snow
 	return iC.w < 0.0 ? k * smoothstep( swap * 0.72, swap * 0.86, d ) : k;
 }
 `;
@@ -335,7 +337,7 @@ export function createPlantMaterial(assets, uniforms) {
         diffuseColor.rgb *= vTone * mix( 0.34, 1.18, smoothstep( -0.05, 0.55, vUp ) ) * mix( 1.0, 0.72, uWet );
         // Straw lets less through than a green blade does.
         gThin = smoothstep( 0.02, 0.6, vThin ) * 0.9 * clamp( 1.5 - max( vTone.r - vTone.g, 0.0 ) * 4.0 - vTone.r * 0.35, 0.25, 1.0 );
-        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.50, 0.53, 0.56 ), uSnow * smoothstep( 0.05, 0.5, vUp ) * 0.75 );`)
+        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.58, 0.61, 0.65 ), smoothstep( 0.12, 0.85, uSnow ) * ( 0.25 + 0.6 * smoothstep( 0.05, 0.5, vUp ) ) );`)
       // Lit by the shape's own soft normals, the same from both sides.
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
   };

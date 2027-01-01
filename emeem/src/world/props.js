@@ -2,6 +2,7 @@ import { seeThrough } from '../engine/see.js';
 import * as THREE from 'three';
 import { SKY, SKY_PARS } from '../engine/atmosphere.js';
 import { FIELD } from './ground.js';
+import { settle, SNOW_ON } from './snow.js';
 import { giveMatter, giveLeaf, grain, WIND_PARS } from '../engine/matter.js';
 import { createTrees } from './trees.js';
 
@@ -67,8 +68,8 @@ function patch(mat, o = {}) {
         ${o.ao === 0 ? '' : `diffuseColor.rgb *= mix( ${(o.ao ?? 0.42).toFixed(2)}, 1.0, smoothstep( -0.05, ${(o.aoH ?? 0.55).toFixed(2)}, vPW.y ) );`}
         diffuseColor.rgb *= mix( 1.0, 0.62, uWet );
         ${o.snow === 0 ? '' : `{
-          float sn = uSnow * smoothstep( ${(o.snow ?? 0.45).toFixed(2)}, 0.85, normalize( vPN ).y + ( vHash - 0.5 ) * 0.2 );
-          diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), sn );
+          ${settle('vPW', 'normalize( vPN )', o.snow ?? 0.45, !!o.leaf)}
+          diffuseColor.rgb = mix( diffuseColor.rgb, ${SNOW_ON}, sn );
         }`}`);
     if (o.leaf) {
       frag = frag

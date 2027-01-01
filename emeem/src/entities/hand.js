@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG as DEFAULT_CONFIG } from '../core/config.js';
+import { createSkating } from './handSkate.js';      // [ice]
 import { createHandSkin } from './handSkin.js';
 
 /**
@@ -431,6 +432,8 @@ export function createHand(threeArg, configArg, assets) {
   const rig = new T.Group();
   rig.name = 'hand-rig';
   group.add(rig);
+  const skating = createSkating(T, U);      // [ice]
+  group.add(...skating.feet);
 
   // ----------------------------------------------------------- the fingers
   // hip:   attachment point on the palm, rig space
@@ -798,6 +801,7 @@ export function createHand(threeArg, configArg, assets) {
   let aboard = 0;       // eased: 1 = sitting in a boat, elbows in
   let driving = 0;      // [cars] eased: 1 = fingers round a steering wheel
   let helm = 0;         // [cars] how far round the hand has gone with it, radians
+  let onSkates = 0;     // [ice] eased: 1 = index and middle finger in a pair of boots
 
   /**
    * @param {number} t 0 = claw wide open, 1 = thumb tip touching index tip.
@@ -873,13 +877,23 @@ export function createHand(threeArg, configArg, assets) {
       load *= 1 - driving;
       curl *= 1 - driving;
     }
+    if (onSkates > 0) {
+      // [ice] Two in their boots, two folded away, and the thumb out for balance.
+      if (i === 1 || i === 2) { skating.inside(i - 1, skin.pad[i], _tip).applyMatrix4(_invRig); load += (0.25 - load) * onSkates; curl *= 1 - onSkates; } else {
+        _tip.copy(skin.fingers[i].hip);
+        if (i === 0) { _tip.x -= 0.46 * U; _tip.y -= 0.16 * U; _tip.z -= 0.22 * U; } else { _tip.add(f.hang); _tip.x += 0.2 * U; _tip.y += 0.2 * U; curl += (0.96 - curl) * onSkates; }      // folded beside the palm, clear of the boot
+        load *= 1 - onSkates;
+      }
+      _foot.lerp(_tip, onSkates);
+    }
     skin.poseFinger(i, _foot, load, curl, (f.roll || 0) * load);
   }
 
   /**
    * @param {number} dt   seconds since the last call
    * @param {object} opts { speed:number m/s, grounded:boolean, dread:0..1,
-   *   time:seconds, boat:0..1, car:0..1, wheel:radians } - `boat` is optional: 1
+   *   time:seconds, boat:0..1, car:0..1, wheel:radians, skates:0..1, push:0..1,
+   *   edge:-1..1, stop:0..1, slip:0..1 } - `boat` is optional: 1
    *   draws the fingers in to fit between the sides of a canoe. `car` puts them
    *   on a steering wheel, turned `wheel` to the left.
    */
@@ -892,7 +906,8 @@ export function createHand(threeArg, configArg, assets) {
     clock += step;
 
     const time = Number.isFinite(o.time) ? o.time : clock;
-    const speed = Number.isFinite(o.speed) ? Math.max(0, o.speed) : 0;
+    onSkates = skating.update(step, o);       // [ice] the run stops where the gliding starts
+    const speed = (Number.isFinite(o.speed) ? Math.max(0, o.speed) : 0) * (1 - onSkates);
     const dread = clamp01(Number.isFinite(o.dread) ? o.dread : 0);
     const grounded = o.grounded === undefined ? true : !!o.grounded;
 
@@ -900,7 +915,7 @@ export function createHand(threeArg, configArg, assets) {
     if (air < 0.0005) air = 0;
     else if (air > 0.9995) air = 1;
 
-    reach = damp(reach, reachTarget, REACH_LERP, step);
+    reach = damp(reach, reachTarget * (1 - onSkates), REACH_LERP, step);
     if (reach < 0.0005) reach = 0;
     else if (reach > 0.9995) reach = 1;
 
@@ -940,8 +955,10 @@ export function createHand(threeArg, configArg, assets) {
     const bobPhase = gaitPhase * 3;   // three legs, three footfalls per cycle
     const bob = BOB_AMP * U * moving * Math.sin(bobPhase) - CROUCH * U * speedF * (1 - air);
     const lean = -LEAN_MAX * speedF * (1 - air) + AIR_PITCH * air;
-    const roll = ROLL_AMP * moving * Math.sin(gaitPhase + 0.8);
-    const wag = YAW_AMP * moving * Math.sin(gaitPhase + 2.1);
+    // [ice] Feet going where they were not sent: the rest of it sways to stay over them.
+    const slip = clamp01(o.slip || 0) * (1 - onSkates);
+    const roll = ROLL_AMP * moving * Math.sin(gaitPhase + 0.8) + 0.13 * slip * Math.sin(time * 8.3);
+    const wag = YAW_AMP * moving * Math.sin(gaitPhase + 2.1) + 0.10 * slip * Math.sin(time * 6.1);
 
     // Fear tremble: quadratic in dread so it is invisible early and unmistakable
     // once the Protector is close enough to matter.
@@ -1010,10 +1027,19 @@ export function createHand(threeArg, configArg, assets) {
         tilt += (helm * 0.55 - tilt) * k;
         wrist += (w.wrist - wrist) * k;
       }
-      skin.posePalm(
-        px, py, pz, pitch, tilt,
-        wrist, SKIN_REACH_SWAY * reach - SKIN_WAG * moving * Math.sin(gaitPhase + 1.5),
-      );
+      let bent = SKIN_REACH_SWAY * reach - SKIN_WAG * moving * Math.sin(gaitPhase + 1.5);
+      if (onSkates > 0) {
+        // [ice] Carried high over the boots, and the sleeve out of the way of them.
+        const w = skating.palm, k = onSkates;
+        px += (w.x * U - px) * k;
+        py += (w.y * U - py) * k;
+        pz += (w.z * U - pz) * k;
+        pitch += (w.pitch - pitch) * k;
+        tilt += (w.tilt - tilt) * k;
+        wrist += (w.wrist - wrist) * k;
+        bent += (w.sway - bent) * k;
+      }
+      skin.posePalm(px, py, pz, pitch, tilt, wrist, bent);
     }
     for (let i = 0; i < legs.length; i++) {
       const leg = legs[i];
@@ -1058,6 +1084,7 @@ export function createHand(threeArg, configArg, assets) {
         _tuck.copy(leg.hip).add(leg.tuck);
         _foot.lerp(_tuck, air);
       }
+      if (onSkates > 0 && (i === 1 || i === 2)) _foot.lerp(skating.inside(i - 1, 0.06 * U, _tip).applyMatrix4(_invRig), onSkates);      // [ice]
 
       solveTwoBone(leg.root, leg.knee, leg.hip, _foot, leg.l1, leg.l2,
         leg.bendSign, MODE_DOWN, leg.planeYaw);
@@ -1115,6 +1142,8 @@ export function createHand(threeArg, configArg, assets) {
 
   return {
     group, setPinch, setReach, update,
+    /** [ice] Where the two boots are. */
+    feet: skating.feet,
     /** Diagnostics for the suites: the skinned body, or null on capsules. */
     get skin() { return skin; },
   };

@@ -276,9 +276,11 @@ export function createMotes(tier = 2) {
 
   /** Dust in the colour of what it comes off: forest floor, scree, sand, street. */
   const DUST = [[0.42, 0.31, 0.19, 0.62], [0.62, 0.60, 0.56, 0.66], [0.92, 0.75, 0.50, 0.80], [0.52, 0.52, 0.53, 0.42]];
+  const POWDER = [0.80, 0.84, 0.90, 0.72];
   function kick(x, z, vx, vz, size, much, L) {
-    const d = DUST[L.biome] || DUST[0];
-    const wet = L.wet > 0.5;
+    // Off snow it is snow, whatever lies under it.
+    const d = L.snow > 0.45 ? POWDER : DUST[L.biome] || DUST[0];
+    const wet = L.wet > 0.5 && L.snow < 0.45;
     const n = wet ? 3 : 2;
     for (let i = 0; i < n; i++) {
       const j = Math.random() - 0.5;
@@ -296,6 +298,8 @@ export function createMotes(tier = 2) {
     /** [learn] The ground opens here. */
     stir(x, z, size, much) { if (on && seen) kick(x, z, 0, 0, size, much, seen); },
     setTier(level) { geo.instanceCount = COUNT[level] || 0; on = level > 0; },
+    /** [ice] Shaved off by a blade, or by somebody sitting down hard. */
+    dust(x, y, z, vx, vz, size, much) { if (on) puff(x, y, z, vx, vz, size, 0, 0.84, 0.90, 0.97, much); },
     /**
      * @param {number} clock seconds, the world's own
      * @param {object} s state, @param {object} L look.js's answer
@@ -315,7 +319,7 @@ export function createMotes(tier = 2) {
       const c = L.sh[0];
       shared.uAmb.value.copy(_t.setRGB(c.x * 0.40, c.y * 0.40, c.z * 0.40));
       uniforms.uAt.value.set(eye.x + ahead.x * BOX * 0.42, eye.z + ahead.z * BOX * 0.42);
-      uniforms.uStill.value = L.wet > 0.5 ? 0.35 : 1;
+      uniforms.uStill.value = (1 - 0.65 * Math.min(1, Math.max(0, (L.wet - 0.25) / 0.5))) * (1 - 0.85 * L.snow);   // rain washes the air, and frost has nothing in it
       const m = uniforms.uMix.value;
       m.set(0, 0, 0, 0);
       m.setComponent(L.biomeA, 1 - L.w01);

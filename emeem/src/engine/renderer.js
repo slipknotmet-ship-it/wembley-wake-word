@@ -306,7 +306,7 @@ export function createRenderer(canvasEl, quality) {
     tickMatter(elapsed, L, level());
     dome.uniforms.skyFA.value = A.front;
     dome.uniforms.skyFB.value = B.front;
-    dome.uniforms.uNight.value = L.night;
+    dome.uniforms.uNight.value = L.stars;
     dome.uniforms.uTime.value = elapsed;
 
     scene.fog.near = L.near;

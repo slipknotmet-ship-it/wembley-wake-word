@@ -524,10 +524,10 @@ if (part('later')) {
 console.log('\n== the canoe is the answer and wading is not ==');
 // LAKE 1, not lake 0. Crossing lake 0 now ends in the waterfall cutscene, so
 // "did wading get you caught" cannot be asked there any more - the answer is
-// always "no, you went over the falls". Lake 1 is the same lake without the
-// set piece.
-const CZ0 = lakeZ(1);
-const CX0 = lakeX(1);
+// always "no, you went over the falls". Every second lake is frozen over in endless
+// mode (tools/ice.mjs asks about those), so lake 2 is the next one with water in it.
+const CZ0 = lakeZ(2);
+const CX0 = lakeX(2);
 for (const useBoat of [false, true]) {
   // The gentlest tier for the wade, the harshest for the canoe.
   const tierIdx = useBoat ? 7 : 0;
@@ -617,12 +617,13 @@ const lakeGeom = await page.evaluate(([Z0, PER]) => {
   for (let n = 0; n < 4; n++) {
     const cz = -(Z0 + n * PER);
     const cx = Math.sin(n * 2.399) * 34;
-    out.push({ n, cx: +cx.toFixed(2), cz, centre: w.waterAt(cx, cz), short: w.waterAt(cx, cz + 40) });
+    out.push({ n, cx: +cx.toFixed(2), cz, centre: w.waterAt(cx, cz), ice: w.iceAt ? w.iceAt(cx, cz) : 0, short: w.waterAt(cx, cz + 40) });
   }
   return out;
 }, [LK.z0, LK.period]);
 for (const g of lakeGeom) {
-  ok(`lake ${g.n} is open water at its centre (${g.cx}, ${g.cz})`, g.centre === 1, `waterAt = ${g.centre}`);
+  if (g.n % 2) ok(`lake ${g.n} is frozen over (${g.cx}, ${g.cz})`, g.centre === 0 && g.ice === 1, `waterAt = ${g.centre}, iceAt = ${g.ice}`);
+  else ok(`lake ${g.n} is open water at its centre (${g.cx}, ${g.cz})`, g.centre === 1 && g.ice === 0, `waterAt = ${g.centre}`);
   ok(`lake ${g.n} is dry 40m short of it`, g.short === 0, `waterAt = ${g.short}`);
 }
 
@@ -633,7 +634,7 @@ const profile = await page.evaluate(([Z0, PER, SCAN]) => {
   let wet = 0, dry = 0, runs = 0, was = false;
   for (let z = 0; z >= -SCAN; z -= 2) {
     const cx = Math.sin(Math.round((-z - Z0) / PER) * 2.399) * 34;
-    const isWet = w.waterAt(cx, z) > 0;
+    const isWet = w.waterAt(cx, z) > 0 || (w.iceAt ? w.iceAt(cx, z) > 0 : false);      // frozen or not, a lake is a lake
     if (isWet && !was) runs++;
     was = isWet;
     if (isWet) wet++; else dry++;
@@ -670,7 +671,7 @@ ok(`one lake per ${LK.period}m of walking`, profile.runs === expectRuns,
 ok('water stays a small fraction of the walk', profile.wet / (profile.wet + profile.dry) < 0.10,
   `${(100 * profile.wet / (profile.wet + profile.dry)).toFixed(1)}% wet`);
 
-for (const n of [1, 2]) {
+for (const n of [2, 4]) {      // 1 and 3 are ice
   const cz = lakeZ(n);
   const cx = lakeX(n);
   console.log(`\n-- lake ${n} at (${cx}, ${cz}) --`);

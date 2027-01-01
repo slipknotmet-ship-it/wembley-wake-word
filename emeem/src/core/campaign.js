@@ -718,7 +718,7 @@ export function createCampaign(ctx) {
     if (state.mode !== 'campaign') return;
     state.mode = 'endless';
     state.spawn.x = 0; state.spawn.z = 0;
-    state.env.time = 'day'; state.env.weather = 'clear';
+    state.env.time = 'day'; state.env.weather = 'seasons';
     state.threat.start = 0; state.threat.cap = 99; state.threat.speed = 1;
     if (state.pickups) state.pickups.enabled = null;
     if (state.hazards) state.hazards.enabled = null;

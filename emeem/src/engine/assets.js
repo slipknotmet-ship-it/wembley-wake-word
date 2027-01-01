@@ -13,7 +13,7 @@ import { fresh } from './fresh.js';
  */
 import { isComputer } from './quality.js';
 const BASE = 'assets/';
-export const SKY_NAMES = ['forest', 'mountain', 'beach', 'city', 'dusk'];
+export const SKY_NAMES = ['forest', 'mountain', 'beach', 'city', 'dusk', 'grey'];
 // In the order of GROUNDS in world/ground.js. The smallest phones stop after the fifth.
 const GROUND = ['forest', 'mountain', 'beach', 'city', 'moss', 'mud', 'scree', 'shingle', 'setts'];
 
