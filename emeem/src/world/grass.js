@@ -268,7 +268,7 @@ vec3 turned( vec3 p ) {
 // minus) grows up inside the fine one first, and then the fine one sinks inside it.
 float here() {
 	float d = distance( uEye, iA.xyz );
-	float swap = uSwap * ( 0.72 + 0.9 * iA.w );
+	float swap = uSwap * ( 0.38 + 1.7 * min( iA.w, 0.5 ) );   // swapAt() in litter.js
 	float k = 1.0 - smoothstep( iB.w * 0.86, iB.w, d );
 	return iC.w < 0.0 ? k * smoothstep( swap * 0.72, swap * 0.86, d ) : k;
 }

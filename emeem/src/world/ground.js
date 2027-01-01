@@ -121,7 +121,7 @@ export const DRIFTS = [
   { high: 4, from: 0.45, to: 0.62, low: 5, under: 0.28, all: 0.14 },   // forest: moss, and bare mud
   { high: 6, from: 0.54, to: 0.70, low: 4, under: 0.46, all: 0.30 },   // mountain: scree, and turf
   { high: 7, from: 0.76, to: 0.92, low: 2, under: -1, all: -2 },       // beach: shingle
-  { high: 8, from: 0.80, to: 0.84, low: 3, under: -1, all: -2 },       // city: the old street under this one
+  { high: 8, from: 0.655, to: 0.70, low: 3, under: -1, all: -2 },       // city: the old street under this one
 ];
 /** The same noise for the CPU, 0..1: what lies at (x, z). */
 export function lieAt(x, z) {
@@ -168,6 +168,20 @@ void streetMarks( vec2 p, float px, inout vec3 c, inout float high ) {
 	float split = abs( w1.x + 0.30 * w2.x + 0.07 * w3.x - 0.68 ) / max( length( w1.yz * 0.47 + w2.yz * 0.63 + w3.yz * 0.567 ), 0.2 );
 	float gap = ( 1.0 - smoothstep( 0.005, 0.012 + px, split ) ) * 0.024 / ( 0.024 + px ) * ( 1.0 - some );
 	c *= 1.0 - 0.26 * ( 1.0 - smoothstep( 0.0, 0.10, split ) ) * ( 1.0 - some );
+
+	// The big shapes, which are what you see first. Roads are laid in lanes, one year
+	// this one and another year that; and every so often somebody digs a trench for a
+	// pipe the length of a block and fills it in with whatever they have.
+	float lane = floor( p.x / 7.3 ), age = hash2( vec2( lane, floor( ( p.y + 40.0 * hash2( vec2( lane, 3.0 ) ) ) / 34.0 ) ) );
+	c *= 0.80 + 0.52 * age;
+	float run = floor( ( p.y + 23.0 * lane ) / 46.0 ), dug = hash2( vec2( lane + 0.5, run ) );
+	if ( dug < 0.55 ) {
+		float ax = abs( mod( p.x, 7.3 ) - 2.4 - 2.6 * dug - 0.05 * noise2( p * 1.7 ) ) - 0.62, az = abs( fract( ( p.y + 23.0 * lane ) / 46.0 ) - 0.5 ) * 46.0 - 17.0 - 5.0 * dug;
+		float d = max( ax, az ), in_ = 1.0 - smoothstep( - px, px, d );
+		c *= mix( vec3( 1.0 ), dug > 0.16 ? vec3( 0.42, 0.42, 0.45 ) : vec3( 1.38, 1.30, 1.18 ), in_ );
+		high = mix( high, high * 0.5 + 0.18, in_ );
+		tar = max( tar, ( 1.0 - smoothstep( 0.030, 0.050 + px, abs( d ) ) ) * 0.08 / ( 0.08 + px ) );
+	}
 
 	vec2 cell = floor( p / 5.5 );
 	float h = hash2( cell + 0.5 ), h2 = hash2( cell + 17.3 ), h3 = hash2( cell + 41.9 );
@@ -428,6 +442,8 @@ export function createGroundMaterial(assets) {
 
           #ifndef LEAN
           if ( top == 3 && eye < 44.0 ) streetMarks( p, foot * 0.75, c, high );
+          // The old paving was photographed in the sun. Under this sky, and with a street's dirt on it:
+          if ( top == 8 ) c = mix( vec3( dot( c, vec3( 0.3, 0.6, 0.1 ) ) ), c, 0.62 ) * ( 0.66 + 0.30 * n2 );
           #endif
 
           // Stains and sun-bleaching, tens of metres across. No tile survives it.
