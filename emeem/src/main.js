@@ -4,7 +4,7 @@ import { state, resetState, addScore } from './core/state.js';
 import { createBus } from './core/bus.js';
 import { createRenderer } from './engine/renderer.js';
 import { loadAssets } from './engine/assets.js';
-import { TIERS, pickTier, createGovernor } from './engine/quality.js';
+import { TIERS, STUDIO, grade, pickTier, createGovernor } from './engine/quality.js';
 import { loadHandModel } from './engine/handAsset.js';
 import { createWorld } from './world/world.js';
 import { createPlayer } from './entities/player.js';
@@ -63,7 +63,9 @@ function showTier(level) {
   const at = document.getElementById('edition');
   if (!at) return;
   at.querySelectorAll('#tier, small').forEach((e) => e.remove());
-  const bars = TIERS.map((_, i) => `<i${i <= level ? ' class="on"' : ''} style="height:${Math.round(100 * (i + 1) / TIERS.length)}%"></i>`).join('');
+  // Four, as most devices can reach; the fifth is there on the computers that have it.
+  const n = Math.max(4, quality.level + 1);
+  const bars = TIERS.slice(0, n).map((_, i) => `<i${i <= level ? ' class="on"' : ''} style="height:${Math.round(100 * (i + 1) / n)}%"></i>`).join('');
   at.insertAdjacentHTML('afterbegin', `<b id="tier"><span class="bars">${bars}</span>${TIERS[level].name} graphics</b>`);
   // It began higher: whoever reads this should know that it was not chosen for them.
   if (level < quality.level) at.insertAdjacentHTML('beforeend', `<small>Turned down from ${TIERS[quality.level].name} to keep it smooth</small>`);
@@ -81,7 +83,8 @@ try {
     renderer: engine.renderer,
     maxTexture: TIERS[quality.level].maxTexture,
     maxProp: TIERS[quality.level].maxProp,
-    extra: [loadHandModel(), loadPickupAssets(), loadCarModel(quality.level), loadPeople({ detail: detailFor(quality.level), renderer: engine.renderer })],
+    studio: quality.level === STUDIO,
+    extra: [loadHandModel(), loadPickupAssets(), loadCarModel(grade(quality.level)), loadPeople({ detail: detailFor(grade(quality.level)), renderer: engine.renderer })],
     onProgress: (f) => { if (loaderBar) loaderBar.style.transform = `scaleX(${f.toFixed(3)})`; },
   });
 } catch (e) {
