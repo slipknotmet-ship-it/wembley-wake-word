@@ -164,7 +164,7 @@ export function createFallsSet(ctx, { DROP, FALL_HALF }) {
       const z = o.z - o.nz * back;
       if (z > -3 && Math.abs(x) < 13) continue;           // the river comes through here
       const H = 13 + rnd() * 10;
-      props.trees.put(rim, { x, y: -0.3, z, yaw: rnd() * 6.3, H, wide: H * 0.058, foot: 0.026 * H, base: H * 0.22, crown, trunk: i % 2, bend: 0.5, bendDir: i, tint: [1, 1, 1], pine: crown[0] === 'p' });
+      props.trees.put(rim, { x, y: -0.3, z, yaw: rnd() * 6.3, H, wide: H * 0.058, foot: 0.026 * H, base: H * 0.22, crown, trunk: i % 2, bend: 0.5, bendDir: i, tint: [0.72, 0.68, 0.74], pine: crown[0] === 'p' });
     }
   }
   props.trees.stand(rim, group);
