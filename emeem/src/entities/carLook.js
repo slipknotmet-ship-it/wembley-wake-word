@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createSurface, grainTexture, track } from './propkit.js';
 import { patchOf } from '../engine/atmosphere.js';
+import { FIELD } from '../world/ground.js';
 
 /**
  * EMEEM - what the car is made of: paint, trim, lenses, glass, and the shade
@@ -66,6 +67,89 @@ const shaded = (ao, coat) => /* glsl */`#include <aomap_fragment>
   ${coat ? '#ifdef USE_CLEARCOAT\n  // The sky in the picture is no brighter than paper. The one over a real car is.\n  clearcoatSpecularIndirect *= open * 2.6;\n  clearcoatSpecularDirect *= smoothstep( 0.02, 0.35, sky );\n#endif' : ''}
 }`;
 
+/* ----------------------------------------------------- what the car mirrors */
+
+/**
+ * THE STREET IN THE PAINT. The reflection map is a photograph of a sky, and under
+ * its horizon there is nothing but its lowest row, pale grey: reflect that and a
+ * red flank turns pink. What a real one shows is dark road from the sill to the
+ * waistline, darkest close in where the car keeps the sky off it, then a hard
+ * edge, then the street. So the map is asked only for what really is sky, and
+ * anything solid in the way is lit by the whole of it instead: the same one
+ * look-up either way.
+ *
+ * The houses are not the ones you drive past, only ones like them, standing in a
+ * row on either side at a fixed distance. But their places are fixed in the WORLD,
+ * so they run along the doors as you drive, which is what the eye looks for.
+ */
+const STREET = (houses) => /* glsl */`
+#include <envmap_physical_pars_fragment>
+varying vec3 vStreet;
+vec3 around( const in vec3 viewDir, const in vec3 normal, const in float rough ) {
+#if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
+  vec3 R = reflect( - viewDir, normal );
+  R = transformDirectionByInverseViewMatrix( normalize( mix( R, normal, pow4( rough ) ) ), viewMatrix );
+  float blur = 0.015 + rough * 0.75;
+  float road = 1.0 - smoothstep( - blur, blur, R.y );
+  float far = max( vStreet.y, 0.05 ) / max( - R.y, 0.02 ) * length( R.xz );
+  float tone = 0.20 * mix( 0.22, 1.0, smoothstep( 0.0, 1.3, far ) );
+  float solid = road;
+  ${houses ? /* glsl */`
+  float side = R.x < 0.0 ? 0.0 : 1.0;
+  float t = 10.5 / max( abs( R.x ), 0.02 );
+  vec2 at = vec2( vStreet.z + R.z * t, vStreet.y + R.y * t );
+  float row = ( at.x + side * 4.3 ) / 8.6, plot = floor( row ), in1 = ( row - plot ) * 8.6;
+  float pick = fract( sin( plot * 12.99 + side * 47.3 ) * 4375.85 );
+  float w = 0.12 + t * ( 0.02 + rough );
+  float house = smoothstep( - w, w, 7.5 + 9.0 * pick - at.y ) * smoothstep( - w, w, in1 - 0.5 ) * smoothstep( - w, w, 6.2 + 1.6 * pick - in1 );
+  house *= exp( - t * t * 0.0005 ) * ( 1.0 - road );
+  // Dark windows in them, while they are big enough to be told apart.
+  vec2 pane = abs( fract( vec2( in1 / 1.9, at.y / 2.9 ) ) - 0.5 );
+  float show = 1.0 - smoothstep( 0.10, 0.45, w / 1.9 );
+  float walls = ( 0.20 + 0.13 * pick ) * mix( 0.86, mix( 1.0, 0.22, step( pane.x, 0.24 ) * step( pane.y, 0.30 ) ), show );
+  tone = mix( tone, walls, house / max( house + road, 1e-3 ) );
+  solid = max( road, house );` : ''}
+  vec3 to = normalize( mix( vec3( R.x, abs( R.y ), R.z ), vec3( 0.0, 1.0, 0.0 ), solid ) );
+  return textureCubeUV( envMap, envMapRotation * to, mix( rough, 1.0, solid ) ).rgb * envMapIntensity * mix( 1.0, tone, solid );
+#else
+  return getIBLRadiance( viewDir, normal, rough );
+#endif
+}`;
+/** Puts the street in front of a material's reflections. */
+function addStreet(sh, houses) {
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vStreet;')
+    .replace('#include <project_vertex>', `#include <project_vertex>
+{
+  vec4 w = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+  w = instanceMatrix * w;
+#endif
+  vStreet = ( modelMatrix * w ).xyz;
+}`);
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <envmap_physical_pars_fragment>', STREET(houses))
+    .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replaceAll('getIBLRadiance(', 'around('));
+}
+
+/** Rain standing on a panel: how high, in metres, at a spot of the car. */
+const BEADS = /* glsl */`
+uniform float uWet;
+float beads( vec3 p, vec3 n ) {
+  n = abs( n );
+  vec2 q = n.y > 0.55 ? p.xz : n.x > n.z ? p.zy : p.xy;
+  float h = 0.0;
+  // Two sizes, and on the flanks they are drawn out downward.
+  for ( float s = 62.0; s < 190.0; s += 71.0 ) {
+    vec2 g = q * vec2( s, n.y > 0.55 ? s : s * 0.72 ), c = floor( g );
+    vec3 r = fract( sin( vec3( dot( c, vec2( 127.1, 311.7 ) ), dot( c, vec2( 269.5, 183.3 ) ), dot( c, vec2( 419.2, 371.9 ) ) ) + s ) * 43758.5 );
+    vec2 f = g - c - 0.5 - ( r.xy - 0.5 ) * 0.45;
+    float w = 0.10 + 0.20 * r.z;
+    h = max( h, sqrt( max( 0.0, w * w - dot( f, f ) ) ) * 0.55 / s );
+  }
+  return h;
+}`;
+
 /* ------------------------------------------------------------------- paint */
 
 /**
@@ -77,6 +161,13 @@ const shaded = (ao, coat) => /* glsl */`#include <aomap_fragment>
  * gapAt() is the distance to the nearest one, signed: negative inside the panel.
  */
 const LINES = /* glsl */`
+/** Which way, and how steeply, a height rises along the surface. */
+vec3 uphill( float h, vec3 n ) {
+  vec3 px = dFdx( - vViewPosition ), py = dFdy( - vViewPosition );
+  vec3 r1 = cross( py, n ), r2 = cross( n, px );
+  float det = dot( px, r1 );
+  return ( dFdx( h ) * r1 + dFdy( h ) * r2 ) * sign( det ) / max( abs( det ), 1e-12 );
+}
 /** Sheet metal folds along lines, and lies nearly flat between them. */
 float crease( vec3 p ) {
   vec2 q = p.xz + vec2( p.y * 0.8, p.y * 1.1 );
@@ -87,7 +178,7 @@ float crease( vec3 p ) {
 float corner( vec2 q, float r ) { return length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) - r; }
 float gapAt( vec3 p, vec3 n ) {
   float ax = abs( p.x ), best = 1.0, d;
-  if ( p.y > ( p.z > 0.0 ? 0.625 : 0.58 ) && n.y > 0.25 ) {
+  if ( p.z > 0.0 ? p.y > 0.625 && n.y > 0.25 : p.y > 0.535 && n.y > 0.35 && p.z > -1.90 ) {
     if ( p.z < -0.5 ) {
       // The front lid, in the valley between the wings, back to the screen.
       float t = clamp( ( p.z + 1.85 ) / 1.15, 0.0, 1.0 );
@@ -127,10 +218,11 @@ export function createPaint(level) {
   const mat = rich
     ? new THREE.MeshPhysicalMaterial({ ...params, clearcoat: 1, clearcoatRoughness: 0.03 })
     : new THREE.MeshStandardMaterial(params);
-  const u = { uGrain: { value: grainTexture() } };
+  const u = { uGrain: { value: grainTexture() }, uWet: FIELD.uWet };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     addDent(sh);
+    addStreet(sh, rich);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec2 surf;
@@ -157,7 +249,8 @@ float gLine;
 float gPx;
 float gScuff;
 float gPaint;
-${LINES}`)
+${LINES}
+${rich ? BEADS : ''}`)
       .replace('#include <color_fragment>', /* glsl */`
 {
   gPaint = step( 0.5, vLook.w );
@@ -177,13 +270,17 @@ ${LINES}`)
   float dust = smoothstep( 0.47, 0.20, vCar.y + ( g1.r - 0.5 ) * 0.20 ) * ( 0.16 + 0.16 * g1.g );
   // Thrown up off the tyres, so most of it lies behind them.
   dust += 0.16 * g1.g * smoothstep( 0.62, 0.25, vCar.y ) * ( smoothstep( 0.42, 0.0, abs( vCar.z + 0.72 ) ) + smoothstep( 0.45, 0.0, abs( vCar.z - 1.62 ) ) );
+  // Further off the tyres are in this mesh too, and they stay black.
+  dust *= mix( 0.15, 1.0, gPaint );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.20, 0.17, 0.13 ), dust );
-  // Where it has been hit the paint has come off in patches, most of all along the
-  // creases: grey primer under it, scratched.
+  // Where it has been hit the paint is scraped off down to the grey primer: along
+  // whatever met the wall first, and in chips on the sharpest of the folds. Not all
+  // over - bent steel keeps its paint, and streaks on a lid look like marble.
   float fold = crease( vCar );
-  float hurt = smoothstep( 0.60, 0.72, vDent * ( 0.22 + 0.10 * smoothstep( 0.88, 1.0, fold ) ) + g1.r * 0.62 );
-  float lines = texture2D( uGrain, vec2( vCar.z * 0.7, vCar.y * 5.0 ) ).g;
-  hurt = max( hurt, smoothstep( 0.66, 0.76, lines ) * smoothstep( 0.03, 0.40, vDent ) );
+  float met = smoothstep( 0.62, 0.95, vDent ) * smoothstep( 0.45, 0.15, vCarN.y );
+  float streak = texture2D( uGrain, vec2( vCar.z + vCar.x, vCar.y * 6.0 ) * 0.9 ).g;
+  float hurt = met * smoothstep( 0.44, 0.56, streak * 0.35 + g1.r * 0.45 + 0.18 * met * texture2D( uGrain, vCar.xy * 0.6 ).r );
+  hurt = max( hurt, smoothstep( 0.25, 0.60, vDent ) * smoothstep( 0.955, 0.99, fold ) * smoothstep( 0.50, 0.58, g1.r ) );
   hurt *= gPaint;
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.16, 0.16, 0.17 ) * ( 0.6 + 0.8 * g1.g ), hurt * 0.85 );
   gScuff = max( hurt, dust );
@@ -197,20 +294,16 @@ ${FACET}
 ${rich ? /* glsl */`
 vec3 gRoll = vec3( 0.0 );
 if ( vDent > 0.02 ) {
-  float h = vDent * 0.014 * crease( vCar );
-  vec3 px = dFdx( - vViewPosition ), py = dFdy( - vViewPosition );
-  vec3 r1 = cross( py, normal ), r2 = cross( normal, px );
-  float det = dot( px, r1 );
-  vec3 up = ( dFdx( h ) * r1 + dFdy( h ) * r2 ) * sign( det ) / max( abs( det ), 1e-12 );
+  vec3 up = uphill( vDent * 0.011 * crease( vCar ), normal );
   normal = normalize( normal - up * min( 1.0, 1.2 / max( length( up ), 1e-4 ) ) );
+}
+if ( uWet > 0.3 && gPaint > 0.5 && gPx < 0.0018 ) {
+  vec3 up = uphill( beads( vCar, vCarN ), normal );
+  gRoll = - up * min( 1.0, 1.4 / max( length( up ), 1e-4 ) ) * smoothstep( 0.0018, 0.0008, gPx );
 }
 if ( gPaint > 0.5 && gPx < 0.005 && abs( gLine ) < 0.02 ) {
   // The edge of the panel, rolled over into the gap.
-  vec3 px = dFdx( - vViewPosition ), py = dFdy( - vViewPosition );
-  vec3 r1 = cross( py, normal ), r2 = cross( normal, px );
-  float det = dot( px, r1 );
-  vec3 away = ( dFdx( gLine ) * r1 + dFdy( gLine ) * r2 ) * sign( det ) / max( abs( det ), 1e-12 );
-  gRoll = - sign( gLine ) * away * 0.85 * smoothstep( 0.0060, 0.0021, abs( gLine ) ) * smoothstep( 0.005, 0.002, gPx );
+  gRoll -= sign( gLine ) * uphill( gLine, normal ) * 0.85 * smoothstep( 0.0060, 0.0021, abs( gLine ) ) * smoothstep( 0.005, 0.002, gPx );
   normal = normalize( normal + gRoll );
 }
 if ( vTint.a > 0.0 && gPaint > 0.5 && gPx < 0.003 ) {
@@ -225,6 +318,11 @@ if ( vTint.a > 0.0 && gPaint > 0.5 && gPx < 0.003 ) {
 #endif`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
+  // Under lacquer plain paint has no gloss of its own. A second, blurred sky on
+  // top of the first is what makes red look like pink plastic.
+  material.specularColor *= mix( 1.0, mix( 0.10, 1.0, vTint.a ), gPaint );
+  material.specularColorBlended *= mix( 1.0, mix( 0.10, 1.0, vTint.a ), gPaint );
+  material.specularF90 *= mix( 1.0, mix( 0.10, 1.0, vTint.a ), gPaint );
   material.clearcoat *= gPaint * ( 1.0 - max( gGap, gScuff * 0.9 ) );
 #endif`)
       .replace('#include <aomap_fragment>', shaded('vLook.z * ( 1.0 - 0.95 * gGap )', true));
@@ -240,12 +338,15 @@ if ( vTint.a > 0.0 && gPaint > 0.5 && gPx < 0.003 ) {
  * makes leather leather turns a chrome ring a finger thick into a rope.
  * @param {boolean} wheels true for what turns: it does not crumple, has tread
  * worn into it, and is dark in the top of the arch whichever way round it is.
+ * @param {number} level quality tier, as for the paint.
  */
-export function createTrim(wheels, o) {
+export function createTrim(wheels, level, o) {
+  const rich = level > 0;
   const mat = createSurface({ params: { envMapIntensity: 1.3 }, ...o });
   const inner = patchOf(mat);
   mat.onBeforeCompile = (sh, r) => {
     inner(sh, r);
+    addStreet(sh, rich);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aBake;\nvarying float vSky;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -261,7 +362,18 @@ ${wheels ? /* glsl */`
       .replace('#include <common>', '#include <common>\nvarying float vSky;')
       .replace('mix( 0.14, 1.0,', 'mix( 0.0, 1.0,')
       .replace('vec4 grain = grainAt( vObj * uGrainScale );', 'vec4 grain = mix( grainAt( vObj * uGrainScale ), vec4( 0.62, 0.5, 0.0, 0.5 ), max( vSurf.y * 0.85, 1.0 - smoothstep( 0.30, 0.46, vSurf.x ) ) );\n// Looked after: no scratches, which on leather would be cracks.\ngrain.b = 0.0;')
-      .replace('#include <aomap_fragment>', shaded(wheels ? 'vSky' : '( 0.10 + 0.90 * vSky )', false));
+      .replace('#include <aomap_fragment>', shaded(wheels ? 'vSky' : '( 0.10 + 0.90 * vSky ) * gBars', false));
+    if (!wheels) {
+      // The bars of the grille, where it is one sheet: see tools/car/parts.mjs.
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if ( abs( vSurf.y - 0.60 ) < 0.02 ) {
+  float bar = ( vObj.z - 1.2455 ) * 51.9, thin = fwidth( bar ), at = fract( bar );
+  float show = smoothstep( 0.75, 0.30, thin );
+  // Each leans back: its front edge up in the light, the rest falling into the dark.
+  float lit = smoothstep( 0.0, 0.10 + thin, at ) * ( 1.0 - smoothstep( 0.55, 0.72 + thin, at ) );
+  gBars = mix( 0.60, lit, show );
+}`).replace('#include <common>', '#include <common>\nfloat gBars = 1.0;');
+    }
     if (wheels) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `
 {
@@ -274,6 +386,10 @@ ${wheels ? /* glsl */`
   float soft = clamp( fwidth( turn ) * 1.5, 0.02, 0.5 );
   vSkyCut = block * ( 1.0 - smoothstep( 0.07, 0.07 + soft, cut ) ) * ( 1.0 - soft );
   diffuseColor.rgb *= 1.0 - 0.6 * vSkyCut;
+  // The ribs the mould leaves round the wall, and the ridge that saves the rim.
+  float rib = tyre * ( 1.0 - block ) * smoothstep( 0.006, 0.002, fwidth( rad ) );
+  float ring = smoothstep( 0.0035, 0.0010, abs( rad - 0.2300 ) ) + smoothstep( 0.0022, 0.0008, abs( rad - 0.2860 ) ) + 0.5 * smoothstep( 0.0022, 0.0008, abs( rad - 0.2925 ) );
+  diffuseColor.rgb *= 1.0 + rib * ( 1.1 * ring - 0.25 * smoothstep( 0.004, 0.0015, abs( rad - 0.2355 ) ) );
   // Worn grey where it meets the road, and dust baked onto the wall.
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.055, 0.050, 0.044 ), tyre * ( 0.30 * block + 0.22 * grain.r ) );
 }
@@ -283,7 +399,7 @@ ${wheels ? /* glsl */`
     addDent(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${FACET}`);
   };
-  mat.customProgramCacheKey = () => `emeem-car-trim-${wheels ? 0 : 1}`;
+  mat.customProgramCacheKey = () => `emeem-car-trim-${wheels ? 0 : 1}-${rich ? 1 : 0}`;
   return mat;
 }
 
@@ -305,6 +421,7 @@ export function createLens(level) {
   const c = Math.sin(HEAD.lean).toFixed(4), s = Math.cos(HEAD.lean).toFixed(4);
   mat.onBeforeCompile = (sh) => {
     addDent(sh);
+    addStreet(sh, rich);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec2 surf;
@@ -351,6 +468,14 @@ float gBurn;`)
   vec3 ray = normalize( vRay );
   float px = length( fwidth( vCar ) ) * 0.7;
   gMirror = 0.0;
+  float gone = 0.0, crack = 0.0;
+  if ( vDent > 0.45 ) {
+    // Smashed: cracks running out from where it was struck, and a piece missing.
+    vec2 c = vCar.xy - vec2( sign( vCar.x ) * ( vKind < 0.5 ? 0.53 : 0.59 ), vKind < 0.5 ? 0.60 : 0.47 );
+    float a = atan( c.y, c.x ) + 0.35 * sin( length( c ) * 90.0 ), l = length( c );
+    crack = smoothstep( 0.90, 0.985, abs( sin( a * 3.5 + vCar.x * 9.0 ) ) ) + smoothstep( 0.90, 0.99, abs( sin( l * 75.0 + a ) ) ) * step( 0.35, fract( a * 1.9 ) );
+    gone = smoothstep( 0.0, 0.004, ( vCar.x > 0.0 ? 0.052 : 0.026 ) * ( 0.75 + 0.35 * sin( a * 4.0 ) ) - l );
+  }
   if ( vKind < 0.5 ) {
     // ---- a headlamp: into the bowl, bent a little by the flutes in the glass
     vec3 q = vCar - vec3( sign( vCar.x ) * ${HEAD.x.toFixed(4)}, ${HEAD.y.toFixed(4)}, ${HEAD.z.toFixed(4)} );
@@ -360,8 +485,7 @@ float gBurn;`)
     r.xy *= 0.67 / max( - r.z, 0.35 );
     float fine = smoothstep( 0.0060, 0.0015, px );
     float flute = sin( at.x * 46.0 );
-    r.x += 0.16 * flute * fine;
-    r.y += 0.05 * sin( at.y * 23.0 ) * fine;
+    r.x += 0.05 * flute * fine;
     vec2 hit = at;
     for ( int i = 0; i < 3; i ++ ) hit = at + r.xy * 0.85 * max( 0.0, 1.0 - dot( hit, hit ) );
     float d = length( hit );
@@ -372,7 +496,7 @@ float gBurn;`)
     float cap = smoothstep( 0.19, 0.16, d ) * smoothstep( 0.02, 0.07, d + 0.02 );
     float rim = smoothstep( 0.90, 1.0, length( at ) );
     diffuseColor.rgb = mix( vec3( 0.86, 0.88, 0.90 ), vec3( 0.20 ), max( cap * 0.8, rim * 0.85 ) );
-    diffuseColor.rgb *= 0.86 + 0.14 * flute * fine;
+    diffuseColor.rgb *= 0.84 + 0.16 * flute * fine;
     gBurn = ( 0.16 + 1.9 * exp( - d * d * 5.0 ) ) * ( 0.80 + 0.20 * flute * fine ) * ( 1.0 - rim );
   } else {
     // ---- a moulded one: ribs and prisms on the inside of the plastic
@@ -392,14 +516,19 @@ float gBurn;`)
     vec2 from = vec2( abs( vCar.x ) - mid, vCar.y - ( front ? 0.468 : 0.664 ) ) / vec2( front ? 0.060 : 0.036, 0.034 );
     gBurn = ( 0.34 + 1.5 * exp( - dot( from, from ) ) ) * groove;
   }
+  diffuseColor.rgb = mix( diffuseColor.rgb + 0.35 * min( crack, 1.0 ), vec3( 0.012 ), gone );
+  gMirror *= 1.0 - max( gone, 0.6 * min( crack, 1.0 ) );
+  gBurn *= 1.0 - gone;
 }`)
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = gMirror;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = gMirror;\n// The flutes are there to smear whatever the bowl holds.\nroughnessFactor = mix( roughnessFactor, 0.30, gMirror );')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 ${FACET}
 normal = normalize( mat3( vAx, vAy, vAz ) * normalize( gBehind ) );`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-// Lit, the middle burns out toward white and the edge keeps its colour.
-totalEmissiveRadiance = mix( vColor.rgb, vec3( 1.0, 0.95, 0.84 ), gMirror ) * vLit * gBurn * 2.6 + vec3( vLit * 0.30 * max( 0.0, gBurn - 1.0 ) );
+// Lit, the middle burns out and the edge keeps its colour. Through red plastic it
+// burns out to a hotter red: there is no white in there to see.
+vec3 hot = vColor.rgb / max( vColor.r, max( vColor.g, vColor.b ) ) * 0.88 + 0.12;
+totalEmissiveRadiance = mix( vColor.rgb, vec3( 1.0, 0.95, 0.84 ), gMirror ) * vLit * gBurn * 2.6 + mix( hot, vec3( 1.0 ), gMirror ) * vLit * 0.45 * max( 0.0, gBurn - 1.0 );
 // Unlit plastic still glows a little: daylight comes back off the prisms.
 totalEmissiveRadiance += vColor.rgb * 0.05 * ( 1.0 - gMirror );`)
       .replace('#include <aomap_fragment>', shaded('max( vSky, 0.35 )', true));
@@ -417,15 +546,25 @@ export function createScreen() {
   });
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aBake;\nvarying float vEdge;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdge = 1.0 - aBake.x;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 aBake;\nattribute vec4 aDent;\nvarying float vEdge;\nvarying vec3 vPane;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdge = 1.0 - aBake.x;\nvPane = vec3( position.xy, aDent.x );');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vEdge;')
+      .replace('#include <common>', '#include <common>\nvarying float vEdge;\nvarying vec3 vPane;')
       .replace('#include <opaque_fragment>', `
+float star = 0.0;
+if ( vPane.z > 0.6 ) {
+  // One hard knock and it cracks from the bottom corner, the passenger's side.
+  vec2 c = vPane.xy - vec2( 0.36, 0.955 );
+  float l = length( c ), a = atan( c.y, c.x ) + 0.10 * sin( l * 23.0 ) + 0.05 * sin( l * 61.0 ), px = fwidth( l ) * 0.8 + 0.0006;
+  float ray = fract( a * 1.43 ), own = fract( sin( floor( a * 1.43 ) * 91.7 ) * 437.5 );
+  star = ( 1.0 - smoothstep( px, px * 2.0, abs( ray - 0.5 ) / 1.43 * l ) ) * step( l, 0.16 + 0.42 * own );
+  star = max( star, ( 1.0 - smoothstep( px, px * 2.0, abs( l - 0.045 - 0.015 * own ) ) ) * 0.8 );
+  star *= ( vPane.z - 0.6 ) * 2.5 * min( 1.0, 0.0022 / px );
+}
 float rim = pow( 1.0 - abs( dot( normalize( vViewPosition ), normal ) ), 3.0 );
 float edge = vEdge * vEdge * vEdge;
-outgoingLight = mix( outgoingLight, outgoingLight + vec3( 0.010, 0.045, 0.030 ), edge );
-diffuseColor.a = clamp( diffuseColor.a + rim * 0.55 + edge * 0.22 + dot( totalSpecular, vec3( 0.42 ) ), 0.0, 0.85 );
+outgoingLight = mix( outgoingLight, outgoingLight + vec3( 0.010, 0.045, 0.030 ), edge ) + star * totalDiffuse * 3.0;
+diffuseColor.a = clamp( diffuseColor.a + rim * 0.55 + edge * 0.22 + star * 0.55 + dot( totalSpecular, vec3( 0.42 ) ), 0.0, 0.85 );
 #include <opaque_fragment>`);
   };
   mat.customProgramCacheKey = () => 'emeem-car-screen';
@@ -441,17 +580,19 @@ export function createShade() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vC;')
       .replace('#include <common>', '#include <common>\nvarying float vGlow;')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-// A rounded box, a little narrower at the nose, and blackest at the tyres.
-vec2 q = abs( vC ) - vec2( 0.53 + 0.02 * sign( vC.y ), 1.72 );
+// A rounded box, a little narrower at the nose, and blackest at the tyres. It
+// reaches past the bumpers: from behind and above that hand's breadth of dark is
+// all there is to see of the ground under a car.
+vec2 q = abs( vC ) - vec2( 0.56 + 0.02 * sign( vC.y ), 1.90 );
 float d = length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 );
-float dk = 1.0 - smoothstep( -0.25, 0.80, d );
+float dk = 1.0 - smoothstep( -0.30, 0.82, d );
 vec2 foot = abs( vec2( abs( vC.x ) - 0.71, abs( vC.y + 0.089 ) - 1.136 ) ) - vec2( 0.055, 0.05 );
 float tyre = 1.0 - smoothstep( 0.0, 0.16, length( max( foot, 0.0 ) ) );
-float a = max( dk * dk * 0.90, tyre * 0.88 );
-// Light spills out from under the sills and dies within a stride.
-float g = vGlow * smoothstep( 0.02, 0.30, d ) * ( 1.0 - smoothstep( 0.30, 0.95, d ) );
-g = g * 0.62;
-gl_FragColor.rgb = vec3( 1.0, 0.80, 0.42 ) * g / max( g + a * ( 1.0 - g ), 1e-4 );
+float a = max( pow( dk, 1.6 ) * 0.93, tyre * 0.90 );
+// What its indicators throw on the road, at the four corners.
+vec2 near = abs( vC ) - vec2( 0.72, 2.16 );
+float g = vGlow * exp( - dot( near, near ) * 4.2 ) * smoothstep( 1.85, 1.35, abs( vC.x ) ) * smoothstep( 3.1, 2.6, abs( vC.y ) );
+gl_FragColor.rgb = vec3( 1.0, 0.46, 0.06 ) * g / max( g + a * ( 1.0 - g ), 1e-4 );
 gl_FragColor.a = g + a * ( 1.0 - g );`)
       .replace('#include <fog_fragment>', '#ifdef USE_FOG\ngl_FragColor.a *= 1.0 - smoothstep( fogNear, fogFar, length( vFogDir ) );\n#endif');
   };

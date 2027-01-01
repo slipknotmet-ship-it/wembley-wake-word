@@ -12,6 +12,8 @@ import {
  *
  * `to` on a piece says how far down it goes: 0 only the model a desktop computer
  * sees, 1 the phone's near model as well, 2 the middle one, 3 all of them.
+ * `clear` is for a piece that stands in for a finer one in the same place: how far
+ * out its shade starts looking for things, so that it does not find that one.
  * `sym` pieces are modelled on the right and mirrored when the file is read.
  */
 
@@ -22,10 +24,10 @@ export const PALETTE = {
   RUBBER: [0x141415, 0.72, 0.0],     // bumper strips, bellows, seals
   TYRE: [0x161617, 0.86, 0.0],
   CHROME: [0xe9ecef, 0.07, 1.0],
-  POLISH: [0xdfe2e5, 0.27, 0.8],     // the wheel's rim
-  PETAL: [0x1e1e20, 0.32, 0.0],      // and its black centre
-  LEATHER: [0x7a5138, 0.50, 0.0],
-  LEATHER2: [0x66412c, 0.55, 0.0],
+  POLISH: [0xced1d5, 0.20, 1.0],     // the wheel's rim: bare metal, so dark where it faces the road
+  PETAL: [0x27282b, 0.27, 0.0],      // and its black centre
+  LEATHER: [0x664836, 0.50, 0.0],
+  LEATHER2: [0x553a2b, 0.55, 0.0],
   VINYL: [0x1b1b1d, 0.58, 0.0],      // dash, door tops
   CARPET: [0x211b15, 0.97, 0.0],
   DIAL: [0x060607, 0.30, 0.0],
@@ -35,9 +37,11 @@ export const PALETTE = {
   CANVAS: [0x15151a, 0.94, 0.0],     // the folded roof
   DISC: [0x9a9da1, 0.34, 1.0],
   UNDER: [0x0a0a0b, 0.95, 0.0],
-  PLATE: [0xcfd0cc, 0.45, 0.0],
+  PLATE: [0xb3b4ad, 0.50, 0.0],
   STEEL: [0x8f9296, 0.30, 1.0],
-  THREAD: [0xc59a6c, 0.80, 0.0],
+  THREAD: [0xb08c66, 0.80, 0.0],
+  SLAT: [0x46484c, 0.36, 0.55],      // the grille: black, but every bar of it has the sky along its top
+  BARS: [0x323438, 0.33, 0.60],      // all of them on one sheet: carLook.js knows it by that last number
   // Lenses: the third number is the switch each lamp is on.
   L_HEAD: [0xf3f6fa, 0.0, 0],
   L_TAIL: [0xa30606, 0.0, 1],
@@ -54,9 +58,9 @@ export const SEAT = { x: -0.335, y: 0.305, z: 0.39 };
 export const HELM = { x: -0.335, y: 0.80, z: -0.08, rake: 0.42, r: 0.185 };
 
 const list = [];
-const add = (layer, M, { to = 3, sym = true, w = 1, as = false, only = null, name = '' } = {}) => {
+const add = (layer, M, { to = 3, sym = true, w = 1, as = false, only = null, name = '', clear } = {}) => {
   for (let i = 0; i < M.w.length; i++) M.w[i] = w;
-  list.push({ layer, M: tidy(M), to, sym, as, only, name: name || new Error().stack.split('\n')[2].match(/(\w+) .*:(\d+):\d+/)?.slice(1).join(':') });
+  list.push({ layer, M: tidy(M), to, sym, as, only, clear, name: name || new Error().stack.split('\n')[2].match(/(\w+) .*:(\d+):\d+/)?.slice(1).join(':') });
   return M;
 };
 const colour = (M, m) => { for (let i = 0; i < M.m.length; i++) M.m[i] = m; return M; };
@@ -86,7 +90,7 @@ const off = (f, o) => f.p.map((v, i) => v + f.n[i] * o);
 
 /* ------------------------------------------------------------- the shell */
 
-export const LID = { z0: 1.205, top: 0.425, end: 0.395 };          // engine lid: see the shut lines in carBody.js
+export const LID = { z0: 1.205, top: 0.425, end: 0.395 };          // engine lid: see the shut lines in carLook.js
 const GRILLE = { x: 0.300, z0: 1.245, z1: 1.500, r: 0.035 };
 const screenBase = (x) => -0.600 + 0.190 * (x / 0.655) ** 2;
 const box2 = (x, y, hx, hy, r) => { const a = Math.abs(x) - hx + r, b = Math.abs(y) - hy + r; return Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - r; };
@@ -97,7 +101,9 @@ function shell() {
   const arch = (a, r) => (x, y, z) => (y < WHEEL_R + 0.01 ? Math.abs(z - a) - r : Math.hypot(z - a, y - WHEEL_R - 0.01) - r);
   const lips = [];
   for (const [a, r] of [[AXLE_F, ARCH_F], [AXLE_R, ARCH_R]]) { M = cut(M, arch(a, r)); lips.push([a, r, M.edge.map((e) => e.map((i) => [at(M, i), nat(M, i)]))]); }
-  M = cut(M, (x, y) => y - 0.262);
+  // Its lower edge: the sill between the wheels, and beyond them no lower than the
+  // bumpers, or a tongue of it hangs down behind each.
+  M = cut(M, (x, y, z) => y - lerp(0.262, z < 0 ? 0.348 : 0.376, smooth(1.30, 1.36, Math.abs(z + 0.02))));
   // The cockpit, square in front where the screen stands and under the hood behind.
   M = cut(M, (x, y, z) => -Math.min(0.713 - 0.13 * smooth(0.68, 0.88, z) - x, z - screenBase(x) - 0.012, 0.88 - z));
   // And the hole in the engine lid that its grille sits in.
@@ -115,20 +121,23 @@ function shell() {
         row.push([p, n], [in1, hub], [[in1[0] - 0.030, in1[1], in1[2]], hub]);
       }
       const q = row.map(([p, n]) => vertex(L, p, n, 0));
-      L.tri.push(q[0], q[1], q[4], q[0], q[4], q[3], q[1], q[2], q[5], q[1], q[5], q[4]);
+      // The flange behind the edge has road dirt on it and not paint.
+      const [f0, f1, b0, b1] = [1, 4, 2, 5].map((i) => vertex(L, ...row[i], ID.UNDER));
+      L.tri.push(q[0], q[1], q[4], q[0], q[4], q[3], f0, b0, b1, f0, b1, f1);
     }
     add('paint', weld(settle(L)), { to: 2 });
     // The dark inside it.
-    const end = a < 0 ? 1 : 1;
+    // Down to the sill on one side, and on the other no lower than the bumper.
+    const from = a < 0 ? 0.06 : -0.18, to = Math.PI - (a < 0 ? -0.18 : 0.14);
     const liner = (n) => { const M = sheet((u, v) => {
-      const t = lerp(-0.18, Math.PI + 0.18, v), R = r + 0.020;
-      const y = WHEEL_R + 0.01 + Math.sin(t) * R, z = a - Math.cos(t) * R * end;
+      const t = lerp(from, to, v), R = r + 0.020;
+      const y = WHEEL_R + 0.01 + Math.sin(t) * R, z = a - Math.cos(t) * R;
       return [lerp(0.44, 0.785, u), y, z];
     }, 1, n, { m: ID.UNDER });
     for (let i = 0; i < M.m.length; i++) { const p = at(M, i), h = vec.unit([0, WHEEL_R - p[1], a - p[2]]); M.n.splice(i * 3, 3, ...h); }
     return settle(M); };
     add('trim', liner(14), { only: [0, 1, 2], as: true }); add('trim', liner(7), { only: [3], as: true });
-    add('trim', settle(place(colour(plate([[-0.36, 0.05], [0.36, 0.05], [0.36, 0.40], [0.22, 0.56], [-0.22, 0.56], [-0.36, 0.40]].map(([z, y]) => [-z, y])), ID.UNDER), 0.445, 0.13, a, 0, Math.PI / 2, 0)), { to: 3, w: 0.3 });
+    add('trim', settle(place(colour(plate([[-0.37, 0.24], [-0.30, 0.05], [0.30, 0.05], [0.37, 0.24], [0.37, 0.40], [0.22, 0.57], [-0.22, 0.57], [-0.37, 0.40]].map(([z, y]) => [-z, y])), ID.UNDER), 0.445, 0.13, a, 0, Math.PI / 2, 0)), { to: 3, w: 0.3 });
   }
 }
 /** Welds points that share a place and very nearly a normal. */
@@ -206,6 +215,9 @@ function bumpers() {
     const face = prof([[-0.190, 0.607], [-0.090, 0.604], [-0.030, 0.599], [-0.007, 0.586], [0, 0.562], [0.001, 0.500], [0, 0.440], [-0.005, 0.405], [-0.018, 0.384], [-0.042, 0.374], [-0.075, 0.372]]);
     strip(BACK, face, 0.484, 0.438, 0.375, soft);
     add('trim', bar(BACK, face.map(([o, y]) => [o - 0.004, y]), 48, { m: ID.RUBBER, from: soft, bulge: (u, v) => 0.006 * Math.cos(u * TAU * 4) * smooth(0, 0.12, v) }), { to: 2 });
+    // The gap it leaves to the body, so that it may be pushed in.
+    const round = roundTo(0.604, (p) => p[2] > 1.74);
+    add('trim', laid((u, v) => tailRound(lerp(0.598, 0.611, v), round * u, 0.0028), 20, 1, ID.UNDER), { to: 2, w: 0.8 });
     const P = even(BACK);
     const uAt = (x) => { let lo = 0, hi = 0.9; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (P(m)[0] < x) lo = m; else hi = m; } return lo; };
     // Two rubber blocks either side of the plate, with its lamps in them.
@@ -218,11 +230,11 @@ function bumpers() {
     add('trim', place(block(0.536, 0.128, 0.006, 0.004, { m: ID.BLACK, seg: 1 }), 0, 0.492, 2.1335), { to: 1, sym: false });
     // Under it the dark tail of the engine bay, and the pipe.
     add('trim', bar(BACK, prof([[-0.075, 0.376], [-0.085, 0.345], [-0.13, 0.305], [-0.22, 0.285], [-0.40, 0.280]]), 40, { m: ID.UNDER, to: 0.97 }), { w: 0.5 });
-    const pipe = lathe([[0.031, -0.17], [0.031, 0.0], [0.0295, 0.0025], [0.027, 0.0], [0.026, -0.02], [0.026, -0.12], [0, -0.12]], 24, { m: (r, y) => (y < -0.05 && r < 0.0262 ? ID.UNDER : ID.CHROME) });
-    for (let i = 0; i < pipe.m.length; i++) { pipe.p[i * 3] *= 1.35; }
+    const pipe = (pts, n) => { const M = lathe(pts, n, { m: (r, y) => (y < -0.011 && r < 0.0268 ? ID.UNDER : ID.STEEL) }); for (let i = 0; i < M.m.length; i++) M.p[i * 3] *= 1.35; return place(M, -0.495, 0.272, 2.020, Math.PI / 2, 0, 0); };
     // The silencer, lying across behind the engine.
     add('trim', place(lathe([[0, -0.36], [0.070, -0.355], [0.088, -0.335], [0.088, 0.335], [0.070, 0.355], [0, 0.36]].map(([r, y]) => [r, y]), 20, { m: ID.STEEL }), -0.10, 0.285, 1.845, 0, 0, Math.PI / 2), { to: 1, sym: false, w: 0.7 });
-    add('trim', place(pipe, -0.495, 0.272, 2.020, Math.PI / 2, 0, 0), { to: 1, sym: false });
+    add('trim', pipe([[0.031, -0.17], [0.031, 0.0], [0.0295, 0.0025], [0.027, 0.0], [0.0265, -0.012], [0.026, -0.12], [0, -0.12]], 24), { only: [0], as: true, sym: false });
+    add('trim', pipe([[0.031, -0.17], [0.031, 0.0], [0.0265, 0.0], [0.026, -0.012], [0, -0.06]], 10), { only: [1], as: true, sym: false });
     add('trim', place(box(0.075, 0.055, 0.20, ID.BLACK), -0.495, 0.268, 1.960), { only: [2], as: true, sym: false });
   }
 }
@@ -279,12 +291,26 @@ function laid(fn, nu, nv, m, o = {}) {
   if (d < 0) for (let i = 0; i < M.n.length; i++) M.n[i] *= -1;
   return settle(M);
 }
-/** A rectangular lamp on a surface point(u, y, out): a black surround and a lens with rounded edges. */
-function lampOn(point, u0, u1, y0, y1, id, { to = 3, proud = 0.007 } = {}) {
+/**
+ * A rectangular lamp on a surface point(u, y, out): a lens with rounded edges,
+ * clear of the surface everywhere or the bumper comes through it, and a rubber
+ * frame round it, which is made with the sides it should have: thinned, a frame
+ * six millimetres wide turns into teeth.
+ */
+function lampOn(point, u0, u1, y0, y1, id, { to = 3, proud = 0.009 } = {}) {
   const edge = (a) => { const t = clamp(Math.min(a, 1 - a) / 0.09, 0, 1); return Math.sqrt(1 - (1 - t) * (1 - t)); };
-  add('lens', laid((a, b) => point(lerp(u0, u1, a), lerp(y0, y1, b), proud * Math.min(edge(a * 0.55 + 0.225 * 0 + (a > 0.5 ? 0.45 : 0)), 1) * edge(b)), 22, 12, id), { to });
-  const k = (u1 - u0) * 0.055, h = 0.0075;
-  add('trim', laid((a, b) => point(lerp(u0 - k, u1 + k, a), lerp(y0 - h, y1 + h, b), 0.0032 * Math.min(1, Math.min(a, 1 - a, b, 1 - b) * 40)), 14, 8, ID.RUBBER), { to: 1, w: 0.7 });
+  add('lens', laid((a, b) => point(lerp(u0, u1, a), lerp(y0, y1, b), 0.0035 + (proud - 0.0035) * edge(a) * edge(b)), 22, 12, id), { to });
+  const k = (u1 - u0) * 0.030, h = 0.0055;
+  const frame = (n, rows) => {
+    const at2 = (t) => { const q = t * (2 * n + 2); return q < n ? [q / n, 0] : q < n + 1 ? [1, q - n] : q < 2 * n + 1 ? [1 - (q - n - 1) / n, 1] : [0, 1 - (q - 2 * n - 1)]; };
+    const M = sheet((t, v) => { const [a, b] = at2(t % 1), [w, o] = rows[Math.round(v * (rows.length - 1))]; return point(lerp(u0, u1, a) + (a * 2 - 1) * k * w, lerp(y0, y1, b) + (b * 2 - 1) * h * w, o); }, 2 * n + 2, rows.length - 1, { m: ID.RUBBER });
+    let d = 0;
+    for (let i = 0; i < M.m.length; i++) { const p = at(M, i), q = nat(M, i); d += q[0] * p[0] + q[2] * p[2]; }
+    if (d < 0) for (let i = 0; i < M.n.length; i++) M.n[i] *= -1;
+    return settle(M);
+  };
+  add('trim', frame(10, [[1, -0.002], [1, 0.0042], [0.4, 0.0056], [-0.35, 0.0048], [-0.5, 0.001]]), { only: [0], as: true, w: 0.7 });
+  add('trim', frame(4, [[1.1, -0.003], [0.9, 0.0060], [-0.4, 0.0050]]), { only: [1], as: true, w: 0.7 });
 }
 
 /* ------------------------------------------------------------- lamps, grille */
@@ -302,12 +328,15 @@ function lamps() {
   add('trim', tilt(lathe([[0.1070, -0.022], [0.1065, 0.009], [0.0970, 0.0155], [0.0885, 0.0030]], 24, { m: ID.CHROME })), { only: [1], as: true, name: 'ring' });
   add('trim', tilt(lathe([[0.1075, -0.010], [0.0990, 0.0155], [0.0885, 0.0030]], 12, { m: ID.CHROME })), { only: [2], as: true, name: 'ring' });
   dome(48, 6, [0]); dome(24, 2, [1]); dome(12, 1, [2]); dome(8, 1, [3]);
-  add('paint', tilt(lathe([[0.1035, -0.090], [0.1040, -0.030], [0.1030, -0.008]], 48)), { to: 2 });
+  const pod = tilt(lathe([[0.1035, -0.090], [0.1040, -0.030], [0.1030, -0.008]], 48));
+  // Its far end goes under the wing: left standing, it is a spike behind the lamp.
+  for (let i = 0; i < pod.m.length; i++) { const p = at(pod, i), f = p[2] > LAMP.z + 0.045 && topAt(p[0], p[2]); if (f) pod.p[i * 3 + 1] = Math.min(p[1], f.p[1] - 0.010); }
+  add('paint', settle(pod), { to: 2 });
 
   // Under the lamp: the front of the wing, going down behind the bumper.
   const hole = (a) => [LAMP.x + 0.1015 * Math.cos(a), LAMP.y + 0.1015 * Math.sin(a) * Math.cos(LAMP.lean), LAMP.z + 0.1015 * Math.sin(a) * Math.sin(LAMP.lean)];
   const rim = even([...Array(24)].map((_, i) => skin(0, lerp(0.36, 0.28, i / 23))).concat([[0.455, 0.47, -1.99], [0.56, 0.455, -2.0], [0.655, 0.45, -1.975]], [...Array(24)].map((_, i) => skin(0, lerp(0.94, 0.70, i / 23)))));
-  add('paint', laid((u, v) => { const a = lerp(Math.PI * 0.94, TAU + 0.02, u), A = hole(a), B = rim(u); return A.map((c, k) => lerp(c, B[k], v)); }, 40, 5, 0), { to: 2 });
+  add('paint', laid((u, v) => { const a = lerp(Math.PI * 0.94, TAU + 0.02, u), A = hole(a), B = rim(u); return A.map((c, k) => lerp(c, B[k], v)); }, 40, 5, 0), { to: 3 });
 
   // ---- the strip across the back
   const Y0 = 0.616, Y1 = 0.712;
@@ -320,12 +349,12 @@ function lamps() {
     const lip = (t, size) => { const q = clamp(Math.min(t, 1 - t) * size / 0.010, 0, 1); return Math.sqrt(1 - (1 - q) * (1 - q)); };
     add('lens', laid((u, v) => { const y = Y(v, lerp(k0, k1, u)); return tailRound(y, lerp(A(y), E(y), u), 0.004 + 0.011 * Math.min(from ? lip(u, W) : lip(0.5 + u * 0.5, W * 2), lip(v, Y1 - Y0))); }, n, 12, id), { to });
   };
-  piece(null, xy(0.486), 0.486, ID.L_RED, { n: 26 });
-  piece(xy(0.492), xy(0.552), 0.060, ID.L_BACK);
+  piece(null, xy(0.488), 0.488, ID.L_RED, { n: 26 });
+  piece(xy(0.4905), xy(0.5525), 0.060, ID.L_BACK);
   piece(xy(0.555), xy(0.640), 0.085, ID.L_TAIL, { n: 14, k1: 0.3 });
-  piece(xy(0.643), last(0), 0.110, ID.L_BLINK, { n: 20, k0: 0.3, k1: 1 });
-  const end = memo(last(-0.010));
-  const seal = (nu, nv, proud, o) => add('trim', laid((u, v) => { const y = lerp(Y0 - 0.010, Y1 + 0.010 - 0.016 * smooth(0.75, 1, u), v); return tailRound(y, end(y) * u, proud * clamp(Math.min((1 - u) * 2, v, 1 - v) * 12, 0, 1) - 0.001); }, nu, nv, ID.RUBBER), o);
+  piece(xy(0.6425), last(0), 0.110, ID.L_BLINK, { n: 20, k0: 0.3, k1: 1 });
+  const end = memo(last(-0.006));
+  const seal = (nu, nv, proud, o) => add('trim', laid((u, v) => { const y = lerp(Y0 - 0.0055, Y1 + 0.0055 - 0.016 * smooth(0.75, 1, u), v); return tailRound(y, end(y) * u, proud * clamp(Math.min((1 - u) * 2, v, 1 - v) * 12, 0, 1) - 0.001); }, nu, nv, ID.RUBBER), o);
   seal(50, 14, 0.0065, { only: [0], w: 0.8 });
   // The fewer triangles the skin has, the further out a thing must stand to be clear of it.
   seal(14, 4, 0.0095, { only: [1], as: true });
@@ -347,10 +376,12 @@ function lamps() {
     const z = lerp(GRILLE.z0 + 0.012, GRILLE.z1 - 0.012, j / (bars - 1));
     const half = GRILLE.x - 0.002 - Math.max(0, GRILLE.r - Math.min(z - GRILLE.z0, GRILLE.z1 - z)) * 0.55;
     // Each is a slat leaning back, its front edge the higher.
-    add('trim', laid((u, v) => { const q = slat(v); return off(topAt(half * u, z + q[0]), q[1]); }, 10, 10, ID.BLACK), { only: [0], w: 0.9 });
-    add('trim', laid((u, v) => off(topAt(half * u, z + lerp(-0.0085, 0.0045, v)), lerp(0.001, -0.004, v)), 4, 1, ID.BLACK), { only: [1], as: true });
+    add('trim', laid((u, v) => { const q = slat(v); return off(topAt(half * u, z + q[0]), q[1]); }, 10, 10, ID.SLAT), { only: [0], w: 0.9 });
   }
-  add('trim', laid((u, v) => off(topAt(u * GRILLE.x, lerp(GRILLE.z0, GRILLE.z1, v)), -0.006), 8, 6, ID.BLACK), { to: -2, w: 0.5 });
+  // Bars a centimetre apart shimmer on a phone: there they are drawn on one sheet,
+  // by the shader, which knows when they have become too small to tell apart.
+  add('trim', laid((u, v) => off(topAt(u * GRILLE.x, lerp(GRILLE.z0, GRILLE.z1, v)), 0.0012), 4, 3, ID.BARS), { only: [1], as: true, clear: 0.03 });
+  add('trim', laid((u, v) => off(topAt(u * GRILLE.x, lerp(GRILLE.z0, GRILLE.z1, v)), -0.006), 8, 6, ID.VINYL), { to: -2, w: 0.5 });
 }
 
 /* ------------------------------------------------------- glass and its frame */
@@ -376,7 +407,6 @@ function glass() {
   const pane = sheet((u, v) => screen(u * 2 - 1, v), 30, 14, {});
   for (let i = 0; i < pane.m.length; i++) { const u = Math.floor(i / 15) / 30, v = (i % 15) / 14; pane.a[i] = clamp(Math.min(u, 1 - u) * 1.25, 0, 1) < 0.045 || Math.min(v, 1 - v) < 0.08 ? 0 : 1; }
   add('glass', settle(pane), { sym: false });
-  const up = (v, o) => screen(1, v, o);
   // Frame: the two pillars and the rail across the top, one slim black hoop.
   const hoop = [];
   for (let i = 0; i <= 10; i++) hoop.push(screen(1.018, lerp(-0.02, 0.93, i / 10)));
@@ -421,7 +451,6 @@ function glass() {
   add('trim', place(block(0.215, 0.055, 0.022, 0.010, { m: ID.BLACK, seg: 2 }), 0.0, t[1] - 0.020, t[2] + 0.068, 0.10), { to: 1, sym: false });
   add('trim', place(colour(plate(roundRect(0.200, 0.043, 0.010)), ID.MIRROR), 0.0, t[1] - 0.019, t[2] + 0.0797, 0.10), { to: 1, sym: false });
   add('trim', rod([[0, t[1] - 0.012, t[2] + 0.060], screen(0, 0.97, -0.008)], 0.006, 6, { m: ID.BLACK }), { to: 0, sym: false });
-  void up;
 
   // ---- door mirrors: a flag on a small foot
   const mx = 0.832, my = 0.995, mz = -0.285;
@@ -530,7 +559,7 @@ function seats() {
   const toCar = (M) => place(M, x0, 0.425, 0.330, 0.13, 0, 0);
   const c = bend(block(0.500, 0.135, 0.520, 0.050, { seg: 6, div: 60, m: 0 }), C);
   for (let i = 0; i < c.m.length; i++) c.m[i] = tone(c.p[i * 3]);
-  add('trim', toCar(split(c)), { only: [0, 1, 2], w: 1.0 });
+  add('trim', toCar(split(c)), { only: [0, 1, 2], w: 0.8 });
   // ---- the back, one piece with its head rest
   const width = (y) => lerp(1, 0.56, smooth(0.11, 0.31, y)) * lerp(0.92, 1, smooth(-0.38, -0.12, y));
   const B = ([x, y, z]) => {
@@ -538,12 +567,26 @@ function seats() {
     const k = width(y);
     const head = smooth(0.20, 0.30, y);
     const curve2 = 0.030 * smooth(-0.15, -0.38, y) - 0.020 * Math.exp(-(((y + 0.18) / 0.13) ** 2));
-    return [x * k, y, z - work(x, e) * front * (1 - head) + curve2 - 0.012 * head * front * (1 - (x / 0.25) ** 2) - 0.045 * smooth(0.10, 0.39, y)];
+    // Nothing an upholsterer makes has a flat back or a square top.
+    const round = (x / 0.245) ** 2, crown = 0.042 * smooth(0.10, 0.385, y) * round, back = 0.040 * (z / 0.112 + 0.5) * round;
+    return [x * k, y - crown, z - back - work(x, e) * front * (1 - head) + curve2 - 0.012 * head * front * (1 - (x / 0.25) ** 2) - 0.045 * smooth(0.10, 0.39, y)];
   };
   const toBack = (M) => place(M, x0, 0.770, 0.660, 0.300, 0, 0);
   const b = bend(block(0.490, 0.770, 0.112, 0.036, { seg: 6, div: 64, m: 0 }), B);
   for (let i = 0; i < b.m.length; i++) { const k = width(b.p[i * 3 + 1]); b.m[i] = b.p[i * 3 + 2] > 0.036 && Math.abs(b.p[i * 3]) < 0.185 && b.p[i * 3 + 1] < 0.10 ? ID.VINYL : b.p[i * 3 + 1] < 0.215 ? tone(b.p[i * 3] / k) : ID.LEATHER2; }
-  add('trim', toBack(split(b)), { only: [0, 1, 2], w: 2.2 });
+  add('trim', toBack(split(b)), { only: [0, 2], w: 2.2 });
+  // Thinned to a phone's few hundred triangles it comes out chipped like flint, and
+  // from behind it is half of what you see of the cabin. So there it is drawn
+  // afresh, ring over ring, with the true normals of the real thing.
+  const rows = [0, 0.10, 0.28, 0.46, 0.60, 0.70, 0.78, 0.86, 0.92, 0.965, 1], rp = (q, k) => Math.sign(q) * Math.abs(q) ** k;
+  const turned = sheet((u, v) => {
+    const a = u * TAU, t = clamp((v - 0.80) / 0.20, 0, 1), inward = (1 - t ** 3) ** 0.45 * lerp(0.55, 1, smooth(0, 0.06, v));
+    return B([rp(Math.cos(a), 0.45) * 0.243 * inward, lerp(-0.385, 0.385, v), rp(Math.sin(a), 0.75) * 0.056 * inward]);
+  }, 20, rows.length - 1, { closeU: true, sv: (t) => rows[Math.round(t * (rows.length - 1))], m: (u, v) => { const a = u * TAU, z = Math.sin(a), x = Math.abs(rp(Math.cos(a), 0.45)); return v > 0.10 && v < 0.62 && x < 0.70 ? (z > 0 ? ID.VINYL : v < 0.5 ? ID.LEATHER : ID.LEATHER2) : ID.LEATHER2; } });
+  let outward = 0;
+  for (let i = 0; i < turned.m.length; i++) outward += turned.n[i * 3] * turned.p[i * 3];
+  if (outward < 0) for (let i = 0; i < turned.n.length; i++) turned.n[i] *= -1;
+  add('trim', toBack(split(settle(turned))), { only: [1], as: true, clear: 0.05 });
   // A seat thirty metres off: a slab that narrows at the head, and the one you sit on.
 add('trim', toBack(settle(bend(box(0.47, 0.77, 0.10, ID.LEATHER2), ([x, y, z]) => [x * (y > 0 ? 0.62 : 1), y, z - (y > 0 ? 0.045 : 0)]))), { only: [3], as: true });
   // And the dark of the cockpit under it, and the lid of the folded roof.
@@ -684,7 +727,7 @@ const orientZ = (M) => { let d = 0; for (let i = 0; i < M.m.length; i++) d += M.
 export function wheel(how = 0) {
   const R = WHEEL_R, out = [], only = [how], far = how === 3;
   how = Math.min(how, 2);
-  const seg = (n) => (far ? 9 : Math.round(n * [1, 0.6, 0.27][how]));
+  const seg = (n) => (far ? 9 : Math.round(n * [1, 0.75, 0.27][how]));
   const addW = (M, last = 2, w = 1, as = false) => { if (how > last) return; for (let i = 0; i < M.w.length; i++) M.w[i] = w; out.push({ layer: 'wheel', M: tidy(M), to: 3, only, sym: false, as }); };
   const onX = (M) => place(M, 0, 0, 0, 0, 0, -Math.PI / 2);
   // ---- tyre: low, round in the shoulder, with grooves in the tread
@@ -697,12 +740,14 @@ export function wheel(how = 0) {
   addW(onX(lathe(line.reverse(), seg(48), { m: T })), 2, 1.1, true);
   // ---- rim: a polished lip, the barrel behind it
   addW(onX(lathe([
-    [[0.2130, 0.0935], [0.2136, 0.0962], [0.2105, 0.0982], [0.1990, 0.0958], [0.1955, 0.0910], [0.1930, 0.0640], [0.1860, 0.0200]],
-    [[0.2130, 0.0965], [0.1965, 0.0945], [0.1935, 0.0780]],
-    [[0.2130, 0.0975], [0.1975, 0.0945]],
+    // Deep: it goes down past the ends of the petals, so that the line where the
+    // black begins is a true circle whatever becomes of them.
+    [[0.2130, 0.0935], [0.2136, 0.0962], [0.2105, 0.0982], [0.2010, 0.0965], [0.1965, 0.0915], [0.1930, 0.0740], [0.1860, 0.0620], [0.1770, 0.0585]],
+    [[0.2130, 0.0970], [0.2000, 0.0960], [0.1925, 0.0720], [0.1770, 0.0590]],
+    [[0.2130, 0.0975], [0.1900, 0.0900]],
   ][how], seg(48), { m: ID.POLISH })), 2, 1.2, true);
   // Seen at a slant the barrel is a bright ring as wide as the lip, unless it is in its own shade.
-  if (how) addW(onX(lathe([[[0.1935, 0.0780], [0.1870, 0.0400]], [[0.1975, 0.0945], [0.1900, 0.0480]]][how - 1], seg(48), { m: ID.UNDER })), 2, 1, true);
+  if (how) addW(onX(lathe([[[0.1775, 0.0588], [0.1770, 0.0300]], [[0.1900, 0.0900], [0.1860, 0.0480]]][how - 1], seg(48), { m: ID.UNDER })), 2, 1, true);
   addW(onX(lathe([[0.1850, 0.0150], [0.1880, -0.0500], [0.1950, -0.0900]], 24, { m: ID.UNDER })), 0, 0.4, true);
   // ---- five petals, pressed out of one dish
   const wrap = (a) => { const q = TAU / 5; a = ((a % q) + q) % q; return a > q / 2 ? a - q : a; };
@@ -773,7 +818,7 @@ export function helm() {
   const out = [];
   const addH = (M, to = 1, w = 1) => { for (let i = 0; i < M.w.length; i++) M.w[i] = w; out.push({ layer: 'helm', M, to, sym: false }); };
   const r = HELM.r;
-  addH(rod([...Array(64)].map((_, i) => [Math.cos((i / 64) * TAU) * r, Math.sin((i / 64) * TAU) * r, 0]), (t) => 0.0148 + 0.0009 * Math.cos(t * TAU * 24) * 0, 14, { m: ID.BLACK, closed: true, up: [0, 0, 1] }), 1, 1.2);
+  addH(rod([...Array(64)].map((_, i) => [Math.cos((i / 64) * TAU) * r, Math.sin((i / 64) * TAU) * r, 0]), 0.0148, 14, { m: ID.BLACK, closed: true, up: [0, 0, 1] }), 1, 1.2);
   // Three spokes, each pressed thin and dished.
   for (const a of [-Math.PI / 2, 0.16, Math.PI - 0.16]) {
     const M = bend(block(r - 0.040, 0.040, 0.012, 0.005, { m: ID.BLACK, seg: 2, div: 8 }), ([x, y, z]) => { const t = x / (r - 0.04) + 0.5; return [x, y * lerp(1.25, 0.72, t), z - 0.026 * smooth(0.9, 0.2, t)]; });

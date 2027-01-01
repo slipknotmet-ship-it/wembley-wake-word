@@ -1,5 +1,3 @@
-import { TAU } from './mesh.mjs';
-
 /**
  * How much of the sky each vertex can see: rays over its half of the sky against
  * the whole car standing on the road. Cosine weighted, and forgiving of
@@ -71,8 +69,9 @@ export function shade(M, T, { reach = 1.6, ground = true, near = 0.0008 } = {}) 
     const s = nz < 0 ? -1 : 1, a = -1 / (s + nz), b = nx * ny * a;
     const t = [1 + s * nx * nx * a, s * b, -s * nx], u = [b, s + ny * ny * a, -ny];
     const o = [0, 1, 2].map((c) => M.p[i * 3 + c] + M.n[i * 3 + c] * 0.0012);
-    // Each vertex turns its fan of rays, or the same gaps would show everywhere.
-    const turn = (((i * 7919) % 1000) / 1000) * TAU * 0 + 0.3, ct = Math.cos(turn), st = Math.sin(turn);
+    // The same fan for every vertex: turned at random, neighbours disagree and a
+    // smooth panel comes out speckled.
+    const turn = 0.3, ct = Math.cos(turn), st = Math.sin(turn);
     let open = 0;
     for (const [p, q, r] of dirs) {
       const x = p * ct - q * st, y = p * st + q * ct;

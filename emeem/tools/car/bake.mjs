@@ -26,8 +26,8 @@ const keep = process.argv.includes('--keep') ? process.argv[process.argv.indexOf
 
 /** Triangles, counted as drawn: both halves of a mirrored piece, all four wheels. */
 const SIZES = {
-  hi: { paint: 12400, trim: 15300, lens: 2000, glass: 340, wheel: 3350, helm: 1200, longest: 0.16 },
-  near: { paint: 4000, trim: 5650, lens: 560, glass: 120, wheel: 770, helm: 460, longest: 0.26 },
+  hi: { paint: 12400, trim: 14900, lens: 2000, glass: 340, wheel: 3450, helm: 1200, longest: 0.16 },
+  near: { paint: 4000, trim: 5090, lens: 560, glass: 120, wheel: 920, helm: 460, longest: 0.26 },
   mid: { paint: 1400, trim: 1010, lens: 200, glass: 50, wheel: 180, helm: 60, longest: 0.55, crumb: 0.055 },
   far: { paint: 430, trim: 260, lens: 48, glass: 16, wheel: 66, helm: 0, longest: 1.2, crumb: 0.12 },
 };
@@ -76,7 +76,7 @@ if (memo && existsSync(memo)) {
     if (p.layer === 'glass') continue;
     if (p.layer === 'wheel') shade(p.M, own, { reach: 0.25, ground: false });       // it turns: only its own shade goes round with it
     else if (p.layer === 'helm') shade(p.M, ring, { reach: 0.10, ground: false });
-    else shade(p.M, all, p.layer === 'trim' ? { reach: 0.9 } : { reach: 1.6, near: 0.02 });
+    else shade(p.M, all, p.layer === 'trim' ? { reach: 0.9, ...(p.clear ? { near: p.clear } : {}) } : { reach: 1.6, near: 0.02 });
     // What a looking glass shows is not in its own shade, and a chrome ring does
     // not go dark for lying against the thing it surrounds.
     for (let i = 0; i < p.M.m.length; i++) if (p.M.m[i] === MIRROR) p.M.a[i] = 1; else if (NAMES[p.M.m[i]] === 'CHROME' || NAMES[p.M.m[i]] === 'POLISH') p.M.a[i] = Math.sqrt(p.M.a[i]);

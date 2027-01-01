@@ -14,7 +14,7 @@ import { TIERS } from '../engine/quality.js';
  * behind a bumper costs nothing here.
  */
 
-const URL = './assets/car/';
+const HOME = './assets/car/';
 /** Hubs, and how much wider the rear tyres are. The same numbers as tools/car. */
 export const AXLE_F = -1.225, AXLE_R = 1.047, WHEEL_R = 0.316;
 export const WHEEL_XF = 0.70, WHEEL_XR = 0.712, WIDER = 1.10;
@@ -43,7 +43,7 @@ export async function loadCarModel(level = 0) {
   const get = async (file) => {
     for (let i = 0; i < 2; i++) {
       try {
-        const r = await fetch(URL + file);
+        const r = await fetch(HOME + file);
         if (!r.ok) throw new Error(`${r.status}`);
         return read(await r.arrayBuffer());
       } catch (err) {
@@ -122,7 +122,12 @@ function together(m) {
     for (const i of M.i) o.i.push(base + i);
   };
   add(m.paint); if (m.trim) add(m.trim);
-  if (m.lens) add({ ...m.lens, s: m.lens.s.map((v, i) => (i & 1 ? 0 : 0.12)) });
+  // There is nothing behind these lenses, so a headlamp is given the grey that its
+  // bowl comes to from far off: left the colour of the glass it is a white button.
+  if (m.lens) {
+    const head = (i) => m.lens.s[i * 2] === 0;
+    add({ ...m.lens, s: m.lens.s.map((v, i) => (i & 1 ? (head(i >> 1) ? 0.6 : 0) : 0.14)), c: m.lens.c.map((v, i) => (head((i / 3) | 0) ? v * 0.55 : v)) });
+  }
   if (m.wheel) for (const side of [1, -1]) for (const [x, z, k] of [[WHEEL_XF, AXLE_F, 1], [WHEEL_XR, AXLE_R, WIDER]]) {
     // The left pair is turned about, not mirrored, so that its faces still face out.
     add(m.wheel, (a, b, c, d, e, f) => [[side * (x + a * k), WHEEL_R + b, z + side * c], [side * d, e, side * f]]);

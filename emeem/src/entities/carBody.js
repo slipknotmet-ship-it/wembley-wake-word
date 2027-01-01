@@ -34,10 +34,10 @@ const MIDDLE = 30;
 
 /** Four colours of the time. `metal` is how much flake there is under the lacquer. */
 const PAINTS = [
-  { hex: 0xa80a09, metal: 0 },      // red
+  { hex: 0x900b0c, metal: 0 },      // red
   { hex: 0xa9adb1, metal: 1 },      // silver
   { hex: 0x3f5670, metal: 0.9 },    // slate blue
-  { hex: 0xe6dfca, metal: 0 },      // cream white
+  { hex: 0xd6caa6, metal: 0 },      // cream white
 ];
 
 /**
@@ -95,8 +95,8 @@ export function createCarArt(ctx, group) {
     return L;
   }
 
-  const paintMat = createPaint(level), trimMat = createTrim(false, { scale: 3.1, bump: 0.004, grime: 0.12 }), lensMat = createLens(level);
-  const glassMat = createScreen(), wheelMat = createTrim(true, { scale: 5, bump: 0.003, grime: 0.18 });
+  const paintMat = createPaint(level), trimMat = createTrim(false, level, { scale: 3.1, bump: 0.004, grime: 0.12 }), lensMat = createLens(level);
+  const glassMat = createScreen(), wheelMat = createTrim(true, level, { scale: 5, bump: 0.003, grime: 0.18 });
 
   /**
    * The separate layers of one close model. The trim and the wheels take shadow
@@ -109,12 +109,12 @@ export function createCarArt(ctx, group) {
     lens: layer(`${name}-lens`, g.lens, lensMat, cap, { dent: true, lamp: true }),
     helm: layer(`${name}-helm`, g.helm, wheelMat, cap),
     wheels: layer(`${name}-wheels`, g.wheel, wheelMat, cap * 4),
-    glass: layer(`${name}-glass`, g.glass, glassMat, cap, { order: 3 }),
+    glass: layer(`${name}-glass`, g.glass, glassMat, cap, { dent: true, order: 3 }),
   });
   const near = close('car', model.near, CAP);
   const best = fine ? close('car-hi', model.hi, CAP) : near;
   const mid = layer('car-mid', model.mid.all, paintMat, CAP, { dent: true, tint: true, cast: true });
-  const pane = model.mid.glass ? layer('car-mid-glass', model.mid.glass, glassMat, CAP, { order: 3 }) : null;
+  const pane = model.mid.glass ? layer('car-mid-glass', model.mid.glass, glassMat, CAP, { dent: true, order: 3 }) : null;
   const far = layer('car-far', model.far.all, paintMat, CAP, { dent: true, tint: true, cast: true });
 
   // The dark under a car. The round patch the rocks stand on is the wrong shape:
@@ -197,6 +197,8 @@ export function createCarArt(ctx, group) {
     colors[c.paint].toArray(L.tint.array, i);
     L.tint.array[i + 3] = PAINTS[c.paint].metal;
   }
+  /** Hazard lights, 0..1: a bulb takes a moment to come up and to go out. */
+  const winking = (c, clock) => clamp(Math.sin(clock * 7.6 + c.x) * 5 - 0.4, 0, 1);
   /** A point in car space, out in the world, into _v. */
   const out = (x, y, z) => _v.set(x, y, z).applyMatrix4(_root);
 
@@ -219,29 +221,28 @@ export function createCarArt(ctx, group) {
     }
 
     _part.makeRotationY(c.yaw).setPosition(c.x, c.y + 0.009, c.z);
-    // The marker of a car you may have: a rim of warm light on the road round it,
-    // breathing slowly. Gone the moment somebody is in it.
-    under.glow.array[under.n] = view.free ? 0.55 + 0.35 * Math.sin(view.clock * 2.1 + c.z) : 0;
+    // The mark of a car you may have is that somebody left its hazard lights on.
+    // Gone the moment you are in it.
+    const wink = view.free ? winking(c, view.clock) : 0;
+    under.glow.array[under.n] = wink * (0.20 + 0.45 * dark);
     at(under, _part); under.n++;
 
     const sharp = fine && ctx.engine.tier === top ? 2 : 1;
     if (view.dist > CLOSE * sharp && !view.mine) {
       const L = view.dist > MIDDLE * sharp ? far : mid;
       at(L, _root); dress(L, c); L.n++;
-      if (L === mid && pane) { at(pane, _root); pane.n++; }
+      if (L === mid && pane) { at(pane, _root); dress(pane, c); pane.n++; }
     } else {
       const m = sharp > 1 && (view.mine || view.dist < CLOSE) ? best : near;
       const i = m.lens.n;
       for (const L of [m.body, m.trim, m.lens]) { at(L, _root); dress(L, c); L.n++; }
-      at(m.glass, _root); m.glass.n++;
+      at(m.glass, _root); dress(m.glass, c); m.glass.n++;
 
-      // Parked and yours for the taking: its indicators are winking at you.
-      const wink = view.free ? (Math.sin(view.clock * 4.4 + c.x) > 0.1 ? 1 : 0) : 0;
       const broken = c.dent[0] > 0.7 ? 0.25 : 1;
       const A = m.lens.lamp.array;
       A[i * 4] = Math.max(view.free ? 0.10 : 0, c.lamps * (dark > 0.05 ? 1.6 : 0.42)) * broken;
       A[i * 4 + 1] = Math.max(c.brake * 1.5, c.lamps * (dark > 0.05 ? 0.40 : 0.10));
-      A[i * 4 + 2] = wink * 1.1;
+      A[i * 4 + 2] = wink * 0.8;
       A[i * 4 + 3] = view.gas < 0 && c.v < 0.3 ? 1.3 : 0;
 
       _part.makeRotationFromEuler(_e.set(-HELM.rake, 0, 0)).setPosition(HELM.x, HELM.y, HELM.z);
@@ -271,11 +272,12 @@ export function createCarArt(ctx, group) {
     const broken = c.dent[0] > 0.7 ? 0.3 : 1;
     if (view.free) {
       // The winking amber of a car somebody has left ready for you.
-      if (Math.sin(view.clock * 4.4 + c.x) > 0.1) {
+      const on = winking(c, view.clock);
+      if (on > 0) {
         for (const l of LAMPS) {
           if (l.id !== 2) continue;
           out(l.x, l.y, l.z + l.end * 0.03);
-          soft.push(_v.x, _v.y, _v.z, 0.19, 1.0, 0.34, 0.03, 0.55, GLOW, 1, 0, false);
+          soft.push(_v.x, _v.y, _v.z, 0.19, 1.0, 0.34, 0.03, on * (0.30 + 0.35 * night), GLOW, 1, 0, false);
         }
       }
     }
