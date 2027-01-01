@@ -457,7 +457,7 @@ if (doing('thirteen')) {
     for (let i = 0; i < 4000 && !best; i++) { const x = at.x + ((i * 37) % 400) / 10 - 20, z = at.z - 30 + ((i * 53) % 600) / 10; if (E.world.puddleAt ? E.world.puddleAt(x, z) : false) best = [x, z]; }
     out.mirror = 0; for (let g = 0; g < 6; g++) { step(20, 2); for (let i = 0; i < 4; i++) { around(1, 2.6); } const v = without(() => { M.uMirrorOn.value = 0; }, () => { M.uMirrorOn.value = 1; }); out.mirror = Math.max(out.mirror, v); if (v > 1) { const a = shot(); L.signs.group.visible = false; En.render(0); L.signs.group.visible = true; const b = shot(); out.inMirror = apart(a, b); break; } S.player.pos.x += 9; step(2); L.start('numbers', 'city'); until(() => L.stage === 'play'); }
     // The ground that comes up with it.
-    near('numbers', 'beach'); around(1.4); { const o = L.lying[0]; L.signs.sink(o.key); step(5, 1); const puffs = En.scene.getObjectByName('puffs'); out.dust = puffs.visible ? without(() => { puffs.visible = false; }, () => { puffs.visible = true; }, 4) : 0; }
+    near('numbers', 'beach'); around(1.4); { const o = L.lying.slice().sort((a, b) => b.z - a.z)[0]; L.signs.sink(o.key); step(5, 1); const puffs = En.scene.getObjectByName('puffs'); out.dusty = `${puffs.visible} ${boxes.length} ${o.text} ${(S.player.pos.x - o.x).toFixed(1)} ${(S.player.pos.z - o.z).toFixed(1)}`; out.dust = puffs.visible ? without(() => { puffs.visible = false; }, () => { puffs.visible = true; }, 4) : 0; }
     return out;
   });
   const has = (label, v, least, of = '% of it changes') => ok(label, v >= least, `${v}${of}`);
@@ -465,7 +465,7 @@ if (doing('thirteen')) {
   has(' 1 procedural noise: veins and grain', r.noise, 2); has(' 2 normal map: the stone and the cut', r.normal, 8); has(' 3 roughness map', r.rough, 5);
   has(' 4 occlusion: in the stone', r.occ, 2); has('   and where it stands', r.foot, 1); has(' 5 the sky of the place, as light and mirrored', r.sky, 20);
   has(' 6 shadows: it throws one', r.cast, 1); has('   and takes them', r.takes, 1); has(' 7 it stands upside down in the puddles', r.inMirror || 0, 0.5);
-  has(' 8 light goes through the sugar', r.sugar, 8); has(' 9 a little of the ground comes up with it', r.dust, 1); has('10 misty light', r.air, Math.max(3, r.still * 1.5)); has('   contact shade', r.ao, Math.max(1, r.still)); has('11 the grade', r.grade, Math.max(10, r.still * 2));
+  has(' 8 light goes through the sugar', r.sugar, 8); ok(' 9 a little of the ground comes up with it', r.dust >= 1, `${r.dust}% of it changes, ${r.dusty}`); has('10 misty light', r.air, Math.max(3, r.still * 1.5)); has('   contact shade', r.ao, Math.max(1, r.still)); has('11 the grade', r.grade, Math.max(10, r.still * 2));
   ok('12 and 13: the signs are followed from frame to frame', r.moved > 60, `${r.moved}% of them`);
   ok('   and while you run past they are truer than the small picture stretched', r.up > r.plain, `${r.up && r.up.toFixed(2)} dB against ${r.plain && r.plain.toFixed(2)}`);
 }
