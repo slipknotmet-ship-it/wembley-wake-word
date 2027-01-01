@@ -224,19 +224,21 @@ export function createMotion(renderer, camera, common) {
   }
 
   /* ------------------------------------------------------------------ sway */
-  /* Crowns in the wind are bent by their own shader, so only they know where they were. They
-   * bring their own doubles, and are told when those have been drawn. */
-  let sway = null;
-  let swaying = null;
+  /* Crowns in the wind are bent by their own shader, and falling leaves are thrown about by
+   * theirs, so only they know where they were. They bring their own doubles, and are told when
+   * those have been drawn. */
+  const sways = [];
   /** @param {() => (THREE.Object3D|null)} get  whose `userData.sway` is { make(common) -> [{of, twin}], drawn() } */
-  function addSway(get) { sway = get; }
+  function addSway(get) { sways.push({ get, by: null, list: null }); }
   const own = { uNow: { value: nowVP }, uThen: { value: new THREE.Matrix4() }, uShift: shift, uKnown: { value: 0 }, tDepth: common.tDepth, uProj: common.uProj, fragment: FRAG };
   function followSway(wasVP) {
-    const o = sway && sway();
-    if (!o || !o.userData.sway) return;
-    if (!swaying) { swaying = { by: o.userData.sway, list: o.userData.sway.make(own) }; for (const { twin } of swaying.list) { twin.frustumCulled = false; twin.matrixAutoUpdate = false; scene.add(twin); } }
     own.uThen.value.copy(wasVP);
-    for (const { of, twin } of swaying.list) twin.visible = shown(of);
+    for (let i = 0; i < sways.length; i++) {
+      const s = sways[i];
+      const o = s.list ? null : s.get();
+      if (o && o.userData.sway) { s.by = o.userData.sway; s.list = s.by.make(own); for (const { twin } of s.list) { twin.frustumCulled = false; twin.matrixAutoUpdate = false; scene.add(twin); } }
+      if (s.list) for (let j = 0; j < s.list.length; j++) s.list[j].twin.visible = shown(s.list[j].of);
+    }
   }
 
   /* ----------------------------------------------------------------- frame */
@@ -279,7 +281,7 @@ export function createMotion(renderer, camera, common) {
       if (p.o.isSkinnedMesh) p.was.multiply(p.o.bindMatrixInverse);
       p.kept = frame;
     }
-    if (swaying) { swaying.by.drawn(); own.uKnown.value = 1; }
+    for (let i = 0; i < sways.length; i++) if (sways[i].by) { sways[i].by.drawn(); own.uKnown.value = 1; }
     frame++;
   }
 
@@ -291,7 +293,7 @@ export function createMotion(renderer, camera, common) {
       target.dispose();
       for (const b of bodies) drop(b);
       for (const n of near) n.twin.material.dispose();
-      if (swaying) for (const { twin } of swaying.list) twin.material.dispose();
+      for (const s of sways) for (const { twin } of s.list || []) twin.material.dispose();
     },
     get count() { let n = 0; for (const o of scene.children) if (o.visible) n++; return n; },
   };

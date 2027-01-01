@@ -8,10 +8,12 @@ import { FIELD, FIELD_PARS } from './ground.js';
  *
  * Air you cannot see has no depth. Each place gives it something of its own:
  *
- *   forest    pollen, bright only where a sunbeam finds it, and falling leaves
+ *   forest    pollen, bright only where a sunbeam finds it
  *   mountain  nothing, and the beach neither: out there the air is clear
- *   city      ash, scraps of paper, and steam rising out of the street
+ *   city      steam rising out of the street
  *   the lake  mist lying on the water
+ *
+ * The leaves that fall are in world/leaves.js: they are things, with a shape, and not motes.
  *
  * Two draw calls in all. Like the rain, every mote owns a place in a box that
  * travels with the camera and wraps, so nothing is simulated and nothing is
@@ -87,22 +89,18 @@ export function createMotes(tier = 2) {
         // Which place does this one belong to? At a boundary they change over a few at a time.
         int place = aSeed.w < uMix.x ? 0 : aSeed.w < uMix.x + uMix.y ? 1 : aSeed.w < uMix.x + uMix.y + uMix.z ? 2 : 3;
         vec2 go = WIND * 0.35;        // metres a second along the ground
-        float rise = 0.05, high = 5.0, low = 0.15, bunch = 1.0;
+        float rise = 0.05, high = 5.0, low = 0.15;
         vec2 size = vec2( 0.02 );
         vec3 col = vec3( 1.0 );
-        float alpha = 0.8, spin = 0.0, kind = 0.0, lamp = 0.0, soft = 0.0;
+        float alpha = 0.0, kind = 0.0, lamp = 0.0, soft = 0.0;
         if ( place == 0 ) {
           if ( r1 < 0.55 ) { size *= 1.5 + 1.6 * r2; col = vec3( 1.9, 1.7, 1.05 ); alpha = 1.0; lamp = 1.0; high = 3.6; }
-          else { kind = 1.0; size = vec2( 0.085, 0.130 ) * ( 0.8 + 0.6 * r2 ); go = WIND * ( 0.7 + r3 * 0.6 ); rise = - 0.55 - 0.45 * r2; high = 5.5; low = 0.03; spin = 1.0;
-            col = mix( vec3( 0.74, 0.30, 0.05 ), vec3( 0.86, 0.68, 0.10 ), r3 ); alpha = 1.0; }
         } else if ( place < 3 ) {
           // Nothing on the mountain and the beach. Spindrift and blown sand were
           // here, and to whoever played it they were lights crossing the floor.
-          alpha = 0.0;
-        } else {
-          if ( r1 < 0.70 ) { size = vec2( 0.028 + 0.030 * r2 ); kind = 1.0; go = WIND * ( 0.5 + r3 * 0.5 ); rise = - 0.22 - 0.16 * r2; high = 6.0; low = 0.02; spin = 1.0; col = vec3( 0.40 + 0.25 * r3 ); alpha = 0.9; }
-          else if ( r1 < 0.76 ) { size = vec2( 0.11, 0.16 ) * ( 0.7 + 0.8 * r3 ); kind = 4.0; go = WIND * ( 1.1 + 0.9 * r2 ); rise = 0.0; high = 0.5; bunch = 2.0; low = 0.09; spin = 1.0; col = mix( vec3( 0.30, 0.27, 0.22 ), vec3( 0.60, 0.58, 0.52 ), r2 ); alpha = 1.0; }
-          else { size = vec2( 1.5, 2.4 ) * ( 0.8 + 0.5 * r2 ); kind = 3.0; go = WIND * 0.35; rise = 0.55; high = 4.2; low = 0.2; col = vec3( 0.80, 0.82, 0.86 ); alpha = 0.34; soft = 0.9; }
+        } else if ( r1 >= 0.76 ) {
+          // Ash and blown paper were here too, grey and sliding along the street: gone for the same reason.
+          size = vec2( 1.5, 2.4 ) * ( 0.8 + 0.5 * r2 ); kind = 3.0; rise = 0.55; high = 4.2; low = 0.2; col = vec3( 0.80, 0.82, 0.86 ); alpha = 0.34; soft = 0.9;
         }
         vec2 box = vec2( ${BOX}.0 );
         vec2 at = mod( aSeed.xz * box + go * t - uAt, box ) - box * 0.5;
@@ -110,9 +108,8 @@ export function createMotes(tier = 2) {
         vec2 w0 = at + uAt;
         float lake = lakeField( w0 );
         if ( r3 > 0.86 && lake > 1.5 ) {
-          size = vec2( 7.0 + 4.0 * r2, 0.9 ); kind = 3.0; go = WIND * 0.35; spin = 0.0; rise = 0.0; high = 0.5; low = 0.45; bunch = 1.0; lamp = 0.0; soft = 0.6;
+          size = vec2( 7.0 + 4.0 * r2, 0.9 ); kind = 3.0; rise = 0.0; high = 0.5; low = 0.45; lamp = 0.0; soft = 0.6;
           col = vec3( 0.86, 0.90, 0.95 ); alpha = 0.32 * smoothstep( 1.5, 6.0, lake );
-          at = mod( aSeed.xz * box + go * t - uAt, box ) - box * 0.5;
         } else if ( lake > 0.0 && place != 0 && kind > 1.5 ) alpha = 0.0;
         // What is thin in clean air is fainter; leaves and paper are not, there are fewer of them.
         float still = uStill;
@@ -120,24 +117,15 @@ export function createMotes(tier = 2) {
         float y = fract( aSeed.y + rise * t / high );
         float life = smoothstep( 0.0, 0.12, y ) * ( 1.0 - smoothstep( 0.82, 1.0, y ) );
         if ( rise == 0.0 ) life = 1.0;
-        y = pow( y, bunch ) * high + low;
+        y = y * high + low;
         vec3 w = vec3( at.x + uAt.x, y, at.y + uAt.y );
-        float gust = gustAt( w.xz );
         w.x += sin( t * ( 0.6 + r2 ) + r1 * 40.0 ) * 0.28;
         w.z += cos( t * ( 0.5 + r3 ) + r2 * 40.0 ) * 0.28;
-        if ( kind > 3.5 ) w.y += abs( sin( t * 2.3 + r3 * 30.0 ) ) * ( 0.10 + 0.7 * gust );
 
         vec3 v = cameraPosition - w;
         float far = length( v );
         v /= far;
-        vec3 X, Y;
-        if ( spin > 0.5 ) {
-          // Tumbling: two axes that turn at their own speeds.
-          float a1 = t * ( 1.4 + r1 * 2.0 ) + r2 * 40.0, a2 = t * ( 0.9 + r3 * 1.6 ) + r1 * 40.0;
-          X = vec3( cos( a1 ), sin( a1 ) * 0.5, sin( a1 ) );
-          Y = normalize( cross( X, vec3( sin( a2 ), cos( a2 ), 0.4 ) ) );
-          X = normalize( X );
-        } else { X = normalize( vec3( v.z, 0.0, - v.x ) ); Y = kind > 2.5 ? vec3( 0.0, 1.0, 0.0 ) : cross( v, X ); }
+        vec3 X = normalize( vec3( v.z, 0.0, - v.x ) ), Y = kind > 2.5 ? vec3( 0.0, 1.0, 0.0 ) : cross( v, X );
         // Pollen far off would be thinner than a pixel, and gone.
         if ( kind < 0.5 ) size *= max( 1.0, far / 6.0 );
         vec3 p = w + X * position.x * size.x + Y * position.y * size.y;
@@ -174,16 +162,12 @@ export function createMotes(tier = 2) {
         float r2 = dot( vQ, vQ ), a;
         vec3 c = vCol.rgb;
         if ( vKind < 0.5 ) a = exp( - r2 * 3.2 ) - 0.04;
-        else if ( vKind < 1.5 ) {
-          // A leaf: two arcs that meet in a point, and a rib.
-          a = step( abs( vQ.x ), ( 1.0 - vQ.y * vQ.y ) * ( 0.62 + 0.2 * vRnd ) );
-          c *= 0.80 + 0.45 * smoothstep( 0.0, 0.25, abs( vQ.x ) ) - 0.15 * step( vQ.x, 0.0 );
-        } else if ( vKind < 3.5 ) {
+        else {
           // Vapour: a soft patch with the noise eaten out of it.
           float n = texture2D( tNoise, vQ * 0.09 + vRnd * 7.0 + vec2( vQ.y * 0.03, - vY * 0.01 ) ).a;
           a = max( 1.0 - r2, 0.0 );
           a = a * a * smoothstep( 0.15, 0.85, n * 0.7 + a * 0.5 );
-        } else { a = 1.0; c *= 0.82 + 0.22 * step( vQ.x * 0.7, vQ.y ); }
+        }
         a *= vCol.a * smoothstep( 0.0, 1.0, vY );
         if ( a < 0.004 ) discard;
         gl_FragColor = vec4( c, a );

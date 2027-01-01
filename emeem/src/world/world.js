@@ -14,6 +14,7 @@ import { createWakes } from './wakes.js';
 import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
 import { createMotes } from './motes.js';
+import { createLeaves } from './leaves.js';
 import { lampsAt } from '../engine/look.js';
 import { createProps, NIGHT, duneHeight } from './props.js';
 import { treeLook } from './trees.js';
@@ -430,6 +431,9 @@ export function createWorld(ctx) {
   group.add(weather.mesh);
   const motes = createMotes(ctx.engine ? ctx.engine.level : 2);
   group.add(motes.air, motes.puffs);
+  const leaves = createLeaves(assets);                         // [leaves] what the trees let go of
+  leaves.setTier(ctx.engine ? ctx.engine.level : 2, !!(ctx.engine && ctx.engine.studio));
+  group.add(leaves.group);
 
   // ----------------------------------------------------------------- ground
   // A single plane that follows the player, snapped to whole chunks, instead of
@@ -1526,6 +1530,7 @@ export function createWorld(ctx) {
     if (ctx.camera) {
       ctx.camera.getWorldDirection(_facing);
       motes.update(dt, clock, s, L, ctx.camera.position, _facing, waterAt);
+      leaves.update(s, L, ctx.camera.position, _facing);
     }
   }
 
@@ -1687,7 +1692,8 @@ export function createWorld(ctx) {
     /** Wind, water and weather. Runs every frame, whatever the phase. */
     animate,
     stir: motes.stir,                                          // [learn]
-    refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); weather.setTier(ctx.engine ? ctx.engine.level : 2); },
+    leaves,
+    refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); leaves.setTier(ctx.engine ? ctx.engine.level : 2, !!(ctx.engine && ctx.engine.studio)); weather.setTier(ctx.engine ? ctx.engine.level : 2); },
     /** [litter] The tier has changed: as much ground as it can afford. Or say how much. */
     setGrass: () => setDetail(),
     setDetail,
