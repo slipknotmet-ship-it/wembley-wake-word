@@ -124,7 +124,7 @@ class Painter:
         col = mix(col, col * np.array([.50, .45, .43]), ss(.05, .8, thick) * .62); return mix(col, c, hair * .80), h + .0005 * hair
 
     def brows(self, col, h, g, X, L):
-        D = self.D; rng = np.random.default_rng(17); c = {'grownup': hexc(0x35261d), 'redhead': hexc(0x8a4a2a), 'kid': hexc(0x8a6a4c)}[D.kind]; n = {'grownup': 300, 'redhead': 210, 'kid': 130}[D.kind]; near = (X[:, 2] > -.03) & (X[:, 1] > .002) & (X[:, 1] < .045) & (np.abs(X[:, 0]) < .066); i = np.nonzero(near)[0]; cov = np.zeros(len(i)); pale = np.zeros(len(i)); Q = X[i]
+        D = self.D; rng = np.random.default_rng(17); c = {'grownup': hexc(0x35261d), 'redhead': hexc(0x8a4a2a), 'kid': hexc(0x4c3627)}[D.kind]; n = {'grownup': 300, 'redhead': 210, 'kid': 130}[D.kind]; near = (X[:, 2] > -.03) & (X[:, 1] > .002) & (X[:, 1] < .045) & (np.abs(X[:, 0]) < .066); i = np.nonzero(near)[0]; cov = np.zeros(len(i)); pale = np.zeros(len(i)); Q = X[i]
         for s in (1, -1):
             B = L['brow'][s]; xs = np.linspace(0, 1, 9); mid = np.array([np.interp(t, B[:, 0], B[:, 1]) for t in xs]); side = Q[:, 0] * s > 0; q = Q[side]; t = rng.beta(1.15, 1.25, n); cx = np.interp(t, B[:, 0], B[:, 3]); cy = np.interp(t, B[:, 0], B[:, 1]); th = np.interp(t, B[:, 0], B[:, 2]) * (1 - .45 * t) * {'grownup': 1.05, 'redhead': .58, 'kid': .55}[D.kind]; y0 = cy + rng.uniform(-.5, .5, n) * th; ang = np.interp(t, [0, .2, .55, 1], [1.25, .75, .12, -.32]) + rng.normal(0, .16, n) - .9 * (y0 - cy) / np.maximum(th, 1e-4) * (t > .2); ln = rng.uniform(.0045, .0085, n) * (1 - .3 * t); a = np.stack([cx * s, y0], 1); d = np.stack([np.cos(ang) * s, np.sin(ang)], 1); best = np.zeros(len(q))
             for j in range(n):
@@ -134,7 +134,7 @@ class Painter:
 
     def scalp(self, col, h, g, P, X):
         """Under the hair, its own colour: whatever shows between two locks is more hair."""
-        D = self.D; l = D.line(P); c = {'grownup': hexc(0x2c2019), 'redhead': hexc(0x502517), 'kid': hexc(0x6c5642)}[D.kind]; edge = l + .006 * (noise(P, 260, 41) - .5); m = ss(-.001, .013, edge) * (.96 if D.kind != 'redhead' else .93); s = noise(np.stack([np.arctan2(X[:, 0], X[:, 2] + .07) * .1, X[:, 1], X[:, 2] * .2], 1), (1300, 120, 120), 44)
+        D = self.D; l = D.line(P); c = {'grownup': hexc(0x2c2019), 'redhead': hexc(0x502517), 'kid': hexc(0x33251b)}[D.kind]; edge = l + .006 * (noise(P, 260, 41) - .5); m = ss(-.001, .013, edge) * (.96 if D.kind != 'redhead' else .93); s = noise(np.stack([np.arctan2(X[:, 0], X[:, 2] + .07) * .1, X[:, 1], X[:, 2] * .2], 1), (1300, 120, 120), 44)
         if D.kind == 'redhead': w = .0013 + .0016 * noise(P, 160, 45); m = m * (1 - .62 * np.exp(-((P[:, 0] - D.parting) / w) ** 2) * (P[:, 1] > D.face.eye[1] + .06) * ss(-.045, -.02, P[:, 2] - D.J['head'][2]))     # a parting is a thread of bare skin
         col = mix(col, c * (.72 + .55 * s[:, None]), m)
         # The edge of it is not a line: fine short hairs, each starting where it likes and lying back with the rest.
@@ -176,10 +176,10 @@ class Painter:
         for lo, hi in ((0, tall * .375), (tall * .375, tall * .74)):
             q = a[int(lo):int(hi)] > .3; cols = np.nonzero(q.any(0))[0]; foot = np.array([np.nonzero(q[:, c])[0].max() for c in cols]) + int(lo); stop = int(foot.argmax()); cols, foot = cols[:stop + 1], np.maximum.accumulate(np.convolve(np.pad(foot[:stop + 1], 3, 'edge'), np.ones(7) / 7, 'valid'))
             for c, f in zip(cols, foot): a[max(int(round(f)) - 1, 0):int(round(f)) + 2, c] = np.maximum(a[max(int(round(f)) - 1, 0):int(round(f)) + 2, c], .9)
-        S = self.S; S.a[y:y + h, x:x + w] = 0; S.a[y:y + tall, x:x + w] = a; S.rgb[y:y + h, x:x + w] = {'grownup': hexc(0x1d1410), 'redhead': hexc(0x3a1c10), 'kid': hexc(0x3c2a1c)}[self.D.kind]; S.full[y:y + h, x:x + w] = True; S.ao[y:y + h, x:x + w] = 1; S.slope[y:y + h, x:x + w] = 0
+        S = self.S; S.a[y:y + h, x:x + w] = 0; S.a[y:y + tall, x:x + w] = a; S.rgb[y:y + h, x:x + w] = {'grownup': hexc(0x1d1410), 'redhead': hexc(0x3a1c10), 'kid': hexc(0x1c130d)}[self.D.kind]; S.full[y:y + h, x:x + w] = True; S.ao[y:y + h, x:x + w] = 1; S.slope[y:y + h, x:x + w] = 0
 
     # Dark, middling and light: a head of hair is never one colour, and least of all a red one.
-    HAIR = {'grownup': (0x17110d, 0x3a2b21, 0x6a5440), 'redhead': (0x2b150e, 0x583020, 0x8c5a3c), 'kid': (0x3a2c20, 0x6e5740, 0xa2876a)}
+    HAIR = {'grownup': (0x1b1714, 0x4b443d, 0x9a938a), 'redhead': (0x2b150e, 0x583020, 0x8c5a3c), 'kid': (0x1a120d, 0x3c2a1f, 0x6b4c36)}
 
     def hair(self):
         """Four kinds of lock, from thick and dark, which belongs underneath, to thin and light."""
