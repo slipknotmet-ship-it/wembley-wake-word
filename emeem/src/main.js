@@ -58,6 +58,8 @@ if (!hasWebGL2()) {
 // ---------------------------------------------------------------- bootstrap
 const bus = createBus();
 const quality = pickTier();
+// Behind the number of the update, so that whoever wonders can read us both.
+document.getElementById('edition')?.append(` · ${TIERS[quality.level].name} graphics`);
 const engine = createRenderer(canvas, quality);
 
 // ------------------------------------------------------------------ loading

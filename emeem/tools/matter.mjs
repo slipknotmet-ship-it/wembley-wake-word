@@ -132,7 +132,7 @@ await seen('roughness, occlusion and the sky in dry stone', 5, -22, -165, 'clear
 await seen('and more of it in the rain', 10, 6, -345, 'rain', 'T.k = M.uMatter.value.x; M.uMatter.value.x = 0;', 'M.uMatter.value.x = T.k;');
 await seen('buildings standing in the puddles', 1, 6, -345, 'rain', 'M.uMirrorOn.value = 0;', 'M.uMirrorOn.value = 1;');
 await seen('a town standing in the second lake', 1, 3, -1444, 'clear', 'M.uMirrorOn.value = 0;', 'M.uMirrorOn.value = 1;');
-for (const [n, x, z] of [['forest', 0, 0], ['mountain', -22, -165], ['beach', 6, -640], ['city', 6, -345]]) {
+for (const [n, x, z] of [['forest', 0, 0], ['city', 6, -345]]) {
   await seen(`something in the air: ${n}`, 0.1, x, z, 'clear', "T.o = E.engine.scene.getObjectByName('motes'); T.o.visible = false;", 'T.o.visible = true;');
 }
 

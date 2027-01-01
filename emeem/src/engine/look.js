@@ -19,10 +19,10 @@ import { SKY } from './atmosphere.js';
  * branches does, `wind` how hard the gusts lean.
  */
 const BIOME = [
-  { sky: 'forest', sun: 0xfff0d6, sunI: 5.8, amb: 1.0, haze: 0.62, near: 16, far: 106, beams: 1.0, cloud: 0.35, wind: 0.75, canopy: 0.90 },
-  { sky: 'mountain', sun: 0xfff2de, sunI: 5.0, amb: 1.0, haze: 0.34, near: 26, far: 112, beams: 0.35, cloud: 0.72, wind: 1.1 },
-  { sky: 'beach', sun: 0xffecc8, sunI: 5.2, amb: 1.0, haze: 0.30, near: 30, far: 112, beams: 0.15, cloud: 0.55, wind: 1.15 },
-  { sky: 'city', sun: 0xe9eef6, sunI: 1.7, amb: 1.12, haze: 0.50, near: 20, far: 108, beams: 0.4, cloud: 0.60, wind: 0.6 },
+  { sky: 'forest', sun: 0xfff0d6, sunI: 5.8, amb: 1.0, haze: 0.62, near: 16, far: 106, beams: 1.0, cloud: 0.22, wind: 0.75, canopy: 0.90 },
+  { sky: 'mountain', sun: 0xfff2de, sunI: 5.0, amb: 1.0, haze: 0.34, near: 26, far: 112, beams: 0.35, cloud: 0.42, wind: 1.1 },
+  { sky: 'beach', sun: 0xffecc8, sunI: 5.2, amb: 1.0, haze: 0.30, near: 30, far: 112, beams: 0.15, cloud: 0.30, wind: 1.15 },
+  { sky: 'city', sun: 0xe9eef6, sunI: 1.7, amb: 1.12, haze: 0.50, near: 20, far: 108, beams: 0.4, cloud: 0.40, wind: 0.6 },
 ];
 /** tint/sat/gamma act on the photograph; the rest on the lights. */
 const TIME = {

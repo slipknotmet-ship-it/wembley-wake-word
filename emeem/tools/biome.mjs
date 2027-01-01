@@ -200,8 +200,10 @@ console.log('  part way across: ' + crossing.map((v) => v.toFixed(2)).join('  ')
 ok('the crossing actually changes the ground', total > 18, `total ${total.toFixed(1)}`);
 const between = crossing.filter((v) => v > 0.15 && v < 0.85).length;
 ok('and the ground is part way between for several paces', between >= 2, `${between} of 7 samples in between`);
-ok('it starts as one and ends as the other', crossing[0] < 0.35 && crossing[6] > 0.65,
-  `${crossing[0].toFixed(2)} to ${crossing[6].toFixed(2)}`);
+// Both grounds have patches of their own, as unlike each other as the two are.
+// So it is three samples on this side against three on the other.
+const side = (from) => crossing.slice(from, from + 3).reduce((t, v) => t + v / 3, 0);
+ok('it starts as one and ends as the other', side(0) < 0.3 && side(4) > 0.6, `${side(0).toFixed(2)} to ${side(4).toFixed(2)}`);
 
 console.log('');
 const real = errors.filter((e) => !/WebGL|SwiftShader|fallback|deprecated/i.test(e));
