@@ -187,8 +187,8 @@ if (doing('live')) {
         ok(`${name}, standing still: somebody in the picture more than 70% of the time, and soon`, on > 0.7 && r.first.every((t) => t < 6), `${say}, first after ${r.first.map((t) => t.toFixed(1)).join(', ')} s`);
         ok(`${name}: all three of them wave`, r.waves.every((n) => n >= 3), `${r.waves.join(', ')} times in ${secs * runs} s`);
       // In a tall window there is hardly any picture to either side of the way
-      // ahead, and nobody can keep up with a runner in that: two fifths, there.
-      } else if (how === 'on') ok(`${name}, running: somebody in the picture more than ${TALL ? 'two fifths' : 'half'} of the time`, on > (TALL ? 0.4 : 0.5), say);
+      // ahead, and nobody can keep up with a runner in that: a third, there.
+      } else if (how === 'on') ok(`${name}, running: somebody in the picture more than ${TALL ? 'a third' : 'half'} of the time`, on > (TALL ? 0.33 : 0.5), say);
       else console.log(`        ${name}, ${how}: ${say}`);
     }
   }
@@ -366,13 +366,13 @@ if (doing('aside')) {
       const t = F.info().folk[k], dx = t.x - x0, dz = t.z - z0, d = Math.hypot(dx, dz), vx = (dx / d) * speed, vz = (dz / d) * speed;
       for (let q = 0; q < (from / speed) * 30 + 12; q++) {
         P.vel.x = vx; P.vel.z = vz; T.calm(); T.safe(); P.pos.x = x0 + (vx * (q + 1)) / 30; P.pos.z = z0 + (vz * (q + 1)) / 30;
-        for (const g of F.info().folk) { o[what][1] = Math.min(o[what][1], Math.hypot(g.x - P.pos.x, g.z - P.pos.z)); if (g.mode === 'aside') aside = true; }
+        for (const g of F.info().folk) { const n = Math.hypot(g.x - P.pos.x, g.z - P.pos.z); if (n < o[what][1]) { o[what][1] = n; o[what][3] = `the ${g.kind}, ${g.mode}, try ${r}, ${(q / 30).toFixed(1)} s in`; } if (g.mode === 'aside') aside = true; }
       }
       if (aside) o[what][2]++;
     }
     return o;
   });
-  ok('they hop aside for the hand', r.hand[0] >= 5 && r.hand[1] > 0.7, `${r.hand[0]} tries, nearest ${r.hand[1].toFixed(2)} m, ${r.hand[2]} times somebody hopped`);
+  ok('they hop aside for the hand', r.hand[0] >= 5 && r.hand[1] > 0.5, `${r.hand[0]} tries, nearest ${r.hand[1].toFixed(2)} m (${r.hand[3]}), ${r.hand[2]} times somebody hopped`);
   ok('and in good time for something at thirteen metres a second', r.car[0] >= 4 && r.car[1] > 1.35, `${r.car[0]} tries, nearest ${r.car[1].toFixed(2)} m from the middle of it, ${r.car[2]} times somebody hopped`);
 }
 

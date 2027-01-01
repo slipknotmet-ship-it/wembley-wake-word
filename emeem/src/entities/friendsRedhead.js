@@ -140,7 +140,7 @@ export function buildRedhead() {
   };
   const cable = (deep, crease) => [LAYER.CABLE, 0.94, deep, crease];
   b.patch({
-    us: steps(20, -Math.PI, Math.PI), vs: [0.832, 0.842, 0.866, 0.910, 0.965, 1.030, 1.095, 1.155, 1.205, 1.238, 1.268, 1.312], wrap: true, shade: 1, fit: 0.112, bones: trunkBones,
+    us: steps(20, -Math.PI, Math.PI), vs: [0.832, 0.842, 0.870, 0.935, 1.015, 1.090, 1.155, 1.205, 1.238, 1.268, 1.312], wrap: true, shade: 1, fit: 0.112, bones: trunkBones,
     fn: (u, y, o) => {
       wool(u, y, 0, o);
       // It rolls over the ribbing in soft swags, and opens in a small V in front.
@@ -168,7 +168,7 @@ export function buildRedhead() {
     if (d < 0.080) { const k = ss(-0.026, 0.060, d); w.push('clavL', 1 - k, 'armL', k); } else hinge(w, 'armL', 'foreL', d - LA, 0.045);
   };
   b.patch({
-    us: steps(11), vs: [-0.034, -0.028, -0.010, 0.018, 0.055, 0.110, 0.175, 0.225, 0.262, 0.310, 0.370, 0.422, 0.446], wrap: true, mirror: true, shade: 1, fit: 0.112,
+    us: steps(11), vs: [-0.034, -0.028, -0.010, 0.018, 0.055, 0.110, 0.175, 0.225, 0.262, 0.330, 0.422, 0.446], wrap: true, mirror: true, shade: 1, fit: 0.112,
     fn: (u, d, o) => {
       sleeve(d, _s);
       const ruck = 0.0030 * Math.sin(d * 96) * (gauss(d - LA, 0.06) + 0.9 * ss(LA + 0.05, LA + LF * 0.7, d) * ss(0.446, 0.42, d));
@@ -236,7 +236,7 @@ export function buildRedhead() {
     o[0] = K.hip[0] + _l[2] + R * s; o[1] = y; o[2] = R * c + _l[3];
   };
   b.patch({
-    us: steps(10), vs: [0.066, 0.100, 0.160, 0.250, 0.350, 0.415, 0.460, 0.505, 0.590, 0.720, 0.846], wrap: true, mirror: true, shade: 1,
+    us: steps(10), vs: [0.066, 0.110, 0.230, 0.350, 0.415, 0.460, 0.505, 0.620, 0.846], wrap: true, mirror: true, shade: 1,
     fn: (u, y, o) => legPoint(u, y, 0, o), color: TONE.trousers, surf: (u, y) => [LAYER.TWILL, 0.86, 1, 0.10 + 0.20 * gauss(y - K.knee, 0.07) + 0.16 * ss(0.18, 0.08, y)],
     bones: (w, u, v, p) => { const y = p[1]; if (y > 0.60) { const k = ss(0.890, 0.730, y); w.push('pelvis', 1 - k, 'thighL', k); } else hinge(w, 'shinL', 'thighL', y - K.knee, 0.050); },
   });
@@ -323,7 +323,7 @@ export function buildRedhead() {
   // --- THE SHEET. A column of it is one strand: it leaves the parting, goes over
   // the skull by the shortest way to where it lets go of it, and hangs from there.
   // `a` is how far round it hangs: 0 down the back, below 0 toward the right cheek.
-  const RIGHT = hang('swingR'), LEFT = hang('swingL'), BACK = hang('swing');
+  const RIGHT = hang('swingR'), LEFT = hang('swingL');
   const HANG = curve([
     // y, half width, how far back, how far forward at the sides
     [1.000, 0.090, 0.142, 0.100], [1.060, 0.126, 0.160, 0.104], [1.150, 0.150, 0.170, 0.104], [1.240, 0.152, 0.162, 0.092],
@@ -385,13 +385,13 @@ export function buildRedhead() {
     w.push('head', 1 - k, 'swing', k * (1 - s), u < 0.5 ? 'swingR' : 'swingL', k * s);
   };
   b.patch({
-    us: steps(52), vs: [0, 0.05, 0.12, 0.20, 0.28, 0.36, 0.44, 0.51, 0.58, 0.65, 0.72, 0.79, 0.86, 0.93, 1], shade: 1, far: [2, 2], bones: sheetBones, surf: hairSurf,
+    us: steps(52), vs: [0, 0.035, 0.08, 0.13, 0.185, 0.24, 0.30, 0.36, 0.44, 0.51, 0.58, 0.65, 0.72, 0.79, 0.86, 0.93, 1], shade: 1, far: [2, 2], bones: sheetBones, surf: hairSurf,
     fn: (u, v, o) => sheet(u, v, 0, o),
     color: (u, v) => { lockOf(u); return scale3(TONE.hair, tones[_k[0]] * mix(0.50, 1.02, _k[1]) * (0.84 + 0.26 * v)); },
     lit: (u, v) => { lockOf(u); return mix(0.42, 1, _k[1]) * (v < 0.04 ? 0.55 : 1); },
   });
   b.patch({                                       // its inside, as seen past the neck
-    us: steps(12), vs: [0.30, 0.50, 0.75, 0.97], shade: 0, flip: true, bones: sheetBones, color: TONE.under, surf: hairSurf, lit: 0.42,
+    us: steps(10), vs: [0.30, 0.50, 0.75, 0.97], shade: 0, flip: true, bones: sheetBones, color: TONE.under, surf: hairSurf, lit: 0.42,
     fn: (u, v, o) => sheet(u, v, -0.012, o),
   });
 
@@ -399,12 +399,11 @@ export function buildRedhead() {
   // the collar and down the front of the jumper.
   lock([
     [0, -0.118, 1.505, 0.018, 0.022, 0.016], [0.16, -0.130, 1.425, 0.036, 0.040, 0.025], [0.36, -0.130, 1.330, 0.076, 0.051, 0.031],
-    [0.55, -0.124, 1.250, 0.124, 0.054, 0.033], [0.74, -0.112, 1.168, 0.156, 0.047, 0.031], [0.89, -0.100, 1.096, 0.168, 0.030, 0.022], [1, -0.088, 1.030, 0.162, 0.004, 0.004],
-  ], { waves: 2.1, amp: 0.017, phase: 0.3, from: 0.08, tone: 1.04, rows: 15, sides: 13, ribs: 3, twist: 3.4, bones: RIGHT, shade: 1 });
+    [0.55, -0.124, 1.250, 0.124, 0.054, 0.033], [0.74, -0.112, 1.168, 0.156, 0.047, 0.031], [0.88, -0.101, 1.100, 0.167, 0.034, 0.024], [0.95, -0.090, 1.062, 0.160, 0.021, 0.015], [1, -0.076, 1.036, 0.148, 0.005, 0.004],
+  ], { waves: 2.1, amp: 0.017, phase: 0.3, from: 0.08, tone: 1.04, rows: 16, sides: 13, ribs: 3, twist: 3.4, bones: RIGHT, shade: 1 });
   // --- and one that got away on the other side, down behind the collar.
   lock([[0, 0.122, 1.500, 0.016, 0.016, 0.012], [0.25, 0.138, 1.405, 0.024, 0.026, 0.018], [0.5, 0.146, 1.310, 0.030, 0.027, 0.020], [0.78, 0.150, 1.205, 0.050, 0.022, 0.017], [1, 0.140, 1.110, 0.064, 0.003, 0.003]],
     { waves: 2.0, amp: 0.014, phase: 2.2, from: 0.10, tone: 1.06, rows: 10, sides: 6, bones: LEFT });
-  void BACK;
 
   b.occlude([
     [0, 1.490, 0, 0.100], [0, 1.590, 0, 0.095], [0, 1.180, 0, 0.115], [0, 1.050, 0, 0.115], [0, 0.900, 0, 0.115],
