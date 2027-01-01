@@ -1028,10 +1028,17 @@ if (part('the body and its lamps')) {
     });
     const was = errors.length;
     const s2 = await p2.evaluate(() => {
-      const E = window.__EMEEM__, S = E.state, T = window.__T, out = { sent: 0, layers: 0 };
-      for (const m of E.cars.group.children) { if (!/^car-/.test(m.name) || m.name === 'car-soft') continue; out.layers++; m.geometry.attributes.position.onUpload(() => { out.sent++; }); }
+      const E = window.__EMEEM__, S = E.state, T = window.__T, out = { layers: 0, late: 0 };
+      // The menu's first picture, and then every model there is at once: nothing may
+      // be left to send. (Some are sent before it, with the upscaler's own copies.)
       T.step(1 / 60, true);
-      out.ready = out.sent;
+      const card = E.engine.renderer.getContext(), make = card.createBuffer.bind(card);
+      card.createBuffer = () => { out.late++; return make(); };
+      const all = E.cars.group.children.filter((m) => /^car-/.test(m.name) && m.name !== 'car-soft');
+      for (const m of all) { out.layers++; m.visible = true; m.count = 1; }
+      E.engine.render(1 / 60);
+      for (const m of all) { m.visible = false; m.count = 0; }
+      card.createBuffer = make;
       T.fresh(6, -352); T.run(0.2);
       const c = E.cars.pool.filter((k) => k.key).sort((a, b) => Math.hypot(a.x - S.player.pos.x, a.z - S.player.pos.z) - Math.hypot(b.x - S.player.pos.x, b.z - S.player.pos.z))[0];
       S.player.pos.set(c.x, 0, c.z);
@@ -1055,7 +1062,7 @@ if (part('the body and its lamps')) {
       return out;
     });
     ok(`it draws on ${name}`, errors.length === was && s2.in === 1 && s2.shows > 8, `${errors.slice(was, was + 1).join('')}${f1(s2.shows)} of 255 from the road behind it`);
-    ok('and is on the card before the first run', s2.ready === s2.layers, `${s2.ready} of ${s2.layers} models`);
+    ok('and is on the card before the first run', s2.layers > 9 && s2.late === 0, `${s2.layers} models, ${s2.late} buffers still to send`);
     ok(big ? 'which has the fine model' : 'which never asks for the fine model', big ? s2.tri.hi > 20000 && s2.tri.hi < 45000 && asked.includes('car-hi.bin') : !asked.includes('car-hi.bin'), `${asked.join(', ')}${big ? `: ${s2.tri.hi} triangles` : ''}`);
     await p2.close();
   }

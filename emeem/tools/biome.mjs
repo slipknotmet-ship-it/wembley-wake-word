@@ -203,8 +203,10 @@ const between = crossing.filter((v) => v > 0.15 && v < 0.85).length;
 ok('and the ground is part way between for several paces', between >= 2, `${between} of 7 samples in between`);
 // Both grounds have patches of their own, as unlike each other as the two are.
 // So it is three samples on this side against three on the other.
+// Nought and one are two places well inside each wood and each mountain, and no two
+// such places are the same colour either: what has to hold is the way between them.
 const side = (from) => crossing.slice(from, from + 3).reduce((t, v) => t + v / 3, 0);
-ok('it starts as one and ends as the other', side(0) < 0.3 && side(4) > 0.6, `${side(0).toFixed(2)} to ${side(4).toFixed(2)}`);
+ok('it starts as one and ends as the other', side(0) < 0.3 && side(4) > 0.35 && side(4) - side(0) > 0.6, `${side(0).toFixed(2)} to ${side(4).toFixed(2)}`);
 
 console.log('');
 const real = errors.filter((e) => !/WebGL|SwiftShader|fallback|deprecated/i.test(e));
