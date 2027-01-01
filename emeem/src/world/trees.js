@@ -598,27 +598,30 @@ export function createTrees(assets, group) {
   /* Needles. Now and then one lets go of a bough overhead and turns down to the ground. */
   const FALL = BUILD.lean || !names.length ? 0 : 30;
   const drops = FALL ? needles(FALL, group) : null;
-  const from = new Array(FALL).fill(null);
+  const from = new Float32Array(FALL * 2).fill(NaN);      // where the tree of each stands, if it has one
   /** Each needle keeps its tree for as long as that is near: a falling thing may not change places. */
   function shed(px, pz) {
     const a = drops.at.array;
     let k = 0;
     for (let i = 0; i < FALL; i++) {
-      const t = from[i];
-      if (t && Math.hypot(t[0] - px, t[2] - pz) < 24 && t[2] < pz + 6) continue;
-      from[i] = null;
-      for (let tries = 0; tries < crowns.length && !from[i]; tries++) {
+      const dx = from[i * 2] - px;
+      const dz = from[i * 2 + 1] - pz;
+      if (dx * dx + dz * dz < 576 && dz < 6) continue;       // false for NaN
+      let found = false;
+      for (let tries = 0; tries < crowns.length && !found; tries++) {
         const b = crowns[(k + i * 5) % crowns.length].near; k++;
         if (!b.n) continue;
         const j = (i * 7) % b.n * STRIDE;
         const v = b.buf.array;
         if (v[j + 4] < SMALL) continue;
-        from[i] = [v[j], v[j + 1], v[j + 2]];
+        found = true;
+        from[i * 2] = v[j];
+        from[i * 2 + 1] = v[j + 2];
         const th = i * 2.399963;
         const r = (0.35 + 0.65 * ((i * 0.618034) % 1)) * 2.7 * v[j + 5];
         a[i * 4] = v[j] + Math.cos(th) * r; a[i * 4 + 1] = v[j + 7] + 0.3 + ((i * 0.37) % 1) * 2.2; a[i * 4 + 2] = v[j + 2] + Math.sin(th) * r; a[i * 4 + 3] = (i * 0.618034) % 1;
       }
-      if (!from[i]) a[i * 4 + 1] = -50;
+      if (!found) { from[i * 2] = NaN; a[i * 4 + 1] = -50; }
       drops.at.needsUpdate = true;
     }
     drops.mesh.visible = true;

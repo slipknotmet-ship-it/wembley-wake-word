@@ -129,7 +129,7 @@ if (part('thirteen')) {
   const a = await p.evaluate(async () => {
     const T = window.__T;
     // 6 once more: do the shadows move with the crowns? Same place, same sun, two moments.
-    T.stand(0, 0); const casts = T.trees.crowns.map((c) => c.cast.mesh); void casts;
+    T.stand(0, 0);
     // Only the shadow map is drawn with the wind shifted, and then held. The picture itself is not, or the grass would pass this alone.
     const G = T.mask(/^(crown|trunk|needles)/), k = { k: G.k.map((v) => 1 - v) };
     const F = T.E.engine.matter.uWind.value, casters = T.trees.crowns.map((c) => c.cast.mesh);
@@ -145,7 +145,7 @@ if (part('thirteen')) {
 
   const l = await open(2, { post: 1 });
   const w = await l.evaluate(() => {
-    const T = window.__T, { E, R, gl } = T, out = {};
+    const T = window.__T, { E, R } = T, out = {};
     // 7. The engine runs its mirror only where there is water to look at, and the first lake leaves the whole
     // world out of it because of what lies past the falls. So: the far lake, and the mirror's own picture.
     const mir = E.engine.mirror; let best = null;
@@ -157,13 +157,12 @@ if (part('thirteen')) {
       let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 3] - b[i + 3]) > 18) n++;
       out[x] = +(n / a.length * 400).toFixed(2); best = Math.max(best || 0, out[x]);
     }
-    out.best = best; void gl;
+    out.best = best;
     return out;
   });
   ok(' 7 they stand on their heads in the far lake', w.best > 0.5, `share of the mirror that is trees, by place: ${JSON.stringify(w)}`);
   const v = await l.evaluate(() => {
-    const T = window.__T, { E, R, gl } = T, out = {};
-    const grab = () => { const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, px = new Uint8Array(W * H * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+    const T = window.__T, { E, R } = T, out = {};
     T.stand(0, 0); for (let i = 0; i < 12; i++) { T.him(); T.step(1 / 60, true); }
     // 10: how much sunlit mist the engine finds along every line of sight, before it becomes a picture. Nothing
     // in that depends on a crown but the light it takes away. With, without, with again: drift goes out.
@@ -310,7 +309,7 @@ if (part('cost')) {
   for (const q of [0, 1, 2]) for (const [width, height] of [[844, 390], [1280, 720]]) {
     if (width > 1000 && q !== 2) continue;
     const p = await open(q, { post: 1, width, height });
-    const r = await p.evaluate((P) => P.map(([n, x, z]) => { const T = window.__T; let c = 0, t = 0, full = 0; for (const w of ['clear', 'rain']) { T.stand(x, z, w, 'day', 20); const m = T.E.engine.mirror; c = Math.max(c, T.E.engine.gpu.calls); t = Math.max(t, T.E.engine.gpu.triangles); void m; for (const b of T.trees.batches) full = Math.max(full, b.n / b.cap); } return [n, c, t, full]; }), [...PLACES, ...(q === 2 && width < 1000 ? MORE : [])]);
+    const r = await p.evaluate((P) => P.map(([n, x, z]) => { const T = window.__T; let c = 0, t = 0, full = 0; for (const w of ['clear', 'rain']) { T.stand(x, z, w, 'day', 20); c = Math.max(c, T.E.engine.gpu.calls); t = Math.max(t, T.E.engine.gpu.triangles); for (const b of T.trees.batches) full = Math.max(full, b.n / b.cap); } return [n, c, t, full]; }), [...PLACES, ...(q === 2 && width < 1000 ? MORE : [])]);
     const C = Math.max(...r.map((v) => v[1])), N = Math.max(...r.map((v) => v[2]));
     ok(`?q=${q} ${width}x${height}: under 320 calls and 400,000 triangles everywhere`, C < 320 && N < 400000, `at most ${C} and ${Math.round(N / 1000)}k; ` + r.filter((v) => v[0]).map((v) => `${v[0]} ${v[1]}/${Math.round(v[2] / 1000)}k`).join(', '));
     const full = +Math.max(...r.map((v) => v[3])).toFixed(2);   // wherever that was
@@ -326,7 +325,7 @@ if (part('leak')) {
   let old = null; if (BASE) { const b = await open(1, { url: BASE }); old = await runs(b); await b.close(); }
   const p = await open(1), r = await runs(p);
   ok('nothing is left behind', r[1].every((v, k) => v <= r[0][k]) && r[2].every((v, k) => v <= r[1][k]), `geometries, textures, shaders ${r.join(' then ')}${old ? `; the build before ${old.join(' then ')}` : ''}`);
-  const t = await p.evaluate(() => { const T = window.__T, g = T.trees; const b = { near: g.bands.near, far: g.bands.far }; void b; T.stand(0, 0, 'clear', 'day', 3); const v = { near: 15, far: 130, tan: 1.5, free: false, cutZ: -1e9 }; const was = g.batches.map((q) => q.buf.array); const t0 = performance.now(); let n = 0; while (performance.now() - t0 < 300) { g.begin(v, 0, 0); g.done(); n++; } return { same: g.batches.every((q, i) => q.buf.array === was[i]), n }; });
+  const t = await p.evaluate(() => { const T = window.__T, g = T.trees; T.stand(0, 0, 'clear', 'day', 3); const v = { near: 15, far: 130, tan: 1.5, free: false, cutZ: -1e9 }; const was = g.batches.map((q) => q.buf.array); const t0 = performance.now(); let n = 0; while (performance.now() - t0 < 300) { g.begin(v, 0, 0); g.done(); n++; } return { same: g.batches.every((q, i) => q.buf.array === was[i]), n }; });
   ok('refilling the lists makes nothing new', t.same, `${t.n} times in a third of a second`);
   await p.close();
 }
