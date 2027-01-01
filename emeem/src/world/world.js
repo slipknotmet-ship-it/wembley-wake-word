@@ -10,6 +10,7 @@ import { FIELD, createGroundMaterial } from './ground.js';
 import { createWaterMaterial } from './water.js';
 import { createGrass } from './grass.js';
 import { createWeather } from './weather.js';
+import { createMotes } from './motes.js';
 import { createProps, NIGHT, duneHeight } from './props.js';
 
 /**
@@ -415,6 +416,8 @@ export function createWorld(ctx) {
   group.add(grass.mesh);
   const weather = createWeather();
   group.add(weather.mesh);
+  const motes = createMotes(ctx.engine ? ctx.engine.level : 2);
+  group.add(motes.air, motes.puffs);
 
   // ----------------------------------------------------------------- ground
   // A single plane that follows the player, snapped to whole chunks, instead of
@@ -1639,6 +1642,10 @@ export function createWorld(ctx) {
       if (mp) w.uM.value.set(mp.x, mp.z, waterAt(mp.x, mp.z), (s.monster.scale) || 1);
     }
     weather.update(clock, L);
+    if (ctx.camera) {
+      ctx.camera.getWorldDirection(_facing);
+      motes.update(dt, clock, s, L, ctx.camera.position, _facing, waterAt);
+    }
   }
 
   /** Builds the inner chunks immediately so the first rendered frame is populated. */
@@ -1772,7 +1779,7 @@ export function createWorld(ctx) {
     group, colliders, perches, pickPerch, queryAABB, sampleGroundY, update, reset,
     /** Wind, water and weather. Runs every frame, whatever the phase. */
     animate,
-    refreshProps: () => { propsDirty = true; drawProps(); },
+    refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); },
     setGrass: grass.setCount,
     props,
     /** Shared so the boat costs no new material and no new draw call class. */

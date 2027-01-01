@@ -6,6 +6,9 @@ import { SKY, createSkyDome, buildEnvironments } from './atmosphere.js';
 import { createLook } from './look.js';
 import { createPost } from './post.js';
 import { TIERS, wantsPost } from './quality.js';
+import { buildNoise, tickMatter, MATTER, BUILD } from './matter.js';
+import { createSoftShadows } from './shadows.js';
+import { createMirror } from './mirror.js';
 
 /**
  * engine/renderer.js
@@ -103,6 +106,9 @@ function noise(t, seed) {
  */
 export function createRenderer(canvasEl, quality) {
   let tier = TIERS[(quality && quality.level) ?? 2];
+  // A phone that starts at the bottom stays there, and gets shaders to match.
+  BUILD.lean = tier === TIERS[0];
+  const level = () => (BUILD.lean ? 0 : TIERS.indexOf(tier));
 
   // ------------------------------------------------------------- renderer
   const renderer = new THREE.WebGLRenderer({
@@ -156,8 +162,10 @@ export function createRenderer(canvasEl, quality) {
 
   let shadowMapSize = tier.shadow;
   sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
-  sun.shadow.bias = -0.0008;
-  sun.shadow.normalBias = 0.05;
+  // Casters are drawn from their far side, so very little of this is needed, and
+  // whatever there is lifts a shadow off the foot of the thing that throws it.
+  sun.shadow.bias = -0.0003;
+  sun.shadow.normalBias = 0.03;
   sun.shadow.radius = 2.2;
 
   scene.add(sun);
@@ -234,6 +242,8 @@ export function createRenderer(canvasEl, quality) {
   let look = null;
   let dome = null;
   let envs = null;
+  let lights = null;
+  let skyMean = null;
   let skies = null;
   let envName = '';
 
@@ -242,7 +252,13 @@ export function createRenderer(canvasEl, quality) {
     look = createLook(skies);
     dome = createSkyDome(assets.skyInfo);
     scene.add(dome.mesh);
-    envs = buildEnvironments(renderer, skies);
+    const lit = buildEnvironments(renderer, skies, SUN_DIR);
+    envs = lit.env;
+    lights = lit.light;
+    skyMean = lit.mean;
+    buildNoise();
+    MATTER.tLightA.value = MATTER.tLightB.value = lights.forest;
+    MATTER.uSlant.value.set(SUN_DIR.x / SUN_DIR.y, SUN_DIR.z / SUN_DIR.y);
     // Never leave a sampler empty: three binds a 1x1 black texture for null.
     SKY.skyPA.value = SKY.skyPB.value = skies.forest.pano;
     setDread(0, globalState.player.pos.x, globalState.player.pos.z);
@@ -259,6 +275,9 @@ export function createRenderer(canvasEl, quality) {
     const B = skies[L.skyB];
     SKY.skyPA.value = A.pano;
     SKY.skyPB.value = B.pano;
+    MATTER.tLightA.value = lights[L.skyA];
+    MATTER.tLightB.value = lights[L.skyB];
+    tickMatter(elapsed, L, level());
     dome.uniforms.skyFA.value = A.front;
     dome.uniforms.skyFB.value = B.front;
     dome.uniforms.uNight.value = L.night;
@@ -759,6 +778,9 @@ export function createRenderer(canvasEl, quality) {
   function render() {
     renderer.getDrawingBufferSize(_buf);
     camera.updateMatrixWorld();
+    // Before the picture itself: what the water mirrors, and how soft the shadows are.
+    mirror.render(level(), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map, elapsed);
+    shade.prepare(level());
     aimSeeThrough(!cinePos && !deathCam && globalState.phase === 'playing', camera, globalState.player.pos, _buf);
     const finishing = post && tier.post > 0;
     if (finishing) {
@@ -776,6 +798,18 @@ export function createRenderer(canvasEl, quality) {
     renderPortrait();
   }
 
+  /**
+   * Behind the loading card: two frames nobody sees and a look in the mirror.
+   * The passes that are not part of the scene build their shaders here, and the
+   * soft shadows find out whether this chip can do them - that takes a shadow
+   * map to look at and one read-back, which would be a hitch in play.
+   */
+  function warm() {
+    render();
+    mirror.render(level(), _buf, look ? look.out : null, false, elapsed, true);
+    render();
+  }
+
   // ------------------------------------------------------- the camera's part
   /**
    * The photographic finish, on computers only: a phone spends its whole frame
@@ -784,6 +818,8 @@ export function createRenderer(canvasEl, quality) {
    */
   const post = wantsPost() ? createPost(renderer, camera, sun) : null;
   const _focus = new THREE.Vector3();
+  const shade = createSoftShadows(renderer, sun);
+  const mirror = createMirror(renderer, scene, camera);
 
   function drawFinish() {
     // Only the staged shots throw the background out of focus. While you are
@@ -826,6 +862,11 @@ export function createRenderer(canvasEl, quality) {
     /** The resolved light: wetness, snow, night, fog range. Read only. */
     get look() { return look ? look.out : null; },
     get tier() { return tier; },
+    get level() { return level(); },
+    /** The reflection pass, and the map behind the soft shadows. Read only. */
+    mirror, shade, warm, matter: MATTER,
+    /** Average brightness of each sky's own light, against which look.js's ambient is checked. */
+    get skyMean() { return skyMean; },
     setPortraitSubject, setPortraitRect, PORTRAIT_LAYER,
     /**
      * Abandon the fixed heading and swing round onto the kill. Armed by

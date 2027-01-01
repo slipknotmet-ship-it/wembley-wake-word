@@ -150,7 +150,8 @@ export async function loadAssets(o) {
     if (!keep) t.source.data = { width: img.width, height: img.height };
     return t;
   });
-  const NORMAL = [128, 128, 255];
+  // Flat, fairly rough, and open to the sky: see matter.js for what the last two are.
+  const NORMAL = [128, 128, 205, 1];
 
   const json = (path) => track(retry(() => load(path, 'json')));
   const binary = (path) => track(retry(() => load(path, 'arrayBuffer')));
@@ -163,14 +164,15 @@ export async function loadAssets(o) {
 
   const skies = {};
   const skyJobs = SKY_NAMES.map(async (n) => {
-    const [front, pano, info] = await Promise.all([
+    const [front, pano, light, info] = await Promise.all([
       texture(`sky/${n}_front.webp`, { mips: false, fallback: [140, 150, 160] }),
       texture(`sky/${n}_pano.webp`, { fallback: [140, 150, 160], anisotropy: 1, keep: true }),
+      texture(`sky/${n}_light.webp`, { mips: false, fallback: [118, 119, 120], keep: true }),
       skyP,
     ]);
     pano.wrapS = THREE.RepeatWrapping;
     pano.needsUpdate = true;
-    skies[n] = { front, pano, ...info.skies[n] };
+    skies[n] = { front, pano, light, ...info.skies[n] };
   });
 
   /** Four grounds in one array texture, so a boundary is a blend and not a second draw. */
@@ -182,6 +184,8 @@ export async function loadAssets(o) {
     const x = c.getContext('2d', { willReadFrequently: true });
     const data = new Uint8Array(size * size * 4 * imgs.length);
     imgs.forEach((img, i) => {
+      // Not painted over the last one: these pictures keep something in their alpha.
+      x.globalCompositeOperation = 'copy';
       x.drawImage(img, 0, 0, size, size);
       data.set(x.getImageData(0, 0, size, size).data, i * size * size * 4);
     });

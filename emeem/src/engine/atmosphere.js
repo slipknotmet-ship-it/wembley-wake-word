@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MATTER, buildSkyLight, switches } from './matter.js';
 
 /**
  * engine/atmosphere.js
@@ -30,6 +31,7 @@ export const SKY = {
   skyGamma: { value: 1 },
   skyHaze: { value: new THREE.Vector4(0.7, 0.72, 0.75, 0.7) },  // rgb + strength
   skyTurn: { value: 1 },             // -1 shows the sharp half of the sky behind you
+  ...MATTER,                         // clouds, wind, soft shadows, the sky as light
 };
 
 export const SKY_PARS = /* glsl */`
@@ -80,6 +82,7 @@ THREE.ShaderChunk.fog_pars_fragment = /* glsl */`
 	varying vec3 vFogDir;
 	uniform float fogNear;
 	uniform float fogFar;
+	uniform float uMirrored;
 	${SKY_PARS}
 #endif
 `;
@@ -87,7 +90,10 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
 #ifdef USE_FOG
 	float fogDist = length( vFogDir );
 	float fogFactor = smoothstep( fogNear, fogFar, fogDist );
-	if ( fogFactor > 0.002 ) gl_FragColor.rgb = mix( gl_FragColor.rgb, skyAt( vFogDir / fogDist, 2.0 ), fogFactor );
+	// In the mirror (engine/mirror.js) what the haze takes becomes a HOLE, and the
+	// water puts its own sky in it. Painted sky would sit on the waves as a pale block.
+	if ( uMirrored > 0.5 ) gl_FragColor *= 1.0 - fogFactor;
+	else if ( fogFactor > 0.002 ) gl_FragColor.rgb = mix( gl_FragColor.rgb, skyAt( vFogDir / fogDist, 2.0 ), fogFactor );
 #endif
 `;
 
@@ -102,6 +108,8 @@ Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
       const outer = function onBeforeCompile(shader, renderer) {
         Object.assign(shader.uniforms, SKY);
         (mat[INNER] || none).call(mat, shader, renderer);
+        shader.vertexShader = switches() + shader.vertexShader;
+        shader.fragmentShader = switches() + shader.fragmentShader;
       };
       // three keys its program cache on this function's SOURCE. Two materials
       // with different patches must not look alike because both are wrapped.
@@ -198,27 +206,7 @@ export function createSkyDome(info) {
 }
 
 /**
- * A reflection map per sky, for the hand, the Protector and anything glossy.
- * three's equirect lookup is a quarter turn away from ours, so the picture is
- * redrawn shifted by a quarter of its width first.
+ * A reflection map per sky, for the hand, the Protector and anything glossy,
+ * measured from the real, brighter-than-white sky with our own sun put into it.
  */
-export function buildEnvironments(renderer, skies) {
-  const gen = new THREE.PMREMGenerator(renderer);
-  const out = {};
-  for (const [name, s] of Object.entries(skies)) {
-    const img = s.pano.image;
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
-    const x = c.getContext('2d');
-    x.drawImage(img, -128, 0, 512, 256);
-    x.drawImage(img, 384, 0, 512, 256);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.mapping = THREE.EquirectangularReflectionMapping;
-    out[name] = gen.fromEquirectangular(t).texture;
-    t.dispose();
-  }
-  gen.dispose();
-  return out;
-}
+export const buildEnvironments = (renderer, skies, sunDir) => buildSkyLight(renderer, skies, sunDir);
