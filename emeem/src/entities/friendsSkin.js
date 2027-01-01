@@ -11,7 +11,8 @@
  * two; the threads of the cloth and the pores of the skin are finer than that and
  * come from a small tiling array painted here at load. Both are kept as SLOPES and
  * not as normals, because slopes can be added: two reads, one sum, and no tangents
- * stored anywhere.
+ * to download. (Only hair needs to know which way it runs; friendsBody.js works
+ * that out from the strips themselves as it unpacks them.)
  *
  * THREE THINGS TAKE LIGHT IN THEIR OWN WAY, and the sun is worked out here for
  * each. Skin lets it in: red light travels furthest under it, so the edge of a
