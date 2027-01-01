@@ -35,14 +35,14 @@ import * as THREE from 'three';
 export const BUILD = { lean: false };
 export const switches = () => (BUILD.lean
   ? '#define LEAN\n#define MATTER_ON false\n#define SOFT_ON false\n#define MIRROR_ON false\n#define GUSTS_ON false\n'
-  : '#define MATTER_ON ( uMatter.x > 0.5 )\n#define SOFT_ON ( uPenumbra.w > 0.5 )\n#define MIRROR_ON ( uMirrorOn > 0.5 )\n#define GUSTS_ON ( uWind.z > 0.001 )\n');
+  : '#define MATTER_ON ( uMatter.x > 0.5 )\n#define SOFT_ON ( uPenumbra.w > 0.5 )\n#define MIRROR_ON ( uMirrorOn > 0.0 )\n#define GUSTS_ON ( uWind.z > 0.001 )\n');
 
 /** Live uniforms, shared by every material (atmosphere.js hands them out). */
 export const MATTER = {
   tNoise: { value: null },
   tMirror: { value: null },                        // what stands over the water, upside down
   uMirror: { value: new THREE.Matrix4() },         // from a point at y = 0 to its place in that picture
-  uMirrorOn: { value: 0 },
+  uMirrorOn: { value: 0 },                         // how much of it there is: it fades in and out
   uMirrored: { value: 0 },                            // 1 while the mirror's own picture is being drawn
   tBlock: { value: null },                         // how far above the ground whatever shades you is
   tLightA: { value: null },                        // the sky as light, brighter than white can be
@@ -154,8 +154,11 @@ export function noiseAt(u, v, ch) {
   const y0 = Math.floor(y);
   const fx = x - x0;
   const fy = y - y0;
-  const at = (i, j) => field[(((j + N) % N) * N + ((i + N) % N)) * 4 + ch] / 255;
-  return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+  const a = ((x0 + N) % N) * 4 + ch;
+  const b = ((x0 + 1) % N) * 4 + ch;
+  const r = ((y0 + N) % N) * N * 4;
+  const q = ((y0 + 1) % N) * N * 4;
+  return ((field[r + a] * (1 - fx) + field[r + b] * fx) * (1 - fy) + (field[q + a] * (1 - fx) + field[q + b] * fx) * fy) / 255;
 }
 
 /* ------------------------------------------------------------- the GLSL */

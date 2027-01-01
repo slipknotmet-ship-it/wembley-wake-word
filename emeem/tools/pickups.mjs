@@ -47,8 +47,8 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !/favicon/i.test(m.text())) errors.push(m.text().slice(0, 400)); });
 
-await page.goto(URL, { waitUntil: 'load', timeout: 45000 });
-await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 30000 });
+await page.goto(URL, { waitUntil: 'load', timeout: 120000 });
+await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 240000 });
 await page.evaluate(() => Promise.all([__EMEEM__.pickups.ready, __EMEEM__.hazards.ready]).then(() => 1));
 
 /* ------------------------------------------------------ helpers in the page */

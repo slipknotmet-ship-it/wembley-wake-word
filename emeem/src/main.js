@@ -269,7 +269,7 @@ const governor = createGovernor(quality, (level) => {
   engine.setTier(level);
   ctx.world.setGrass(TIERS[level].grass);
   ctx.world.refreshProps();
-});
+}, { count: () => engine.scaleSteps, set: (i) => engine.setScaleStep(i), across: (i) => engine.scaleAcross(i) });
 let last = performance.now();
 let acc = 0;
 let wasCinema = false;
@@ -417,8 +417,11 @@ engine.resize();
 // Build every shader now, behind the loading card. Left to itself WebGL builds
 // each one the first time it is needed, which on a phone is a visible hitch the
 // first time you meet a log, a barrier or the lake.
+const swatches = emeems.swatches();
+engine.scene.add(swatches);
 try { await engine.renderer.compileAsync(engine.scene, engine.camera); } catch { /* it will compile as it goes */ }
-engine.warm();
+engine.scene.remove(swatches);
+try { await engine.warm(); } catch { /* a rehearsal: the card must lift whatever happens in it */ }
 last = performance.now();
 hud.showStart();
 if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 700); }

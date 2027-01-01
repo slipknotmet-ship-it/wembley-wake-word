@@ -82,7 +82,9 @@ export function createWaterMaterial(assets, sunDir) {
         // their average, and drawing the waves themselves is just noise.
         // A gust puts a dark, ruffled patch on the lake and carries it across.
         float ruffle = gustAt( p );
-        vec2 sl = n * mix( 0.20, 0.050, far ) * ( 0.62 + 1.25 * ruffle ) * ( 1.0 + uWet * 0.5 ) + ( r1.xy + r2.xy ) * 0.30;
+        // With no gusts to tell apart (the smallest phones) it has one even chop.
+        float chop = GUSTS_ON ? mix( 0.20, 0.050, far ) * ( 0.62 + 1.25 * ruffle ) : mix( 0.34, 0.075, far );
+        vec2 sl = n * chop * ( 1.0 + uWet * 0.5 ) + ( r1.xy + r2.xy ) * 0.30;
         if ( GUSTS_ON && uWet > 0.5 && dist < 26.0 ) sl += rainRings( p ) * 0.14 * ( 1.0 - smoothstep( 9.0, 26.0, dist ) );
         vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y ) );
         float c = max( dot( nw, v ), 0.0 );

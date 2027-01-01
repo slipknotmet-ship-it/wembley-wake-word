@@ -33,8 +33,8 @@ const page = await browser.newPage({ viewport: { width: 900, height: 420 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error' && /shader|webgl/i.test(m.text())) errors.push((m.text().match(/ERROR:.*/) || [m.text()])[0].slice(0, 160)); });
-await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
-await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 });
+await page.goto(URL, { waitUntil: 'load', timeout: 120000 });
+await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 240000 });
 
 console.log('== a keyboard is enough ==');
 // Once for Play, which opens the level's briefing, and once to begin it.

@@ -77,7 +77,7 @@ function patch(mat, o = {}) {
         ${o.normalFragment || '#include <normal_fragment_maps>'}
         ${grain('vPW', 'vPN', (o.grain ?? 2.4).toFixed(2), (o.grit ?? 0.9).toFixed(2))}
         // Rain fills in what made a thing rough, and runs off whatever is steep.
-        gRough = mix( gRough, gRough * 0.30 + 0.10, uWet * smoothstep( -0.5, 0.5, normalize( vPN ).y ) );
+        gRough = mix( gRough, gRough * 0.30 + 0.20, uWet * smoothstep( -0.5, 0.5, normalize( vPN ).y ) );
         ${o.snow === 0 ? '' : 'gRough = mix( gRough, 0.6, uSnow * step( 0.6, normalize( vPN ).y ) );'}`);
     }
     if (o.outgoing) frag = frag.replace('#include <opaque_fragment>', `${o.outgoing}\n#include <opaque_fragment>`);
@@ -335,9 +335,8 @@ export function duneHeight(u, v) {
   return r >= 1 ? 0 : duneProfile(r, Math.atan2(w, u));
 }
 
-function duneGeometry() {
-  const R = 9;
-  const S = 26;
+/** R rings of S. The ones you run over are fine, the ones in the distance are not. */
+function duneGeometry(R = 9, S = 26) {
   const P = [0, 1, 0];
   const I = [];
   for (let j = 1; j <= R; j++) {
@@ -455,7 +454,7 @@ export function createProps(ctx, assets, groundMaterial) {
     kind(`trunk_${k}`, trunkNear, trunkFar, M[`bark_${k}`], { cap: 260, nearCap: 130, lod: 2.1 });
     kind(`snag_${k}`, snagNear, snagFar, M[`bark_${k}`], { cap: 120, lod: 1.6 });
   }
-  kind('dune', duneGeometry(), null, groundMaterial, { cap: 200, nearCap: 80 });
+  kind('dune', duneGeometry(), duneGeometry(5, 18), groundMaterial, { cap: 200, nearCap: 80 });
   kind('block', blockGeometry(), null, M.concrete, { cap: 120, lod: 1.6 });
   const buildings = createBuildings({ batch, kinds, tex: assets.tex.city, night: NIGHT });
   const disc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
@@ -527,6 +526,8 @@ export function createProps(ctx, assets, groundMaterial) {
    *   cutZ - nothing further on than this is drawn
    *   free - the camera may be pointing anywhere: do not cull by heading
    */
+  /** A stone this small for its distance is a pixel or two in the haze, and costs as much as a boulder. */
+  const SPECK = 0.0055;
   function fill(chunks, px, pz, view) {
     for (let i = 0; i < batches.length; i++) batches[i].n = 0;
     const camZ = pz + 5.4;
@@ -539,7 +540,7 @@ export function createProps(ctx, assets, groundMaterial) {
         const dx = it.x - px;
         const dz = it.z - pz;
         const d = Math.sqrt(dx * dx + dz * dz);
-        if (d - it.r > k.max || d - it.r > view.far) continue;
+        if (d - it.r > k.max || d - it.r > view.far || it.r < d * SPECK) continue;
         if (!view.free) {
           // The heading never changes, so "in front" is just -z. A tree twenty
           // metres behind still throws its shadow into the picture.

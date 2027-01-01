@@ -1030,6 +1030,7 @@ export function createCarArt(ctx, group) {
   const glass = layer('car-glass', glassGeo, glassMat, CAP, { order: 3 });
   const far = layer('car-far', farGeo, wheelMat, CAP, { tint: true, cast: true });
   const layers = [body, trim, lens, helm, wheels, glass, far];
+  for (const L of [body, trim, lens, helm, wheels]) L.mesh.userData.followed = Array.from({ length: L === wheels ? 4 : 1 }, () => new THREE.Object3D());
   const dented = [body, trim, lens];
 
   // The dark under a car. The round patch the rocks stand on is the wrong shape:
@@ -1100,11 +1101,17 @@ export function createCarArt(ctx, group) {
   function begin(dt, clock, night) {
     dtNow = dt;
     dark = night;
-    for (const L of layers) L.n = 0;
+    for (const L of layers) { L.n = 0; for (const g of L.mesh.userData.followed || []) g.visible = false; }
     soft.begin();
   }
 
-  const at = (L, m) => { if (L.n < L.mesh.instanceMatrix.count) L.mesh.setMatrixAt(L.n, m); };
+  const at = (L, m) => {
+    if (L.n < L.mesh.instanceMatrix.count) L.mesh.setMatrixAt(L.n, m);
+    // Yours never stands still on the road, so the upscaler follows it: see motion.js.
+    const f = mine && L.mesh.userData.followed;
+    if (f) for (const g of f) if (!g.visible) { g.visible = true; g.matrixWorld.copy(m); break; }
+  };
+  let mine = false;
   /** A point in car space, out in the world, into _v. */
   const out = (x, y, z) => _v.set(x, y, z).applyMatrix4(_root);
 
@@ -1115,6 +1122,7 @@ export function createCarArt(ctx, group) {
    * @param {object} seat filled with where the driver sits, if it is yours
    */
   function draw(c, view, seat) {
+    mine = !!view.mine;
     // The body on its springs. The wheels stay on the road under it.
     const jolt = Math.sin(c.bump * 13) * c.bump * 0.045;
     const hum = view.mine && Math.abs(c.v) < 1 ? Math.sin(view.clock * 61) * 0.0012 : 0;

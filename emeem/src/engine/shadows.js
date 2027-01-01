@@ -204,16 +204,23 @@ export function createSoftShadows(renderer, sun) {
       read.uniforms.uN.value = Math.max(1, Math.min(8, Math.round(sun.shadow.mapSize.x / SIZE)));
       groundRow(old, read.uniforms.uRow.value);
       quad.material = read;
-      renderer.setRenderTarget(A);
-      gl.bindSampler(0, raw);
-      renderer.render(scene, cam);
-      gl.bindSampler(0, null);
-      quad.material = spread;
-      renderer.setRenderTarget(B);
-      renderer.render(scene, cam);
-      if (works === null) check();
-      renderer.setRenderTarget(keep);
-      renderer.shadowMap.autoUpdate = auto;
+      try {
+        renderer.setRenderTarget(A);
+        gl.bindSampler(0, raw);
+        renderer.render(scene, cam);
+        gl.bindSampler(0, null);
+        quad.material = spread;
+        renderer.setRenderTarget(B);
+        renderer.render(scene, cam);
+        if (works === null) check();
+      } catch {
+        // The picture is drawn after this, and must be drawn whatever happens here.
+        works = false;
+      } finally {
+        gl.bindSampler(0, null);
+        renderer.setRenderTarget(keep);
+        renderer.shadowMap.autoUpdate = auto;
+      }
 
       // Where this frame's box will be, worked out the way three is about to.
       _was.copy(old);
@@ -224,7 +231,11 @@ export function createSoftShadows(renderer, sun) {
       const e = was.elements;
       MATTER.uBlockAt.value.set(e[12] - now[12], e[13] - now[13], 48 * 0.55 / (sun.shadow.camera.far - sun.shadow.camera.near));
       groundRow(sun.shadow.matrix, MATTER.uGroundRow.value);
-      P.set(SUN_SIZE, 1 / 48, tier > 2 ? 1.5 : 1.05, works ? 1 : 0);
+      // A new run starts somewhere else altogether, and what the map knows about
+      // the old place is no use there: it would say that nothing shades you. One
+      // frame with plain edges is not noticed. One without shadows is.
+      const here = Math.abs(e[12] - now[12]) + Math.abs(e[13] - now[13]) < 0.3;
+      P.set(SUN_SIZE, 1 / 48, tier > 2 ? 1.5 : 1.05, works && here ? 1 : 0);
     },
   };
 }

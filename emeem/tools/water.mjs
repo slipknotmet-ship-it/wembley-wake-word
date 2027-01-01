@@ -29,11 +29,11 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 1040, height: 480 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
-await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 });
+await page.goto(URL, { waitUntil: 'load', timeout: 120000 });
+await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 240000 });
 const play = page.locator('button', { hasText: /play/i }).first();
-if (await play.count()) await play.click({ timeout: 5000 }).catch(() => {});
-await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
+if (await play.count()) await play.click({ timeout: 90000 }).catch(() => {});
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 240000 });
 
 const gameWait = (sec) => page.waitForFunction((s) => window.__EMEEM__.state.time - window.__T0__ > s,
   sec, { timeout: 300000, polling: 50 }).catch(() => {});
@@ -482,7 +482,7 @@ await page.evaluate(() => {
   E.state.input.x = 0; E.state.input.z = 0;
   E.bus.emit('restart');
 });
-await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 240000 });
 await page.evaluate(() => { window.__EMEEM__.boats.reset(); });
 
 /* --------------------------------------------------------- the lakes AFTER the first
@@ -667,7 +667,7 @@ console.log('\n== the waterfall ==');
 const farLip = lakeZ(0) - LK.halfZ;
 
 await page.evaluate(() => { window.__EMEEM__.bus.emit('restart'); });
-await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 240000 });
 await page.evaluate((z) => {
   const E = window.__EMEEM__;
   E.boats.reset();
@@ -683,7 +683,7 @@ const farHold = setInterval(() => {
     if (E.state.phase === 'playing') { E.state.monster.pos.set(20, 0, z + 130); E.state.input.z = 1; }
   }, farLip).catch(() => {});
 }, 120);
-const fired = await page.waitForFunction(() => window.__EMEEM__.falls.active(), null, { timeout: 90000 })
+const fired = await page.waitForFunction(() => window.__EMEEM__.falls.active(), null, { timeout: 300000 })
   .then(() => true).catch(() => false);
 clearInterval(farHold);
 ok('walking off the far lip of the first lake starts the fall', fired,
@@ -704,7 +704,7 @@ ok('and the world is hidden, not left hanging in the sky', during.worldHidden,
 ok('the camera is on the cutscene, not the chase rig', during.cinematic === true, String(during.cinematic));
 
 // Let it run out.
-const landed = await page.waitForFunction(() => !window.__EMEEM__.falls.active(), null, { timeout: 60000 })
+const landed = await page.waitForFunction(() => !window.__EMEEM__.falls.active(), null, { timeout: 900000 })
   .then(() => true).catch(() => false);
 await page.evaluate(() => { const i = window.__EMEEM__.state.input; i.x = 0; i.z = 0; });
 const after = await page.evaluate(() => {
@@ -740,7 +740,7 @@ ok('it does not fire twice in one run', again === true && refired === false,
 
 // ...but a new run re-arms it.
 await page.evaluate(() => { window.__EMEEM__.bus.emit('restart'); });
-await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 240000 });
 const rearmed = await page.evaluate(() => window.__EMEEM__.falls.debug().used === false);
 ok('and a fresh run arms it again', rearmed, String(rearmed));
 

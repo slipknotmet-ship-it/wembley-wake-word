@@ -99,12 +99,13 @@ export function createMotes(tier = 2) {
         } else if ( place == 1 ) {
           go = WIND * ( 5.5 + 3.5 * r2 ); rise = 0.0; high = 1.5; bunch = 2.6; low = 0.03; along = 1.0; kind = 2.0;
           col = vec3( 0.92, 0.95, 1.0 );
-          if ( r1 < 0.72 ) { size = vec2( 0.42 + 0.4 * r3, 0.020 ); alpha = 0.85; }
+          // Short, and no more than half there: a long bright one is a scratch on the lens.
+          if ( r1 < 0.72 ) { size = vec2( 0.20 + 0.18 * r3, 0.024 ); alpha = 0.42; }
           else { size = vec2( 2.6 + 1.8 * r3, 0.42 ); kind = 3.0; alpha = 0.42; soft = 0.22; low = 0.10; high = 0.7; }
         } else if ( place == 2 ) {
           go = WIND * ( 4.6 + 3.0 * r2 ); rise = 0.0; high = 0.55; bunch = 2.0; low = 0.02; along = 1.0; kind = 2.0;
           col = vec3( 0.86, 0.68, 0.44 );
-          if ( r1 < 0.60 ) { size = vec2( 0.34 + 0.3 * r3, 0.017 ); alpha = 0.85; }
+          if ( r1 < 0.60 ) { size = vec2( 0.17 + 0.14 * r3, 0.021 ); alpha = 0.45; }
           else if ( r1 < 0.86 ) { size = vec2( 3.0 + 2.0 * r3, 0.30 ); kind = 3.0; alpha = 0.46; soft = 0.16; low = 0.08; high = 0.35; }
           else { size = vec2( 0.030 ); kind = 0.0; along = 0.0; go = WIND * 1.6; rise = - 0.25; high = 3.4; bunch = 1.0; col = vec3( 1.0 ); alpha = 0.7; lamp = 0.6; }
         } else {
@@ -130,8 +131,8 @@ export function createMotes(tier = 2) {
         float gust = gustAt( w.xz );
         w.x += sin( t * ( 0.6 + r2 ) + r1 * 40.0 ) * 0.28 * ( 1.0 - along );
         w.z += cos( t * ( 0.5 + r3 ) + r2 * 40.0 ) * 0.28 * ( 1.0 - along );
-        // A gust picks up what lies about.
-        if ( along > 0.5 ) alpha *= 0.35 + 1.1 * gust;
+        // A gust picks up what lies about, unless the rain has stuck it down.
+        if ( along > 0.5 ) alpha *= uStill < 0.5 ? 0.0 : 0.35 + 1.1 * gust;
         if ( kind > 3.5 ) w.y += abs( sin( t * 2.3 + r3 * 30.0 ) ) * ( 0.10 + 0.7 * gust );
 
         vec3 v = cameraPosition - w;

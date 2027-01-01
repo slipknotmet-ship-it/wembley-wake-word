@@ -62,7 +62,7 @@ vec4 mirrorAt( vec3 w, vec2 bend, float lod ) {
 	vec4 q = uMirror * vec4( w.x, 0.0, w.z, 1.0 );
 	// Only a wave can bend this past the edge of the picture, and then the edge
 	// itself is a better answer than sky.
-	return textureLod( tMirror, q.xy / q.w + bend, lod );
+	return textureLod( tMirror, q.xy / q.w + bend, lod ) * uMirrorOn;
 }
 `;
 
@@ -143,14 +143,17 @@ export function createGroundMaterial(assets) {
           // stones that are not the ones you see. One read, not two, so the
           // relief dips for an instant where they change over. Sand is all ripples and
           // no stones: there one look will do, and a change of size would show.
+          // On the line itself the chip reads the picture from the wrong distance,
+          // and gets its average. Everything has faded to that by then, so nobody
+          // sees it - and being exact about it would double the cost of the ground.
           bool far = k > 0.5 && l != 2;
-          vec2 ux = dFdx( u ), uy = dFdy( u ), vx = dFdx( v ), vy = dFdy( v );
-          vec4 t = textureGrad( tGN, vec3( far ? v : u, float( l ) ), far ? vx : ux, far ? vy : uy );
+          vec4 t = texture( tGN, vec3( far ? v : u, float( l ) ) );
+          float sure = l == 2 ? 1.0 : min( abs( k - 0.5 ) * 3.4, 1.0 );
           b = vec3( t.xy * 2.0 - 1.0, 0.0 );
           if ( far ) b.xy = b.xy * mat2( 0.788, - 0.616, 0.616, 0.788 );
-          b.xy *= l == 2 ? 1.45 : min( abs( k - 0.5 ) * 3.4, 1.0 ) * 1.25;
+          b.xy *= l == 2 ? 1.45 : sure * 1.25;
           b.z = sqrt( max( 1.0 - dot( b.xy, b.xy ), 0.01 ) );
-          gR = t.b; gO = t.a;
+          gR = mix( 0.82, t.b, sure ); gO = mix( 0.85, t.a, sure );
           #endif
           return c;
         }`)
@@ -158,6 +161,12 @@ export function createGroundMaterial(assets) {
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         {
           vec2 p = vWPos.xz;
+          // Out where the lake is deep the water lets one part in seventy through.
+          // That is half the screen on a crossing, and not worth four photographs.
+          if ( vWPos.y < 0.01 && lakeField( p ) > 9.0 ) {
+            gBump = vec3( 0.0, 0.0, 1.0 ); gPool = vec2( 0.0 ); gShine = 0.0;
+            diffuseColor.rgb *= vec3( 0.06, 0.10, 0.09 );
+          } else {
           float n1 = noise2( p * 0.21 );
           float n2 = noise2( p * 1.3 + 17.0 );
           float n3 = noise2( p * 0.045 + 5.0 );
@@ -193,7 +202,11 @@ export function createGroundMaterial(assets) {
             ro = mix( ro, gR, shore ); oc = mix( oc, gO, shore );
           }
           float damp = max( smoothstep( - 1.7, - 0.1, f ), uWet * ( 0.55 + 0.45 * n1 ) );
-          c *= mix( 1.0, 0.46, damp );
+          float sand = ( abs( bf.x - 2.0 ) < 0.5 ? 1.0 - w : 0.0 ) + ( abs( bf.y - 2.0 ) < 0.5 ? w : 0.0 );
+          // Stone and earth go darker in the wet than sand does, and wherever
+          // there is a highlight to set against it, darker still: that is the
+          // whole difference between wet stone and grey stone.
+          c *= mix( 1.0, sand > 0.5 || ! MATTER_ON ? 0.46 : 0.37, damp );
 
           // Stains and sun-bleaching, tens of metres across. No tile survives it.
           float broad = 0.5;
@@ -204,17 +217,20 @@ export function createGroundMaterial(assets) {
           }
 
           // The street holds water: a little when it is dry, a lot in the rain.
+          // Stones and leaf mould hold some while it rains. Sand never does.
           float street = ( bf.x > 2.5 ? 1.0 - w : 0.0 ) + ( bf.y > 2.5 ? w : 0.0 );
+          float open = mix( ${PUDDLES.dry.toFixed(2)}, ${PUDDLES.wet.toFixed(2)}, uWet );
+          float holds = smoothstep( 0.3, 0.9, street );
+          if ( street < 0.3 ) { open = ${PUDDLES.wild.toFixed(2)}; holds = uWet > 0.5 ? smoothstep( 0.5, 0.1, street + sand ) * smoothstep( - 2.0, - 9.0, f ) : 0.0; }
           gPool = vec2( 0.0 );
-          if ( MATTER_ON && street > 0.3 && vWPos.y < 0.01 ) {
-            gPool = puddleAt( p, mix( ${PUDDLES.dry.toFixed(2)}, ${PUDDLES.wet.toFixed(2)}, uWet ) ) * smoothstep( 0.3, 0.9, street ) * ( 1.0 - uSnow );
+          if ( MATTER_ON && holds > 0.0 && vWPos.y < 0.01 ) {
+            gPool = puddleAt( p, open ) * holds * ( 1.0 - uSnow );
             c *= mix( 1.0, 0.50, gPool.y ) * mix( 1.0, 0.55, gPool.x );
           }
           // Wet things are dark because light gets lost in them, and shiny
           // because the water has filled in what made them rough.
           float film = max( damp, gPool.y );
-          float sand = ( abs( bf.x - 2.0 ) < 0.5 ? 1.0 - w : 0.0 ) + ( abs( bf.y - 2.0 ) < 0.5 ? w : 0.0 );
-          gRough = mix( ro, mix( 0.24, 0.42, sand ) + ro * 0.16, film );
+          gRough = mix( ro, mix( 0.15, 0.42, sand ) + ro * 0.15, film );
           gOcc = mix( oc, 1.0, film * 0.5 );
           gRough = mix( gRough, 0.05, gPool.x );
           // Loose dry stuff swallows its own shine; only what is wet or set has one.
@@ -236,6 +252,7 @@ export function createGroundMaterial(assets) {
           }
           if ( gPool.x > 0.0 && uWet > 0.5 ) gBump.xy += rainRings( p ) * 0.16 * gPool.x * ( 1.0 - smoothstep( 8.0, 26.0, eye ) );
           diffuseColor.rgb *= c;
+          }
         }`)
       .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
         {

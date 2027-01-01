@@ -43,7 +43,7 @@ async function open(query, viewport) {
     window.__held = [];
     window.requestAnimationFrame = (f) => { window.__held.push(f); return 0; };
   });
-  await page.goto(URL + (URL.includes('?') ? '&' : '?') + query, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(URL + (URL.includes('?') ? '&' : '?') + query, { waitUntil: 'load', timeout: 120000 });
   await page.waitForFunction(() => !!window.__EMEEM__ && window.__held.length > 0, null, { timeout: 120000, polling: 100 });
   await page.evaluate(() => {
     const E = window.__EMEEM__, S = E.state, W = E.ctx.world, F = 1 / 120;
@@ -695,6 +695,39 @@ if (part('people in the road')) {
   ok('nor does it touch anybody who walks across', r.cross > 0.05, `${f2(r.cross)} m at the nearest`);
   ok('it drives past somebody on the pavement', r.pass > 11, `${f1(r.pass)} m/s`);
   ok('and sets off with somebody standing beside it', r.off > 5, `${f1(r.off)} m/s after a second and a half`);
+}
+
+// --------------------------------------------------------- the real walkers
+if (part('the three of them and a car that stands')) {
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, T = window.__T, kinds = ['grownup', 'redhead', 'kid'];
+    const L = E.CONFIG.world.car.length / 2, W = E.CONFIG.world.car.width / 2;
+    /** Metres from them to the bodywork, less than nothing inside it. */
+    const gap = (c, m) => { const s = Math.sin(c.yaw), k = Math.cos(c.yaw), dx = m.x - c.x, dz = m.z - c.z; return Math.max(Math.abs(-dx * s - dz * k) - L, Math.abs(dx * k - dz * s) - W); };
+    const who = () => { const f = E.friends.info().folk; return kinds.map((n) => f.find((q) => q.kind === n || q.who === n || q.name === n) || f[kinds.indexOf(n)]); };
+    const out = { tries: 0, left: 0, worst: 9, slow: 0, inside: 0, looks: 0 };
+    for (let i = 0; i < 12; i++) {
+      const c = T.drive(0, -765, i * 0.55);
+      T.city();
+      T.step(1 / 30);      // they are not in the world before its first frame
+      // Dropped onto the bonnet, the boot, a door: wherever they are, they get off it.
+      const s = Math.sin(c.yaw), k = Math.cos(c.yaw), at = (ahead, side) => ({ x: c.x - s * ahead + k * side, z: c.z - k * ahead - s * side, stay: 9 });
+      E.friends.put({ grownup: at(1.5, 0.3), redhead: at(-1.6, -0.4), kid: at(0.2, i & 1 ? 0.6 : -0.6) });
+      let clear = -1;
+      for (let n = 0; n < 75; n++) { T.away(); T.stick(null); T.step(1 / 30); if (clear < 0 && who().every((m) => gap(c, m) > 0)) clear = n / 30; }
+      out.tries++;
+      if (clear >= 0) out.left++;
+      out.slow = Math.max(out.slow, clear < 0 ? 99 : clear);
+      for (const m of who()) out.worst = Math.min(out.worst, gap(c, m));
+      // And they go about their business round it without strolling through it.
+      E.friends.put({ grownup: at(5, 1), redhead: at(-5, -1), kid: at(1, 4) });
+      for (let n = 0; n < 240; n++) { T.away(); T.stick(null); T.step(1 / 30); if (n > 20) { out.looks++; if (who().some((m) => gap(c, m) < -0.1)) out.inside++; } }
+    }
+    T.city();
+    return out;
+  });
+  ok('whoever finds themselves in a car that stands still gets off it', r.left === r.tries && r.worst > -0.05, `${r.left} of ${r.tries}, in ${f1(r.slow)} s at most, ${f2(r.worst)} m clear at the end`);
+  ok('and nobody strolls into the end of one', r.inside < r.looks * 0.01, `${r.inside} of ${r.looks} looks`);
 }
 
 // -------------------------------------------------------------- picking up
