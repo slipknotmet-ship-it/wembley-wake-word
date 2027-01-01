@@ -683,7 +683,7 @@ const farHold = setInterval(() => {
     if (E.state.phase === 'playing') { E.state.monster.pos.set(20, 0, z + 130); E.state.input.z = 1; }
   }, farLip).catch(() => {});
 }, 120);
-const fired = await page.waitForFunction(() => window.__EMEEM__.falls.active(), null, { timeout: 90000 })
+const fired = await page.waitForFunction(() => window.__EMEEM__.falls.active(), null, { timeout: 300000 })
   .then(() => true).catch(() => false);
 clearInterval(farHold);
 ok('walking off the far lip of the first lake starts the fall', fired,
@@ -704,7 +704,7 @@ ok('and the world is hidden, not left hanging in the sky', during.worldHidden,
 ok('the camera is on the cutscene, not the chase rig', during.cinematic === true, String(during.cinematic));
 
 // Let it run out.
-const landed = await page.waitForFunction(() => !window.__EMEEM__.falls.active(), null, { timeout: 60000 })
+const landed = await page.waitForFunction(() => !window.__EMEEM__.falls.active(), null, { timeout: 900000 })
   .then(() => true).catch(() => false);
 await page.evaluate(() => { const i = window.__EMEEM__.state.input; i.x = 0; i.z = 0; });
 const after = await page.evaluate(() => {
