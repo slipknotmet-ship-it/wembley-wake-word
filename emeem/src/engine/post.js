@@ -199,7 +199,8 @@ export function createPost(renderer, camera, sun, want) {
         // Leaning upward: grass is flat cards facing the lens, and going by those
         // every tuft would be black all over. Light comes from above, so what
         // counts is what is over a blade: dark at the root, bright at the tip.
-        vec3 n = normalize( normalize( cross( dx, dy ) ) + uUp.xyz * 0.9 );
+        vec3 flat1 = normalize( cross( dx, dy ) );
+        vec3 n = normalize( flat1 + uUp.xyz * 0.9 );
         float occ = 0.0, taps = float( uTaps );
         // Each tap a golden angle on from the last, turned rather than worked out.
         vec2 aim = vec2( cos( dither * 8.68318 ), sin( dither * 8.68318 ) );
@@ -214,10 +215,12 @@ export function createPost(renderer, camera, sun, want) {
           aim = golden * aim;
           vec3 s = viewAt( vUv + clamp( o, -0.25, 0.25 ) ) - p;
           float d = length( s );
-          float c = max( 0.0, dot( s, n ) / ( d + 1e-4 ) - 0.10 );
+          // And never by its own surface: leaning up, a bare wall would find the
+          // rest of itself overhead and go grey from top to bottom.
+          float c = max( 0.0, dot( s, n ) / ( d + 1e-4 ) - 0.10 ) * smoothstep( 0.04, 0.22, dot( s, flat1 ) / ( d + 1e-4 ) );
           occ += c * ( 1.0 - smoothstep( rad * 0.9, rad * 2.2 + 0.15, d ) );
         }
-        ao = clamp( 1.0 - occ / taps * 3.6, 0.2, 1.0 );
+        ao = clamp( 1.0 - occ / taps * 5.8, 0.2, 1.0 );
         ao = mix( ao, 1.0, smoothstep( 45.0, 90.0, - p.z ) );
       }
       float lit = 0.0, thru = 1.0;

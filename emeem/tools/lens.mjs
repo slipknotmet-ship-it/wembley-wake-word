@@ -137,6 +137,21 @@ async function open(query, before) {
         over.sort((p, q) => p - q);
         return { db: 10 * Math.log10(65025 / (e / n)), over: over[Math.floor(n * 0.999)] };
       },
+      /** Boxes round the sweets near enough to look at. They bob and spin, so they smear first. */
+      sweets(w, h) {
+        const cam = E.engine.camera, out = [], at = new THREE.Vector3(), size = new THREE.Vector3();
+        for (const o of E.engine.scene.getObjectByName('emeems').children) {
+          if (!o.isMesh || !o.visible) continue;
+          const d = o.getWorldPosition(at).distanceTo(cam.position);
+          if (d < 2 || d > 12) continue;
+          if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+          const r = Math.ceil(o.geometry.boundingSphere.radius * o.getWorldScale(size).x * h / 2 * cam.projectionMatrix.elements[5] / d) + 1;
+          at.project(cam);
+          const x = ((at.x * 0.5 + 0.5) * w) | 0, y = ((at.y * 0.5 + 0.5) * h) | 0;
+          if (r > 4 && at.z < 1 && x > r + 2 && y > r + 2 && x < w - r - 2 && y < h - r - 2) out.push([x - r, y - r, x + r, y + r]);
+        }
+        return out;
+      },
       apart(a, b) { let e = 0; for (let i = 0; i < a.b.length; i += 4) e += Math.abs(a.b[i] - b.b[i]) + Math.abs(a.b[i + 1] - b.b[i + 1]) + Math.abs(a.b[i + 2] - b.b[i + 2]); return e / (a.b.length / 4) / 3; },
       black(a) { let n = 0; for (let i = 0; i < a.b.length; i += 4) if (a.b[i] + a.b[i + 1] + a.b[i + 2] < 24) n++; return n / (a.b.length / 4); },
     };
@@ -162,6 +177,7 @@ ok('The nudge is off the camera again after every frame', start.nudge[0] === 0 &
 ok('Inside the drawing budget', start.gpu.calls < 320 && start.gpu.triangles < 400000, `${start.gpu.calls} calls, ${start.gpu.triangles} triangles`);
 
 console.log('\n--- rebuilt, against the best it could be ---');
+const sweets = { n: 0, up: 0, plain: 0 };
 const places = { forest: [0, 0], mountain: [0, -165], city: [0, -350], beach: [0, -640] };
 for (const [name, at] of Object.entries(places)) {
   if (name !== 'forest' && !process.argv.includes('--all')) continue;
@@ -183,11 +199,18 @@ for (const [name, at] of Object.entries(places)) {
       const c = new E.ctx.THREE.Vector3(S.player.pos.x, S.player.pos.y + 0.7, S.player.pos.z).project(E.engine.camera);
       const x = ((c.x * 0.5 + 0.5) * up.w) | 0, y = ((c.y * 0.5 + 0.5) * up.h) | 0;
       const hand = [x - 60, y - 45, x + 60, y + 55];
-      return { speed, up: T.like(up, best), plain: T.like(plain, best), handUp: T.like(up, best, hand), handPlain: T.like(plain, best, hand) };
+      const round = T.sweets(up.w, up.h).map((b) => [T.like(up, best, b).db, T.like(plain, best, b).db]);
+      return { round, speed, up: T.like(up, best), plain: T.like(plain, best), handUp: T.like(up, best, hand), handPlain: T.like(plain, best, hand) };
     }, [at, mode]);
+    for (const [a, b] of r.round) { sweets.n++; sweets.up += 10 ** (-a / 10); sweets.plain += 10 ** (-b / 10); }
     ok(`${name}, ${mode}: closer to the truth than stretching`, r.up.db > r.plain.db + 0.3, `${r.up.db.toFixed(2)} dB against ${r.plain.db.toFixed(2)}, at ${r.speed.toFixed(1)} m/s`);
     ok(`${name}, ${mode}: no bright trail behind the hand`, r.handUp.over < r.handPlain.over + 6 && r.up.over <= r.plain.over, `brightest error ${r.handUp.over.toFixed(0)} against ${r.handPlain.over.toFixed(0)} round the hand, ${r.up.over.toFixed(0)} against ${r.plain.over.toFixed(0)} overall`);
   }
+}
+
+{
+  const db = (e) => -10 * Math.log10(e / sweets.n);
+  ok('The sweets come out at least as well as stretched ones', sweets.n > 0 && db(sweets.up) >= db(sweets.plain), `${db(sweets.up).toFixed(2)} dB against ${db(sweets.plain).toFixed(2)}, ${sweets.n} of them`);
 }
 
 console.log('\n--- each effect can be seen ---');

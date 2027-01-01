@@ -27,7 +27,10 @@ import { SKY } from './atmosphere.js';
  * It is also the antialiasing: an edge looked at from sixteen places is smooth.
  */
 
-const MOVERS = 8;
+const MOVERS = 12;
+/** Of those, how many are kept for swarms, and how near one of a swarm must be. Metres. */
+const SWARM = 6;
+const SWARM_NEAR = 16;
 /** Farther than this in one frame is not movement, it is a teleport. Metres. */
 const LEAP = 3;
 /** Reading a shade sharper still than the full-size picture would: the memory smooths it. */
@@ -118,7 +121,7 @@ export function createUpscaler(fx, camera) {
   let h = 0;
 
   /** Open to the suites, which are how these numbers were chosen. */
-  const tune = { lean: LEAN };
+  const tune = { lean: LEAN, swarm: true };
   let frame = 0;
   /** Frames since the last cut. 0 means there is nothing behind this one. */
   let age = 0;
@@ -158,6 +161,15 @@ export function createUpscaler(fx, camera) {
     return () => { const i = movers.indexOf(m); if (i >= 0) movers.splice(i, 1); };
   }
 
+  /* Sweets: small things in great number that bob and spin on the spot. Only the
+   * nearest are followed. Each gets a card with its last pose the first time it
+   * comes near, and keeps the card, so nothing is made while you play after that. */
+  const swarms = [];
+  const cards = new Map();
+  const near = Array.from({ length: SWARM }, () => ({ o: null, far: 0 }));
+  /** @param {() => (THREE.Object3D|null)} getGroup  its meshes, direct children only, are followed */
+  function addSwarm(getGroup) { swarms.push(getGroup); }
+
   const u = {
     tNow: { value: null }, tWas: { value: null }, tPast: { value: null },
     uIn: { value: new THREE.Vector4() }, uOut: { value: new THREE.Vector4() },
@@ -168,21 +180,36 @@ export function createUpscaler(fx, camera) {
     uCount: { value: 0 },
     uMover: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4()) },
     uMoved: { value: Array.from({ length: MOVERS }, () => new THREE.Matrix4()) },
-    uFloor: { value: new Float32Array(MOVERS) },
-    // Tuned against a supersampled picture, see tools/lens.mjs: how tight the
-    // sample's own footprint is, how far a sample may count, how much a pixel
-    // may remember, and how far from its neighbours it may stray at rest and
-    // on the move.
+    // Height of its floor, and how many frames a pixel of it may remember.
+    uFloor: { value: Array.from({ length: MOVERS }, () => new THREE.Vector2()) },
+    // All of these were chosen by measuring against the same frame drawn with
+    // sixteen samples a pixel, standing and running: see tools/lens.mjs.
+    // How narrow the sharp look at the new picture is, how fast a sample counts
+    // for less the farther it landed, and how far from its neighbours a
+    // remembered colour may stray, at rest and on the move.
     uTune: { value: new THREE.Vector4(1.2, 0.8, 1.6, 1.0) },
-    uLong: { value: 20 }, uHide: { value: 0.15 }, uShort: { value: 4 }, uQuick: { value: 2 }, uPick: { value: new THREE.Vector2(2.5, 0.5) }, uClip: { value: 0.45 }, uSoft: { value: 0.6 },
+    // Frames a pixel may remember: standing still, moving across the picture,
+    // on something that moves by itself, and on one of a swarm, which is stiff.
+    uLong: { value: 20 }, uShort: { value: 4 }, uQuick: { value: 2 }, uStiff: { value: 6 },
+    // What is left of that memory where something else stood in front a frame
+    // ago, and where the remembered colour had to be pulled back.
+    uHide: { value: 0.15 }, uClip: { value: 0.45 },
+    // Him, or the grass he runs through? "Him" is believed when it fits this
+    // well, and otherwise unless the grass fits twice as well.
+    uPick: { value: new THREE.Vector2(2.5, 0.5) },
+    uSoft: { value: 0.6 },
+    // How much is forgotten when the remembered hue is the wrong one, and how
+    // far off it has to be before that starts.
+    uHue: { value: new THREE.Vector2(0.85, 0.05) },
   };
 
   const mat = fx.mat('post-upscale', u, /* glsl */`
     varying vec2 vUv;
     uniform sampler2D tNow; uniform sampler2D tWas; uniform sampler2D tPast;
-    uniform vec4 uIn; uniform vec4 uOut; uniform vec4 uJit; uniform vec4 uProj; uniform vec4 uUp; uniform vec4 uTune; uniform float uLong; uniform float uHide; uniform float uShort; uniform float uQuick; uniform vec2 uPick; uniform float uClip; uniform float uSoft;
+    uniform vec4 uIn; uniform vec4 uOut; uniform vec4 uJit; uniform vec4 uProj; uniform vec4 uUp; uniform vec4 uTune; uniform vec2 uPick; uniform vec2 uHue;
+    uniform float uLong; uniform float uShort; uniform float uQuick; uniform float uHide; uniform float uClip; uniform float uSoft;
     uniform mat4 uBack; uniform float uFresh; uniform float uHadZ;
-    uniform int uCount; uniform vec4 uMover[ ${MOVERS} ]; uniform mat4 uMoved[ ${MOVERS} ]; uniform float uFloor[ ${MOVERS} ];
+    uniform int uCount; uniform vec4 uMover[ ${MOVERS} ]; uniform mat4 uMoved[ ${MOVERS} ]; uniform vec2 uFloor[ ${MOVERS} ];
 
     // Brightness and two colour differences: neighbours differ mostly in the
     // first, so a box drawn round them here is far tighter than one in RGB.
@@ -251,20 +278,21 @@ export function createUpscaler(fx, camera) {
       vec4 was = uBack * vec4( p, sky ? 0.0 : 1.0 );
       vec2 uv = vUv + was.xy / max( was.w, 1e-4 ) * 0.5 + 0.5 - here;
       bool quick = false, shade = false;
+      float brief = uQuick;
       if ( ! sky && uFresh < 0.5 ) {
         float y = dot( uUp, vec4( p, 1.0 ) );
         for ( int i = 0; i < ${MOVERS}; i ++ ) {
           if ( i >= uCount ) break;
           if ( distance( p, uMover[ i ].xyz ) < uMover[ i ].w ) {
             // The ground is not going anywhere, but the shadow on it is.
-            if ( y < uFloor[ i ] ) { shade = true; break; }
+            if ( y < uFloor[ i ].x ) { shade = true; break; }
             // In the ball, but is it him or the grass he is running through?
             // Both answers are looked up and the likelier one is believed.
             vec4 m = uMoved[ i ] * vec4( p, 1.0 );
             vec2 um = vUv + m.xy / max( m.w, 1e-4 ) * 0.5 + 0.5 - here;
             vec3 a = abs( ycc( textureLod( tPast, uv, 0.0 ).rgb ) - mean ) / dev, b = abs( ycc( textureLod( tPast, um, 0.0 ).rgb ) - mean ) / dev;
             float sa = a.x + a.y + a.z, sb = b.x + b.y + b.z;
-            if ( m.w <= 0.0 || sb < uPick.x || sa > sb * uPick.y ) { was = m; uv = um; quick = true; }
+            if ( m.w <= 0.0 || sb < uPick.x || sa > sb * uPick.y ) { was = m; uv = um; quick = true; brief = uFloor[ i ].y; }
             break;
           }
         }
@@ -281,13 +309,18 @@ export function createUpscaler(fx, camera) {
         if ( before < was.w * 0.93 - 0.05 ) sure *= uHide;
       }
       float speed = length( ( uv - vUv ) * uOut.xy );
-      sure = min( sure, quick || shade ? uQuick : mix( uLong, uShort, smoothstep( 0.1, 2.0, speed ) ) );
+      sure = min( sure, quick || shade ? brief : mix( uLong, uShort, smoothstep( 0.1, 2.0, speed ) ) );
       // Fingers bend in ways nobody told us about, so the hand is remembered only
       // briefly - and too short a memory shows the small picture's own steps along
       // its outline. A softer look at the neighbours there takes them out.
-      if ( quick || shade ) tight = mix( tight, wide, uSoft );
+      if ( brief <= uQuick && ( quick || shade ) ) tight = mix( tight, wide, uSoft );
       vec3 box = dev * mix( uTune.z, uTune.w, smoothstep( 0.05, 0.8, speed ) );
-      vec3 o = ycc( then.rgb ) - mean;
+      vec3 o = ycc( then.rgb );
+      // Sweets bob and spin, dozens at a time, and nobody tells us about them. But
+      // they are the brightest colours in the world, and a red stripe remembered
+      // where a white one is now is not something a leaf or a stone ever does.
+      sure *= 1.0 - uHue.x * smoothstep( uHue.y, uHue.y * 3.0, length( o.yz - wide.yz ) );
+      o -= mean;
       vec3 k = abs( o ) / box;
       float far = max( k.x, max( k.y, k.z ) );
       if ( far > 1.0 ) { o /= far; sure *= mix( 1.0, uClip, min( far - 1.0, 1.0 ) ); }
@@ -360,10 +393,61 @@ export function createUpscaler(fx, camera) {
       const to = u.uMoved.value[n];
       if (!known || step > LEAP) to.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1);
       else to.multiplyMatrices(wasVP, _back).multiply(camera.matrixWorld);
-      u.uFloor.value[n] = p.y + 0.04;
+      u.uFloor.value[n].set(p.y + 0.04, u.uQuick.value);
       n++;
     }
+    if (tune.swarm) n = followSwarms(n);
     u.uCount.value = n;
+  }
+
+  function followSwarms(n) {
+    let found = 0;
+    for (const getGroup of swarms) {
+      const g = getGroup();
+      if (!g || !g.visible) continue;
+      for (const o of g.children) {
+        if (!o.visible || !o.isMesh) continue;
+        const e = o.matrixWorld.elements;
+        const x = e[12] - _at.x;
+        const z = e[14] - _at.z;
+        const far = x * x + z * z;
+        if (far > SWARM_NEAR * SWARM_NEAR) continue;
+        // The nearest few, kept in order as they are met.
+        let i = found < SWARM ? found++ : (far < near[SWARM - 1].far ? SWARM - 1 : -1);
+        if (i < 0) continue;
+        const slot = near[i];
+        for (; i > 0 && near[i - 1].far > far; i--) near[i] = near[i - 1];
+        near[i] = slot;
+        slot.o = o;
+        slot.far = far;
+      }
+    }
+    for (let i = 0; i < found; i++) {
+      const o = near[i].o;
+      near[i].o = null;
+      let c = cards.get(o);
+      if (!c) { c = { pose: new THREE.Matrix4(), frame: -9 }; cards.set(o, c); }
+      const e = o.matrixWorld.elements;
+      const p = c.pose.elements;
+      const step = Math.abs(e[12] - p[12]) + Math.abs(e[13] - p[13]) + Math.abs(e[14] - p[14]);
+      const known = c.frame === frame - 1 && step < 1;
+      if (known) _back.copy(o.matrixWorld).invert().premultiply(c.pose);
+      c.pose.copy(o.matrixWorld);
+      c.frame = frame;
+      if (!known || n >= MOVERS) continue;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      const b = o.geometry.boundingSphere;
+      _v4.set(b.center.x, b.center.y, b.center.z, 1).applyMatrix4(o.matrixWorld);
+      const r = b.radius * o.matrixWorld.getMaxScaleOnAxis() * 1.03;
+      const low = _v4.y - r;
+      _v4.applyMatrix4(camera.matrixWorldInverse);
+      if (_v4.z > r) continue;
+      u.uMover.value[n].set(_v4.x, _v4.y, _v4.z, r);
+      u.uMoved.value[n].multiplyMatrices(wasVP, _back).multiply(camera.matrixWorld);
+      u.uFloor.value[n].set(low, u.uStiff.value);
+      n++;
+    }
+    return n;
   }
 
   /**
@@ -398,7 +482,7 @@ export function createUpscaler(fx, camera) {
   }
 
   return {
-    addMover, cut, resize, nudge, release, run, tune, uniforms: u, materials: [mat], targets: past,
+    addMover, addSwarm, cut, resize, nudge, release, run, tune, uniforms: u, materials: [mat], targets: past,
     get age() { return age; },
     get jitter() { return jit; },
   };

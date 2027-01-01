@@ -890,6 +890,7 @@ export function createRenderer(canvasEl, quality) {
   };
   addMover(() => globalState.player.pos, () => (globalState.player.boat ? CANOE_BALL : HAND_BALL), palmNow);
   addMover(() => globalState.monster.pos, () => HIM_BALL * (globalState.monster.scale || 1), named('chest'));
+  if (post && post.upscaler) post.upscaler.addSwarm(named('emeems'));
 
   /** Back to drawing straight to the screen, for good. Nothing on screen is worth a black one. */
   function dropLens(why) {
