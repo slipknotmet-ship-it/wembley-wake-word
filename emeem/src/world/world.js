@@ -909,11 +909,23 @@ export function createWorld(ctx) {
   function emitStone(rng, px, pz, radius, h, wantCollider, bucket, list) {
     if (biomeNow === 3 && wantCollider) {
       // No boulder ever lay in this street, but it is always being mended.
-      const half = radius * ROCK_COLLIDER_SHRINK, turn = rng() < 0.5;
-      props.buildings.works(items, px, pz, turn ? Math.PI / 2 : 0, half, half, h, rng(), W.groundY);
-      pushCollider(bucket, px, pz, half, half, h);
-      contact(px, pz, half * 1.35, half * 1.35, 0);
-      return h;
+      const heap = (x, z, half, top) => {
+        props.buildings.works(items, x, z, rng() < 0.5 ? Math.PI / 2 : 0, half, half, top, rng(), W.groundY);
+        pushCollider(bucket, x, z, half, half, top);
+        contact(x, z, half * 1.35, half * 1.35, 0);
+        return top;
+      };
+      // What is too high for one hop has a low one beside it. No room for that: then it is low itself.
+      const half = radius * ROCK_COLLIDER_SHRINK, step = range(rng, 0.95, 1.2), low = Math.max(0.6, Math.min(0.95, h - 1.1)), d = half + STACK_GAP + step;
+      if (h < HOP_CEIL) return heap(px, pz, half, h);
+      for (let i = 0, dir = (rng() * 4) | 0; i < 4; i++, dir = (dir + 1) % 4) {
+        const x = px + (dir === 0 ? d : dir === 1 ? -d : 0), z = pz + (dir === 2 ? d : dir === 3 ? -d : 0), room = spacingFor(step);
+        if (!spotIsFree(x, z, step + 0.05, room) || waterNear(x, z, step) || inFallsVoid(x, z, step)) continue;
+        addFoot(x, z, room);
+        heap(x, z, step, low);
+        return heap(px, pz, half, h);
+      }
+      return heap(px, pz, half, range(rng, 0.6, 0.95));
     }
     const key = oneOf(rng, list || SMALL_ROCKS[biomeNow]);
     const R = props.info[key];
@@ -950,11 +962,12 @@ export function createWorld(ctx) {
    * THE CITY'S SLABS. The same job as a rock you can hop onto, done by the
    * things a street really has: an abandoned car under its cover, a concrete
    * barrier, a cast block. Returns the top, or 0 if it did not fit.
-   * `broad`: it has to be one you can stand on, and a barrier is too narrow for that.
+   * `broad`: it has to be one you can stand on: a barrier is too narrow for that, and most are low
+   * enough to be up on in one careless hop.
    */
   function placeStreetSlab(rng, originX, originZ, bucket, broad = false) {
     let roll = rng();
-    if (broad && roll >= 0.42 && roll < 0.66) roll += 0.24;
+    if (broad) roll = roll < 0.2 ? 0 : roll < 0.35 ? 0.7 : 0.9;
     const across = rng() < 0.5;
     let key = 'car';
     let k = range(rng, 0.96, 1.06);
@@ -973,7 +986,7 @@ export function createWorld(ctx) {
       const S = props.info[key].size;
       hx = S[0] * 0.49 * k; hz = S[2] * 0.49 * k; top = S[1] * k;
     } else {
-      key = 'block'; k = 1; hx = range(rng, 0.9, 1.5); hz = hx * range(rng, broad ? 0.8 : 0.7, 1.0); top = range(rng, 0.6, 1.3);
+      key = 'block'; k = 1; hx = range(rng, 0.9, 1.5); hz = hx * range(rng, broad ? 0.8 : 0.7, 1.0); top = range(rng, 0.6, broad ? 0.95 : 1.3);
     }
     if (across) { const t = hx; hx = hz; hz = t; }
     const reach = Math.max(hx, hz);
@@ -1226,7 +1239,8 @@ export function createWorld(ctx) {
       const hx = (turned ? p.d : p.w) / 2;
       const hz = (turned ? p.w : p.d) / 2;
       H.put(items, x, zc, yaw, p, W.groundY + H.kerb);
-      for (const c of H.colliders(p, x, zc, yaw)) pushCollider(bucket, c.x, c.z, c.hx, c.hz, c.top + H.kerb);
+      // No sweets on a stoop: it ends at a closed door, and he is behind you.
+      for (const c of H.colliders(p, x, zc, yaw)) { pushCollider(bucket, c.x, c.z, c.hx, c.hz, c.top + H.kerb); bucket[bucket.length - 1].home = true; }
       lots.push([x - hx, x + hx, zc - hz, zc + hz]);
       contact(x, zc, hx * 1.34, hz * 1.34, 0);
       leftOut(rng, p, x, zc, yaw);
@@ -1372,13 +1386,14 @@ export function createWorld(ctx) {
       else if (roll < c[4]) placeDune(rng, originX, originZ, bucket, B);
       // The city's share of houses is not rolled: placeBlock() has built them already.
     }
-    // Houses leave less room for what fell down, and some missions are about standing on it.
+    // Houses leave less room for what fell down, and some missions are about standing on it: four
+    // things to climb on in every stretch of street, and three of them no higher than your waist.
     if (bi === 3) {
       const spare = mulberry32(hashChunk(cx, cz) ^ 0x2f6b1c3d);
       // Counted again after each, and only what stands in this chunk: a crate can turn out too small, and a house leans over its neighbour's line.
-      const low = () => bucket.filter((c) => { const x = (c.min.x + c.max.x) / 2 - originX, z = (c.min.z + c.max.z) / 2 - originZ; return x >= 0 && x < CS && z >= 0 && z < CS && c.max.y >= PERCH_TOP_MIN && c.max.y <= PERCH_TOP_MAX && c.max.x - c.min.x >= PERCH_HALF_MIN * 2 && c.max.z - c.min.z >= PERCH_HALF_MIN * 2; }).length;
+      const low = (most) => bucket.filter((c) => { const x = (c.min.x + c.max.x) / 2 - originX, z = (c.min.z + c.max.z) / 2 - originZ; return x >= 0 && x < CS && z >= 0 && z < CS && c.max.y >= PERCH_TOP_MIN && c.max.y <= most && c.max.x - c.min.x >= PERCH_HALF_MIN * 2 && c.max.z - c.min.z >= PERCH_HALF_MIN * 2; }).length;
       // Between cars, houses and their way out it can take a few tries to find room for one.
-      for (let tries = 0; tries < 40 && low() < 4; tries++) placeStreetSlab(spare, originX, originZ, bucket, true);
+      for (let tries = 0; tries < 40 && (low(PERCH_TOP_MAX) < 4 || low(1) < 3); tries++) placeStreetSlab(spare, originX, originZ, bucket, true);
     }
 
     // What lies about on the ground and grows out of it - stones you can kick,
@@ -1443,7 +1458,7 @@ export function createWorld(ctx) {
         const c = bucket[i];
         colliders.push(c);
         const top = c.max.y;
-        if (top < PERCH_TOP_MIN || top > PERCH_TOP_MAX) continue;
+        if (top < PERCH_TOP_MIN || top > PERCH_TOP_MAX || c.home) continue;
         const hx = (c.max.x - c.min.x) * 0.5;
         const hz = (c.max.z - c.min.z) * 0.5;
         if (hx < PERCH_HALF_MIN || hz < PERCH_HALF_MIN) continue;
