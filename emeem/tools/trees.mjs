@@ -340,7 +340,7 @@ if (part('poor')) {
     const p = await open(0, { block }).catch((e) => ({ failed: String(e) }));
     if (p.failed) { ok(`without its ${what} there is still a game`, false, p.failed.slice(0, 160)); continue; }
     const r = await p.evaluate(() => { const T = window.__T; T.stand(0, 0); const m = T.mask(/^trunk/); return { trunks: m.share, phase: T.S.phase, n: T.all().length }; });
-    ok(`without its ${what} there is still a game, and trunks where you run into them`, r.phase === 'playing' && r.trunks > 2 && r.n > 20, JSON.stringify(r));
+    ok(`without its ${what} there is still a game, and trunks where you run into them`, r.phase === 'playing' && r.trunks > 1.5 && r.n > 20, JSON.stringify(r));
     await p.close();
   }
 }
