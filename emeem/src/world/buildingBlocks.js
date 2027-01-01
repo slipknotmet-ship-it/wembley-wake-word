@@ -68,12 +68,13 @@ const NEEDS = { rows: 12, heads: 19, corner: 21, deckers: 23.5, warehouse: 23.5,
  * @param {{cx:number, cz:number, length:number, free?:Function}} o  the chunk, how long its block is, and
  *   free(x0, x1, z0, z1): may something stand there? In the measures of the block. What may not is left out,
  *   and whoever would have hidden behind it gets a proper flank.
+ *   many  {} once for each chunk: a car can cut its block in two, and both halves count on from the same number
  * @returns {Array<{p:object, x:number, z:number, yaw:number}>}
  */
-export function layBlock(H, seed, { cx, cz, length, free }) {
+export function layBlock(H, seed, { cx, cz, length, free, many = {} }) {
   const out = [], r = (i) => dice(seed, i);
   // Every chunk of five by five has serials of its own, so no house within two chunks can be its twin.
-  const here = (((cx % 5) + 5) % 5) + 5 * (((cz % 5) + 5) % 5), many = {};
+  const here = (((cx % 5) + 5) % 5) + 5 * (((cz % 5) + 5) % 5);
   // The small ones share one count: who asks for a serial does not always know yet what kind it will be.
   const serials = (kind) => { const big = !!GREAT[kind] || kind === 'infill', k = big ? kind : 'small', n = (many[k] = (many[k] || 0) + 1) - 1; if (RARE[kind] !== undefined) return 1 + (Math.floor(cx / 5) & 3) + 2 * (Math.floor(cz / 5) & 7); return big ? here + 25 * n : here * 8 + (n % 8) + 200 * Math.floor(n / 8); };
   const put = (p, x, z, yaw) => out.push({ p, x, z, yaw });

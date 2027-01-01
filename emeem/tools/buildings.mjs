@@ -284,6 +284,87 @@ for (const size of [[422, 195], [448, 252]]) {
   ok(`${shape}: the houses in it`, c.top.bc < 70 && c.top.bt < LIMIT.bt, `at most ${c.top.bc} calls, ${c.top.bt} triangles (${c.at.bt})`);
 }
 
+/* ------------------------------------------------------- the thirteen points */
+console.log('\n== the thirteen points: what is switched off is missed ==');
+await page.setViewportSize({ width: 422, height: 195 });
+const points = await page.evaluate(async (tier) => {
+  const E = window.__EMEEM__, T = window.__T, H = T.H, R = E.engine.renderer, gl = R.getContext(), THREE = E.ctx.THREE, r = {};
+  E.engine.resize();
+  // (Twice: how soft a shadow is comes from the frame before.)
+  const shot = () => { E.engine.render(); E.engine.render(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+  const mesh = H.mesh, U = () => R.properties.get(H.material).uniforms;
+  /** Mean difference over the pixels of a mask, and how many of them differ at all. */
+  const diff = (a, b, on) => { let t = 0, n = 0, m = 0; for (let i = 0; i < on.length; i++) { if (!on[i]) continue; const j = i * 4, d = (Math.abs(a[j] - b[j]) + Math.abs(a[j + 1] - b[j + 1]) + Math.abs(a[j + 2] - b[j + 2])) / 3; t += d; m++; if (d > 1.5) n++; } return m ? { mean: +(t / m).toFixed(2), share: +(n / m * 100).toFixed(1), of: m } : { mean: 0, share: 0, of: 0 }; };
+  const mask = () => { const n = mesh.sun.n; mesh.sun.n = 0; const a = shot(); mesh.visible = false; const b = shot(); mesh.visible = true; mesh.sun.n = n; const on = new Uint8Array(a.length / 4); for (let i = 0; i < on.length; i++) on[i] = Math.abs(a[i * 4] - b[i * 4]) + Math.abs(a[i * 4 + 1] - b[i * 4 + 1]) + Math.abs(a[i * 4 + 2] - b[i * 4 + 2]) > 18 ? 1 : 0; return { a: shot(), on }; };
+  const swap = (values, f) => { const u = U(), was = {}; for (const k in values) { was[k] = u[k]; u[k] = { value: values[k] }; } const x = f(); for (const k in was) u[k] = was[k]; return x; };
+  const grey = (v) => { const t = new THREE.DataTexture(new Uint8Array(v), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; };
+
+  // The relief of the walls, its roughness and its crevices lie in one picture. Here it is small, and each of the three flattened in turn.
+  const files = [...new Set(performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /city\/\w+_n\.webp/.test(n) && !/bits_n/.test(n)))], S = 128;
+  const base = new Uint8Array(S * S * 4 * files.length), c = Object.assign(document.createElement('canvas'), { width: S, height: S }).getContext('2d', { willReadFrequently: true });
+  for (let i = 0; i < files.length; i++) { const im = new Image(); im.src = files[i]; await im.decode(); c.globalCompositeOperation = 'copy'; c.drawImage(im, 0, 0, S, S); base.set(c.getImageData(0, 0, S, S).data, i * S * S * 4); }
+  const wall = (f) => { const d = base.slice(); if (f) for (let i = 0; i < d.length; i += 4) f(d, i); const t = new THREE.DataArrayTexture(d, S, S, files.length); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; };
+  const W0 = wall(), W2 = wall((d, i) => { d[i] = d[i + 1] = 128; }), W3 = wall((d, i) => { d[i + 2] = 205; }), W4 = wall((d, i) => { d[i + 3] = 255; });
+
+  T.stand(0, -334, 'day', 12);
+  const { a, on } = mask();
+  r.again = diff(a, shot(), on);
+  r.noise = diff(a, swap({ tNoise: grey([128, 128, 128, 128]) }, shot), on);
+  const w0 = swap({ tWallN: W0 }, shot);
+  r.normal = diff(w0, swap({ tWallN: W2 }, shot), on);
+  r.rough = diff(w0, swap({ tWallN: W3 }, shot), on);
+  r.crevice = diff(w0, swap({ tWallN: W4 }, shot), on);
+  r.wet = diff(a, swap({ uWet: 1 }, shot), on);
+  { // Shade baked into the corners of the pieces: take it all away.
+    const D = mesh.geometry.attributes.aDirt, was = D.array.slice(), K = mesh.geometry.attributes.aKind.array;
+    for (let i = 0; i < D.count; i++) if (K[i * 4] < 32.5 || K[i * 4] === 35) D.array[i * 4] = 255;
+    D.needsUpdate = true; r.baked = diff(a, shot(), on); D.array.set(was); D.needsUpdate = true;
+  }
+  const g = grey([128, 128, 128, 255]);
+  r.sky = diff(a, swap({ skyPA: g, skyPB: g, tLightA: g, tLightB: g }, shot), on);
+  mesh.receiveShadow = false; r.shade = diff(a, shot(), on); mesh.receiveShadow = true;
+  r.thrown = mesh.sun.n;
+  // Colour: what a card held against the wall would say, and what reaches the eye.
+  const L = H.looks.data, P = { dark: 1, light: 0, brick: 0 }, eye = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+  for (let i = 0; i < L.length; i += 4) { const hi = Math.max(L[i], L[i + 1], L[i + 2]), lo = Math.min(L[i], L[i + 1], L[i + 2]); if (!hi && !L[i + 3]) continue; P.dark = Math.min(P.dark, hi); P.light = Math.max(P.light, hi); if ([0, 1, 8].includes((i / 4) % 16)) P.brick = Math.max(P.brick, (eye(hi) - eye(lo)) / eye(hi)); }
+  r.palette = P;
+  { const sat = []; let bright = 0, n = 0; for (let i = 0; i < on.length; i++) if (on[i]) { const hi = Math.max(a[i * 4], a[i * 4 + 1], a[i * 4 + 2]), lo = Math.min(a[i * 4], a[i * 4 + 1], a[i * 4 + 2]); n++; if (hi > 40) sat.push((hi - lo) / hi); if (lo > 245) bright++; } sat.sort((x, y) => x - y); r.seen = { sat95: +sat[Math.floor(sat.length * 0.95)].toFixed(2), mid: +sat[Math.floor(sat.length * 0.5)].toFixed(2), burnt: +(bright / n * 100).toFixed(2) }; }
+  { // Flicker. A third of a pixel to the side changes a clean picture by a third of its slope.
+    // Where the picture is torn a few pixels change by all of it, and squares find them out.
+    const cam = E.ctx.camera, w = gl.drawingBufferWidth, px = 2 * Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect) / w, q = cam.quaternion.clone(), torn = (sel) => { let e = 0, s2 = 0; for (let i = 0; i < on.length - 1; i++) { if (on[i] !== sel || on[i + 1] !== sel) continue; const j = i * 4; for (let k = 0; k < 3; k++) { const d = b[j + k] - a[j + k], v = a[j + 4 + k] - a[j + k]; e += d * d; s2 += v * v; } } return s2 ? +(e / (s2 / 9)).toFixed(2) : 0; };
+    cam.rotateY(px / 3); cam.updateMatrixWorld(); const b = shot(); r.torn = { houses: torn(1), rest: torn(0) }; cam.quaternion.copy(q); cam.updateMatrixWorld();
+  }
+  // Puddles in the rain: the houses stand in them on their heads.
+  { S_(E).weather = 'rain'; T.stand(3, -372, 'day', 12); S_(E).weather = 'rain'; for (let i = 0; i < 3; i++) { S_(E).weather = 'rain'; T.calm(); T.step(1 / 30, true); } const x = shot(), all = new Uint8Array(x.length / 4).fill(1), n = mesh.pool.n; mesh.pool.n = 0; r.puddle = { ...diff(x, shot(), all), runs: n }; mesh.pool.n = n; S_(E).weather = 'clear'; }
+  // After dark: light that comes through curtains, and the glow round the lamps.
+  T.stand(0, -352, 'night', 12);
+  { const m = mask(); r.through = diff(m.a, swap({ uThru: 0 }, shot), m.on); }
+  const B = H.breath, all = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight).fill(1);
+  r.halo = { n: B ? B.count.lamps : 0, d: { mean: 0, share: 0 } };
+  if (B) { const x = shot(); B.mesh.visible = false; r.halo.d = diff(x, shot(), all); B.mesh.visible = true; }
+  // And smoke, wherever there is some.
+  r.smoke = { n: 0, d: { mean: 0, share: 0 }, places: 0 };
+  for (const [x, z] of [[0, -334], [0, -352], [-32, -340], [32, -345], [0, -716], [-32, -740], [32, -740]]) { T.stand(x, z, 'day', 3); const n = B ? B.count.pots : 0; if (!n) continue; r.smoke.places++; const y = shot(); B.mesh.visible = false; const d = diff(y, shot(), all); B.mesh.visible = true; if (d.share > r.smoke.d.share) r.smoke = { ...r.smoke, n, d }; }
+  return r;
+  function S_(e) { return e.state.env; }
+}, tier);
+const say = (d) => `${d.mean} of 255 on the average, ${d.share} % of the pixels`;
+const low = tier === 0, missed = (d, mean = 0.25, share = 3) => d.mean >= mean && d.share >= share;
+ok('the same frame twice is the same frame', points.again.mean === 0, say(points.again));
+ok(' 1 noise', low || missed(points.noise), low ? 'left out on the lowest level' : say(points.noise));
+ok(' 2 relief', missed(points.normal), say(points.normal));
+ok(' 3 roughness, by the texel', low || missed(points.rough, 0.05, 0.5), say(points.rough)); ok(' 3 and the rain changes it', missed(points.wet, 1, 20), say(points.wet));
+ok(' 4 shade in the joints', missed(points.crevice), say(points.crevice)); ok(' 4 and in the corners', missed(points.baked), say(points.baked));
+ok(' 5 the measured sky, in the panes and on the walls', missed(points.sky, 1, 20), say(points.sky));
+ok(' 6 shadows fall on them, and they throw some', missed(points.shade, 0.1, 1) && points.thrown > 0, `${say(points.shade)}; ${points.thrown} stretches thrown`);
+ok(' 7 they stand in the puddles', tier < 2 || missed(points.puddle, 0.1, 1), tier < 2 ? 'no mirror on this level' : say(points.puddle));
+ok(' 8 light through curtains', low || missed(points.through, 0.05, 0.5), low ? 'left out on the lowest level' : say(points.through));
+ok(' 9 smoke and steam, each out of something', low || (points.smoke.n > 0 && points.smoke.d.share > 0.05), low ? 'left out on the lowest level' : `at ${points.smoke.places} of 7 places; ${say(points.smoke.d)}`);
+ok('10 halos round the lamps', low || (points.halo.n > 0 && points.halo.d.share > 0.1), low ? 'left out on the lowest level' : `${points.halo.n} lamps; ${say(points.halo.d)}`);
+ok('11 colours a real wall can have', points.palette.light < 0.72 && points.palette.brick < 0.6 && points.seen.sat95 < 0.72 && points.seen.burnt < 1, `lightest ${points.palette.light.toFixed(2)}, darkest ${points.palette.dark.toFixed(3)}, strongest wall ${points.palette.brick.toFixed(2)}; on screen saturation ${points.seen.mid}, at most ${points.seen.sat95} for 95 %, ${points.seen.burnt} % burnt out`);
+ok('12 no more torn edges than the street they stand in', points.torn.houses < Math.max(1.6, points.torn.rest * 1.25), `${points.torn.houses} against ${points.torn.rest} (1 is clean)`);
+console.log('        13 sharp on the move: tools/lens.mjs judges the city against sixteen times the pixels');
+
 /* ------------------------------------------------------------------ the shader */
 console.log('\n== the shader ==');
 const sh = await page.evaluate(() => {

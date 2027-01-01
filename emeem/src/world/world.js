@@ -961,7 +961,7 @@ export function createWorld(ctx) {
     } else if (roll < 0.84) {
       // A packing crate somebody left in the road.
       key = 'crate';
-      k = range(rng, 1.45, 1.80);
+      k = range(rng, broad ? 1.65 : 1.45, 1.80);
       const S = props.info[key].size;
       hx = S[0] * 0.49 * k; hz = S[2] * 0.49 * k; top = S[1] * k;
     } else {
@@ -1224,6 +1224,7 @@ export function createWorld(ctx) {
       leftOut(rng, p, x, zc, yaw);
     };
     const seed = Math.floor(rng() * 1e9);
+    const many = {};
     // From the end nearest the camera to the far one, leaving out what cannot be built on.
     const end = originZ + 4;
     for (let z = originZ + CS - 4, n = 0; z > end + 5; n++) {
@@ -1232,7 +1233,7 @@ export function createWorld(ctx) {
       while (to > end && buildable(mid - 6.6, mid + 6.6, to - 1, to)) to -= 1;
       to = Math.max(to, end);
       const near = z;
-      if (z - to >= 5.4) for (const b of H.block(seed + n, { cx, cz, length: z - to, free: (x0, x1, a, b) => buildable(mid + x0, mid + x1, near - b, near - a) })) stand(b.p, mid + b.x, near - b.z, b.yaw);
+      if (z - to >= 5.4) for (const b of H.block(seed + n, { cx, cz, length: z - to, many, free: (x0, x1, a, b) => buildable(mid + x0, mid + x1, near - b, near - a) })) stand(b.p, mid + b.x, near - b.z, b.yaw);
       z = to - 0.5;
     }
   }
@@ -1366,9 +1367,10 @@ export function createWorld(ctx) {
     // Houses leave less room for what fell down, and some missions are about standing on it.
     if (bi === 3) {
       const spare = mulberry32(hashChunk(cx, cz) ^ 0x2f6b1c3d);
-      const low = bucket.filter((c) => c.max.y >= PERCH_TOP_MIN && c.max.y <= PERCH_TOP_MAX && c.max.x - c.min.x >= PERCH_HALF_MIN * 2 && c.max.z - c.min.z >= PERCH_HALF_MIN * 2).length;
+      // Counted again after each, and only what stands in this chunk: a crate can turn out too small, and a house leans over its neighbour's line.
+      const low = () => bucket.filter((c) => { const x = (c.min.x + c.max.x) / 2 - originX, z = (c.min.z + c.max.z) / 2 - originZ; return x >= 0 && x < CS && z >= 0 && z < CS && c.max.y >= PERCH_TOP_MIN && c.max.y <= PERCH_TOP_MAX && c.max.x - c.min.x >= PERCH_HALF_MIN * 2 && c.max.z - c.min.z >= PERCH_HALF_MIN * 2; }).length;
       // Between cars, houses and their way out it can take a few tries to find room for one.
-      for (let i = low, tries = 0; i < 4 && tries < 40; tries++) if (placeStreetSlab(spare, originX, originZ, bucket, true)) i++;
+      for (let tries = 0; tries < 40 && low() < 4; tries++) placeStreetSlab(spare, originX, originZ, bucket, true);
     }
 
     // What lies about on the ground and grows out of it - stones you can kick,

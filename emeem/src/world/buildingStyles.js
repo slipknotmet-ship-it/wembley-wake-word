@@ -34,7 +34,7 @@ const GREEN = [0x678a7b, 0x769483, 0x557366, 0x7e9b8c];                         
 const PAINTED = [0x3b2c25, 0x26302c, 0x2c3138, 0xb9af9b, 0x4a2f2a];
 const IRON = [0x1b1d1f, 0x1d2420, 0x232327];
 const DOORS = [0x1b1d20, 0x54211d, 0x1f3a2c, 0x202c44, 0x5f4029, 0x402a38, 0x44707a, 0x8a2f26, 0xa98a40, 0x33524a, 0x2f3b55, 0xcfc8b6];
-const FRAMES = [0x25272a, 0xddd7c9, 0x3c2d25, 0xe6e2d8, 0x2b3b33, 0x8b8e8c, 0x4a2622];
+const FRAMES = [0x25272a, 0xd3cdbe, 0x3c2d25, 0xdad5c8, 0x2b3b33, 0x8b8e8c, 0x4a2622];
 const SHUTTERS = [0x1e2123, 0x22372c, 0x23304a, 0x4c211e, 0x53646f, 0x3a4a3c, 0x2b2b2d];
 const SHOPS = [0x1f3a2c, 0x23304a, 0x54211d, 0x24272a, 0x3f5f63, 0x6b4a2c, 0x46304a, 0xb0a88e, 0x7a2f28, 0x50603f];
 const CLAPS = [0xb5b9a6, 0xd0c8a6, 0x9aa9b0, 0xc2bdb1, 0x9a6a58, 0xd8d5ca, 0x8a9884, 0xc6a98e, 0x7c8b98, 0xb5a27f, 0x707f73, 0xcfbfb3, 0x5f6f7c, 0xa9b6b4, 0x84705c];
@@ -59,7 +59,7 @@ export const FAMILIES = {
   federal: {
     share: 13, fronts: ['fed1', 'fed2', 'fed3'], doors: ['fan', 'plain', 'porch'], heads: ['ridge', 'corbel', 'tall', 'rail'], looks: 24,
     ends: ['windows', 'ivy', 'party'], backs: ['rows', 'brick'], odds: { shutters: 8, boxes: 7, balcony: 7, ivy: 7, garden: 6 },
-    colours: { wall: [B.red, B.rose2, B.orange, B.red2, B.rose, B.clink2, B.brown, B.cream], base: [B.red2, B.brown, GRANITE[1]], trim: [SAND[2], GRANITE[3], SAND[1], [S.PAINT, 0xdcd8cc]], roof: [SLATE[0], SLATE[4], SHINGLE[0], SLATE[2]], copper: [GREEN[2], PAINTED[1], PAINTED[2], GREEN[0]], party: [...PLAIN.slice(2), ...PLAIN.slice(0, 2)], frame: [0xe6e2d8, 0xddd7c9, 0xe6e2d8, 0xcfc8b6], door: DOORS, accent: SHUTTERS },
+    colours: { wall: [B.red, B.rose2, B.orange, B.red2, B.rose, B.clink2, B.brown, B.cream], base: [B.red2, B.brown, GRANITE[1]], trim: [SAND[2], GRANITE[3], SAND[1], [S.PAINT, 0xd6d2c6]], roof: [SLATE[0], SLATE[4], SHINGLE[0], SLATE[2]], copper: [GREEN[2], PAINTED[1], PAINTED[2], GREEN[0]], party: [...PLAIN.slice(2), ...PLAIN.slice(0, 2)], frame: [0xdad5c8, 0xd3cdbe, 0xdad5c8, 0xcfc8b6], door: DOORS, accent: SHUTTERS },
   },
   /** South End. One round bow after another down the whole street, iron like black lace beside the steps. */
   bowfront: {
@@ -75,9 +75,9 @@ export const FAMILIES = {
   },
   /** Three flats one over the other, all of wood, each with its own porch. */
   decker: {
-    share: 8, fronts: ['deck1', 'deck2', 'deck3'], doors: null, heads: ['deck'], looks: 60, alone: true,
+    share: 8, fronts: ['deck1', 'deck2', 'deck3'], doors: null, heads: ['deck'], looks: 200, alone: true,
     ends: ['windows'], backs: ['porches', 'rows'], odds: { shutters: 2, coolers: 7, garden: 6 },
-    colours: { wall: CLAPS.map((c, i) => [i % 4 === 3 ? S.SHINGLE : S.CLAP, c]), base: [[S.CONCRETE, 0x86827a], GRANITE[0], B.red2], trim: [0xe2ded3, 0xd8cfb9, 0xe9e7e1, 0x6e7a70, 0xcfd3d0], roof: SHINGLE, copper: [0xd6d2c6, 0x8b8e8c], party: null, frame: [0xe6e2d8, 0xddd7c9, 0x2b2d30, 0x4a2622], door: DOORS, accent: SHUTTERS },
+    colours: { wall: CLAPS.map((c, i) => [i % 4 === 3 ? S.SHINGLE : S.CLAP, c]), base: [[S.CONCRETE, 0x86827a], GRANITE[0], B.red2], trim: [0xd6d1c4, 0xd8cfb9, 0xdcd9d1, 0x6e7a70, 0xcfd3d0], roof: SHINGLE, copper: [0xd6d2c6, 0x8b8e8c], party: null, frame: [0xdad5c8, 0xd3cdbe, 0x2b2d30, 0x4a2622], door: DOORS, accent: SHUTTERS },
   },
   /** The street where brownstones took in shops: one half a flight down, one up, glass on both. */
   shophouse: {
@@ -128,7 +128,7 @@ export const GREAT = {
   market: {
     share: 2, fixed: [12, 24], n: [3, 3], ways: 2, looks: 4, top: 'hallRoof', only: true,
     walls: () => ({ front: ['hallEnd'], back: ['hallEnd'], left: line(7, 'hall'), right: line(7, 'hall') }),
-    colours: { wall: [GRANITE[3], GRANITE[1], SAND[1]], base: [GRANITE[1], GRANITE[3]], trim: [GRANITE[3], SAND[2]], roof: [SLATE[0], SLATE[4]], copper: [GREEN[0], GREEN[1]], party: null, frame: [0x2b3b33, 0xddd7c9], door: [0x1f3a2c, 0x54211d], accent: [0x22503c, 0x6a2622, 0x23304a] },
+    colours: { wall: [GRANITE[3], GRANITE[1], SAND[1]], base: [GRANITE[1], GRANITE[3]], trim: [GRANITE[3], SAND[2]], roof: [SLATE[0], SLATE[4]], copper: [GREEN[0], GREEN[1]], party: null, frame: [0x2b3b33, 0xd3cdbe], door: [0x1f3a2c, 0x54211d], accent: [0x22503c, 0x6a2622, 0x23304a] },
   },
   /** Romanesque: rough granite, bands of brownstone, an arch you could drive a coach through. */
   romanesque: {
@@ -146,13 +146,13 @@ export const GREAT = {
   tower: {
     share: 1, panel: 4.4, w: [3, 3], d: [3, 4], n: [11, 15], ways: 2, looks: 4, top: 'lid', things: ['plant', 'plant'], only: true,
     walls: (nx, nz, v) => ({ front: line(nx, 'glass', { [1]: 'glassDoor' }), back: line(nx, 'glass'), left: line(nz, 'glass'), right: line(nz, 'glass', v ? { 1: 'glassDoor' } : {}) }),
-    colours: { wall: [[S.CONCRETE, 0x8a9298]], base: [[S.CONCRETE, 0x7f858a]], trim: [[S.METAL, 0x9aa6ae]], roof: [[S.METAL, 0x5a6066]], copper: [0x55595c], party: null, frame: [0x8fa3b0, 0x6f8492, 0xa3b0b6, 0x4a5a66], door: [0x33383c], accent: [0x33383c] },
+    colours: { wall: [[S.CONCRETE, 0x8a9298], [S.CONCRETE, 0x5b4a3e], [S.CONCRETE, 0xa79e90], [S.CONCRETE, 0x565c62]], base: [[S.CONCRETE, 0x7f858a], [S.ASHLAR, 0x77706a]], trim: [[S.METAL, 0x9aa6ae], [S.METAL, 0x6b5848], [S.METAL, 0xb0aa9e], [S.METAL, 0x4a5056]], roof: [[S.METAL, 0x5a6066]], copper: [0x55595c], party: null, frame: [0x8fa3b0, 0x5a4a3e, 0xa3a8a6, 0x3d464e], door: [0x33383c], accent: [0x33383c] },
   },
   /** The hall the city built itself in the sixties, and has argued about ever since. */
   civic: {
     share: 1, panel: 4.4, w: [3, 3], d: [3, 5], n: [6, 7], ways: 2, looks: 4, top: 'lid', things: ['plant', 'hatch'], only: true,
     walls: (nx, nz) => ({ front: line(nx, 'civic'), back: line(nx, 'civic'), left: line(nz, 'civic'), right: line(nz, 'civic') }),
-    colours: { wall: [[S.CONCRETE, 0x9d978c], [S.CONCRETE, 0x8b867d]], base: [B.brown, [S.CONCRETE, 0x7c776e]], trim: [[S.CONCRETE, 0xaaa397]], roof: [[S.CONCRETE, 0x6a675f]], copper: [0x55595c], party: null, frame: [0x25272a, 0x3c2d25], door: [0x25272a], accent: [0x25272a] },
+    colours: { wall: [[S.CONCRETE, 0x9d978c], [S.CONCRETE, 0x857c70], [S.CONCRETE, 0x8b8a86], [S.CONCRETE, 0xa39a86]], base: [B.brown, [S.CONCRETE, 0x7c776e]], trim: [[S.CONCRETE, 0xaaa397]], roof: [[S.CONCRETE, 0x6a675f]], copper: [0x55595c], party: null, frame: [0x25272a, 0x3c2d25], door: [0x25272a], accent: [0x25272a] },
   },
   /** Where two streets meet: a round corner with a cap of copper, a pub under it with its lamps lit. */
   corner: {
@@ -164,7 +164,7 @@ export const GREAT = {
   statehouse: {
     share: 0, panel: 4.4, w: [3, 3], d: [3, 3], n: [4, 4], ways: 1, looks: 2, top: 'lid', crown: 'gold', only: true, land: true,
     walls: (nx, nz) => ({ front: ['stateFront'], back: line(nx, 'state'), left: line(nz, 'state'), right: line(nz, 'state') }),
-    colours: { wall: [B.red, B.orange], base: [B.red2], trim: [[S.PAINT, 0xd0cbbf]], roof: [SLATE[0]], copper: [GREEN[0]], party: null, frame: [0xe6e2d8], door: [0x1f3a2c, 0x1b1d20], accent: [0x1e2123] },
+    colours: { wall: [B.red, B.orange], base: [B.red2], trim: [[S.PAINT, 0xd0cbbf]], roof: [SLATE[0]], copper: [GREEN[0]], party: null, frame: [0xdad5c8], door: [0x1f3a2c, 0x1b1d20], accent: [0x1e2123] },
   },
   clocktower: {
     share: 0, panel: 4.4, w: [3, 3], d: [3, 4], n: [4, 4], ways: 2, looks: 2, top: 'hip', tower: 'clock', only: true, land: true,
@@ -173,7 +173,7 @@ export const GREAT = {
   },
   church: {
     share: 0, fixed: [10.4, 21], whole: 'steeple', ways: 1, looks: 2, only: true, land: true, high: 9.2,
-    colours: { wall: [B.red, B.rose2], base: [B.red2], trim: [[S.PAINT, 0xd8d3c8]], roof: [SLATE[0], SLATE[4]], copper: [GREEN[2]], party: null, frame: [0xe6e2d8], door: [0x1b1d20, 0x1f3a2c], accent: [0x1e2123] },
+    colours: { wall: [B.red, B.rose2], base: [B.red2], trim: [[S.PAINT, 0xd8d3c8]], roof: [SLATE[0], SLATE[4]], copper: [GREEN[2]], party: null, frame: [0xdad5c8], door: [0x1b1d20, 0x1f3a2c], accent: [0x1e2123] },
   },
 };
 export const KINDS = { ...FAMILIES, ...GREAT };
