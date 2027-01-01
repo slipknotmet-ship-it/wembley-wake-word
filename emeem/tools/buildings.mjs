@@ -84,7 +84,7 @@ await page.evaluate(() => {
   E.world.props.fill = (chunks, ...rest) => {
     const all = [...chunks];
     T.biome = Object.fromEntries(all.map((c) => [c.id, c.biome]));
-    if (listening) for (const c of all) for (const it of c.items) if (it.k.house && it.p.kind !== 'works') list.push({ x: it.x, z: it.z, p: it.p, f: [it.face[0], it.face[1]] });
+    if (listening) for (const c of all) for (const it of c.items) if (it.k && it.k.house && it.p.kind !== 'works') list.push({ x: it.x, z: it.z, p: it.p, f: [it.face[0], it.face[1]] });
     return fill(all, ...rest);
   };
 });
