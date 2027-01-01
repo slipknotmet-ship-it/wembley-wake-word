@@ -437,7 +437,10 @@ export function createWorld(ctx) {
     (VIEW * 2 + 5) * CS,
     Math.ceil(((W.fogFar + CS) * 2) / CS) * CS,
   );
-  const groundGeometry = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, 1, 1);
+  // In squares of fifteen metres. Two triangles this size are not exact about how
+  // deep they lie: with the camera nudged for the upscaler, one frame in sixteen came
+  // out a hair higher, and every leaf and pebble in the snow blinked with it.
+  const groundGeometry = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, 24, 24);
   groundGeometry.rotateX(-Math.PI / 2);
   const groundMesh = new THREE.Mesh(groundGeometry, groundMaterial);
   groundMesh.name = 'ground';
