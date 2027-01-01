@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 """Bakes public/assets/city/ from Poly Haven scans (all CC0).
 
-    python3 -I tools/bake-city.py DOWNLOADS OUT walls|bits|all
+    python3 -I tools/bake-city.py DOWNLOADS OUT walls|bits|shops|all [wall ...]
 
 DOWNLOADS holds  tex/<asset>/{d,n,arm}.jpg   1k wall textures
             and  gltf/<asset>/<asset>.gltf   1k models, as their API serves them.
 
-walls  fourteen tiling surfaces. Each is levelled, so that no stain in the scan
-       marks the repeat, and brought to one brightness, so that a single tint per
-       house decides how light its wall is. The normal map carries roughness in
-       its blue and occlusion in its alpha, as everywhere in this game.
-bits   one picture with everything that is a THING and not a surface: doors,
-       shutters, an air conditioner, railings, washing, and the rooms and shop
-       shelves you see through the windows. Each is a real model looked at
-       straight on. Whatever carried lettering was left out or painted over.
+walls  fourteen tiling surfaces: six bricks, clapboard, shingle, slate, granite, ashlar
+       and so on. Each is levelled, so that no stain in the scan marks the repeat, and
+       brought to one brightness and to grey, so that the table of colours in
+       src/world/buildingStyles.js decides what colour a wall is. The normal map carries
+       roughness in its blue and occlusion in its alpha, as everywhere in this game.
+bits   one picture with everything that is a THING and not a surface: doors, shutters,
+       ironwork, ivy, flower boxes, the signs of eleven trades, and the rooms you see
+       through the windows. Each is a real model looked at straight on, or drawn here.
+       Whatever carried lettering was left out or painted over.
+shops  eight shops: the wall behind and what is set out in the window. The alpha says how
+       near each thing stands to the glass; setOut() in buildingSkin.js walks through it.
+
+Looking at a model costs memory. It is done in slices, and wants about 2 GB.
 
 The rectangles of the bits are written here and read in src/world/buildingKit.js (BITS).
 """
@@ -70,6 +75,29 @@ def save(a, path, q):
     return im
 
 
+# Pieces of a scan that would tell on every repeat - the ridge of a roof, a sticker, holes -
+# and where in the same scan to take something better from: x0, y0, x1, y1, dx, dy in tiles.
+MEND = {
+    'slate': [(0, 0, 1, 0.0655, 0, 0.4830)],
+    'block': [(0.398, 0.672, 0.452, 0.737, 0.06, -0.085), (0.0, 0.008, 0.112, 0.062, 0.325, 0.0), (0.460, 0.203, 0.566, 0.264, 0.06, 0.066), (0.872, 0.008, 1.0, 0.062, -0.37, 0.0)],
+}
+
+
+def mend(name, a):
+    n = a.shape[0]
+    was = a.copy()
+    for x0, y0, x1, y1, dx, dy in MEND.get(name, []):
+        x, y = np.arange(n), np.arange(n)
+        f = 0.005 * n                                         # how soft the edge of the patch is
+        kx = np.ones(n) if x1 - x0 > 0.999 else np.clip(np.minimum(x - x0 * n, x1 * n - x) / f, 0, 1) * ((x > x0 * n) & (x < x1 * n))
+        # At the edge of the tile the patch goes on round the back.
+        ky = np.clip(np.minimum(y - y0 * n + (f if y0 <= 0 else 0), y1 * n - y) / f, 0, 1)
+        k = (ky[:, None] * kx[None])[..., None]
+        src = np.roll(was, (-int(round(dy * n)), -int(round(dx * n))), (0, 1))
+        a = a * (1 - k) + src * k
+    return a
+
+
 def clapboard(src):
     """Boards eleven centimetres apart, each lapping over the one below: eighteen to a
     tile of two metres. No scan had them; the grain of the wood and its stains are one's."""
@@ -120,12 +148,12 @@ def walls(src, out, only=None):
         # Neutral on average, so that the colour in the table is the colour of the wall
         # and the mortar keeps its distance from the brick whatever that is.
         c = y[..., None] * hue * (MEAN / y.mean())
-        save(srgb(c), f'{out}/{name}_d.webp', D_Q)
+        save(srgb(mend(name, c)), f'{out}/{name}_d.webp', D_Q)
         n = load(f'{src}/tex/{asset}/n.jpg', N_SIZE) * 2 - 1
         arm = load(f'{src}/tex/{asset}/arm.jpg', N_SIZE)
         n[..., :2] *= bump
         p = np.dstack([n[..., 0] * 0.5 + 0.5, n[..., 1] * 0.5 + 0.5, arm[..., 1], 0.25 + 0.75 * arm[..., 0]])
-        save(p, f'{out}/{name}_n.webp', N_Q)
+        save(mend(name, p), f'{out}/{name}_n.webp', N_Q)
         print(name, 'rough %.2f' % arm[..., 1].mean(), 'ao %.2f' % arm[..., 0].mean(), 'mean colour', np.round(mean, 2))
 
 

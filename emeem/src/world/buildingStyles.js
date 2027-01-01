@@ -27,7 +27,7 @@ const BROWN = [[S.ASHLAR, 0x6f584b], [S.PLASTER, 0x77604f], [S.ASHLAR, 0x604c42]
 const SAND = [[S.ASHLAR, 0xb3a58d], [S.ASHLAR, 0xa4988a], [S.PLASTER, 0xbdb19c], [S.ASHLAR, 0x9a8c78]];
 const GRANITE = [[S.BLOCK, 0x8a8984], [S.ASHLAR, 0x94928c], [S.BLOCK, 0x777672], [S.ASHLAR, 0xa09c95]];
 /** What the sides and backs are of: whatever was cheapest that year, and sometimes whitewashed or tarred. */
-const PLAIN = [B.red2, B.dark2, B.buff2, B.rose2, B.clink2, B.brown, B.grey, B.plum, B.orange, B.cream, B.dark];
+const PLAIN = [B.red2, B.dark2, B.buff2, B.rose2, B.clink2, B.brown, B.grey, B.plum, B.orange, [S.WORN, 0x9d9585], B.dark];
 const SLATE = [[S.SLATE, 0x565b61], [S.SLATE, 0x4c5450], [S.SLATE, 0x605862], [S.SLATE, 0x6d6058], [S.SLATE, 0x474b52]];
 const SHINGLE = [[S.SHINGLE, 0x5d5a55], [S.SHINGLE, 0x6c5f52], [S.SHINGLE, 0x4b4d50]];
 const GREEN = [0x6d9484, 0x7ea08f, 0x587a6c, 0x86a79c];                                   // copper that has seen a hundred winters

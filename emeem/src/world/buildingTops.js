@@ -49,7 +49,9 @@ function brackets(M, W, y, h, out, step) {
  * A window in the slope of a roof, its face upright at o. kind: 'peak' a little gable,
  * 'round' a barrel, 'flat' a lid that leans forward.
  */
-function dormer(M, s, y, o, w, h, back, kind, { mat = S.PAINT, slot = C.TRIM } = {}) {
+function dormer(M, s, y, o, w, h, roof, kind, { mat = S.PAINT, slot = C.TRIM } = {}) {
+  // Where its front stands behind the foot of a shallow roof there is no cheek to see.
+  const back = (v) => Math.min(o, roof(v));
   const a = s - w / 2, b = s + w / 2, t = 0.13, n = M.lod ? 4 : 8;
   const wood = () => M.use(mat, slot);
   wood();

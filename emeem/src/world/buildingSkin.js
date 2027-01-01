@@ -114,6 +114,9 @@ const VERT_PARS = /* glsl */`
 `;
 const VERT = /* glsl */`
 	${CUT}
+	// The foot goes on into the ground: the pavement may lie a hand higher or lower.
+	float foot = position.y < 0.005 && batchingMatrix[ 3 ].y < 1.0 ? 0.24 : 0.0;
+	transformed.y -= foot;
 	vec4 pw = batchingMatrix * vec4( transformed, 1.0 );
 	vPW = ( modelMatrix * pw ).xyz;
 	vPN = normalize( mat3( batchingMatrix ) * ( objectNormal / vec3( dot( batchingMatrix[ 0 ].xyz, batchingMatrix[ 0 ].xyz ), dot( batchingMatrix[ 1 ].xyz, batchingMatrix[ 1 ].xyz ), dot( batchingMatrix[ 2 ].xyz, batchingMatrix[ 2 ].xyz ) ) ) );
@@ -128,7 +131,7 @@ const VERT = /* glsl */`
 		// PAINTED: something was painted onto this brick once, in the colour of that slot; 2 is the picture.
 		if ( m < 15.5 ) vWin = aKind.w < 7.5 ? vec4( 0.0 ) : vec4( texelFetch( tLook, ivec2( int( mod( aKind.w, 16.0 ) + 0.5 ), int( hRow + 0.5 ) ), 0 ).rgb, aKind.w > 31.5 ? 2.0 : 1.0 );
 		// Brick is as long as it is, however far the wall is stretched, and runs on where storeys were left out.
-		if ( m < 15.5 ) vU = vec2( uv.x, uv.y - hDown ) * vec2( length( batchingMatrix[ 0 ].xyz ), length( batchingMatrix[ 1 ].xyz ) );
+		if ( m < 15.5 ) vU = vec2( uv.x, uv.y - hDown - foot ) * vec2( length( batchingMatrix[ 0 ].xyz ), length( batchingMatrix[ 1 ].xyz ) );
 		else if ( m > 32.5 && m < 34.5 && determinant( mat3( batchingMatrix ) ) < 0.0 ) {
 			// In a house that is its own mirror image the room is the other way round too.
 			vU.x = 1.0 - uv.x; vDirt.x = aWin.x * 0.01 - aDirt.x - aDirt.z;
@@ -465,7 +468,9 @@ const MAP = /* glsl */`
 			// screen by turns, which is what bars come down to.
 			float gp = mod( floor( gl_FragCoord.x ), 4.0 );
 			float di = gp < 0.5 ? 0.14 : gp < 1.5 ? 0.62 : gp < 2.5 ? 0.30 : 0.80;
-			if ( t.a * 1.15 < mix( 0.45, di, smoothstep( 1.6, 3.2, px ) ) ) discard;
+			// Leaves are no veil: they stay leaves.
+			bool leaf = vU.x < 0.1855 && vU.y < 0.4355;
+			if ( t.a * 1.15 < ( leaf ? 0.40 : mix( 0.45, di, smoothstep( 1.6, 3.2, px ) ) ) ) discard;
 			vec4 n = texture( tBitsN, vU );
 			diffuseColor.rgb = t.rgb * vTint.rgb;
 			gN = n.rgb; gR = clamp( n.b, 0.2, 1.0 ); gO *= n.a;

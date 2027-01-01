@@ -18,13 +18,13 @@ const HALF = 6.6, LONG = 24, L = -Math.PI / 2, R = Math.PI / 2;
 
 /** houses: what the rows are made of, `mix` how many strangers among them; lots: [what, how often]. */
 const TOWN = {
-  backbay: { houses: ['brownstone', 'brownstone', 'shophouse'], mix: 0.25, lots: [['rows', 5], ['heads', 4], ['corner', 3], ['romanesque', 1], ['church', 0.5]] },
-  hill: { houses: ['federal'], mix: 0.3, lots: [['rows', 4], ['heads', 5], ['corner', 2], ['statehouse', 0.5]] },
-  southend: { houses: ['bowfront'], mix: 0.25, lots: [['rows', 6], ['heads', 3], ['corner', 4], ['church', 0.3]] },
-  northend: { houses: ['tenement'], mix: 0.4, lots: [['rows', 5], ['heads', 2], ['corner', 4], ['warehouse', 2], ['church', 0.5]] },
-  uphill: { houses: ['bowfront', 'tenement'], mix: 0.4, lots: [['deckers', 7], ['rows', 2], ['corner', 1], ['church', 0.5]] },
-  wharf: { houses: ['tenement', 'infill', 'shophouse'], mix: 0.3, lots: [['warehouse', 6], ['warehouse2', 3], ['market', 1], ['rows', 1], ['tower', 1]] },
-  downtown: { houses: ['shophouse', 'infill', 'brownstone'], mix: 0.4, lots: [['downtown', 4], ['tower', 1.2], ['civic', 0.8], ['romanesque', 1.5], ['corner', 2], ['clocktower', 0.6], ['rows', 2]] },
+  backbay: { houses: ['brownstone', 'brownstone', 'shophouse'], mix: 0.25, lots: [['rows', 5], ['heads', 4], ['corner', 3], ['romanesque', 1]] },
+  hill: { houses: ['federal'], mix: 0.3, lots: [['rows', 4], ['heads', 5], ['corner', 2]] },
+  southend: { houses: ['bowfront'], mix: 0.25, lots: [['rows', 6], ['heads', 3], ['corner', 4]] },
+  northend: { houses: ['tenement'], mix: 0.4, lots: [['rows', 5], ['heads', 2], ['corner', 4], ['warehouse', 2]] },
+  uphill: { houses: ['bowfront', 'tenement'], mix: 0.4, lots: [['deckers', 7], ['rows', 2], ['corner', 1]] },
+  wharf: { houses: ['tenement', 'infill', 'shophouse'], mix: 0.3, lots: [['warehouse', 6], ['warehouse2', 3], ['rows', 1], ['tower', 1]] },
+  downtown: { houses: ['shophouse', 'infill', 'brownstone'], mix: 0.4, lots: [['downtown', 4], ['tower', 1.2], ['civic', 0.8], ['romanesque', 1.5], ['corner', 2], ['rows', 2]] },
 };
 const PARTS = ['backbay', 'southend', 'hill', 'northend', 'wharf', 'downtown', 'uphill'];
 
@@ -38,6 +38,14 @@ const FIRST = {
   '1,-12': ['hill', 'statehouse'], '-2,-12': ['uphill', 'deckers'],
   '1,-13': ['downtown', 'downtown'], '-2,-13': ['southend', 'church'],
 };
+
+/**
+ * A town has one of these here and another over there: of each, no more than one in any five
+ * by five blocks, and none within sight of the one you begin with. (The number is its place
+ * among the twenty-five; whatever part of town that is in.) They come in few looks, and two domes in one street are a set.
+ */
+const RARE = { church: 7, statehouse: 13, clocktower: 19, market: 21 };
+const near = (lot, cx, cz) => Object.keys(FIRST).some((k) => { const [x, z] = k.split(',').map(Number); return FIRST[k][1] === lot && Math.abs(x - cx) < 5 && Math.abs(z - cz) < 5; });
 
 /** A part of town is some two blocks across and three long, and has ragged edges. */
 function partOf(H, cx, cz) {
@@ -66,12 +74,17 @@ export function layBlock(H, seed, { cx, cz, length, free }) {
   const out = [], r = (i) => dice(seed, i);
   // Every chunk of five by five has serials of its own, so no house within two chunks can be its twin.
   const here = (((cx % 5) + 5) % 5) + 5 * (((cz % 5) + 5) % 5), many = {};
-  const serials = (kind) => { const big = !!GREAT[kind], n = (many[kind] = (many[kind] || 0) + 1) - 1; return big || kind === 'infill' ? here + 25 * n : here * 8 + (n % 8) + 200 * Math.floor(n / 8); };
+  // The small ones share one count: who asks for a serial does not always know yet what kind it will be.
+  const serials = (kind) => { const big = !!GREAT[kind] || kind === 'infill', k = big ? kind : 'small', n = (many[k] = (many[k] || 0) + 1) - 1; if (RARE[kind] !== undefined) return 1 + (Math.floor(cx / 5) & 3) + 2 * (Math.floor(cz / 5) & 7); return big ? here + 25 * n : here * 8 + (n % 8) + 200 * Math.floor(n / 8); };
   const put = (p, x, z, yaw) => out.push({ p, x, z, yaw });
   const fixed = FIRST[`${cx},${cz}`];
   const part = fixed ? fixed[0] : partOf(H, cx, cz), T = TOWN[part];
   let lot = fixed ? fixed[1] : 'rows';
-  if (!fixed) { let t = 0; for (const [, n] of T.lots) t += n; t *= r(1); for (const [k, n] of T.lots) { t -= n; if (t <= 0) { lot = k; break; } } }
+  if (!fixed) {
+    let t = 0; for (const [, n] of T.lots) t += n;
+    t *= r(1); for (const [k, n] of T.lots) { t -= n; if (t <= 0) { lot = k; break; } }
+    for (const k in RARE) if (RARE[k] === here && !near(k, cx, cz) && r(4) < 0.75) lot = k;
+  }
   if (length < NEEDS[lot] - 0.1) lot = 'rows';
   // The side of the street you start on gets the fronts.
   const face = cx === 0 ? -1 : cx === -1 ? 1 : r(2) < 0.5 ? 1 : -1;
@@ -83,7 +96,7 @@ export function layBlock(H, seed, { cx, cz, length, free }) {
     for (const side of [face, -face]) {
       const o = { kinds: T.houses, mix: T.mix, serials }, yaw = side > 0 ? R : L;
       if (len < 11.5) {
-        const p = H.plan(Math.floor(r(60 + side) * 1e9), { kinds: [...T.houses, 'federal', 'bowfront', 'tenement', 'brownstone'], width: len, serial: serials('tenement') });
+        const p = H.plan(Math.floor(r(60 + side) * 1e9), { kinds: [...T.houses.filter((k) => k !== 'infill'), 'federal', 'bowfront', 'tenement', 'brownstone'], width: len, serial: serials('tenement'), again: serials, unlike: out.length ? [out[out.length - 1].p.shape] : undefined });
         put(p, side * (HALF - p.d / 2), z0 + len / 2, yaw);
         continue;
       }
@@ -105,7 +118,7 @@ export function layBlock(H, seed, { cx, cz, length, free }) {
   } else if (lot === 'deckers') {
     const n = Math.floor((length + 0.5) / 8), step = length / n, facing = r(3) < 0.8 ? face : -face;
     for (let i = 0; i < n; i++) {
-      const p = H.plan(Math.floor(r(90 + i) * 1e9), { kind: 'decker', serial: serials('decker'), unlike: out.length ? [out[out.length - 1].p.shape] : undefined });
+      const p = H.plan(Math.floor(r(90 + i) * 1e9), { kind: 'decker', serial: serials('decker'), again: serials, unlike: out.length ? [out[out.length - 1].p.shape] : undefined });
       put(p, facing * (HALF - 2.2 - p.d / 2), step * (i + 0.5), facing > 0 ? R : L);
     }
   } else if (lot === 'warehouse') {

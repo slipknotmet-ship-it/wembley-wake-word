@@ -223,7 +223,7 @@ const stays = await page.evaluate(() => {
     // From just this side of the lip, looking at where the city starts.
     S.player.pos.set(0, 0, -312); E.world.primeAround(0, -312, 0); E.world.refreshProps(); E.engine.snapCamera(S.player.pos);
     E.world.update(1 / 60, E.ctx); let n = 0;
-    E.world.group.traverse((o) => { if (o.isInstancedMesh && /^bld\d/.test(o.name)) n += o.count; });
+    E.world.group.traverse((o) => { if (o.name === 'houses' && o.visible) n += o.main.n; });
     return n;
   };
   window.T.at(0, -300); E.falls.reset(); const before = city();

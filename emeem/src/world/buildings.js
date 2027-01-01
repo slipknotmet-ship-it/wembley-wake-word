@@ -36,6 +36,7 @@ import { createSkin } from './buildingSkin.js';
  *   front                    how far what is SOLID stands out before the front wall: the
  *                            steps, the bay, the little garden. Up to 2.8 m. Keep the
  *                            kerb, the lamps and the trees outside of it.
+ *   side                     how far a round corner stands out past the side of the house, nearly always 0
  *   over                     how far awnings, balconies and cornices hang over the pavement
  *   r                        how far it reaches from its middle
  *
@@ -53,6 +54,13 @@ import { createSkin } from './buildingSkin.js';
  * It is the front that stands on the line, whatever the depth behind it.
  *
  * A whole block, two rows back to back or one large building: block(), see buildingBlocks.js.
+ *
+ * THE PAVEMENT. Houses stand on a level `kerb` (0.15 m) above the road, and their feet go
+ * another 24 cm into the ground, so a pavement of that height meets them without a gap.
+ * put() takes that level as its last argument; the tops colliders() returns are above the
+ * house's own foot, so add it there too. Between two rows of houses there are 18.8 m: room
+ * for three metres of pavement clear of nearly every step, and a street. When the pavement
+ * is laid, set `paved`, and the light of the shop windows falls on it instead of on the road.
  *
  * A chunk owns the houses whose middle lies in it, and nothing may be solid more than
  * about 4.9 m outside the chunk that owns it (world.js, queryAABB). colliders() returns
@@ -95,6 +103,8 @@ const pick = (list, r) => list[Math.min(list.length - 1, Math.floor(r * list.len
 /* -------------------------------------------------------------- the stock */
 
 /** A house may leave these off. One bit each, so that what it wears is one number. */
+/** How high the houses stand above the road. */
+const KERB = 0.15;
 const EXTRAS = ['shutters', 'boxes', 'coolers', 'garden', 'balcony', 'awning', 'sign', 'ivy'];
 
 /**
@@ -191,30 +201,31 @@ export function createBuildings({ kinds, tex, night, group }) {
   /**
    * @param {number} seed
    * @param {{width?:number, depth?:number, floors?:number, kind?:string, kinds?:string[], front?:string, not?:string, row?:number,
-   *   serial?:number, unlike?:string[], trade?:number, left?:string, right?:string, back?:string, corner?:number}} [o]
+   *   serial?:number, unlike?:string[], again?:Function, trade?:number, left?:string, right?:string, back?:string, corner?:number}} [o]
    *   kinds   any of these; front: this very one (buildingParts.js)
    *   row     this livery, counted within the kind
    *   serial  see NO TWO ALIKE above; left out, it is made from the seed
-   *   unlike  shapes that stand next to it
+   *   unlike  shapes that stand next to it; again(kind): the next free serial, should the first one give one of those
+   *   size    a line of WIDTHS, for asking again
    *   trade   what it sells if it has a shop, 0..7; see trade() in buildingSkin.js
    *   left, right, back   'blind' where a neighbour stands, or the name of a flank (buildingSides.js)
    *   corner  which corner of a large one is round: -1 its left, 1 its right
    */
   function plan(seed, o = {}) {
-    const q = o.front ? WIDTHS.find((w) => w.front === o.front) : choose(seed, { ...o, kindsOf: o.kind ? null : o.kinds });
-    const serial = o.serial ?? Math.floor(hash(seed, 37) * 400);
+    const q = o.size ? WIDTHS[o.size - 1] : o.front ? WIDTHS.find((w) => w.front === o.front) : choose(seed, { ...o, kindsOf: o.kind ? null : o.kinds });
+    let serial = o.serial ?? Math.floor(hash(seed, 37) * 400);
     for (let i = 0; ; i++) {
-      // Four hundred further on is a serial nobody near has either.
-      const p = (q.front ? house : large)(seed, q, o, serial + i * 400);
-      if (i <= 7 && o.unlike && o.unlike.includes(p.shape)) continue;
+      const p = (q.front ? house : large)(seed, q, o, serial);
+      // Whoever has to try again takes a fresh serial: any other number might be somebody else's.
+      if (i <= 7 && o.unlike && o.unlike.includes(p.shape)) { serial = o.again ? o.again(q.kind) : serial + 401; continue; }
       // Asked again with the same wishes and other flanks it is the same house.
-      p.wish = { ...o, front: q.front, kind: q.kind, serial: serial + i * 400, unlike: null };
+      p.wish = { ...o, front: q.front, kind: q.kind, size: WIDTHS.indexOf(q) + 1, serial, unlike: null, again: null };
       return p;
     }
   }
 
   const base = (seed, K, q, o, w, d, h, n) => ({
-    kind: K.name, seed, w, d, h, floors: n, die: ((o.trade ?? Math.floor(hash(seed, 59) * 8)) + 0.04 + 0.9 * hash(seed, 53)) / 8, on: 0, doors: [], solid: [], pieces: [], glow: [], front: 0, over: 1.2, flip: false, shape: '', row: 0, r: Math.hypot(w, d) / 2 + 1,
+    kind: K.name, seed, w, d, h, floors: n, die: ((o.trade ?? Math.floor(hash(seed, 59) * 8)) + 0.04 + 0.9 * hash(seed, 53)) / 8, on: 0, doors: [], solid: [], pieces: [], glow: [], front: 0, side: 0, over: 1.2, flip: false, shape: '', row: 0, r: Math.hypot(w, d) / 2 + 1,
   });
 
   /** One more piece. x, z, turn: where its own left corner goes, in quarter turns; F: the storeys it is made of. */
@@ -354,7 +365,7 @@ export function createBuildings({ kinds, tex, night, group }) {
         const c = CROWNS[K.corner], side_ = (o.corner ?? -1) * (flip ? -1 : 1), f = parts[`crown ${K.corner}`].F;
         piece(p, `crown ${K.corner}`, (side_ * w) / 2 - side_ * c.R * 0.35, 0, d / 2 - c.R * 0.35, 0, 1, 1, 1, f, f.n - n);
         shut(p, (side_ * w) / 2 - c.R * 0.9 - side_ * c.R * 0.35, (side_ * w) / 2 + c.R * 0.9 - side_ * c.R * 0.35, d / 2, d / 2 + c.R * 0.6, p.h);
-        p.r += 1;
+        p.front = Math.max(p.front, c.R * 0.62); p.side = c.R * 0.6; p.r += 1;
       }
       if (K.things && !K.crown) for (let i = 0, m = Math.max(1, Math.round((w * d) / 75)); i < m; i++) piece(p, `thing ${K.things[(i + Math.floor(hash(seed, 83) * 7)) % K.things.length]}`, (hash(seed, 85 + i) - 0.5) * (w - 5.4), p.h + 0.1, d / 2 - 2.6 - ((i + hash(seed, 95 + i) * 0.7) / m) * (d - 5), i % 2 ? 1 : 0);
     }
@@ -414,7 +425,7 @@ export function createBuildings({ kinds, tex, night, group }) {
     return ks.map((k, i) => {
       const last = i === ks.length - 1;
       const p = plan(Math.floor(hash(seed, i * 7 + 3) * 1e9), { ...o, kinds: undefined, front: k.front, width: k.W * f, unlike: before ? [before] : undefined, trade: (Math.floor(hash(seed, 5) * 8) + i * 3) % 8,
-        serial: o.serials ? o.serials(k.kind) : undefined, left: i === 0 ? o.ends && o.ends[0] : 'blind', right: last ? o.ends && o.ends[1] : 'blind' });
+        serial: o.serials ? o.serials(k.kind) : undefined, again: o.serials, left: i === 0 ? o.ends && o.ends[0] : 'blind', right: last ? o.ends && o.ends[1] : 'blind' });
       before = p.shape;
       p.at = at + p.w / 2;
       at += p.w;
@@ -427,7 +438,7 @@ export function createBuildings({ kinds, tex, night, group }) {
   const _g = {};
   const house_ = { name: 'house', max: 170, house: true };
 
-  function put(items, x, z, yaw, p, y = 0) {
+  function put(items, x, z, yaw, p, y = KERB) {
     const q = turnOf(yaw), c = COS[q], s = SIN[q], mx = p.flip ? -1 : 1, n = p.pieces.length;
     const at = new Float32Array(n * 16), face = new Float32Array(n * 4), list = [];
     for (let i = 0; i < n; i++) {
@@ -448,7 +459,7 @@ export function createBuildings({ kinds, tex, night, group }) {
         place(p, x, z, yaw, gx, gz, _g);
         const across = (q + (turn || 0)) % 2 === 1, a = w * 0.72, b = 2.9;
         const m = new Float32Array(16);
-        m[0] = across ? b : a; m[5] = 1; m[10] = across ? a : b; m[12] = _g.x; m[13] = y + 0.045; m[14] = _g.z; m[15] = 1;
+        m[0] = across ? b : a; m[5] = 1; m[10] = across ? a : b; m[12] = _g.x; m[13] = y - (H.paved ? 0 : KERB) + 0.045; m[14] = _g.z; m[15] = 1;
         items.push({ k: kinds.pool, m, x: _g.x, z: _g.z, r: w, c: null });
       }
     }
@@ -516,7 +527,7 @@ export function createBuildings({ kinds, tex, night, group }) {
   }
   const end = () => mesh.end();
 
-  const H = { plan, row, put, place, colliders, detail, kinds: Object.keys(KINDS), material: skin.material, mesh, parts, begin, draw, end, looks, high: HIGH, low: LOW };
+  const H = { plan, row, put, place, colliders, detail, kinds: Object.keys(KINDS), material: skin.material, mesh, parts, begin, draw, end, looks, high: HIGH, low: LOW, kerb: KERB, paved: false };
   H.block = (seed, o) => layBlock(H, seed, o);
   return H;
 }

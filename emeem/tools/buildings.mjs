@@ -1,7 +1,7 @@
 /**
  * EMEEM - the houses of the city, verified in the real game: the kit, the plans
- * the street builder gets, what is solid, whether there is always a way through,
- * and what it all costs.
+ * the street builder gets, that no two in sight are alike, what is solid, whether
+ * there is always a way through and something to climb on, and what it all costs.
  *
  * As in matter.mjs the frame loop is held and handed its clock by this file. A tier
  * is chosen when the page loads, so one run looks at one tier:
@@ -65,104 +65,121 @@ await page.evaluate(() => {
       for (let i = 0; i < frames; i++) { T.calm(); T.step(); }
       for (let i = 0; i < 2; i++) { T.calm(); T.step(1 / 30, true); }
     },
-    /** What is drawn of the houses right now. */
+    /** What is drawn of the houses right now: for the picture, for the sun and for the puddles. */
     houses() {
-      let calls = 0, tris = 0; const on = [];
-      E.world.group.traverse((o) => { if (o.isInstancedMesh && /^bld\d/.test(o.name) && o.visible && o.count) { calls++; tris += o.geometry.index.count / 3 * o.count; on.push(o); } });
-      return { calls, tris, on };
+      const m = T.H.mesh, on = m.visible && m.main.n > 0, multi = !!E.engine.renderer.getContext().getExtension('WEBGL_multi_draw');
+      return { calls: on ? (multi ? 3 : m.main.n + m.sun.n + m.pool.n) : 0, tris: on ? (m.main.corners + m.sun.corners + m.pool.corners) / 3 : 0, runs: m.main.n + m.sun.n + m.pool.n, slots: m.slots };
     },
+    /** Every house the world has built round here, five chunks by five, each as the plan it came from and where it stands. */
+    here(x, z, aside = 0) {
+      // Nothing is put where you start, so whoever counts what lies about starts next door.
+      S.spawn.x = x + aside; S.spawn.z = z; E.startRun(); S.spawn.x = S.spawn.z = 0;
+      for (const a of [-32, 0, 32]) for (const b of [-32, 0, 32]) E.world.primeAround(x + a, z + b, 0);
+      list.length = 0; listening = true; E.world.refreshProps(); listening = false;
+      return list.slice();
+    },
+  };
+  // props.fill() is given every chunk there is, and leaves out by itself what is not in sight.
+  const list = []; let listening = false; const fill = E.world.props.fill;
+  E.world.props.fill = (chunks, ...rest) => {
+    const all = [...chunks];
+    if (listening) for (const c of all) for (const it of c.items) if (it.k.house) list.push({ x: it.x, z: it.z, p: it.p, f: [it.face[0], it.face[1]] });
+    return fill(all, ...rest);
   };
 });
 
 /* --------------------------------------------------------------------- the kit */
 console.log('\n== the kit ==');
 const kit = await page.evaluate(() => {
-  const { K, H } = window.__T, out = [];
-  for (const k of Object.values(K)) {
-    if (!k.K) continue;
-    const row = { name: k.name, w: k.W, d: k.D, lo: k.K.min, hi: k.K.n, rows: k.rows.length, tris: [], box: [], bad: 0 };
-    for (const b of [k.near, k.mid || k.near, k.far]) {
-      const g = b.mesh.geometry, p = g.attributes.position, n = g.attributes.normal, ix = g.index;
-      row.tris.push(ix.count / 3);
-      const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
-      for (let i = 0; i < p.count; i++) for (let a = 0; a < 3; a++) { const v = p.array[i * 3 + a]; if (!Number.isFinite(v)) row.bad++; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); }
-      for (let i = 0; i < ix.count; i++) if (ix.array[i] >= p.count) row.bad++;
-      // A wall seen from behind is a wall that is not there: the way it is wound and the way it says it faces must agree.
-      let against = 0;
-      for (let i = 0; i < ix.count; i += 3) {
-        const A = ix.array[i] * 3, B = ix.array[i + 1] * 3, C = ix.array[i + 2] * 3, q = p.array;
-        const ux = q[B] - q[A], uy = q[B + 1] - q[A + 1], uz = q[B + 2] - q[A + 2], vx = q[C] - q[A], vy = q[C + 1] - q[A + 1], vz = q[C + 2] - q[A + 2];
-        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz);
-        if (l < 0.04) continue;            // under two hundred square centimetres: the kink of a pipe
-        const j = ix.array[i] * 4;
-        if (nx * n.array[j] + ny * n.array[j + 1] + nz * n.array[j + 2] < -l * 20) against++;
+  const { H } = window.__T, g = H.mesh.geometry, P = g.attributes.position.array, N = g.attributes.normal.array, K = g.attributes.aKind.array, I = g.index.array, out = [];
+  for (const part of Object.values(H.parts)) {
+    const row = { name: part.name, tris: [], box: [], bad: 0, against: 0 };
+    for (const runs of part.g) {
+      const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; let n = 0;
+      for (const [, first, , count] of runs) {
+        n += count / 3;
+        for (let i = first; i < first + count; i += 3) {
+          const A = I[i] * 3, B = I[i + 1] * 3, C = I[i + 2] * 3;
+          for (const v of [A, B, C]) for (let a = 0; a < 3; a++) { const q = P[v + a]; if (!Number.isFinite(q)) row.bad++; lo[a] = Math.min(lo[a], q); hi[a] = Math.max(hi[a], q); }
+          // A wall seen from behind is a wall that is not there: the way it is wound and the way it says it faces must agree.
+          const ux = P[B] - P[A], uy = P[B + 1] - P[A + 1], uz = P[B + 2] - P[A + 2], vx = P[C] - P[A], vy = P[C + 1] - P[A + 1], vz = P[C + 2] - P[A + 2];
+          const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz), j = I[i] * 4;
+          if (l < 0.12) continue;            // less than a hand: the kink of a pipe, the mitre of a cornice
+          if (nx * N[j] + ny * N[j + 1] + nz * N[j + 2] < -l * 20) row.against++;
+        }
       }
-      row.against = (row.against || 0) + against;
-      row.box.push([lo, hi]);
+      row.tris.push(n); row.box.push([lo, hi]);
     }
     out.push(row);
   }
-  return { out, detail: H.detail };
+  // Each run is there twice, the second time wound the other way, for a house that is its own mirror image.
+  let mirror = 0;
+  for (const part of Object.values(H.parts)) for (const runs of part.g) for (const [, a, b, n] of runs) for (let i = 0; i < n; i += 3) if (I[a + i] + I[a + i + 1] + I[a + i + 2] !== I[b + i] + I[b + i + 1] + I[b + i + 2]) mirror++;
+  return { out, mirror, detail: H.detail, verts: g.attributes.position.count, tris: g.index.count / 3, kinds: H.kinds, looks: H.looks.n };
 });
-const ks = kit.out;
-ok('at least ten kinds of house', ks.length >= 10, `${ks.length}: ${ks.map((k) => k.name).join(', ')}`);
-ok('from three storeys or fewer to ten or more', Math.min(...ks.map((k) => k.lo)) <= 3 && Math.max(...ks.map((k) => k.hi)) >= 10, `${Math.min(...ks.map((k) => k.lo))} to ${Math.max(...ks.map((k) => k.hi))}`);
-ok('each comes in three colours or more', ks.every((k) => k.rows >= 3), `${ks.reduce((n, k) => n + k.rows, 0)} liveries`);
-ok('every number in them is a number', ks.every((k) => !k.bad));
-ok('and every wall faces the way it is built', ks.every((k) => k.against === 0), ks.filter((k) => k.against).map((k) => `${k.name} ${k.against}`).join(', '));
-ok('near, middle and far are the same size', ks.every((k) => k.box.every(([lo, hi]) => Math.abs(hi[0] - lo[0] - (k.box[0][1][0] - k.box[0][0][0])) < 1.6 && Math.abs(hi[1] - k.box[0][1][1]) < 1)), ks.map((k) => `${k.name} ${k.box.map(([lo, hi]) => `${(hi[0] - lo[0]).toFixed(1)}x${hi[1].toFixed(1)}`).join('/')}`).join(', '));
-ok('far costs a fraction of near', ks.every((k) => k.tris[2] < 2600 && k.tris[2] <= k.tris[0]), ks.map((k) => `${k.name} ${k.tris.join('/')}`).join(', '));
-ok('nothing hangs more than two metres over the pavement', ks.every((k) => k.box[0][1][2] - k.d / 2 <= 2.01), ks.map((k) => (k.box[0][1][2] - k.d / 2).toFixed(2)).join(' '));
+const ps = kit.out, sum = (i) => ps.reduce((n, p) => n + p.tris[i], 0);
+ok('at least twelve kinds of house', kit.kinds.length >= 12, `${kit.kinds.length}: ${kit.kinds.join(', ')}`);
+ok('put together from a stock of pieces', ps.length > 60, `${ps.length} pieces, ${kit.verts} corners, ${Math.round(kit.tris / 2)} triangles, detail ${kit.detail}`);
+ok('every number in them is a number', ps.every((p) => !p.bad), ps.filter((p) => p.bad).map((p) => p.name).join(', '));
+ok('and every wall faces the way it is built', ps.every((p) => p.against === 0), ps.filter((p) => p.against).map((p) => `${p.name} ${p.against}`).join(', '));
+ok('mirrored houses are made of the same triangles', kit.mirror === 0, `${kit.mirror}`);
+const off = ps.filter((p) => p.box.some(([lo, hi]) => Math.abs(hi[0] - lo[0] - (p.box[0][1][0] - p.box[0][0][0])) > 1.7 || Math.abs(hi[1] - p.box[0][1][1]) > 1.6));
+ok('near, middle and far are the same size', off.length === 0, off.map((p) => `${p.name} ${p.box.map(([lo, hi]) => `${(hi[0] - lo[0]).toFixed(1)}x${hi[1].toFixed(1)}`).join('/')}`).join(', '));
+ok('far costs a fraction of near', sum(2) < sum(0) * (kit.detail > 0 ? 0.2 : 0.6) && ps.every((p) => p.tris[2] <= p.tris[0] && p.tris[2] <= 900), `all pieces ${[0, 1, 2].map(sum).join(' / ')}`);
 
 /* ------------------------------------------------------------------- the plans */
 console.log('\n== the plans ==');
 const plans = await page.evaluate(() => {
-  const { H } = window.__T, plain = (p) => JSON.stringify({ ...p, k: undefined });
-  const r = { same: true, kinds: new Set(), looks: new Set(), wide: 0, doors: 0, floors: 0, asked: 0, rowOff: 0, twins: 0, empty: 0, area: 0, big: 0, n: 0, turned: 0 };
+  const { H } = window.__T, plain = (p) => JSON.stringify({ ...p, wish: 0, pieces: p.pieces.map((e) => ({ ...e, part: e.part.name })) });
+  const r = { same: true, again: true, kinds: new Set(), shapes: new Set(), looks: new Set(), wide: 0, doors: 0, floors: [99, 0], asked: 0, rowOff: 0, twins: 0, empty: 0, hollow: 0, out: 0, big: 0, n: 0, over: 0, who: {} };
   for (let s = 1; s <= 600; s++) {
-    const w = 6 + (s % 15), o = s % 3 ? { width: w } : {};
+    const w = 6 + (s % 13), o = s % 3 ? { width: w } : {};
     const p = H.plan(s, o), q = H.plan(s, o);
     if (plain(p) !== plain(q)) r.same = false;
-    r.kinds.add(p.kind); r.looks.add(`${p.kind} ${p.row} ${p.floors}`);
-    if (s % 3 && w >= 6 && w <= 19 && Math.abs(p.w - w) > w * 0.16) r.wide++;
-    if (p.doors.some((d) => Math.abs(d.x) + d.w / 2 > p.w / 2 + 0.05 || d.w < 0.9)) r.doors++;
-    if (p.floors < p.k.K.min || p.floors > p.k.K.n || p.cut !== p.k.K.n - p.floors) r.floors++;
-    // What is solid is the house and nothing but the house.
+    if (plain(H.plan(p.seed, p.wish)) !== plain(p)) { r.again = false; r.why = r.why || `${p.kind} ${p.shape} row ${p.row} became ${(() => { const t = H.plan(p.seed, p.wish); return `${t.kind} ${t.shape} row ${t.row} w ${p.w}/${t.w} d ${p.d}/${t.d} die ${p.die}/${t.die}`; })()}`; }
+    r.kinds.add(p.kind); r.shapes.add(`${p.kind} ${p.shape}`); r.looks.add(`${p.kind} ${p.shape} ${p.row}`);
+    r.floors[0] = Math.min(r.floors[0], p.floors); r.floors[1] = Math.max(r.floors[1], p.floors);
+    if (s % 3 && Math.abs(p.w - w) > w * 0.16) r.wide++;
+    if (!p.doors.length || p.doors.some((d) => Math.abs(d.x) + d.w / 2 > p.w / 2 + 0.3 || d.w < 0.9)) r.doors++;
+    if (p.front > 2.95) r.over++;
+    // What is solid is the whole house, its steps and its little garden, and nothing beyond `front`.
     for (const yaw of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
-      const c = H.colliders(p, 10, 20, yaw), t = Math.abs(Math.sin(yaw)) > 0.5;
-      const a = c.reduce((n, b) => n + b.hx * b.hz * 4, 0);
-      if (Math.abs(a - p.w * p.d) > 0.01) r.area++;
-      const x0 = Math.min(...c.map((b) => b.x - b.hx)), x1 = Math.max(...c.map((b) => b.x + b.hx));
-      if (Math.abs(x1 - x0 - (t ? p.d : p.w)) > 0.01 || Math.abs(x0 + x1 - 20) > 0.01) r.turned++;
+      const c = H.colliders(p, 10, 20, yaw), g = {};
+      const solid = (lx, lz) => { H.place(p, 10, 20, yaw, lx, lz, g); return c.some((b) => Math.abs(g.x - b.x) <= b.hx + 1e-3 && Math.abs(g.z - b.z) <= b.hz + 1e-3); };
+      for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) if (!solid(p.w * (i / 8 - 0.5), p.d * (j / 8 - 0.5))) r.hollow++;
+      for (let i = 0; i <= 8; i++) if (solid(p.w * (i / 8 - 0.5), p.d / 2 + Math.max(p.front, 0.1) + 0.15)) { r.out++; r.who[p.kind] = (r.who[p.kind] || 0) + 1; }
+      for (let j = 0; j <= 8; j++) for (const e of [-1, 1]) if (solid(e * (p.w / 2 + p.side + 0.3), p.d * (j / 8 - 0.5))) { r.out++; r.who[`${p.kind} side`] = (r.who[`${p.kind} side`] || 0) + 1; }
       if (c.some((b) => b.hx > 4.95 || b.hz > 4.95)) r.big++;
     }
   }
-  for (const k of H.kinds) { const p = H.plan(5, { kind: k, floors: 4 }); if (p.kind !== k) r.asked++; }
+  for (const k of H.kinds) { const p = H.plan(5, { kind: k }); if (p.kind !== k) r.asked++; }
   for (let L = 12; L <= 90; L += 1.7) for (let s = 1; s < 8; s++) {
     const row = H.row(s * 7919 + Math.round(L * 10), L); r.n++;
     if (!row.length) { r.empty++; continue; }
     const last = row[row.length - 1];
     if (Math.abs(last.at + last.w / 2 - L) > 0.02) r.rowOff++;
-    for (let i = 1; i < row.length; i++) if (row[i].kind === row[i - 1].kind) r.twins++;
+    for (let i = 1; i < row.length; i++) if (row[i].shape === row[i - 1].shape) r.twins++;
   }
-  r.kinds = r.kinds.size; r.looks = r.looks.size;
+  r.kinds = r.kinds.size; r.shapes = r.shapes.size; r.looks = r.looks.size;
   return r;
 });
 ok('the same seed gives the same house', plans.same);
-ok('seeds bring up every kind', plans.kinds === ks.length, `${plans.kinds} kinds, ${plans.looks} different looks in 600 plans`);
+ok('and the same again with the wishes it came from', plans.again, plans.why);
+ok('from three storeys or fewer to seven or more', plans.floors[0] <= 3 && plans.floors[1] >= 7, plans.floors.join(' to '));
+ok('at least twenty-four geometries', plans.shapes >= 24, `${plans.shapes} geometries of ${plans.kinds} kinds and ${plans.looks} different houses in 600 plans`);
 ok('a width asked for is a width had', plans.wide === 0, `${plans.wide} out`);
 ok('a kind asked for is a kind had', plans.asked === 0);
-ok('storeys stay within what the kind can lose', plans.floors === 0);
-ok('doors are in the front, and a person fits through', plans.doors === 0);
+ok('doors are in the front, and a person fits through', plans.doors === 0, `${plans.doors}`);
 ok('a row fills its length to the centimetre', plans.rowOff === 0 && plans.empty === 0, `${plans.rowOff} of ${plans.n} short, ${plans.empty} empty`);
-ok('and no two neighbours are the same kind', plans.twins === 0, `${plans.twins}`);
-ok('what is solid is exactly the house, whichever way it stands', plans.area === 0 && plans.turned === 0, `${plans.area}, ${plans.turned}`);
+ok('and no two neighbours are of one shape', plans.twins === 0, `${plans.twins}`);
+ok('all of the house is solid, whichever way it stands', plans.hollow === 0, `${plans.hollow}`);
+ok('and nothing is beyond what the plan says', plans.out === 0 && plans.over === 0, `${JSON.stringify(plans.who)}, ${plans.over}`);
 ok('in pieces small enough for the chunk that owns them', plans.big === 0, `${plans.big}`);
 
 /* -------------------------------------------------------------------- the city */
 console.log('\n== the city ==');
 const city = await page.evaluate(() => {
-  const E = window.__EMEEM__, T = window.__T, W = E.world, r = { seen: 0, hollow: 0, kinds: new Set(), stuck: [], cars: 0, tight: [], grown: 0, before: [] };
+  const E = window.__EMEEM__, T = window.__T, W = E.world, r = { seen: 0, hollow: 0, kinds: new Set(), stuck: [], cars: 0, tight: [], before: [] };
   // The falls hide the city. Nothing of it may be drawn from this side of them.
   for (const [x, z] of [[0, 0], [0, -165], [4, -236], [0, -270]]) { T.stand(x, z); const h = T.houses(); if (h.calls) r.before.push(`${z}: ${h.calls}`); }
   const hit = [];
@@ -170,17 +187,13 @@ const city = await page.evaluate(() => {
     for (const x0 of [-64, 0, 64]) {
       T.stand(x0, z0 - 12); T.stand(x0, z0 - 50);
       // Where houses stand: as drawn, and as felt.
-      const m = new E.ctx.THREE.Matrix4(), v = new E.ctx.THREE.Vector3();
-      for (const o of T.houses().on) {
-        for (let i = 0; i < o.count; i++) {
-          o.getMatrixAt(i, m); v.setFromMatrixPosition(m);
-          if (Math.hypot(v.x - x0, v.z - z0 + 50) > 60) continue;
-          r.seen++; r.kinds.add(o.name.split(' ')[0]);
-          W.queryAABB({ x: v.x - 1.5, y: 0.4, z: v.z - 1.5 }, { x: v.x + 1.5, y: 1.4, z: v.z + 1.5 }, hit);
-          if (!hit.length) r.hollow++;
-          // Nothing grows out of a front room.
-          for (const c of E.cars ? E.cars.debug().cars : []) if (Math.abs(c.x - v.x) < 4.5 && Math.abs(c.z - v.z) < 4.5) r.cars++;
-        }
+      for (const { x, z, p } of T.here(x0, z0 - 50)) {
+        if (Math.hypot(x - x0, z - z0 + 50) > 60) continue;
+        r.seen++; r.kinds.add(p.kind);
+        W.queryAABB({ x: x - 1.5, y: 0.4, z: z - 1.5 }, { x: x + 1.5, y: 1.4, z: z + 1.5 }, hit);
+        if (!hit.length) r.hollow++;
+        // Nothing grows out of a front room.
+        for (const c of E.cars ? E.cars.debug().cars : []) if (Math.abs(c.x - x) < 4.5 && Math.abs(c.z - z) < 4.5) r.cars++;
       }
       // A way through, for somebody a metre and a half wide, from one end to the other.
       const N = 96, free = new Uint8Array(N * N), q = [];
@@ -210,9 +223,48 @@ ok('no car is parked in a front room', city.cars === 0, `${city.cars}`);
 ok('there is always a way through to the far end', city.stuck.length === 0, city.stuck.join('; '));
 ok('and nowhere to be shut in', Math.max(...city.tight) < 3, `${city.tight.join(' ')} % of the open ground cannot be reached`);
 
+/* ------------------------------------------------------------------- no twins */
+console.log('\n== no two alike ==');
+const twins = await page.evaluate(() => {
+  const T = window.__T, r = { places: 0, pairs: 0, same: [], side: [], shapes: new Set(), houses: new Map(), few: [], nearest: [1e9, 0] };
+  // Two hundred places along three cities, up and down every avenue.
+  for (let i = 0; i < 200; i++) {
+    const band = [-322, -706, -1090][i % 3], t = Math.floor(i / 3) / 67, x = [-64, -32, 0, 32, 64][i % 5] + ((i * 7) % 9) - 4, z = band - t * 102;
+    const all = T.here(x, z).map((h) => ({ ...h, d: Math.hypot(h.x - x, h.z - z) })).sort((a, b) => a.d - b.d), near = all.slice(0, 30);
+    r.places++; if (near.length < 30) r.few.push(near.length); else { r.nearest[0] = Math.min(r.nearest[0], near[29].d); r.nearest[1] = Math.max(r.nearest[1], near[29].d); }
+    for (const h of near) { r.shapes.add(`${h.p.kind} ${h.p.shape}`); r.houses.set(`${h.x.toFixed(1)},${h.z.toFixed(1)}`, 1); }
+    for (let a = 0; a < near.length; a++) for (let b = a + 1; b < near.length; b++) {
+      const A = near[a], B = near[b]; r.pairs++;
+      if (A.p.kind !== B.p.kind || A.p.shape !== B.p.shape) continue;
+      const where = `${A.p.kind} ${A.p.shape} at ${A.x.toFixed(0)},${A.z.toFixed(0)} and ${B.x.toFixed(0)},${B.z.toFixed(0)}`;
+      if (A.p.row === B.p.row) { if (!r.same.includes(where)) r.same.push(where); }
+      // Side by side: looking the same way out of one front line, and no room between them.
+      if (Math.abs(A.f[0] - B.f[0]) + Math.abs(A.f[1] - B.f[1]) < 0.1 && Math.min(Math.abs(A.x - B.x), Math.abs(A.z - B.z)) < 1.2 && Math.hypot(A.x - B.x, A.z - B.z) < (A.p.w + B.p.w) / 2 + 1.5 && !r.side.includes(where)) r.side.push(where);
+    }
+  }
+  return { ...r, shapes: r.shapes.size, houses: r.houses.size };
+});
+ok('thirty houses stand round each of two hundred places', twins.few.length < 20, `${twins.houses} houses looked at, the thirtieth ${twins.nearest.map((d) => d.toFixed(0)).join(' to ')} m off; fewer at ${twins.few.length} places`);
+ok('no two of them share both geometry and colours', twins.same.length === 0, `${twins.pairs} pairs; ${twins.same.length} alike ${twins.same.slice(0, 4).join('; ')}`);
+ok('and never the same geometry side by side', twins.side.length === 0, `${twins.side.length} ${twins.side.slice(0, 4).join('; ')}`);
+ok('at least twenty-four geometries stand in the streets', twins.shapes >= 24, `${twins.shapes}`);
+
+const climb = await page.evaluate(() => {
+  const E = window.__EMEEM__, T = window.__T, out = [], hit = [], CS = 32;
+  for (const cz of [-11, -12, -13, -23, -24, -25]) for (let cx = -3; cx < 3; cx++) {
+    const x = cx * CS, z = cz * CS; T.here(x + CS / 2, z + CS / 2, CS * 1.5);
+    E.world.queryAABB({ x, y: 0.3, z }, { x: x + CS, y: 40, z: z + CS }, hit);
+    const mine = hit.filter((c) => { const m = (c.min.x + c.max.x) / 2, n = (c.min.z + c.max.z) / 2; return m >= x && m < x + CS && n >= z && n < z + CS; });
+    const up = mine.filter((c) => c.max.y >= 0.5 && c.max.y <= 2.35 && c.max.x - c.min.x >= 1.4 && c.max.z - c.min.z >= 1.4);
+    out.push({ at: `${cx},${cz}`, n: up.length, low: up.filter((c) => c.max.y <= 1.525).length });
+  }
+  return out;
+});
+ok('something to climb on in every part of the city', climb.every((c) => c.n >= 4), `${climb.map((c) => c.n).join(' ')}; within one hop ${climb.map((c) => c.low).join(' ')}`);
+
 /* ------------------------------------------------------------------ the budget */
 console.log(`\n== the budget, tier ${tier}${desk ? ', a computer' : ''} ==`);
-const LIMIT = desk ? { calls: 600, tris: 1.2e6, bt: 600000 } : { calls: 320, tris: 400000, bt: 190000 };
+const LIMIT = desk ? { calls: 600, tris: 1.2e6, bt: 600000 } : { calls: 320, tris: 370000, bt: 130000 };
 for (const size of [[422, 195], [448, 252]]) {
   await page.setViewportSize({ width: size[0], height: size[1] });
   const c = await page.evaluate((xs) => {

@@ -1215,8 +1215,8 @@ export function createWorld(ctx) {
       const turned = Math.abs(Math.sin(yaw)) > 0.5;
       const hx = (turned ? p.d : p.w) / 2;
       const hz = (turned ? p.w : p.d) / 2;
-      H.put(items, x, zc, yaw, p, W.groundY);
-      for (const c of H.colliders(p, x, zc, yaw)) pushCollider(bucket, c.x, c.z, c.hx, c.hz, c.top);
+      H.put(items, x, zc, yaw, p, W.groundY + H.kerb);
+      for (const c of H.colliders(p, x, zc, yaw)) pushCollider(bucket, c.x, c.z, c.hx, c.hz, c.top + H.kerb);
       lots.push([x - hx, x + hx, zc - hz, zc + hz]);
       contact(x, zc, hx * 1.34, hz * 1.34, 0);
       leftOut(rng, p, x, zc, yaw);
@@ -1365,7 +1365,8 @@ export function createWorld(ctx) {
     if (bi === 3) {
       const spare = mulberry32(hashChunk(cx, cz) ^ 0x2f6b1c3d);
       const low = bucket.filter((c) => c.max.y >= PERCH_TOP_MIN && c.max.y <= PERCH_TOP_MAX && c.max.x - c.min.x >= PERCH_HALF_MIN * 2 && c.max.z - c.min.z >= PERCH_HALF_MIN * 2).length;
-      for (let i = low; i < 4; i++) placeStreetSlab(spare, originX, originZ, bucket);
+      // Between cars, houses and their way out it can take a few tries to find room for one.
+      for (let i = low, tries = 0; i < 4 && tries < 40; tries++) if (placeStreetSlab(spare, originX, originZ, bucket)) i++;
     }
 
     // What lies about on the ground and grows out of it - stones you can kick,
