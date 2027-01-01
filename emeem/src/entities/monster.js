@@ -607,7 +607,12 @@ export function createMonster(ctx) {
     tired = 0;
     fallAt = 0.8 + Math.random() * 0.6;
     sure = ICE.sure;
-    spin = (Math.random() < 0.5 ? -1 : 1) * (0.12 + Math.random() * 0.2);
+    // Round he goes as he slides, and ends up looking at you: at where you will be by
+    // then, seen from where he will be.
+    const p = state.player, T = 1.3;
+    let turn = wrapPi(dirToHeading(p.pos.x - m.pos.x + (p.vel.x - m.vel.x) * T, p.pos.z - m.pos.z + (p.vel.z - m.vel.z) * T) - heading);
+    if (Math.abs(turn) < 0.6) turn += (Math.random() < 0.5 ? -1 : 1) * 0.7;
+    spin = turn / Math.max(3, going * ICE.sit * 0.8);
     m.sitT = ICE.sit + ICE.rise;
     bus.emit('sat', { x: m.pos.x, z: m.pos.z });
   }

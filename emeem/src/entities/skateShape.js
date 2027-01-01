@@ -12,9 +12,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  *
  * aKind tells the material what a spot is: 0 leather, 1 steel, 2 lace.
  */
-export const INSIDE = 0.195;
+export const INSIDE = 0.225;
 /** The boot stands this much higher than it is drawn below: on a small screen the steel is what says skate. */
-const STEEL_UP = 0.045;
+const STEEL_UP = 0.075;
 
 //              height  front  back   half the width
 const RINGS = [
@@ -44,7 +44,7 @@ function onRing(r, a, out) {
   return out;
 }
 
-const LEATHER = [0.235, 0.098, 0.040], DARK = [0.060, 0.032, 0.020], STEEL = [0.66, 0.68, 0.70], LACE = [0.74, 0.66, 0.50], LINING = [0.62, 0.53, 0.40];
+const LEATHER = [0.235, 0.098, 0.040], DARK = [0.060, 0.032, 0.020], STEEL = [0.80, 0.83, 0.87], LACE = [0.74, 0.66, 0.50], LINING = [0.62, 0.53, 0.40];
 
 function paint(g, color, kind) {
   const n = g.attributes.position.count;
@@ -123,15 +123,15 @@ export function buildSkate() {
   }
   for (const g of parts) g.translate(0, STEEL_UP, 0);
   // The steel: a plate, two posts, and the runner with its curl.
-  parts.push(box(-0.034, 0.034, 0.096, 0.104, -0.190, 0.106, STEEL, 1));
-  for (const z of [-0.125, 0.062]) parts.push(box(-0.011, 0.011, 0.030, 0.100, z - 0.026, z + 0.026, STEEL, 1));
-  parts.push(box(-0.0075, 0.0075, 0, 0.036, -0.235, 0.146, STEEL, 1));
+  parts.push(box(-0.036, 0.036, 0.124, 0.134, -0.190, 0.106, STEEL, 1));
+  for (const z of [-0.125, 0.062]) parts.push(box(-0.016, 0.016, 0.040, 0.130, z - 0.030, z + 0.030, STEEL, 1));
+  parts.push(box(-0.0115, 0.0115, 0, 0.052, -0.235, 0.160, STEEL, 1));
   let was = [0, 0.014, -0.230];
   for (let i = 1; i <= 7; i++) {
     const a = i / 7 * 3.9, r = 0.036 - 0.0022 * i;
     const at = [0, 0.014 + 0.036 - r * Math.cos(a) - 0.0022 * i, -0.230 - r * Math.sin(a)];
     const d = Math.hypot(at[1] - was[1], at[2] - was[2]);
-    const g = new THREE.BoxGeometry(0.011, 0.018 - 0.0012 * i, d + 0.006);
+    const g = new THREE.BoxGeometry(0.018, 0.026 - 0.0016 * i, d + 0.008);
     g.rotateX(Math.atan2(at[1] - was[1], -(at[2] - was[2])));
     g.translate(0, (at[1] + was[1]) / 2, (at[2] + was[2]) / 2);
     parts.push(paint(g, STEEL, 1));
@@ -192,7 +192,8 @@ export function createSkateMaterial() {
           gH = ( b.r + b.g ) * 0.0022 + a.a * 0.0016;
         } else if ( vKind < 1.5 ) {
           // Steel that has been ground: fine lines along it, a little dull.
-          gM = 1.0; gR = 0.20 + 0.22 * texture2D( tNoise, vec2( vAt.y * 21.0, vAt.z * 1.1 ) ).a;
+          // Not all mirror: a strip this thin, in the shade of a boot, would be black.
+          gM = 0.45; gR = 0.20 + 0.22 * texture2D( tNoise, vec2( vAt.y * 21.0, vAt.z * 1.1 ) ).a;
           diffuseColor.rgb *= 0.80 + 0.25 * a.b;
         } else { gR = 0.9; diffuseColor.rgb *= 0.74 + 0.36 * smoothstep( 0.2, 0.8, abs( fract( ( vAt.x + vAt.y + vAt.z ) * 48.0 ) * 2.0 - 1.0 ) ); gH = b.b * 0.004; }
       }`)

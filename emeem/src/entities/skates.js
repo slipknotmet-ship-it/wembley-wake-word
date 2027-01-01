@@ -170,14 +170,31 @@ export function createSkates(ctx, hand) {
       s.post.visible = s.pair.visible = true;
     }
     boatSpot(n, 1, _spot);
-    canoe.position.set(_spot.x + 9.5, 0.02, _spot.z - 1.2);
-    canoe.rotation.set(0.035, 1.05, 0.17, 'YXZ');
+    canoe.position.set(_spot.x + 11, -0.10, _spot.z - 5.5);
+    canoe.rotation.set(0.05, 1.05, 0.20, 'YXZ');
     canoe.visible = true;
   }
   function clearShore() {
     lake = -1;
     for (const s of spots) { s.there = false; s.post.visible = s.pair.visible = false; }
     canoe.visible = off.visible = false;
+  }
+
+  /** It is frozen in, so it is you that gives way: out to the side of it. */
+  const LONG = 1.9, BROAD = 0.42;
+  function keepOff(pos, vel, r) {
+    const dx = pos.x - canoe.position.x, dz = pos.z - canoe.position.z;
+    if (pos.y > 0.55 || dx * dx + dz * dz > 9) return;
+    const s = Math.sin(canoe.rotation.y), c = Math.cos(canoe.rotation.y);
+    // Along its keel and across it.
+    const a = Math.max(-LONG, Math.min(LONG, dx * s + dz * c));
+    let nx = dx - a * s, nz = dz - a * c;
+    const d = Math.hypot(nx, nz), least = BROAD * (1 - 0.5 * (a / LONG) ** 2) + r;
+    if (d >= least || d < 1e-4) return;
+    nx /= d; nz /= d;
+    pos.x += nx * (least - d); pos.z += nz * (least - d);
+    const into = vel.x * nx + vel.z * nz;
+    if (into < 0) { vel.x -= nx * into; vel.z -= nz * into; }
   }
 
   function putOn() {
@@ -208,6 +225,7 @@ export function createSkates(ctx, hand) {
     for (const s of spots) if (s.there) s.pair.rotation.set(Math.sin(sway * 1.3 + s.x) * 0.05, 0.25, Math.sin(sway * 1.7 + s.z) * 0.07);
 
     const playing = state.phase === 'playing';
+    if (playing && canoe.visible && !p.car) { keepOff(p.pos, p.vel, 0.42); keepOff(state.monster.pos, state.monster.vel, 0.6); }
     if (playing && !on && lake >= 0 && !p.car && !p.boat) {
       for (const s of spots) {
         if (!s.there || (p.pos.x - s.x) ** 2 + (p.pos.z - s.z) ** 2 > S.reach * S.reach) continue;
