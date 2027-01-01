@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FIELD } from '../world/ground.js';
 import { giveMatter, grain } from '../engine/matter.js';
+import { patchOf } from '../engine/atmosphere.js';
 import { lay, inkAt } from '../learn/glyphs.js';
 
 /**
@@ -34,7 +35,7 @@ const FAR_OFF = 0.2;
 const ROUND = 2.5;                  // between a circle and a square with soft corners
 const DISH = 0.84;                  // how much of the face the enamel takes
 /** Half the width and height of a stone by how many signs are on it. */
-const SIZE = [[1.08, 1.10], [1.46, 1.10], [1.66, 1.16]];
+const SIZE = [[1.08, 1.10], [1.56, 1.10], [1.66, 1.16]];
 const TALL = 1.43;                  // metres of writing, if it fits
 const UP_TIME = 0.55, DOWN_TIME = 0.28, JUMP_TIME = 0.16;
 const SWEET = 1.75;                 // the emeem on top, against one that lies in the grass
@@ -48,16 +49,16 @@ const spring = (t) => { const u = t - 1; return 1 + u * u * (2.6 * u + 1.6); };
 /** A pebble that stands on its edge and looks along +Z, two across and two high. */
 function pebble() {
   // From the middle of the face outward, over the rim, and in again at the back.
-  const ring = [[0, 0.03], [0.45, 0.03], [DISH - 0.035, 0.03], [DISH, 0.07], [0.895, 0.085], [0.955, 0.03], [0.992, -0.09], [1, -0.20], [0.965, -0.33], [0.86, -0.43], [0.60, -0.50], [0, -0.53]];
-  const N = 30, pos = [], dish = [], idx = [];
+  const ring = [[0, 0.03], [DISH - 0.035, 0.03], [DISH, 0.07], [0.895, 0.085], [0.955, 0.03], [0.992, -0.09], [1, -0.20], [0.965, -0.33], [0.83, -0.45], [0, -0.53]];
+  const N = 26, pos = [], dish = [], idx = [];
   ring.forEach(([r, z], k) => {
     for (let i = 0; i <= N; i++) {
       const a = (i / N) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
       const round = (v) => Math.sign(v) * Math.abs(v) ** (2 / ROUND);
       // Water never made anything quite even, but the enamel was poured in later.
-      const rough = k > 3 ? 1 + 0.018 * Math.sin(a * 2 + 0.7) + 0.012 * Math.sin(a * 5 + 2.1) : 1;
-      pos.push(round(c) * r * rough, round(s) * r * rough, z + (k > 5 ? 0.02 * Math.sin(a * 3 + k) : 0));
-      dish.push(k < 4 ? r / DISH : 1 + k);
+      const rough = k > 2 ? 1 + 0.018 * Math.sin(a * 2 + 0.7) + 0.012 * Math.sin(a * 5 + 2.1) : 1;
+      pos.push(round(c) * r * rough, round(s) * r * rough, z + (k > 4 ? 0.02 * Math.sin(a * 3 + k) : 0));
+      dish.push(k < 3 ? r / DISH : 2 + k);
       if (k && i) { const b = k * (N + 1) + i, t = b - N - 1; if (k > 1) idx.push(t - 1, b - 1, t); if (k < ring.length - 1) idx.push(t, b - 1, b); }
     }
   });
@@ -212,27 +213,42 @@ export function createSigns(ctx, sweets) {
   group.add(foot);
 
   /* -------------------------------------------------------------- the sweets */
-  // The very ones of the ordinary field: same sugar, same colours.
-  const sugar = []; let drop = null;
+  // The very ones of the ordinary field, same sugar and same colours, but all in
+  // one draw. They sit on a stone that throws a shadow, so they need none.
+  const tones = []; let drop = null, sugar = null;
   for (const o of sweets.children) {
-    if (!o.isMesh || !o.material || !o.material.customProgramCacheKey || o.material.customProgramCacheKey() !== 'glaze-emeem') continue;
-    drop = drop || o.geometry; if (!sugar.includes(o.material)) sugar.push(o.material);
+    if (!o.isMesh || !o.material || !o.material.customProgramCacheKey || !/^glaze-emeem/.test(o.material.customProgramCacheKey())) continue;
+    drop = drop || o.geometry; sugar = sugar || o.material;
+    if (!tones.some((c) => c.equals(o.material.color))) tones.push(o.material.color.clone());
   }
-  const all = Array.from({ length: MANY }, (_, i) => {
-    const mesh = new THREE.Mesh(drop, sugar[i % sugar.length]);
-    mesh.castShadow = true; mesh.visible = false;
-    group.add(mesh);
-    return {
-      key: 0, text: '', x: 0, z: 0, y: 0, mode: 'off', t: 0, wait: 0, layer: -1, em: 1, half: SIZE[0], yaw: 0, size: 1, up: 0, nudge: 0, spin: i * 2.1, tone: i % sugar.length,
-      mesh, sweet: 'off', st: 0, from: new THREE.Vector3(), top: new THREE.Vector3(), copy: copies[i],
-    };
-  });
-  let keys = 0, tones = 0;
+  const glaze = patchOf(sugar), boiled = sugar.clone();
+  boiled.color.set(0xffffff); boiled.emissive.set(0xffffff);
+  boiled.onBeforeCompile = (sh, r) => {
+    glaze.call(sugar, sh, r);
+    sh.vertexShader = sh.vertexShader.replace('inverse( modelMatrix )', 'inverse( modelMatrix * instanceMatrix )');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;');
+  };
+  boiled.customProgramCacheKey = () => 'glaze-emeem-many';
+  const tray = new THREE.InstancedMesh(drop, boiled, MANY);
+  tray.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < MANY; i++) tray.setColorAt(i, tones[i % tones.length]);
+  tray.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  tray.receiveShadow = true; tray.frustumCulled = false;
+  const balls = Array.from({ length: MANY }, () => { const o = new THREE.Object3D(); o.visible = false; o.matrixAutoUpdate = false; return o; });
+  tray.userData.followed = balls;
+  group.add(tray);
+
+  const all = Array.from({ length: MANY }, (_, i) => ({
+    key: 0, text: '', x: 0, z: 0, y: 0, mode: 'off', t: 0, wait: 0, layer: -1, em: 1, tall: 1, half: SIZE[0], yaw: 0, size: 1, up: 0, nudge: 0, spin: i * 2.1, tone: i % tones.length,
+    sweet: 'off', st: 0, at: new THREE.Vector3(), from: new THREE.Vector3(), top: new THREE.Vector3(), copy: copies[i], ball: balls[i],
+  }));
+  let keys = 0, next = 0;
 
   /** How large the writing can be on this stone. */
   function fit(g, half) {
     const X = half[0] * DISH * 0.955, Y = half[1] * DISH * 0.955, w = (g.x1 - g.x0) / 2, h = (g.hi - g.lo) / 2;
-    return Math.min(TALL / (h * 2), (1.06 / ((w / X) ** ROUND + (h / Y) ** ROUND)) ** (1 / ROUND));
+    // The digit itself is as tall as any other; the line under a 6 comes on top of that.
+    return Math.min(TALL / Math.min(h * 2, 1.02), (1.06 / ((w / X) ** ROUND + (h / Y) ** ROUND)) ** (1 / ROUND));
   }
 
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _p = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -247,30 +263,29 @@ export function createSigns(ctx, sweets) {
     const o = all.find((a) => a.mode === 'off' && a.sweet === 'off') || all.find((a) => a.mode === 'down') || all[0];
     const g = lay(text), wide = g.x1 - g.x0;
     o.key = ++keys; o.text = text; o.x = x; o.z = z; o.y = ctx.world.sampleGroundY(x, z); o.mode = 'up'; o.t = 0; o.wait = wait; o.layer = -1;
-    o.half = SIZE[wide > 1.75 ? 2 : wide > 0.95 ? 1 : 0]; o.em = fit(g, o.half); o.nudge = 0; o.up = 0; o.size = 0;
+    o.half = SIZE[wide > 1.75 ? 2 : wide > 0.8 ? 1 : 0]; o.em = fit(g, o.half); o.tall = o.em * (g.hi - g.lo); o.nudge = 0; o.up = 0; o.size = 0;
     o.yaw = Math.atan2(ctx.camera.position.x - x, ctx.camera.position.z - z);
-    if (hop) { o.from.set(hop.x, hop.y, hop.z); if (hop.tone !== undefined) o.tone = hop.tone; } else o.tone = tones++ % sugar.length;
-    o.mesh.material = sugar[o.tone];
+    if (hop) { o.from.set(hop.x, hop.y, hop.z); if (hop.tone !== undefined) o.tone = hop.tone; } else o.tone = next++ % tones.length;
     o.sweet = hop ? 'over' : 'wait'; o.st = 0;
     return o.key;
   }
   const find = (key) => all.find((a) => a.key === key && a.mode !== 'off');
   /** The emeem jumps into the hand and the stone goes under. */
-  function give(key) { const o = find(key); if (!o) return; o.mode = 'down'; o.t = 0; o.sweet = 'hand'; o.st = 0; o.from.copy(o.mesh.position); }
+  function give(key) { const o = find(key); if (!o) return; o.mode = 'down'; o.t = 0; o.sweet = 'hand'; o.st = 0; o.from.copy(o.at); }
   /** The stone and its emeem go under, with nobody having touched them. */
   function sink(key) { const o = find(key); if (!o || o.mode === 'down') return; o.mode = 'down'; o.t = 0; }
-  function clear(now) { for (const o of all) { if (now) { o.mode = o.sweet = 'off'; o.key = 0; o.mesh.visible = o.copy.visible = false; } else if (o.mode !== 'off') sink(o.key); } }
+  function clear(now) { for (const o of all) { if (now) { o.mode = o.sweet = 'off'; o.key = 0; o.ball.visible = o.copy.visible = false; } else if (o.mode !== 'off') sink(o.key); } }
 
   function update(dt, hand) {
     clock += dt;
     const cam = ctx.camera.position;
-    let n = 0, spare = true;
+    let n = 0, sweet = 0, spare = true;
     for (const o of all) {
-      o.copy.visible = false;
-      if (o.mode === 'off' && o.sweet === 'off') { o.mesh.visible = false; continue; }
-      if (o.wait > 0) { o.wait -= dt; o.mesh.visible = false; continue; }
+      o.copy.visible = o.ball.visible = false;
+      if (o.mode === 'off' && o.sweet === 'off') continue;
+      if (o.wait > 0) { o.wait -= dt; continue; }
       if (o.mode !== 'off') {
-        if (o.layer < 0 || drawn[o.layer].text !== o.text) { o.layer = picture(o.text, spare); if (o.layer < 0) { o.mesh.visible = false; continue; } spare = false; }
+        if (o.layer < 0 || drawn[o.layer].text !== o.text) { o.layer = picture(o.text, spare); if (o.layer < 0) continue; spare = false; }
         drawn[o.layer].used = clock;
         o.t += dt;
         if (o.mode === 'up') { o.up = spring(clamp01(o.t / UP_TIME)); if (o.t >= UP_TIME) { o.mode = 'there'; o.up = 1; } }
@@ -299,30 +314,35 @@ export function createSigns(ctx, sweets) {
         // The top of the stone, where the sweet sits.
         o.top.set(0, 1, 0).applyQuaternion(_q).multiplyScalar(h * 0.985).add(_p); o.top.y += 0.13 * SWEET * size;
       }
-      const s = o.mesh;
+      const s = o.at;
       o.st += dt; o.spin += dt * 1.6;
       let k = SWEET * size;
       if (o.sweet === 'wait') { o.sweet = 'sit'; o.st = 0; }
-      if (o.sweet === 'sit') s.position.copy(o.top).setY(o.top.y + 0.05 * Math.sin(clock * 2.6 + o.spin * 0.1));
+      if (o.sweet === 'sit') s.copy(o.top).setY(o.top.y + 0.05 * Math.sin(clock * 2.6 + o.spin * 0.1));
       else if (o.sweet === 'hand') {
         const t = clamp01(o.st / JUMP_TIME);
-        s.position.lerpVectors(o.from, hand, t); s.position.y += Math.sin(t * Math.PI) * 0.35;
+        s.lerpVectors(o.from, hand, t); s.y += Math.sin(t * Math.PI) * 0.35;
         k = SWEET * size * (1 - t) + 0.9 * t;
         if (t >= 1) o.sweet = 'off';
       } else if (o.sweet === 'over') {
         // Out of the hand again in two hops over the grass, and up on to its stone.
         const t = clamp01(o.st / 0.85), two = t < 0.55 ? t / 0.55 : (t - 0.55) / 0.45;
         const mx = o.from.x + (o.x - o.from.x) * 0.6, mz = o.from.z + (o.z - o.from.z) * 0.6, my = o.y + 0.25;
-        if (t < 0.55) s.position.set(o.from.x + (mx - o.from.x) * two, o.from.y + (my - o.from.y) * two + Math.sin(two * Math.PI) * 1.3, o.from.z + (mz - o.from.z) * two);
-        else s.position.set(mx + (o.top.x - mx) * two, my + (o.top.y - my) * two + Math.sin(two * Math.PI) * 1.5, mz + (o.top.z - mz) * two);
+        if (t < 0.55) s.set(o.from.x + (mx - o.from.x) * two, o.from.y + (my - o.from.y) * two + Math.sin(two * Math.PI) * 1.3, o.from.z + (mz - o.from.z) * two);
+        else s.set(mx + (o.top.x - mx) * two, my + (o.top.y - my) * two + Math.sin(two * Math.PI) * 1.5, mz + (o.top.z - mz) * two);
         k = 0.9 + (SWEET * size - 0.9) * t;
         if (t >= 1) { o.sweet = 'sit'; o.st = 0; }
       }
-      s.visible = o.sweet !== 'off';
-      s.scale.setScalar(k); s.rotation.set(0.25, o.spin, 0);
+      if (o.sweet === 'off') continue;
+      _m.compose(s, _q.setFromEuler(_e.set(0.25, o.spin, 0)), _s.setScalar(k));
+      tray.setMatrixAt(sweet, _m); tray.setColorAt(sweet, tones[o.tone]);
+      o.ball.matrixWorld.copy(_m); o.ball.visible = true;
+      sweet++;
     }
     stones.count = foot.count = n;
     stones.visible = foot.visible = n > 0;
+    tray.count = sweet; tray.visible = sweet > 0;
+    tray.instanceMatrix.needsUpdate = tray.instanceColor.needsUpdate = true;
     stones.instanceMatrix.needsUpdate = foot.instanceMatrix.needsUpdate = aSign.needsUpdate = aHalf.needsUpdate = true;
   }
 
@@ -330,7 +350,7 @@ export function createSigns(ctx, sweets) {
     group, all, put, give, sink, clear, update, find,
     nudge(key, on) { const o = find(key); if (o) o.nudge = on ? 1 : 0; },
     /** For main.js to build the shaders from, behind the loading card. */
-    swatch() { stones.count = 1; stones.visible = true; stones.setMatrixAt(0, _m.makeScale(1, 1, 1)); return stones; },
-    triangles: geo.index.count / 3,
+    swatch(at = null) { _m.makeScale(0.1, 0.1, 0.1); if (at) _m.setPosition(at.x, at.y - 4, at.z); for (const o of [stones, foot, tray]) { o.count = 1; o.visible = true; o.setMatrixAt(0, _m); o.instanceMatrix.needsUpdate = true; } },
+    triangles: geo.index.count / 3, tones: tones.length,
   };
 }

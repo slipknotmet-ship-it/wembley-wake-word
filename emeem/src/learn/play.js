@@ -23,18 +23,20 @@ import { createRest } from './rest.js';
 const PLACES = ['forest', 'beach', 'city'];
 const ROUNDS_HERE = 2;
 /** Half the width of the glade that is kept free of trees and bushes, metres. */
-const GLADE = { forest: 15, beach: 16, city: 12 };
+const GLADE = { forest: 17, beach: 18, city: 13 };
 /** How near the hand has to come before the emeem jumps into it. */
 const TAKE = 1.6;
 /** His walk, metres a second: on the first step, and what every step adds. You do 7.2. */
-const PACE = 1.5, PACE_STEP = 0.14, PACE_MOST = 3.2;
+const PACE = 1.35, PACE_STEP = 0.12, PACE_MOST = 2.8;
+/** Every time he had you over the same question he comes back slower: somebody is thinking. */
+const PATIENCE = 0.62;
 /** From here on he walks faster, so as not to get lost, but never as fast as you. */
 const FAR_BEHIND = 20, KEEP_UP = 6.4;
 const START_OFF = 24;               // metres off he is when a round begins
 const DAZED = 3.2, CAUGHT = 5;      // seconds he sits
 const KNOCK = 5;                    // what monster.js divides a shove by: see KNOCK_DAMP there
 const LOOK_TIME = 3;                // to look at what has to be remembered
-const SIDE = [-0.50, 0.64];         // how far out a sign may be, as the camera sees it: clear of your thumb
+const SIDE = [-0.70, 0.86];         // how far out a sign may be, as the camera sees it: clear of your thumb and of his picture
 
 const TIMES = { ready: 0.35, cheer: 2.3, next: 0.95, veil: 0.35, lift: 0.5, yawn: 2.0, bed: 2.2 };
 
@@ -47,8 +49,8 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   const view = { rev: 0, stage: 'off', q: null, say: '', sayT: 0, good: false, cheer: null, brave: 0, peek: 0, veil: 0, card: '', dinner: null, idea: 0, last: false, place: 'forest', ready: false };
   const told = () => { view.rev++; };
 
-  let on = false, signs = null, rest = null, made = null;
-  let stage = 'off', t = 0, seed = 0, place = 0, here = 0, after = null, own = null, cap = PACE, lag = 0, hop = 0;
+  let on = false, signs = null, rest = null, made = null, warm = 0;
+  let stage = 'off', t = 0, seed = 0, place = 0, here = 0, after = null, own = null, cap = PACE, had = 0, lag = 0, hop = 0;
   const lane = { x: 0, z: 0, w: 15, on: false };
   /** What lies about: { key, text, x, z, wait, out } */
   let lying = [];
@@ -91,7 +93,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     signs.swatch(); signs.group.visible = true;
     const r = ctx.renderer, ready = r.compileAsync ? r.compileAsync(signs.group, ctx.camera, ctx.scene) : Promise.resolve();
     signs.group.visible = false;
-    made = Promise.resolve(ready).catch(() => {}).then(() => { view.ready = true; told(); });
+    made = Promise.resolve(ready).catch(() => {}).then(() => { view.ready = true; warm = 4; told(); });
     return made;
   }
 
@@ -110,7 +112,9 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     state.env.weather = 'clear'; state.env.time = 'day'; state.env.scene = '';
     cars.still = true;
     emeems.group.visible = false;
-    ctx.friends.group.visible = false;
+    // The shield that breaks when he has you is an old one of scratched red iron.
+    // Edge on, and flying, it looks like a knife. Not in here.
+    ctx.friends.group.visible = ctx.pickups.group.visible = false;
     seed = (core.rnd() * 4294967296) >>> 0;
     place = Math.max(0, PLACES.indexOf(where));
     core.start(choice);
@@ -129,7 +133,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     document.body.classList.remove('learning', 'resting');
     lane.on = false;
     cars.still = false;
-    emeems.group.visible = true;
+    emeems.group.visible = ctx.pickups.group.visible = true;
     if (ctx.engine.isCinematic()) ctx.engine.setCinematic(null, null);
     stage = view.stage = 'off'; view.card = ''; view.q = null; view.veil = 0;
     told();
@@ -141,6 +145,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     state.pickups.enabled = null; state.hazards.enabled = null;
   }
   bus.on('start', leave);
+  bus.on('restart', () => { if (state.mode !== 'learn') leave(); });     // a level, straight from here
   bus.on('nav', (e) => { if (e && e.to !== 'learn') leave(); });
   document.addEventListener('visibilitychange', () => { if (on && document.visibilityState === 'hidden') core.keep(); });
 
@@ -180,8 +185,13 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     own(dt, c);
     if (state.power.shield < 1) gotYou();
     state.power.shield = 0;
-    const d = m.distanceToPlayer;
-    cap = Math.min(PACE_MOST, PACE + PACE_STEP * (core.round ? core.round.step : 0));
+    const d = m.distanceToPlayer, p = state.player.pos;
+    if (m.stunT > 0.5 && d < 14) {
+      // He sits there facing you, which is the way the camera looks, rather surprised.
+      const turn = Math.atan2(m.pos.x - p.x, m.pos.z - p.z - 4) - m.yaw;
+      m.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-6 * dt));
+    }
+    cap = Math.min(PACE_MOST, PACE + PACE_STEP * (core.round ? core.round.step : 0)) * Math.max(0.3, PATIENCE ** had);
     const k = Math.max(0, Math.min(1, (d - FAR_BEHIND) / 8));
     m.speed = Math.min(m.speed, cap + (KEEP_UP - cap) * k);
     // Nobody is ever breathing down your neck: no wide eyes, no wide lens, no red edges.
@@ -204,7 +214,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     core.caught();
     const room = (s) => { let n = 0; for (let d = 1.5; d <= 6; d += 1.5) if (spotClear(ctx.world, p.x + s * d, p.z - d * 0.5, 0.9)) n++; else break; return n; };
     const s = room(1) >= room(-1) ? 1 : -1;
-    shove(s * 0.9, -0.44, 5.5, CAUGHT);
+    shove(s * 0.9, -0.44, 6.5, CAUGHT); had++;
     state.camera.shake = 0.3;
     hop = 0.55;                                  // see the wriggle in update()
     view.say = 'Wriggle free!'; view.sayT = 1.8; view.good = true; told();
@@ -222,37 +232,52 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     }
     return true;
   }
+  /** The same, in a window narrower than a phone on its side. */
+  const sides = [0, 0];
+  function picture(n) {
+    const half = 1 / ctx.camera.projectionMatrix.elements[0] - 0.14, p = state.player.pos;
+    sides[0] = Math.max(SIDE[0], -half); sides[1] = Math.min(SIDE[1], half);
+    // And no wider than the glade, past which there are trees and houses, as long as there is room for all of them.
+    const mid = (laneX(p.z - 12) - p.x) / 17.5, wide = (lane.w - 1) / 17.5, a = Math.max(sides[0], mid - wide), b = Math.min(sides[1], mid + wide);
+    if (b - a > 0.185 * n) { sides[0] = a; sides[1] = b; }
+  }
   /**
    * A place ahead of you for one more: in the picture, clear of your thumbs and
    * of everything solid, not behind another sign and not so close to one that
    * you would take both. What cannot be had is given up from the back of that
    * list, so there always is a place.
+   *
+   * `slot` is which of `of` strips of the picture it should be in. When they all
+   * go down at once every one gets its own, and then none can hide another.
    */
-  function spot(out, lead) {
+  function spot(out, lead, slot = -1, of = 1) {
     const p = state.player.pos, v = state.player.vel;
+    picture(Math.max(4, of));
     let best = -1;
-    for (let i = 0; i < 90; i++) {
-      const dz = 9 + rnd() * 6 + lead, side = SIDE[0] + (SIDE[1] - SIDE[0]) * rnd();
+    for (let i = 0; i < 120; i++) {
+      const w = (sides[1] - sides[0]) / of, loose = i > 50;
+      const side = slot < 0 || loose ? sides[0] + (sides[1] - sides[0]) * rnd() : sides[0] + w * (slot + 0.40 + 0.20 * rnd());
+      // Neighbours are not the same distance away, so there is a way between any two of them.
+      const dz = (slot < 0 || loose ? 8.5 + rnd() * 8 : (slot % 2 ? 9 : 12) + rnd() * 3) + lead;
       const cx = p.x + Math.max(-2, Math.min(2, v.x * 0.3)), x = cx + side * (dz + CONFIG.camera.distance), z = p.z - dz;
       if (!spotClear(ctx.world, x, z, 1.15)) continue;
-      let score = 1;
       let apart = 9, by = 99;
       for (const o of lying) {
         const s2 = (o.x - cx) / Math.max(4, camZ() - o.z);
         apart = Math.min(apart, Math.abs(s2 - side)); by = Math.min(by, Math.hypot(o.x - x, o.z - z));
       }
-      score += Math.min(1, by / 4.6) * 5 + Math.min(1, apart / 0.165) * 3;
+      let score = 1 + Math.min(1, by / 4.2) * 5 + Math.min(1, apart / (slot < 0 ? 0.19 : Math.min(0.17, w * 0.6))) * 4;
       if (inSight(x, z)) score += 3;
-      const off = Math.abs(x - laneX(z)) - (lane.w - 2); if (off > 0) score -= Math.min(2, off * 0.3);
+      const off = Math.abs(x - laneX(z)) - (lane.w - 1); if (off > 0) score -= Math.min(2, off * 0.3);
       if (score > best) { best = score; out.x = x; out.z = z; }
-      if (score >= 11.99) break;
+      if (score >= 12.99) break;
     }
     if (best < 0) { out.x = p.x + (rnd() - 0.4) * 8; out.z = p.z - 11 - lead; }
     return best;
   }
   const _at = { x: 0, z: 0 };
-  function lay(text, wait = 0, from = null, lead = 0) {
-    spot(_at, lead);
+  function lay(text, wait = 0, from = null, lead = 0, slot = -1, of = 1) {
+    spot(_at, lead, slot, of);
     const o = { text, x: _at.x, z: _at.z, key: signs.put(text, _at.x, _at.z, wait, from), age: 0, lost: 0 };
     lying.push(o);
     return o;
@@ -263,7 +288,13 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     const q = view.q, fits = q && q.hint >= 2 ? core.fits(q) : [];
     for (const o of lying) signs.nudge(o.key, fits.includes(o.text));
   }
-  function layAll() { lying = []; view.q.field.forEach((s, i) => lay(s, i * 0.09, null, lead())); nudge(); }
+  function layAll() {
+    lying = [];
+    // Two or three stay near the middle, seven take the whole picture.
+    const f = view.q.field, n = Math.max(4, f.length), a = Math.floor((n - f.length) / 2);
+    f.forEach((s, i) => lay(s, i * 0.09, null, lead(), a + i, n));
+    nudge();
+  }
   function pull(o) { lying.splice(lying.indexOf(o), 1); }
 
   /* ---------------------------------------------------------------- a sign */
@@ -275,6 +306,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       // The ordinary sound and the ordinary snap of the fingers.
       const s = signs.all.find((x) => x.key === o.key);
       bus.emit('collect', { position: s ? s.from.clone() : p.clone(), color: 0xffffff, score: 0, kind: 'emeem', points: 1, perch: false, learn: true });
+      had = 0;
       if (a.done) pushBack(7, DAZED); else pushBack(3.5, 1.2);
       view.say = ''; view.peek = 0;
     } else {
@@ -320,7 +352,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
         go('cheer');
       }
     } else if (stage === 'look') { if (t >= LOOK_TIME) go('ready'); }
-    else if (stage === 'ready') { if (t >= TIMES.ready) { layAll(); go('play'); } }
+    else if (stage === 'ready') { if (t >= TIMES.ready && (view.ready || t > 5)) { layAll(); go('play'); } }
     else if (stage === 'play') roam(dt);
     else if (stage === 'done') { if (t >= TIMES.next) go('next'); }
     else if (stage === 'cheer') { if (t >= TIMES.cheer) { if (core.breakDue()) veil(toBed); else if (here >= ROUNDS_HERE || (view.place !== 'forest' && p.pos.z < state.spawn.z - 34)) veil(moveOn); else go('round'); } }
@@ -389,6 +421,9 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
 
   /** After everybody has been posed for this frame. */
   function late(dt) {
+    // Drawn for three frames under the ground behind the four pictures: what casts
+    // a shadow has a shader for that as well, and the pictures have to be sent up.
+    if (warm > 0) { warm--; if (!on) { signs.swatch(state.player.pos); signs.group.visible = warm > 0; } }
     if (on && rest) {
       const m = state.monster, still = stage === 'sleep' || stage === 'card';
       const wide = stage === 'sleep' ? Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.45) / (TIMES.yawn - 0.45)))) : 0;

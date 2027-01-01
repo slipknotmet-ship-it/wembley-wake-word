@@ -20,14 +20,15 @@ const INK = '#16233f', PAPER = '#f3efe4';
 const LINE = [-0.34, 1.02];
 
 const CSS = `
-.${PRE}{ --bone:#ece7de; --amber:#e0ab62; position:absolute; inset:0; z-index:40; pointer-events:none; color:var(--bone); overflow:hidden;
+.${PRE}{ --bone:#ece7de; --amber:#e0ab62; position:absolute; inset:0; z-index:11; pointer-events:none; color:var(--bone); overflow:hidden;
   font:600 16px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-user-select:none; user-select:none; }
-.${PRE}.${PRE}-pages{ z-index:75; }          /* over the start card, which is 70 */
+.${PRE}.${PRE}-pages{ z-index:75; }          /* over the start card, which is 70; the rest is under the pause card */
 .${PRE} *{ box-sizing:border-box; }
 .${PRE} svg{ display:block; }
 body.learning .emhud-score, body.learning .emhud-best, body.learning .emhud-threat, body.learning .emhud-vig, body.learning .emhud-banner,
 body.learning .emlv-intro, body.learning .emlv-track, body.learning .emlv-toast{ display:none !important; }
-body.resting .emhud-layer, body.resting .emtc-layer, body.resting .${PRE}-top, body.resting .emps-btn{ opacity:0 !important; visibility:hidden !important; pointer-events:none !important; }
+body.resting .emhud-layer, body.resting .emtc-layer, body.resting .empz-btn{ opacity:0 !important; visibility:hidden !important; pointer-events:none !important; }
+body.${PRE}-open #edition{ visibility:hidden; }
 .emhud-btns.${PRE}-three{ grid-template-columns:repeat(3,minmax(0,1fr)); width:min(430px,100%); }
 .emhud-btns.${PRE}-three .emhud-btn{ padding:0 10px; }
 
@@ -55,7 +56,8 @@ body.resting .emhud-layer, body.resting .emtc-layer, body.resting .${PRE}-top, b
 .${PRE}-frame i.${PRE}-two::after{ background:radial-gradient(circle at 36% 30%, #c6e2f5 0 12%, #3f8fca 46%, #235f92 100%); }
 .${PRE}-dots{ flex:none; display:grid; gap:3px; padding:6px; border-radius:9px; background:${PAPER}; }
 .${PRE}-dots i{ border-radius:50%; background:${INK}; }
-.${PRE}-say{ min-height:34px; padding:7px 16px; border-radius:17px; background:${PAPER}; color:${INK}; font-size:19px; line-height:20px; font-weight:700; white-space:nowrap; animation:${PRE}-pop .25s ease; }
+.${PRE}-say{ margin:-5px 0; padding:5px 16px; border-radius:18px; background:${PAPER}; color:${INK}; font-size:22px; line-height:24px; font-weight:700; white-space:nowrap; animation:${PRE}-pop .25s ease; }
+.${PRE}-sum + .${PRE}-say, .${PRE}-say.${PRE}-sum{ margin:-2px 0; }
 .${PRE}-cheer{ display:flex; align-items:center; gap:14px; }
 .${PRE}-cheer b{ font-size:27px; font-weight:700; white-space:nowrap; }
 .${PRE}-brave{ display:flex; align-items:center; gap:8px; padding:4px 14px 4px 6px; border-radius:24px; background:rgba(224,171,98,.18); font-size:20px; white-space:nowrap; animation:${PRE}-pop .4s .25s ease both; }
@@ -164,10 +166,13 @@ function numberLine(a, b, step, marks, { full = null, hops = null } = {}) {
 }
 const frame = (n, was, goal) => `<div class="${PRE}-frame">${[...Array(goal)].map((_, i) => `<i class="${i < n ? `${PRE}-on${i >= was ? ` ${PRE}-two` : ''}` : ''}"></i>`).join('')}</div>`;
 const pic = (w) => `<div class="${PRE}-pic">${pictureOf(w)}</div>`;
-const title = (s, big) => `<div class="${PRE}-title${big ? ` ${PRE}-sum` : ''}">${s}</div>`;
+/** What there is to say takes the place of the title for a moment, where you are looking anyway. */
+let saying = '';
+const title = (s, big) => saying ? `<div class="${PRE}-say${big ? ` ${PRE}-sum` : ''}">${saying}</div>` : `<div class="${PRE}-title${big ? ` ${PRE}-sum` : ''}">${s}</div>`;
 
 /** The card for a question, as it stands now. */
-export function cardOf(q, { look = false, peek = false } = {}) {
+export function cardOf(q, { look = false, peek = false, say = '' } = {}) {
+  saying = say;
   const [what, a, b] = q.id.split(':'), A = +a, B = +b, n = q.got.length, main = (...x) => `<div class="${PRE}-main">${x.join('')}</div>`;
   if (what === 'count') return main(title(q.title), numberLine(1, 10, 1, [...Array(q.from + n).keys()].map((i) => [i + 1, i + 1, 'on']).concat(q.done ? [] : [[q.from + n + 1, '', 'ask']])));
   if (what === 'by') { const top = A * 10, all = []; for (let v = A; v <= B + n * A; v += A) all.push([v, v, 'on']); return main(title(q.title), numberLine(0, top, A, all.concat(q.done ? [] : [[B + (n + 1) * A, '', 'ask']]))); }
@@ -184,7 +189,8 @@ export function cardOf(q, { look = false, peek = false } = {}) {
   }
   if (what === 'only') {
     const lo = [1, 2, 3].map((k) => k * A), top = (B + 6) * A, chip = (v, c = '') => `<div class="${PRE}-chip ${c}">${v === '' ? '' : glyph(String(v), 30)}</div>`;
-    return main(title(q.title), `<div class="${PRE}-chips" style="align-items:center">${q.got.map((v) => chip(v)).join('')}${[...Array(q.need - n)].map((_, i) => chip('', `${PRE}-empty${i ? '' : ` ${PRE}-here`}`)).join('')}</div>`, numberLine(0, top, A, [...lo.map((v) => [v, v, '']), ...q.got.map((v) => [+v, v, 'on'])]));
+    return `<div class="${PRE}-chips">${q.got.map((v) => chip(v)).join('')}${[...Array(q.need - n)].map((_, i) => chip('', `${PRE}-empty${i ? '' : ` ${PRE}-here`}`)).join('')}</div>`
+      + main(title(q.title), numberLine(0, top, A, [...lo.map((v) => [v, v, '']), ...q.got.map((v) => [+v, v, 'on'])]));
   }
   if (what === 'make') return frame(q.total, q.start, q.goal) + main(title(q.title), numberLine(0, q.goal, 1, [[0, 0, ''], [q.goal, q.goal, q.done ? 'on' : ''], ...(q.total && !q.done ? [[q.total, q.total, 'on']] : [])], { full: q.total }));
   const chips = (list, cls = '') => `<div class="${PRE}-chips">${list.map(([s, how]) => `<div class="${PRE}-chip ${cls} ${how ? how.split(' ').map((c) => `${PRE}-${c}`).join(' ') : ''}">${s}</div>`).join('')}</div>`;
@@ -217,7 +223,7 @@ export function createLearnUI(root, ctx, learn) {
     veil = el('div', `${PRE}-veil`, box);
   }
   const button = (parent, text, f, cls = '') => { const b = el('button', `${PRE}-btn ${cls}`, parent, text); b.type = 'button'; b.addEventListener('click', f); return b; };
-  function open(page) { for (const k in pages) pages[k].hidden = pages[k] !== page; shown = page ? page.dataset.name : ''; }
+  function open(page) { document.body.classList.toggle(`${PRE}-open`, !!page); for (const k in pages) pages[k].hidden = pages[k] !== page; shown = page ? page.dataset.name : ''; }
   function page(name, cls) { build(); if (!pages[name]) { pages[name] = el('div', `${PRE}-page ${cls}`, over); pages[name].dataset.name = name; } pages[name].textContent = ''; return pages[name]; }
 
   /* ------------------------------------------------------- the four pictures */
@@ -277,7 +283,7 @@ export function createLearnUI(root, ctx, learn) {
     el('h2', '', c, night ? 'Good night!' : 'Break time!');
     const [words, art] = IDEAS[view.idea % IDEAS.length];
     if (!night) el('div', `${PRE}-idea`, c, `${art}<span>${words}</span>`);
-    const extra = d.word ? pictureOf(d.word) : d.shapes ? '' : '';
+    const extra = d.word ? pictureOf(d.word) : d.shapes ? `<span class="${PRE}-chips">${d.shapes.map((x) => `<span class="${PRE}-chip">${glyph(x, 28, INK, false)}</span>`).join('')}</span>` : '';
     el('div', `${PRE}-idea ${PRE}-ask`, c, `${PLATE}<div><span><small>Ask at dinner</small>${d.ask}</span>${extra}</div>`);
     if (night) el('div', `${PRE}-bravo`, c, `${BRAVE}${core.data.brave}`);
     const acts = el('div', `${PRE}-acts`, c);
@@ -300,9 +306,8 @@ export function createLearnUI(root, ctx, learn) {
       const b = view.cheer.brave.length;
       html = `<div class="${PRE}-card ${PRE}-good"><div class="${PRE}-cheer"><b>${view.cheer.line}</b>${b ? `<span class="${PRE}-brave">${BRAVE}Brave +${b}</span>` : ''}</div></div>`;
     } else if (q && s !== 'off' && s !== 'sleep' && s !== 'card' && s !== 'veil') {
-      html = `<div class="${PRE}-card${q.done ? ` ${PRE}-good` : ''}">${cardOf(q, { look: s === 'look', peek: view.peek > 0 })}</div>`;
-      if (view.say) html += `<div class="${PRE}-say">${view.say}</div>`;
-    }
+      html = `<div class="${PRE}-card${q.done ? ` ${PRE}-good` : ''}">${cardOf(q, { look: s === 'look', peek: view.peek > 0, say: view.say })}</div>`;
+    } else if (s === 'sleep') html = `<div class="${PRE}-say" style="margin-top:6px">Yawn\u2026</div>`;
     top.innerHTML = html;
   }
   for (const e of ['start', 'restart']) bus.on(e, () => { if (box) open(null); });

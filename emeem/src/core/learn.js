@@ -339,7 +339,11 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
     if (out.ok) {
       if (q.misses && !q.braved) { q.braved = true; R.brave.push('again'); }
       if (R.freed) { R.freed = false; R.brave.push('caught'); }
-      if (out.done) finish(q);
+      if (out.done) {
+        finish(q);
+        // For the dinner table: the hardest thing of today that went well.
+        if (!told || (!q.misses && q.step >= told.step) || told.kind !== q.kind) told = q;
+      }
       // With all the help there is, only the next one lies there.
       else if (q.way === 'row' && !q.field.includes(q.want[q.got.length])) { q.field.push(q.want[q.got.length]); out.add.push(q.want[q.got.length]); }
       return out;
@@ -396,16 +400,16 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
   /* ------------------------------------------------------------- the break */
   const REST = 1800e3;                                       // half an hour away from it is a break, too
   if (now() - data.at > REST) data.played = 0;
-  let lastOne = false;
+  let lastOne = false, told = null;
   function tick(dt) { if (now() - data.at > REST && data.at) data.played = 0; data.played += dt; data.at = now(); }
   const breakDue = () => lastOne || (data.minutes > 0 && data.played >= data.minutes * 60);
   /** One more round, once. */
   function oneMore() { if (lastOne) return false; lastOne = true; return true; }
-  function rested() { data.played = 0; lastOne = false; keep(); }
+  function rested() { data.played = 0; lastOne = false; told = null; keep(); }
 
   /** Something to ask at the table, made out of what was practised. Four short words at most. */
   function dinner() {
-    const q = R && R.q && R.q.what ? R.q : null, id = q ? q.id : 'make:10:6', [what, a, b] = split(id);
+    const q = R && R.q ? R.q : told, id = q ? q.id : 'make:10:6', [what, a, b] = split(id);
     const A = +a, B = +b;
     if (what === 'make') return B ? { ask: `${b} + ? = ${a}` } : { ask: `? + ? = ${a}` };
     if (what === 'add') return { ask: `${a} + ${b} = ?` };

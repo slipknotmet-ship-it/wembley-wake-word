@@ -58,7 +58,7 @@ export function createRest(body) {
     const br = Math.sin(t * 1.25);
     rig.rotation.z = lerp(rig.rotation.z, 1.50, d);
     rig.rotation.x = -0.10 * d;
-    rig.position.y = lerp(rig.position.y, 0.66 + 0.012 * br, d);
+    rig.position.y = lerp(rig.position.y, 0.53 + 0.012 * br, d);
     rig.position.x = 1.55 * d;
     hips.rotation.x = lerp(hips.rotation.x, -0.10, d); spine.rotation.x = lerp(spine.rotation.x, -0.16, d); chest.rotation.x = lerp(chest.rotation.x, -0.12 + 0.03 * br, d);
     for (const J of legs) {
@@ -70,14 +70,14 @@ export function createRest(body) {
       J.fore.rotation.x = lerp(J.fore.rotation.x, top ? 0.85 : 1.35, d);
     }
     // Dazed is half shut, asleep is shut, and a yawn screws them up.
-    const shut = Math.max(0.45 * k, d, 0.8 * ease(yawn * 1.4));
+    const shut = Math.max(0.45 * k, d, ease(yawn * 2));
     for (const J of legs) { J.lidU.rotation.x = lerp(J.lidU.rotation.x, -0.20, shut); J.lidD.rotation.x = lerp(J.lidD.rotation.x, -0.225, shut); }
     if (yawn > 0) {
       const y = ease(yawn);
-      for (const m of mouths) m[1] = Math.max(m[1], y);
+      for (const m of mouths) m[1] = Math.max(m[1], 0.85 * y);
       const jaw = B.jawD, up = B.jawU;
-      if (jaw) { jaw.position.y -= 0.205 * y; jaw.rotation.x += 0.16 * y; }
-      if (up) up.position.y += 0.052 * y;
+      if (jaw) { jaw.position.y -= 0.174 * y; jaw.rotation.x += 0.136 * y; }
+      if (up) up.position.y += 0.044 * y;
       chest.rotation.x += 0.20 * y; spine.rotation.x += 0.10 * y;
       // One arm goes up and back with it.
       const J = legs[1];

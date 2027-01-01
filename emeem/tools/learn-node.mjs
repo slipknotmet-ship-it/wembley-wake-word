@@ -204,6 +204,7 @@ section('being caught, and the break');
   B.setMinutes(0); for (let i = 0; i < 9000; i++) { t += 1000; B.tick(1); } ok('a parent can turn it off', !B.breakDue());
   ok('the times a parent can choose', MINUTES.join() === '10,15,20,30,0'); B.setMinutes(7); ok('and no other', B.data.minutes === 0);
   B.setMinutes(10); ok('closing the page is not a way round it, half an hour away is', B.breakDue() && (t += 31 * 60e3, B.tick(1), !B.breakDue()));
+  { const M = makeLearn({ seed: 9, storage: shelf() }); M.start('words'); let fit = true; for (let r = 0; r < 20; r++) { M.nextRound(); const seen = []; let q3; while ((q3 = M.ask())) { seen.push(q3.word); while (!q3.done) M.take(M.fits(q3)[0]); } M.endRound(); const d = M.dinner(); fit = fit && !!d.word; } ok('the question for dinner is about what was played, also when the round is over', fit); }
   const asks = new Set(); for (const kind of KINDS) for (const st of STEPS[kind]) { const M = makeLearn({ seed: 3 }); M.start(kind); M.data.placed[kind] = true; M.data.step[kind] = STEPS[kind].indexOf(st); M.nextRound(); let q2; while ((q2 = M.ask())) { const d = M.dinner(); asks.add(d.ask); if (words(d.ask) > 4) fails.push('dinner: ' + d.ask); while (!q2.done) M.take(M.fits(q2)[0]); } }
   ok('something to ask at the table, out of what was practised', asks.size > 12, [...asks].slice(0, 9).join('   '));
 }
