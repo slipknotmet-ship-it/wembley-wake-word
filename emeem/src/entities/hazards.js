@@ -422,6 +422,7 @@ export function createHazards(ctx) {
     if (!w) return false;
     if (w.inFallsVoid && w.inFallsVoid(x, z, r + 0.5)) return false;
     if (carKeep(x, z, r)) return false;      // [cars] nor under one, nor in its way out
+    if (w.iceAt && (w.iceAt(x, z) > 0 || w.iceAt(x, z + r + 2) > 0 || w.iceAt(x, z - r - 2) > 0)) return false;      // [ice] nothing soft in it, and nothing at the edge that you could slide into
     if (w.waterAt) {
       const k = r + 0.8;
       if (w.waterAt(x, z) > 0 || w.waterAt(x + k, z) > 0 || w.waterAt(x - k, z) > 0
@@ -594,6 +595,7 @@ export function createHazards(ctx) {
     if (!w) return false;
     if (BIOME_NAMES[biomeAt(x, z, _bm)] !== 'mountain') return false;
     if (w.waterAt && w.waterAt(x, z) > 0) return false;
+    if (w.iceAt && w.iceAt(x, z) > 0) return false;      // [ice] nobody can dodge out there
     if (w.inFallsVoid && w.inFallsVoid(x, z, 1)) return false;
     // Never on the two people out for a walk, nor near enough to make them jump.
     if (ctx.friends && ctx.friends.near(x, z, 6)) return false;

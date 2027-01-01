@@ -31,6 +31,7 @@ const GLYPH = {
   travel: '<path d="M12 20V5M6.5 10.5L12 5l5.5 5.5"/>',
   rock: '<path d="M4 19l3-7 5-2 5 3 3 6z"/><circle cx="12" cy="5.4" r="1.8"/>',
   exit: '<path d="M6 20V11a6 6 0 0112 0v9M3.5 20h17"/>',
+  skates: '<path d="M8 3.5h6v6.500c1 1.700 5 1.900 5 5v1.500H8zM3.500 20h16.500c1 0 1.500-.6 1.500-1.400M10 16.500V20M16.500 16.500V20M11 7h3M11.500 9.800h2.800"/>',
   boat: '<path d="M3 13c3 5 15 5 18 0-5 1.6-13 1.6-18 0zM14 12L18 4"/>',
   falls: '<path d="M5 5h14M8 5v9M12 5v12M16 5v9M5 19c2-1.6 4-1.6 7 0s5 1.6 7 0"/>',
   lantern: '<path d="M9 8h6l1.5 10h-9zM9.5 8a2.5 2.5 0 015 0M10 21h4M12 11.5v3"/>',
@@ -493,6 +494,7 @@ export function createLevelsUI(uiRoot, ctx) {
     }
   });
   bus.on('bank', (e) => say('collect', `${e.text}. ${e.pay} banked`, 'emlv-good'));
+  bus.on('skates', (e) => { if (e.first) say('skates', 'Skates! Ice is fast now.', 'emlv-good'); });      // [ice]
   bus.on('board', () => {
     if (campaign.level && campaign.level.lake >= 0) say('boat', 'Straight across. The hull will not last');
   });

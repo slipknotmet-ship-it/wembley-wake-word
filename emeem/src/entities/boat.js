@@ -23,6 +23,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../core/config.js';
+import { lakeFrozen } from '../core/seasons.js';
 import { waterAt, lakeIndex, lakeCentreZ, boatSpot, BOATS_PER_LAKE, LAKE_HALF_Z, SHORE_WARP_MAX, fallsLipZ } from '../world/biome.js';
 import { waterHeight } from '../world/waves.js';
 
@@ -403,6 +404,7 @@ export function createBoats(ctx) {
       b.x = _spot.x; b.z = _spot.z; b.yaw = 0; b.taken = false; b.lake = n; b.hull = 1; b.hold = false; b.rest = 0; b.fresh = true;
       b.mesh.visible = true;
       stowPaddle(b);
+      if (lakeFrozen(n, state.env)) { b.taken = true; b.mesh.visible = false; }      // [ice] nothing to float on: entities/skates.js
     }
     riding = -1;
     speed = 0;

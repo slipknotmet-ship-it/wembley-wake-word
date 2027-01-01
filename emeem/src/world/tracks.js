@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { FOREST, BEACH, MOUNTAIN, biomeMix, waterAt } from './biome.js';
 import { driftAt } from './ground.js';
+import { coverAt } from '../core/seasons.js';
 
 /**
  * world/tracks.js - the marks the hand and the Protector leave in soft ground.
@@ -12,10 +13,13 @@ import { driftAt } from './ground.js';
  * sun, which tells the wall that is in shadow from the wall that is lit. It is
  * multiplied into the ground under it, so it is always the colour of that ground.
  *
- * Prints fill in again after some seconds. There is room for a fixed number, and
- * the oldest makes way.
+ * Prints fill in again after some seconds, and in snow they stay: run a circle and
+ * you cross your own way, and his. There is room for a fixed number, and the oldest
+ * makes way.
  */
-const ROOM = 128;
+const ROOM = 384;
+/** How long they stay in deep snow, in seconds. */
+const STAY = 75;
 const GY = CONFIG.world.groundY;
 /** Where the sun stands, seen from above. It never moves: see GROUNDS in ground.js. */
 const SUN = new THREE.Vector2(-0.56, 0.47).normalize();
@@ -28,7 +32,7 @@ export function createTracks(sampleGroundY) {
   const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(ROOM * 12), 12);
   buf.setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('iA', new THREE.InterleavedBufferAttribute(buf, 4, 0));   // x, z, turn, half size
-  g.setAttribute('iB', new THREE.InterleavedBufferAttribute(buf, 4, 4));   // when, whose, how deep, how long it lasts
+  g.setAttribute('iB', new THREE.InterleavedBufferAttribute(buf, 4, 4));   // when, whose (and a quarter of how snowy), how deep, how long it lasts
   g.setAttribute('iH', new THREE.InterleavedBufferAttribute(buf, 4, 8));   // the ground under its four corners
   g.instanceCount = ROOM;
   const uniforms = { uNow: { value: 0 }, uSunny: { value: 1 } };
@@ -93,7 +97,12 @@ export function createTracks(sampleGroundY) {
         // A little of what was pushed out stands up round the edge.
         float rim = smoothstep( 0.20, 0.03, print( vQ ) ) * ( 1.0 - here );
         float k = 1.0 - 0.22 * here + 0.10 * rim - max( d, 0.0 ) * 0.62 * uSunny + max( - d, 0.0 ) * 0.42 * uSunny;
-        gl_FragColor = vec4( vec3( 0.5 * mix( 1.0, k, vK.y ) ), 1.0 );
+        // Snow is trodden down a hand deep. What is left of the light in there has come
+        // through the snow, and it is blue; and nothing stands out brighter than the snow.
+        float snow = fract( vK.x ) * 4.0;
+        vec3 s = mix( vec3( 1.0 ), vec3( 0.66, 0.78, 0.95 ), here * ( 0.75 + 0.25 * uSunny ) ) * ( 1.0 - max( d, 0.0 ) * 0.34 * uSunny + max( - d, 0.0 ) * 0.22 * uSunny );
+        s *= 1.0 + 0.012 * rim;
+        gl_FragColor = vec4( 0.5 * mix( vec3( 1.0 ), mix( vec3( k ), s, snow ), vK.y ), 1.0 );
       }`,
     transparent: true, depthWrite: false,
     // Twice what is there times this: a half changes nothing.
@@ -110,7 +119,7 @@ export function createTracks(sampleGroundY) {
 
   const a = buf.array;
   const mix = { a: 0, b: 0, w: 0 };
-  let next = 0; let last = -1e9;
+  let next = 0; let until = -1e9;      // when the last of them has filled in
   const hand = { x: 1e9, z: 0, side: 1 };
   const foot = { x: 1e9, z: 0, side: 1 };
 
@@ -138,7 +147,7 @@ export function createTracks(sampleGroundY) {
     a[o + 11] = sampleGroundY(x + c - s, z + s + c) + 0.02;
     buf.addUpdateRange(o, 12);
     buf.needsUpdate = true;
-    last = now;
+    until = Math.max(until, now + life);
   }
 
   /** One pair of steps: somebody has come `stride` further since the last. */
@@ -152,7 +161,8 @@ export function createTracks(sampleGroundY) {
       w.side = -w.side;
       const x = w.x - nz * wide * w.side; const z = w.z + nx * wide * w.side;
       // Forward is -z when the turn is nothing.
-      put(now, x, z, Math.atan2(nx, -nz) + w.side * 0.10, size, whose ? (w.side > 0 ? 1 : 2) : 0, soft(x, z, snow), life);
+      const on = Math.min(0.9, snow);
+      put(now, x, z, Math.atan2(nx, -nz) + w.side * 0.10, size, (whose ? (w.side > 0 ? 1 : 2) : 0) + on * 0.25, soft(x, z, snow), life + (STAY - life) * on);
     }
     w.x = p.x; w.z = p.z;
   }
@@ -164,17 +174,16 @@ export function createTracks(sampleGroundY) {
     uniforms.uNow.value = clock;
     buf.clearUpdateRanges();
     uniforms.uSunny.value = L ? 0.35 + 0.65 * Math.min(1, L.sunI / 2.4) : 1;
-    const snow = L ? L.snow : 0;
     const p = s.player; const m = s.monster;
-    if (p && p.pos && !p.car && !p.boat && p.pos.y < GY + 0.9 && p.pos.y - sampleGroundY(p.pos.x, p.pos.z) < 0.12) walk(hand, p.pos, clock, 0.78, 0.07, 0.235, 0, 9, snow);
+    if (p && p.pos && !p.car && !p.boat && p.pos.y < GY + 0.9 && p.pos.y - sampleGroundY(p.pos.x, p.pos.z) < 0.12) walk(hand, p.pos, clock, 0.78, 0.07, 0.235, 0, 9, coverAt(s.env, p.pos.x, p.pos.z));
     else hand.x = 1e9;
-    if (m && m.pos) walk(foot, m.pos, clock, 1.5, 0.42, 0.60, 1, 14, snow);
-    mesh.visible = clock - last < 15;
+    if (m && m.pos) walk(foot, m.pos, clock, 1.5, 0.42, 0.60, 1, 14, coverAt(s.env, m.pos.x, m.pos.z));
+    mesh.visible = clock < until;
   }
   function reset() {
     for (let i = 0; i < ROOM; i++) a[i * 12 + 6] = 0;
     buf.clearUpdateRanges(); buf.needsUpdate = true;
-    hand.x = foot.x = 1e9; last = -1e9; clock = 0; next = 0; mesh.visible = false;
+    hand.x = foot.x = 1e9; until = -1e9; clock = 0; next = 0; mesh.visible = false;
   }
   reset();
   return { mesh, update, reset };

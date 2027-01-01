@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { settle, SNOW_ON } from './snow.js';
 import { FIELD } from './ground.js';
 import { giveMatter, giveLeaf, grain, WIND_PARS, BUILD, MATTER } from '../engine/matter.js';
 
@@ -110,9 +111,20 @@ const SUN_UP = /* glsl */`#include <lights_pars_begin>
 varying float vUp;
 float crownSun( vec3 w ) { return mix( cloudAt( w ), 1.0, 0.30 + 0.60 * smoothstep( 0.0, 0.55, vUp ) ); }
 `;
-const WEATHER = /* glsl */`
+/**
+ * Rain darkens it. Snow lies in tufts on the upper side of every bough, thickest where the sky can see
+ * it: at the tips and up in the crown, hardly any down by the trunk. `up` is how far this spot looks up,
+ * `open` how much sky it sees.
+ */
+const WEATHER = (up, open, leaf = true) => /* glsl */`
   diffuseColor.rgb *= mix( 1.0, 0.62, uWet );
-  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.0, 0.8, normalize( vPN ).y ) * 0.9 );
+  if ( uSnow > 0.01 ) {
+    float vHash = fract( vTint.g * 37.0 );
+    vec3 lies = vec3( 0.0, ${up}, 0.0 );
+    ${settle('vPW', 'lies', 0.02, leaf)}
+    sn *= smoothstep( 0.05, 0.50, ${open} );
+    diffuseColor.rgb = mix( diffuseColor.rgb, ${SNOW_ON}, sn );
+  }
 `;
 
 /** Where a point of the crown is. `position` is in metres of the scan, standing straight. */
@@ -152,7 +164,7 @@ function crownMaterial(tex, crown, eye, band) {
         ${COVER('0.03')}
         ${DITHER}
         diffuseColor.rgb *= vTint.rgb * vSky;
-        ${WEATHER}`)
+        ${WEATHER('normalize( vPN ).y', 'vSky')}`)
       .replace('#include <alphatest_fragment>', FRINGE(0.86))
       .replace('#include <normal_fragment_begin>', /* glsl */`
         vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;
@@ -249,7 +261,16 @@ function trunkMaterial(tex) {
         }
         diffuseColor.rgb *= mix( 0.38, 1.0, smoothstep( -0.05, 0.85, footed ) );
         diffuseColor.rgb *= mix( 1.0, 0.62, uWet );
-        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.5, 0.85, normalize( vPN ).y ) );`))
+        if ( uSnow > 0.01 ) {
+          // Snow on whatever looks up, a collar where the drift has reached the foot, and, in the thick of
+          // winter, plastered into the bark down the side the weather comes from.
+          vec3 tn = normalize( vPN );
+          float rag = ( gFurrow - 0.5 ) * 0.9 + textureLod( tNoise, vPW.xy * 0.31 + vPW.z * 0.17, 2.0 ).a - 0.5;
+          float on = smoothstep( 0.5, 0.85, tn.y );
+          on = max( on, smoothstep( -0.02, 0.20, uSnow * 0.24 + rag * 0.24 - max( footed, 0.0 ) ) );
+          on = max( on, smoothstep( 0.55, 0.95, tn.x * 0.85 + tn.z * 0.35 + rag * 0.8 ) * smoothstep( 0.5, 1.0, uSnow ) * 0.85 );
+          diffuseColor.rgb = mix( diffuseColor.rgb, ${SNOW_ON}, on * smoothstep( 0.0, 0.3, uSnow ) );
+        }`))
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         diffuseColor.rgb *= mix( 0.45, 1.15, gOcc );
         if ( MATTER_ON ) {
@@ -311,8 +332,12 @@ function farMaterial(tex, views, eye, band) {
         diffuseColor = vec4( ( fa.rgb * fa.a + fb.rgb * fb.a ) / max( fa.a + fb.a, 1e-3 ), fa.a + fb.a );
         ${COVER('0.05')}
         ${DITHER}
+        float leansUp = 0.35;
+        #ifdef USE_NORMALMAP_TANGENTSPACE
+          if ( uSnow > 0.01 ) leansUp = mix( texture2D( normalMap, vMapUv ).y, texture2D( normalMap, vOther ).y, vTurn ) * 2.0 - 1.0;
+        #endif
         diffuseColor.rgb *= vTint.rgb;
-        ${WEATHER}`)
+        ${WEATHER('leansUp', '0.35 + 0.5 * vUp', tex.farN && !BUILD.lean ? true : 'far')}`)
       .replace('#include <alphatest_fragment>', FRINGE(0.80))
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal; gThin = 0.5;')
       .replace('#include <normal_fragment_maps>', /* glsl */`

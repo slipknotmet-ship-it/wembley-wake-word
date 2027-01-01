@@ -4,12 +4,12 @@ Everything in `sky/`, `ground/`, `tree/`, `prop/` and `gorge/` was made from ass
 [Poly Haven](https://polyhaven.com), released under **CC0** (public domain). No
 credit is required; it is given gladly.
 
-- **Skies**: misty_pines, lago_disola, spiaggia_di_mondello, potsdamer_platz, neuer_zollhof
+- **Skies**: misty_pines, lago_disola, spiaggia_di_mondello, potsdamer_platz, neuer_zollhof, and overcast_soil_puresky for the storms
 - **Ground**: dry_decay_leaves, rock_ground_02, aerial_beach_01, asphalt_02, coast_sand_rocks_02, mud_forest, gray_rocks, ganges_river_pebbles, mossy_cobblestone. Their heights are packed beside the colour, and the shadow every pebble throws was worked out from those.
 - **What lies and grows on it** (`ground/leaf_d.webp`, `ground/litter*`): fern_02, celandine_01, dandelion_01, periwinkle_plant, moss_01, grass_medium_01, namaqualand_stones_01, bark_debris_01, lambis_shell, dead_quiver_branch_01, dead_quiver_branch_02. The fallen leaves, mushroom, pebbles, paper and tins among them were drawn for this game.
 - **Trees** (`tree/`): fir_tree_01, pine_tree_01, fir_sapling_medium, pine_sapling_medium. Their boughs, their bark and whole trees from eight sides were photographed from the scans, and the shapes worked out from them, by `tools/trees/bake.mjs`
 - **Rocks, logs, roots, plants, flowers, street things, crates, lifebuoy, facades, concrete and cliff**: scans, simplified for phones
-- **Light**: the same five skies' HDR originals, as small light maps (`sky/*_light.webp`)
+- **Light**: the same six skies' HDR originals, as small light maps (`sky/*_light.webp`)
 - **Roughness and occlusion**: the same scans' own maps, packed beside their normals (`*_nor.webp`, `*_n.webp`)
 - **The gorge of the waterfall** (`gorge/`): coastal_cliff_01, coastal_cliff_02, coastal_cliff_04, namaqualand_cliff_02, rock_face_01, rock_face_02 and mountainside, set into a wall that was made for this game; boulder_01, namaqualand_boulder_02, namaqualand_boulder_03 and namaqualand_boulder_04 among the fallen stones; marble_cliff_02, marble_cliff_03 and rock_face_03 for the grain of it. `tools/gorge/` puts them together and works out the light
 - **Canoe**: wood_peeling_paint_weathered, wood_table_001

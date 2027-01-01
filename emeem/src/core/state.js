@@ -36,6 +36,10 @@ export const state = {
     carSpeed: 0,
     /** 0 on land, 1 in open water. Published for the HUD and the suites. */
     wet: 0,
+    /** On a frozen lake (core/glide.js). `ice` is how much of it is underfoot, 0..1;
+     *  `skates` how far they are on, and from a half you are skating; `edge` how hard
+     *  you lean on them, - left .. + right; `stop` the blades turned across, 0..1. */
+    ice: 0, skates: 0, edge: 0, stop: 0,
     reach: 0,           // 0..1 anticipation as an emeem comes into claw range
     /**
      * Nearest live emeem, written by entities/emeem.js every frame and read by
@@ -82,6 +86,10 @@ export const state = {
     /** The shove that came with it, m/s. Decays inside monster.js. */
     knockX: 0,
     knockZ: 0,
+    /** On a frozen lake: how far his feet have gone where he did not mean them to,
+     *  0..1, and the seconds left of sitting on his behind and getting up again. */
+    slip: 0,
+    sitT: 0,
     proximity: 0,       // 0 = far away, 1 = right on top of you
   },
 
@@ -110,9 +118,10 @@ export const state = {
   /**
    * SKY AND WEATHER for this run, read by engine/ and world/ every frame.
    * Same lifetime as `spawn`. `weather`: 'clear' | 'rain' | 'snow' | 'fog',
-   * `time`: 'day' | 'dusk' | 'night'.
+   * `time`: 'day' | 'dusk' | 'night' | 'dawn'. A level names one of each. Endless
+   * says 'seasons', and then both come out of the distance: core/seasons.js.
    */
-  env: { weather: 'clear', time: 'day' },
+  env: { weather: 'seasons', time: 'day' },
 
   /** 'endless' | 'campaign'. Same lifetime as `spawn`. */
   mode: 'endless',
@@ -212,6 +221,7 @@ export function resetState() {
   state.player.carSpeed = 0;
   state.camera.pull = 0;
   state.player.wet = 0;
+  state.player.ice = state.player.skates = state.player.edge = state.player.stop = 0;
   state.player.nearestEmeem.set(0, 0, 0);
   state.player.nearestEmeemDist = Infinity;
   state.player.hasNearestEmeem = false;
@@ -229,6 +239,7 @@ export function resetState() {
   state.monster.knockX = 0;
   state.monster.knockZ = 0;
   state.monster.wet = 0;
+  state.monster.slip = state.monster.sitT = 0;
   state.monster.proximity = 0;
 
   state.power.shield = 0;

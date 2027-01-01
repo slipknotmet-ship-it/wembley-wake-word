@@ -737,7 +737,10 @@ export function createGorge(ctx, { DROP, old }) {
           const was = gl.getRenderTarget();
           const { autoUpdate, needsUpdate } = gl.shadowMap;
           const culled = x.frustumCulled;
-          gl.shadowMap.autoUpdate = gl.shadowMap.needsUpdate = x.frustumCulled = false;
+          gl.shadowMap.autoUpdate = x.frustumCulled = false;
+          // Right after the level has changed there is no shadow map, and without one the chip refuses whatever asks
+          // for it. Then an empty one is made here; the next frame of the world fills it.
+          gl.shadowMap.needsUpdate = lamps.some((l) => l.castShadow && l.shadow && !l.shadow.map);
           try { gl.setRenderTarget(tiny); gl.render(hall, eye); } finally {
             gl.setRenderTarget(was);
             gl.shadowMap.autoUpdate = autoUpdate;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MATTER, buildSkyLight, switches } from './matter.js';
+import { layDown } from './field.js';
 
 /**
  * engine/atmosphere.js
@@ -26,6 +27,7 @@ export const SKY = {
   skyPA: { value: null },            // panorama of the biome we are leaving
   skyPB: { value: null },            // ...and of the one we are entering
   skyMix: { value: 0 },
+  skyVeil: { value: 0 },             // 1 on the road: there one photograph becomes the next in haze, see createSkyDome
   skyTint: { value: new THREE.Vector3(1, 1, 1) },
   skySat: { value: 1 },
   skyGamma: { value: 1 },
@@ -108,6 +110,7 @@ Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
       const outer = function onBeforeCompile(shader, renderer) {
         Object.assign(shader.uniforms, SKY);
         (mat[INNER] || none).call(mat, shader, renderer);
+        layDown(shader);                // how wet and how white it is, at that very spot
         shader.vertexShader = switches() + shader.vertexShader;
         shader.fragmentShader = switches() + shader.fragmentShader;
       };
@@ -160,26 +163,41 @@ export function createSkyDome(info) {
       varying vec3 vDir;
       uniform sampler2D skyFA;
       uniform sampler2D skyFB;
+      uniform float skyVeil;
       uniform float uNight;
       uniform float uTime;
       uniform vec3 uMoon;
       ${SKY_PARS}
+      // Two photographs laid over each other are two photographs: house fronts as tall as
+      // mountains stand in the sky, and you look through them. So while one becomes the
+      // other both go into thick haze, and only what is soft in them is ever mixed: the new
+      // one is nothing but soft until the old one has nearly gone.
+      vec3 skyFar( sampler2D t, vec2 uv, float lod, float veil ) {
+        lod = max( lod, 4.3 * veil );
+        if ( veil < 0.01 ) return textureLod( t, uv, lod ).rgb;
+        vec2 o = vec2( 0.5, 1.0 ) * exp2( lod ) / 1024.0;
+        return 0.25 * ( textureLod( t, uv + o * vec2( 0.9, 0.4 ), lod ).rgb + textureLod( t, uv + o * vec2( -0.4, 0.9 ), lod ).rgb
+          + textureLod( t, uv + o * vec2( -0.9, -0.4 ), lod ).rgb + textureLod( t, uv + o * vec2( 0.4, -0.9 ), lod ).rgb );
+      }
       float h3( vec3 p ) { p = fract( p * 0.3183099 + 0.1 ); p *= 17.0; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
       void main() {
         vec3 d = normalize( vDir );
         float soft = skySoft( d.y );
         float lod = 4.8 * soft;
+        vec2 veil = skyVeil * smoothstep( 0.01, 0.28, vec2( skyMix, 1.0 - skyMix ) ) * step( 0.001, skyMix );
         d.y = max( d.y, 0.012 );
         vec2 uv = skyUv( d );
         vec2 f = vec2( ( uv.x - 0.5 ) * ${(360 / az).toFixed(5)} + 0.5, ( ( uv.y - 0.5 ) * 180.0 - ${el0.toFixed(1)} ) / ${(el1 - el0).toFixed(1)} );
         float e = smoothstep( 0.0, 0.08, f.x ) * smoothstep( 0.0, 0.08, 1.0 - f.x ) * ( 1.0 - smoothstep( 0.86, 0.99, f.y ) ) * ( 1.0 - soft );
-        vec3 a = textureLod( skyPA, uv, lod ).rgb;
-        if ( e > 0.0 ) a = mix( a, textureLod( skyFA, f, 0.0 ).rgb, e );
+        vec2 sharp = e * ( 1.0 - smoothstep( 0.0, 0.75, veil ) );
+        vec3 a = skyFar( skyPA, uv, lod, veil.x );
+        if ( sharp.x > 0.0 ) a = mix( a, textureLod( skyFA, f, 0.0 ).rgb, sharp.x );
         if ( skyMix > 0.001 ) {
-          vec3 b = textureLod( skyPB, uv, lod ).rgb;
-          if ( e > 0.0 ) b = mix( b, textureLod( skyFB, f, 0.0 ).rgb, e );
+          vec3 b = skyFar( skyPB, uv, lod, veil.y );
+          if ( sharp.y > 0.0 ) b = mix( b, textureLod( skyFB, f, 0.0 ).rgb, sharp.y );
           a = mix( a, b, skyMix );
         }
+        a = mix( a, skyHaze.rgb, 0.16 * min( veil.x, veil.y ) );
         vec3 c = skyGrade( skyMist( a, d.y ) );
         if ( uNight > 0.01 ) {
           vec3 g = d * 150.0;

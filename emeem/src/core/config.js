@@ -49,6 +49,44 @@ export const CONFIG = {
     pinchReleaseRate: 3.4, // how fast it relaxes back to neutral afterwards
   },
 
+  // ------------------------------------------------------------------- ice
+  /**
+   * A FROZEN LAKE (core/glide.js, world/ice.js, entities/skates.js). Every number is
+   * how fast a velocity can be CHANGED, in m/s2; on land the hand has 55 of them.
+   * At 7.2 m/s, `grip` 8 is a curve 7 m wide and three metres to stop: you feel it at
+   * once, and there is nothing out there to hit.
+   */
+  ice: {
+    grip: 8,               // on foot
+    drag: 0.30,            // letting go: what you lose each second...
+    rub: 0.9,              // ...and what the ice takes however slow you are
+    air: 6,                // a hop is no brake
+    landing: 15,           // coming off the ice faster than you can run
+    skate: {
+      speed: 10.8,         // he makes 9.2 at his very worst
+      push: 8.5,           // off the back foot
+      turn: 3.4,           // rad/s at most, when slow
+      hold: 27,            // m/s2 sideways before the edge would slip: a 4.3 m curve at full speed
+      scrub: 1.6,          // what a hard turn costs
+      stop: 19,            // blades across
+      slow: 0.9,           // under this you are standing
+      drag: 0.10, rub: 0.55,
+      reach: 1.9,          // how near you run past them to have them on
+      wear: 0.45,          // seconds to grow onto your fingers, and to come off
+    },
+    protector: {
+      grip: 3.3,           // worse than you
+      farGrip: 10,         // but never left behind
+      tire: 0.10,          // how fast he works himself towards a fall, just walking on it...
+      slip: 1.15,          // ...and when his feet go from under him
+      sit: 1.9,            // seconds on his behind
+      rise: 0.85,          // and getting up again
+      sure: 3.2,           // after that he minds his step for so long
+      sitRub: 1.1,
+    },
+    sweets: { lane: 15, sway: 4.2, wave: 8.5, step: 3.1 },   // curves of them, good to glide along
+  },
+
   // ---------------------------------------------------------------- camera
   camera: {
     fov: 68,

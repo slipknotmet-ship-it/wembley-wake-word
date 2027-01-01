@@ -14,8 +14,11 @@ import { createWakes } from './wakes.js';
 import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
 import { createMotes } from './motes.js';
+import { lampsAt } from '../engine/look.js';
 import { createProps, NIGHT, duneHeight } from './props.js';
 import { treeLook } from './trees.js';
+import { lakeFrozen, iceAt } from '../core/seasons.js';      // [ice]
+import { createIce } from './ice.js';
 
 /**
  * EMEEM - infinite streaming FOREST.
@@ -423,7 +426,7 @@ export function createWorld(ctx) {
     if (water) water.setTier(t);
   }
   group.add(litter.group);
-  const weather = createWeather();
+  const weather = createWeather(ctx.engine ? ctx.engine.level : 2);
   group.add(weather.mesh);
   const motes = createMotes(ctx.engine ? ctx.engine.level : 2);
   group.add(motes.air, motes.puffs);
@@ -438,7 +441,10 @@ export function createWorld(ctx) {
     (VIEW * 2 + 5) * CS,
     Math.ceil(((W.fogFar + CS) * 2) / CS) * CS,
   );
-  const groundGeometry = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, 1, 1);
+  // In squares of fifteen metres. Two triangles this size are not exact about how
+  // deep they lie: with the camera nudged for the upscaler, one frame in sixteen came
+  // out a hair higher, and every leaf and pebble in the snow blinked with it.
+  const groundGeometry = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, 24, 24);
   groundGeometry.rotateX(-Math.PI / 2);
   const groundMesh = new THREE.Mesh(groundGeometry, groundMaterial);
   groundMesh.name = 'ground';
@@ -466,9 +472,18 @@ export function createWorld(ctx) {
   /** Whatever floats is asked to, once a frame and in every phase, when the water has moved. */
   const floaters = [];
 
+  // ------------------------------------------------------------------ [ice]
+  // Every second lake is frozen over (core/seasons.js). Ice is ground to everybody:
+  // this is the one place that says so, and all who ask how wet it is ask here.
+  const iceHere = (x, z) => iceAt(x, z, ctx.state.env);
+  const wetAt = (x, z) => (lakeFrozen(lakeIndex(z), ctx.state.env) ? 0 : waterAt(x, z));
+  const ice = createIce(ctx);
+  group.add(ice.group);
+
   /** Puts the water plane on the nearest lake, or hides it if none is close. */
   function placeWater(px, pz) {
     const n = lakeIndex(pz);
+    if (ice.place(n, px, pz)) { waterMesh.visible = false; FIELD.uLake.value.set(lakeCentreX(n), lakeCentreZ(n), 0, 1); return; }
     if (n < 0) { waterMesh.visible = false; FIELD.uLake.value.set(0, 1e6, 0, 0); return; }
     const cz = lakeCentreZ(n);
     // The ground and the grass need the shoreline even before the water shows.
@@ -868,7 +883,7 @@ export function createWorld(ctx) {
     if (key === 'block') {
       props.put(items, 'block', px, W.groundY - 0.02, pz, across ? hz : hx, top + 0.02, across ? hx : hz, yaw, reach, { tint: tint(rng, 0.95, 0.15, 0.03) });
     } else {
-      props.put(items, key, px, W.groundY, pz, k, k, k, yaw, reach, { tint: tint(rng, 1.05, 0.12, 0.05) });
+      props.put(items, key, px, W.groundY, pz, k, k, k, yaw, reach, { tint: tint(rng, key === 'car' ? 1.9 : 1.05, 0.12, 0.05) });
     }
     contact(px, pz, (across ? hz : hx) * 1.45, (across ? hx : hz) * 1.25, yaw);
     return top;
@@ -1463,7 +1478,7 @@ export function createWorld(ctx) {
   function shade(mesh, x, y, z, r) {
     // Fades as they leave the ground, and there is no ground out on the water.
     const gy = sampleGroundY(x, z);
-    const k = Math.max(0, 1 - (y + W.groundY - gy) * 0.55) * (waterAt(x, z) > 0 ? 0 : 1);
+    const k = Math.max(0, 1 - (y + W.groundY - gy) * 0.55) * (wetAt(x, z) > 0 ? 0 : 1);
     mesh.visible = k > 0.05;
     if (!mesh.visible) return;
     mesh.position.set(x, gy + (gy > W.groundY ? 0.06 : 0.022), z);
@@ -1471,7 +1486,7 @@ export function createWorld(ctx) {
   }
 
   function wade(out, who, r) {
-    const wet = who && !who.boat && who.pos.y < 0.6 ? waterAt(who.pos.x, who.pos.z) : 0;
+    const wet = who && !who.boat && who.pos.y < 0.6 ? wetAt(who.pos.x, who.pos.z) : 0;
     if (wet <= 0.02) { out.w = 0; return; }
     out.set(who.pos.x, who.pos.z, r, Math.min(1, wet * 2) * Math.min(1, 0.65 + 0.3 * Math.hypot(who.vel ? who.vel.x : 0, who.vel ? who.vel.z : 0)));
   }
@@ -1488,7 +1503,7 @@ export function createWorld(ctx) {
     if (L) {
       FIELD.uWet.value = L.wet;
       FIELD.uSnow.value = L.snow;
-      NIGHT.value = L.night > 0.5 ? 1 : L.night > 0 ? 0.6 : 0;
+      NIGHT.value = lampsAt(L.night);
       const w = water.uniforms;
       const lit = 0.2126 * L.sun.r + 0.7152 * L.sun.g + 0.0722 * L.sun.b;
       w.uLight.value = Math.min(1.15, 0.30 + lit * 0.62 + L.sh[0].y * 0.12);
@@ -1505,7 +1520,8 @@ export function createWorld(ctx) {
     wade(water.uniforms.uFeet.value[1], s.monster, 0.55 * ((s.monster && s.monster.scale) || 1));
     wakes.update(dt, s, Math.min(1, 0.25 + 0.8 * water.uniforms.uLight.value));
     litter.update(dt, s, L, cityHides());
-    weather.update(clock, L);
+    ice.update(dt, s, L);
+    weather.update(clock, L, ctx.camera);
     if (ctx.camera) {
       ctx.camera.getWorldDirection(_facing);
       motes.update(dt, clock, s, L, ctx.camera.position, _facing, waterAt);
@@ -1670,7 +1686,7 @@ export function createWorld(ctx) {
     /** Wind, water and weather. Runs every frame, whatever the phase. */
     animate,
     stir: motes.stir,                                          // [learn]
-    refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); },
+    refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); weather.setTier(ctx.engine ? ctx.engine.level : 2); },
     /** [litter] The tier has changed: as much ground as it can afford. Or say how much. */
     setGrass: () => setDetail(),
     setDetail,
@@ -1689,7 +1705,11 @@ export function createWorld(ctx) {
     /** [cars] Boxes entities/car.js keeps for the cars that are standing still. */
     extras,
     /** 0 on land, 1 in open water. The single source of truth for wetness. */
-    waterAt,
+    waterAt: wetAt,
+    /** [ice] 0 on land, 1 on the clear ice of a frozen lake. */
+    iceAt: iceHere,
+    ice,
+    puff: motes.dust,
     /** Diagnostics for the suites. */
     biomeNameAt,
     inFallsVoid,

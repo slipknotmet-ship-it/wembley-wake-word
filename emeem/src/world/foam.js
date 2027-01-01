@@ -1,4 +1,4 @@
-import { Matrix4 } from 'three';
+import { DepthTexture, LessEqualCompare, Matrix4 } from 'three';
 
 /**
  * world/foam.js - white water, and the light on all water, for whoever draws some:
@@ -116,7 +116,12 @@ float openTo( vec3 w, vec2 bend, float wide ) {
 /** The uniforms of that, and who keeps them: call `aim` once a frame, before it is drawn. */
 export function shadeUniforms(ctx) {
   const none = new Matrix4().makeScale(0, 0, 0);
-  const u = { tShade: { value: null }, uShade: { value: none } };
+  // While there is no map (the first frame, and the one after the level changed) something of
+  // its kind has to hang there all the same: with nothing, the chip refuses to draw the water.
+  const blank = new DepthTexture(1, 1);
+  blank.compareFunction = LessEqualCompare;
+  blank.needsUpdate = true;
+  const u = { tShade: { value: blank }, uShade: { value: none } };
   return {
     u,
     aim() {
@@ -125,7 +130,7 @@ export function shadeUniforms(ctx) {
       const map = sun.shadow.map && sun.shadow.map.depthTexture;
       // No map yet: a matrix that leads nowhere near it, and everything is in the sun.
       u.uShade.value = map ? sun.shadow.matrix : none;
-      u.tShade.value = map || null;
+      u.tShade.value = map || blank;
     },
   };
 }

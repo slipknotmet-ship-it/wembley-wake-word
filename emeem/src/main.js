@@ -8,6 +8,7 @@ import { TIERS, STUDIO, chip, grade, isComputer, pickTier, createGovernor } from
 import { loadHandModel } from './engine/handAsset.js';
 import { createWorld } from './world/world.js';
 import { FIELD, FIELD_PARS, LIE } from './world/ground.js';
+import { LYING_PARS } from './engine/field.js';
 import { biomeMix, inFallsVoid } from './world/biome.js';
 import { BUILD, WIND_PARS, giveLeaf } from './engine/matter.js';
 import { createPlayer } from './entities/player.js';
@@ -16,6 +17,7 @@ import { createMonster } from './entities/monster.js';
 import { createBoats } from './entities/boat.js';
 import { createCars } from './entities/car.js';           // [cars]
 import { loadCarModel } from './entities/carAsset.js';   // [cars]
+import { createSkates } from './entities/skates.js';      // [ice]
 import { createFalls } from './entities/falls.js';
 import { createFriends } from './entities/friends.js';
 import { detailFor, loadPeople } from './entities/friendsBody.js';
@@ -26,6 +28,7 @@ import { createTouchControls } from './ui/touch.js';
 import { createHUD } from './ui/hud.js';
 import { createSave } from './core/save.js';
 import { createCampaign } from './core/campaign.js';
+import { startFrom, SEASONS } from './core/seasons.js';  // ?start=ice, ?start=snow
 import { createLevelsUI } from './ui/levels.js';
 import { createPause } from './ui/pause.js';
 import { createLearn } from './learn/play.js';           // [learn]
@@ -134,7 +137,7 @@ if (engine.studio) {
     strew = () => { if (engine.studio) ctx.world.litter.setDetail(engine.level, TIERS[STUDIO].strewn); };
     strew();
   } catch (e) { console.warn('undergrowth:', e && e.message); }
-  try { ctx.meadow = (await import('./engine/studio/meadow.js')).createMeadow(ctx, { THREE, FIELD, FIELD_PARS, LIE, WIND_PARS, giveLeaf, biomeMix, inFallsVoid }); } catch (e) { console.warn('meadow:', e && e.message); }
+  try { ctx.meadow = (await import('./engine/studio/meadow.js')).createMeadow(ctx, { THREE, FIELD, FIELD_PARS, LYING_PARS, LIE, WIND_PARS, giveLeaf, biomeMix, inFallsVoid }); } catch (e) { console.warn('meadow:', e && e.message); }
 }
 const player = createPlayer(ctx);
 const emeems = createEmeems(ctx);
@@ -148,6 +151,10 @@ ctx.friends = friends;
 const boats = createBoats(ctx);
 ctx.world.group.add(boats.group);
 ctx.boats = boats;
+// [ice] On a frozen lake there are skates where the canoes would be.
+const skates = createSkates(ctx, player.hand);
+ctx.world.group.add(skates.group);
+ctx.skates = skates;
 // [cars] Parked down every city street. Driven from inside player.fixedUpdate.
 const cars = createCars(ctx);
 ctx.world.group.add(cars.group);
@@ -261,6 +268,7 @@ function startRun() {
   ctx.audio.resume();
   ctx.world.reset();
   boats.reset();
+  skates.reset();      // [ice]
   falls.reset();
   cars.reset();        // [cars] after the falls, which decide whether you may see the city
   player.reset();
@@ -286,7 +294,13 @@ function startRun() {
 }
 // 'start' is always a fresh ENDLESS run; 'restart' is another go at whatever you
 // were just playing, which is also how the campaign starts a level.
-bus.on('start', () => { ctx.campaign.leave(); startRun(); });
+bus.on('start', () => {
+  ctx.campaign.leave();
+  // The sky is the road's own, whatever was played before and however it was left.
+  state.env.weather = SEASONS; state.env.time = 'day';
+  startFrom(location.search, state.spawn);
+  startRun();
+});
 bus.on('restart', startRun);
 
 // --- campaign ---------------------------------------------------------------
@@ -441,6 +455,7 @@ function frame(now) {
   ctx.world.animate(dt, state);
   cars.update(dt, acc);     // [cars] before the hand, which sits in one
   player.update(dt, ctx);
+  skates.update(dt);       // [ice] after the hand, which has them on
   monster.update(dt, ctx);
   if (state.mode !== 'learn') friends.update(dt, ctx);
   // Pickup flashes and the crush animation have to keep playing after a death,

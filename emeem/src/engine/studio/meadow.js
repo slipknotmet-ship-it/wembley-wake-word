@@ -32,7 +32,7 @@ const KEEP = 12;            // traps it keeps clear of
  * @param {object} use  { THREE, FIELD, FIELD_PARS, WIND_PARS, LIE, giveLeaf }
  */
 export function createMeadow(ctx, use) {
-  const { THREE, FIELD, FIELD_PARS, WIND_PARS, LIE, giveLeaf } = use;
+  const { THREE, FIELD, FIELD_PARS, LYING_PARS, WIND_PARS, LIE, giveLeaf } = use;
   const { litter } = ctx.world;
 
   let s = 90210;
@@ -89,7 +89,8 @@ export function createMeadow(ctx, use) {
         varying vec3 vTone;
         varying float vUp;
         ${WIND_PARS}
-        ${FIELD_PARS}`)
+        ${FIELD_PARS}
+        ${LYING_PARS}`)
       .replace('#include <beginnormal_vertex>', /* glsl */`
         vec2 at = aWhere.xy + aAt.xy;
         float r1 = fract( position.z ), r2 = floor( position.z ) / 64.0;
@@ -107,7 +108,10 @@ export function createMeadow(ctx, use) {
         // In the wood it follows the moss and comes up in patches through the leaves; on the mountain it is the turf, and stands between the stones.
         float here1 = max( smoothstep( 0.36, 0.52, lie ), smoothstep( 0.50, 0.74, tufts ) * 0.85 ) * smoothstep( 0.14, 0.28, lie );
         float here2 = max( 1.0 - smoothstep( 0.42, 0.56, lie ), smoothstep( 0.50, 0.78, tufts ) * 0.80 ) * ( 1.0 - smoothstep( 0.64, 0.74, lie ) );
-        float lush = ( wood * here1 + hill * here2 ) * smoothstep( - 2.5, - 7.0, lakeField( at ) ) * ( 1.0 - 0.75 * uSnow );
+        float lush = ( wood * here1 + hill * here2 ) * smoothstep( - 2.5, - 7.0, lakeField( at ) );
+        // Snow presses it flat and covers it, and where there is little the tallest still look out.
+        float lies = lyingAt( at ).x;
+        lush *= 1.0 - smoothstep( 0.06, 0.52, lies + ( st.a - 0.5 ) * 0.25 );
         // Thin where it ends, and short: it does not stop at a line.
         float grown = much * smoothstep( r2 * 0.85, r2 * 0.85 + 0.15, lush );
         float tall = ( 0.07 + 0.20 * r1 * r1 + 0.16 * fine ) * mix( 0.50, 1.20, lush ) * mix( 0.95, 1.10, hill ) * grown;

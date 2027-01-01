@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../core/config.js';
+import { onCurve } from '../core/glide.js';
 
 /**
  * EMEEM - the collectibles. THREE KINDS, ONE POOL.
@@ -713,7 +714,7 @@ export function createEmeems(ctx) {
       fog: false,
       toneMapped: false,
     }));
-    for (const m of halo) m.onBeforeCompile = (sh) => softFoot(sh, k.hoverY);
+    for (const m of halo) m.onBeforeCompile = (sh) => softFoot(sh, k.hoverY - k.bobHeight);
 
     art[k.id] = { geo: buildKindGeometry(k), disc, halo };
   }
@@ -825,6 +826,7 @@ export function createEmeems(ctx) {
   let burstsAlive = 0;
   let seeded = false;
   let lastDread = -1;    // forces the first dread write
+  let lastWhite = -1;
 
   // ------------------------------------------------------------------ helpers
 
@@ -974,6 +976,7 @@ export function createEmeems(ctx) {
    * up - a congested frame simply spawns fewer collectibles, it never stalls
    * the loop.
    */
+  const _curve = { x: 0, z: 0 };
   function trySpawn(e, px, pz, s, world, minR2, tries) {
     const mx = s.monster.pos.x;
     const mz = s.monster.pos.z;
@@ -991,14 +994,21 @@ export function createEmeems(ctx) {
       // sqrt-lerp of the squared radii gives a uniform area distribution;
       // sampling the radius linearly would crowd everything at the inner edge.
       const r = Math.sqrt(minR2 + Math.random() * (RING_MAX2 - minR2));
-      const x = px + Math.sin(ang) * r;
-      const z = pz - Math.cos(ang) * r;
+      let x = px + Math.sin(ang) * r;
+      let z = pz - Math.cos(ang) * r;
+      const onIce = !!(world && world.iceAt && world.iceAt(x, z) > 0);      // [ice]
 
       const ddx = x - mx;
       const ddz = z - mz;
       if (ddx * ddx + ddz * ddz < monsterKeepOut2) continue; // no bait in its jaws
 
       const kind = pickKind(r);
+      if (onIce) {
+        // [ice] On a frozen lake they lie in curves: core/glide.js says where.
+        onCurve(CONFIG.ice, x, z, !kind.prize, _curve);
+        x = _curve.x; z = _curve.z;
+        if (prizeTaken(x, z) || (x - px) ** 2 + (z - pz) ** 2 < 36) continue;
+      }
       if (nearAmaam(x, z, kind)) continue;
       // Nothing to collect on open water. Without this the lake is a fishing
       // spot rather than a hazard, and the whole point of crossing it is that
@@ -1135,13 +1145,16 @@ export function createEmeems(ctx) {
     // The dark makes things harder to find for the same reason anger does.
     const look = ctx.engine && ctx.engine.look;
     const d = Math.min(1, dread + (look ? look.night * 0.45 : 0));
-    if (Math.abs(d - lastDread) < 0.01) return;
-    lastDread = d;
+    // On snow a glow has nothing to shine on that is not white already: it would only
+    // burn a hole in the picture, with the pale sweets lost in it.
+    const white = look ? look.snow * (1 - look.night) : 0;
+    if (Math.abs(d - lastDread) < 0.01 && Math.abs(white - lastWhite) < 0.02) return;
+    lastDread = d; lastWhite = white;
     for (let i = 0; i < KIND_LIST.length; i++) {
       const k = KIND_LIST[i];
       const a = art[k.id];
-      const emissive = k.emissiveBase + k.emissiveGain * d;
-      const halo = k.haloBase + k.haloGain * d;
+      const emissive = (k.emissiveBase + k.emissiveGain * d) * (1 - 0.35 * white);
+      const halo = (k.haloBase + k.haloGain * d) * (1 - 0.72 * white);
       // Remembered so applyFlash can ride ON these rather than fighting them -
       // a flashing kind still has to get brighter as the world darkens.
       a.baseEmissive = emissive;

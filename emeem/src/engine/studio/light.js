@@ -54,8 +54,12 @@ export function createLight() {
   let share = 0;
   const to = (n) => mix(from[n], into[n], share);
 
-  /** @param {object} L  look.js's answer, which is changed in place   @param {object} SKY  atmosphere.js's uniforms, likewise */
-  function light(L, SKY) {
+  /**
+   * @param {object} L  look.js's answer, which is changed in place   @param {object} SKY  atmosphere.js's uniforms, likewise
+   * @param {object} LYING  field.js's: how wet the ground is at four spots along the road, likewise
+   * @param {number} first  which place the first of those spots is in, or -1 where it is the same everywhere
+   */
+  function light(L, SKY, LYING, first) {
     // The gorge is a set with lights of its own.
     now.k = L.gorge ? 0 : 1;
     if (!now.k) return;
@@ -80,6 +84,9 @@ export function createLight() {
     L.skyL.multiplyScalar(to('ref'));
     // Half wet at most: past that the rain rings begin, and there is no rain.
     L.wet = Math.max(L.wet, to('wet') * (1 - L.snow));
+    const K = LYING.uWetK.value;
+    const C = LYING.uSnowK.value;
+    for (let i = 0; i < 4; i++) K.setComponent(i, first < 0 ? L.wet : Math.max(K.getComponent(i), PLACES[(first + i) % 4].wet * (1 - C.getComponent(i))));
     now.beams = mix(1, to('beams'), 1 - 0.5 * lid);
     now.mist = mix(1, to('mist'), 1 - lid);
     now.sat = mix(1, to('sat'), 1 - lid);
