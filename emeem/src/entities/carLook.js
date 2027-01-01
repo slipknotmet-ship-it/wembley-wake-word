@@ -472,9 +472,12 @@ float gBurn;`)
   if ( vDent > 0.45 ) {
     // Smashed: cracks running out from where it was struck, and a piece missing.
     vec2 c = vCar.xy - vec2( sign( vCar.x ) * ( vKind < 0.5 ? 0.53 : 0.59 ), vKind < 0.5 ? 0.60 : 0.47 );
-    float a = atan( c.y, c.x ) + 0.35 * sin( length( c ) * 90.0 ), l = length( c );
+    float l = length( c ), a0 = atan( c.y, c.x ), a = a0 + 0.07 * sin( l * 90.0 );
     crack = smoothstep( 0.90, 0.985, abs( sin( a * 3.5 + vCar.x * 9.0 ) ) ) + smoothstep( 0.90, 0.99, abs( sin( l * 75.0 + a ) ) ) * step( 0.35, fract( a * 1.9 ) );
-    gone = smoothstep( 0.0, 0.004, ( vCar.x > 0.0 ? 0.052 : 0.026 ) * ( 0.75 + 0.35 * sin( a * 4.0 ) ) - l );
+    // The hole has straight sides, from one corner of a shard to the next.
+    float k = a0 * 1.27 + 4.0, i0 = floor( k );
+    vec2 far = fract( sin( vec2( i0, i0 + 1.0 ) * 17.3 + step( 0.0, vCar.x ) * 5.0 ) * 437.5 );
+    gone = smoothstep( 0.0, 0.002, ( vCar.x > 0.0 ? 0.060 : 0.034 ) * ( 0.35 + 0.65 * mix( far.x, far.y, k - i0 ) ) - l );
   }
   if ( vKind < 0.5 ) {
     // ---- a headlamp: into the bowl, bent a little by the flutes in the glass

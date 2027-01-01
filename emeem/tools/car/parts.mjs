@@ -12,8 +12,9 @@ import {
  *
  * `to` on a piece says how far down it goes: 0 only the model a desktop computer
  * sees, 1 the phone's near model as well, 2 the middle one, 3 all of them.
- * `clear` is for a piece that stands in for a finer one in the same place: how far
- * out its shade starts looking for things, so that it does not find that one.
+ * A piece made for the lesser models alone stands where a finer one does. `clear` is
+ * how far out its shade starts looking for things, so that it does not find that one:
+ * three centimetres if it does not say.
  * `sym` pieces are modelled on the right and mirrored when the file is read.
  */
 
@@ -380,7 +381,7 @@ function lamps() {
   }
   // Bars a centimetre apart shimmer on a phone: there they are drawn on one sheet,
   // by the shader, which knows when they have become too small to tell apart.
-  add('trim', laid((u, v) => off(topAt(u * GRILLE.x, lerp(GRILLE.z0, GRILLE.z1, v)), 0.0012), 4, 3, ID.BARS), { only: [1], as: true, clear: 0.03 });
+  add('trim', laid((u, v) => off(topAt(u * GRILLE.x, lerp(GRILLE.z0, GRILLE.z1, v)), 0.0012), 4, 3, ID.BARS), { only: [1], as: true });
   add('trim', laid((u, v) => off(topAt(u * GRILLE.x, lerp(GRILLE.z0, GRILLE.z1, v)), -0.006), 8, 6, ID.VINYL), { to: -2, w: 0.5 });
 }
 

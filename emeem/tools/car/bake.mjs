@@ -76,7 +76,10 @@ if (memo && existsSync(memo)) {
     if (p.layer === 'glass') continue;
     if (p.layer === 'wheel') shade(p.M, own, { reach: 0.25, ground: false });       // it turns: only its own shade goes round with it
     else if (p.layer === 'helm') shade(p.M, ring, { reach: 0.10, ground: false });
-    else shade(p.M, all, p.layer === 'trim' ? { reach: 0.9, ...(p.clear ? { near: p.clear } : {}) } : { reach: 1.6, near: 0.02 });
+    else {
+      const near = p.clear || (p.only && !p.only.includes(0) ? 0.03 : p.layer === 'trim' ? 0.0008 : 0.02);
+      shade(p.M, all, { reach: p.layer === 'trim' ? 0.9 : 1.6, near });
+    }
     // What a looking glass shows is not in its own shade, and a chrome ring does
     // not go dark for lying against the thing it surrounds.
     for (let i = 0; i < p.M.m.length; i++) if (p.M.m[i] === MIRROR) p.M.a[i] = 1; else if (NAMES[p.M.m[i]] === 'CHROME' || NAMES[p.M.m[i]] === 'POLISH') p.M.a[i] = Math.sqrt(p.M.a[i]);

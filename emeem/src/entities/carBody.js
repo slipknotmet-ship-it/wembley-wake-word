@@ -28,7 +28,9 @@ export const SEAT = { x: -0.335, y: 0.305, z: 0.39 };
 export const HELM_TURN = 1.35;      // radians of steering wheel, lock from the middle
 
 /** Within this many metres the separate layers are drawn, within the next the
- *  middle model, and past that the far one. A computer swaps at twice that. */
+ *  middle model, and past that the far one. A computer swaps at twice that, and
+ *  the weakest phones at a little over half: it is how they pay for the better
+ *  model of the one you drive. */
 const CLOSE = 14;
 const MIDDLE = 30;
 
@@ -59,7 +61,7 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 const _root = new THREE.Matrix4(), _part = new THREE.Matrix4(), _out = new THREE.Matrix4();
 const _pos = new THREE.Vector3(), _scl = new THREE.Vector3(1, 1, 1), _wide = new THREE.Vector3(WIDER, 1, 1), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
-const _e = new THREE.Euler(), _v = new THREE.Vector3();
+const _e = new THREE.Euler(), _v = new THREE.Vector3(), _nothing = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export function createCarArt(ctx, group) {
   const CAP = 9;
@@ -180,7 +182,7 @@ export function createCarArt(ctx, group) {
   }
 
   // -------------------------------------------------------------- per frame
-  let dtNow = 0, dark = 0;
+  let dtNow = 0, dark = 0, shown = false;
   function begin(dt, clock, night) {
     dtNow = dt;
     dark = night;
@@ -227,7 +229,7 @@ export function createCarArt(ctx, group) {
     under.glow.array[under.n] = wink * (0.20 + 0.45 * dark);
     at(under, _part); under.n++;
 
-    const sharp = fine && ctx.engine.tier === top ? 2 : 1;
+    const tier = ctx.engine.tier, sharp = fine && tier === top ? 2 : tier === TIERS[0] ? 0.6 : 1;
     if (view.dist > CLOSE * sharp && !view.mine) {
       const L = view.dist > MIDDLE * sharp ? far : mid;
       at(L, _root); dress(L, c); L.n++;
@@ -338,6 +340,12 @@ export function createCarArt(ctx, group) {
       }
     }
     soft.end();
+    // The first picture of all is the menu's, behind the loading card. Every model
+    // is drawn in it once, shrunk to nothing: what the card has to be sent and the
+    // programs it has to build are then over with, and not in the way the moment
+    // the first car comes round a corner.
+    if (!shown) for (const L of layers) if (!L.n) L.mesh.setMatrixAt(L.n++, _nothing);
+    shown = true;
     for (const L of layers) {
       const { mesh, n } = L;
       if (n === 0 && mesh.count === 0) { mesh.visible = false; continue; }
