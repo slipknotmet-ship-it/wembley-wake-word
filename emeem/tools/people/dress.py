@@ -46,7 +46,7 @@ def grownup(D):
     p, w, qq, uu = piece(P, W, q, u, 0); nk = J['neck'][1]
     light, fine, Wo, X, Wf = D.hang(p, w, qq, uu, uv, lambda P, Wo: D.arm(Wo) * ss(1.0, .9, D.sleeve(P)) * (.07 + .11 * np.exp(-((D.sleeve(P) - .53) / .13) ** 2) + .08 * ss(.75, .95, D.sleeve(P))) + .02, lambda P, Wo: .07 * D.arm(Wo) + .025, lambda P, Wo: (P[:, 1] > nk - .05).astype(float), thick=.011, puff=.006, bend=.3)
     Wo = ride(D, light, Wo, J['pelvis'][1] + .09, J['pelvis'][1] - .04); j = D.add('jacket', light, Wo, qq, uu, uv, LAYER['QUILT'], rough=.62, relief=.8, fine=fine, count=(3200, 1180, 560, 220)); ax = D.axis(light, Wo); j.fab = j.metres(ax); j.mh = ('male_casualsuit05', .5); j.suv = px['uv']; D.jacket = j
-    E, c = edges_of(fq(fine)); rim = np.unique(E[c == 1]); r = X[rim]; D.zip = r[(np.abs(r[:, 0]) < .16) & (r[:, 2] > .02) & (r[:, 1] < nk - .06) & (r[:, 1] > r[:, 1].min() + .02)]
+    E, c = edges_of(fq(fine)); rim = np.unique(E[c == 1]); r = X[rim]; D.zip = r[(np.abs(r[:, 0]) < np.where(r[:, 1] < J['pelvis'][1] + .10, .085, .16)) & (r[:, 2] > .02) & (r[:, 1] < nk - .06) & (r[:, 1] > r[:, 1].min() + .02)]
     # The jacket's own collar and lapels lie on top of it.
     p, w, qq, uu = piece(P, W, q, u, 3); on = H.Head(X, fine[2]); p = on.out(p + normals(p, tris_of(qq)) * .003, .0045)[0]
     for _ in range(2): p = relax(p, qq, .4, 1); p = on.out(p, .0045)[0]

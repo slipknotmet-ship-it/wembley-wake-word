@@ -174,8 +174,8 @@ class Painter:
     def do_jacket(self, g, p):
         D = self.D
         if D.kind == 'kid': return self.gi(g, p)
-        P, fab = g['P'], g['fab']; f, w, sl = self.pattern(p, g, .7); pad, d = self.quilt(fab); col = hexc(0x2b3a56) * (.80 + .18 * fbm(P, 30, 3, 3) + .12 * pad)[:, None]; n3 = np.zeros(len(P)); h = .0052 * pad
-        if p.name == 'collar': h = h * 0; col = hexc(0x26334c) * (.84 + .25 * fbm(P, 60, 5, 3))[:, None]
+        P, fab = g['P'], g['fab']; f, w, sl = self.pattern(p, g, .7); pad, d = self.quilt(fab); col = hexc(0x26334c) * (.80 + .18 * fbm(P, 30, 3, 3) + .12 * pad)[:, None]; n3 = np.zeros(len(P)); h = .0052 * pad
+        if p.name == 'collar': h = h * 0; col = hexc(0x222d43) * (.84 + .25 * fbm(P, 60, 5, 3))[:, None]
         zd, _ = nearest(P, D.zip); zd = zd[:, 0]
         if p.name == 'jacket':
             tape = ss(.0165, .0145, zd) * ss(.0005, .0015, zd); teeth = (np.sin(P[:, 1] * TAU / .0044) > 0) * ss(.006, .005, zd) * ss(.0015, .0025, zd); col = mix(col, hexc(0xe86a12) * (.86 + .14 * np.cos(P[:, 1] * 1800))[:, None], tape); col = mix(col, hexc(0xb9a27c) * .8, teeth * .6); h = h * ss(.02, .032, zd) + teeth * .0008; st = np.exp(-((zd - .0195) / .0009) ** 2); col = tint(col, 1 - .25 * st); h = h - st * .0008

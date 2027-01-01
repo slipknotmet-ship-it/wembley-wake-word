@@ -464,14 +464,24 @@ if (doing('cloth')) {
       const get = (v, i) => v.fromArray(pos, i * 3);
       const signed = (i, [x, y, z]) => { get(p, i); tri.set(get(a, x), get(b, y), get(c, z)); tri.closestPointToPoint(p, q); tri.getNormal(n); return [p.distanceTo(q), n.dot(p.clone().sub(q))]; };
       const inside = ([x, y, z]) => { T.Triangle.getBarycoord(q, a, b, c, bary); return Math.min(bary.x, bary.y, bary.z) > 0.02; };
+      // Out of the piece it lay under; but can anybody see it, standing three metres off on any side, or is there another fold in the way?
+      const ray = new T.Ray(), hit = new T.Vector3(), all = Object.values(tris).flat();
+      const seen = (i) => { for (let k = 0; k < 12; k++) {
+        ray.direction.set(Math.sin(k * 0.5236) * 3, 1.5 - p.y, Math.cos(k * 0.5236) * 3).normalize(); ray.origin.copy(p).addScaledVector(ray.direction, 0.003);
+        if (!all.some(([x, y, z]) => x !== i && y !== i && z !== i && ray.intersectTriangle(get(a, x), get(b, y), get(c, z), false, hit))) return true;
+      } return false; };
       for (const i of used) get(p, i).fromBufferAttribute(at('position'), i).toArray(pos, i * 3);
-      // Who was under what.
-      const follow = [];
+      // Who was under what. (Not what lies right at the edge of it: a wrist comes out of a cuff.)
+      const edge = {}, follow = [];
+      for (const o in tris) { const c2 = new Map(); for (const t of tris[o]) for (const [x, y] of [[0, 1], [1, 2], [2, 0]]) { const key = [t[x], t[y]].map((i) => [0, 1, 2].map((k) => pos[i * 3 + k].toFixed(4)).join()).sort().join('|'); c2.set(key, [(c2.get(key)?.[0] || 0) + 1, t[x], t[y]]); } edge[o] = [...c2.values()].filter((e) => e[0] === 1).flatMap((e) => [e[1], e[2]]); }
       for (const i of used) {
         const over = UNDER[part(i)]; if (!over) continue;
+        // A hand hangs close to a coat and is not in it. What is in the sleeve is what turns with the arm.
+        if (/^hand/.test(part(i)) && [0, 1, 2, 3].reduce((m, k) => m + (/^(fore|twist)/.test(f.mesh.skeleton.bones[at('skinIndex').getComponent(i, k)].name) ? at('skinWeight').getComponent(i, k) : 0), 0) < 0.1) continue;
         const near = [];
         for (const o of over.split(' ')) for (const t of tris[o] || []) { if (Math.hypot(pos[i * 3] - pos[t[0] * 3], pos[i * 3 + 1] - pos[t[0] * 3 + 1], pos[i * 3 + 2] - pos[t[0] * 3 + 2]) > 0.14) continue; near.push([signed(i, t), t]); }
         near.sort((x, y) => x[0][0] - y[0][0]);
+        if (over.split(' ').some((o) => (edge[o] || []).some((e) => Math.hypot(pos[i * 3] - pos[e * 3], pos[i * 3 + 1] - pos[e * 3 + 1], pos[i * 3 + 2] - pos[e * 3 + 2]) < 0.02))) continue;
         if (!near.length || near[0][0][0] > 0.05) continue;
         const d = signed(i, near[0][1]); if (d[1] >= 0 || !inside(near[0][1])) continue;
         // Only the cloth it lay under: a sleeve that swings past in front of a shirt is not over it.
@@ -486,7 +496,7 @@ if (doing('cloth')) {
         let bad = 0, deep = 0, w = '';
         for (const [i, near] of follow) {
           let best = 9, d = null, t0 = null; for (const t of near) { const s = signed(i, t); if (s[0] < best) { best = s[0]; d = s; t0 = t; } }
-          signed(i, t0); if (d[1] > 0.004 && inside(t0)) { bad++; if (d[1] > deep) { deep = d[1]; w = part(i) + ' at ' + p.toArray().map((x) => x.toFixed(2)); } }
+          signed(i, t0); if (d[1] > 0.004 && inside(t0) && seen(i)) { bad++; if (d[1] > deep) { deep = d[1]; w = part(i) + ', at ' + q.fromBufferAttribute(at('position'), i).toArray().map((x) => x.toFixed(2)) + ' when standing'; } }
         }
         if (deep > res.worst) { res.worst = deep; res.pose = name; res.where = w; }
         if (bad / follow.length > res.most) { res.most = bad / follow.length; res.mostPose = name; }

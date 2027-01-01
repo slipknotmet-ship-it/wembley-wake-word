@@ -32,14 +32,24 @@ export const bodyOf = (kind) => bodies[kind];
  */
 export const detailFor = (level) => [0, 0.3, 0.7, 1][level] ?? 0.3;
 
-/** The points, out of the small numbers they travel in. `n` points, of which the first `face` can change expression. */
-function unpack(buf, n, face, ext) {
+/** The points, out of the small numbers they travel in. `n` points, of which the first `face` can change expression. `stuff`: what each part of them is made of. */
+function unpack(buf, n, face, ext, stuff) {
   const P = new Int16Array(buf, 0, n * 3);
   let o = n * 6 + ((n * 6) % 4);
   const take = (A, size) => { const a = new A(buf, o, n * size); o += a.byteLength; return a; };
   const position = new Float32Array(n * 3);
   for (let i = 0; i < position.length; i++) position[i] = (P[i] / 32767) * ext;
-  const out = { n, position, uv: take(Uint16Array, 2), fab: take(Int16Array, 2), normal: take(Int8Array, 4), skinIndex: take(Uint8Array, 4), skinWeight: take(Uint8Array, 4), surf: take(Uint8Array, 4), aux: take(Uint8Array, 4) };
+  const out = { n, position, uv: take(Uint16Array, 2), fab: take(Int16Array, 2), normal: new Int8Array(n * 4), skinIndex: null, skinWeight: new Uint8Array(n * 4), surf: new Uint8Array(n * 4), aux: new Uint8Array(n * 4) };
+  // These travel as threes; a graphics card likes fours.
+  const N = take(Int8Array, 3); out.skinIndex = take(Uint8Array, 4); const W = take(Uint8Array, 3), A = take(Uint8Array, 3);
+  for (let i = 0, a = 0, b = 0; i < n; i++, a += 3, b += 4) {
+    const made = stuff[A[a + 2]], hair = made[0] === LAYER.HAIR;
+    for (let k = 0; k < 3; k++) { out.normal[b + k] = N[a + k]; out.skinWeight[b + k] = W[a + k]; }
+    out.skinWeight[b + 3] = 255 - W[a] - W[a + 1] - W[a + 2];
+    for (let k = 0; k < 4; k++) out.surf[b + k] = made[k];
+    out.aux[b] = A[a]; out.aux[b + 1] = hair ? A[a + 1] : 0; out.aux[b + 2] = hair ? 0 : A[a + 1]; out.aux[b + 3] = A[a + 2];
+  }
+  o += (4 - (o % 4)) % 4;
   out.morph = new Int8Array(n * 16);
   out.morph.set(new Int8Array(buf, o, face * 16));
   out.end = o + face * 16;
@@ -92,11 +102,11 @@ async function one(kind, detail, renderer) {
     return t;
   };
   const [near, colour, slope, fine] = await Promise.all([file('.bin'), sheet('colour', detail > 0.35, true), sheet('slope', detail > 0.8, false), detail > 0.8 ? file('.fine.bin').catch(() => null) : null]);
-  let a = unpack(near, M.points, M.face, M.ext), at = a.end;
+  let a = unpack(near, M.points, M.face, M.ext, M.stuff), at = a.end;
   const lists = [];
   for (const c of M.triangles.slice(1)) { lists.push(new Uint16Array(near, at, c * 3)); at += c * 6 + ((c * 6) % 4); }
   if (fine) {
-    const b = unpack(fine, M.finePoints, M.fineFace, M.ext);
+    const b = unpack(fine, M.finePoints, M.fineFace, M.ext, M.stuff);
     lists.unshift(new Uint16Array(fine, b.end, M.triangles[0] * 3));
     for (const k of Object.keys(a)) if (a[k].length) a[k] = joined(a[k], b[k]);
     a.n += b.n;

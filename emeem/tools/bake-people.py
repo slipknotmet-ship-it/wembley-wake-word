@@ -64,6 +64,12 @@ def landmarks(D):
     D.beard = beard
 
 
+def up_the_arm(D, p):
+    """Which of a hand's points are past the wrist, in the sleeve. (A hand hanging at somebody's side is right up against the jumper, and is not under it.)"""
+    if not p.name.startswith('hand'): return np.ones(len(p.P), bool)
+    w, e = D.J[p.name], D.J['fore' + p.name[-1]]; return (p.P - w) @ unit(e - w) > .012
+
+
 def tuck(D):
     """
     What goes in under a hem is let in a little and moves with whatever is over it,
@@ -73,7 +79,7 @@ def tuck(D):
     for p in D.parts:
         if p.name not in ('neck', 'handL', 'handR', 'calfL', 'calfR', 'shirt', 'trousers'): continue
         on = top if p.name in ('shirt', 'trousers') else [q for q in over if q.name != 'shirt' or D.kind != 'kid']; C, N, Wc = (np.concatenate([x(q) for q in on]) for x in (lambda q: q.P, lambda q: q.N, lambda q: q.W)); d, i = nearest(p.P, C, 6); c = C[i[:, 0]]; n = N[i[:, 0]]; h = ((p.P - c) * n).sum(1); wide = p.name in ('shirt', 'trousers')
-        a = ss(0, -.006, h) * (d[:, 0] < (.09 if wide else .045)) * (ss(top[0].P[:, 1].min() + .015, top[0].P[:, 1].min() + .075, p.P[:, 1]) if p.name == 'trousers' else 1); w = 1 / (d + .01); w /= w.sum(1, keepdims=True); k = (a * {'neck': .8, 'trousers': .9}.get(p.name, .6))[:, None]
+        a = up_the_arm(D, p) * ss(0, -.006, h) * (d[:, 0] < (.09 if wide else .045)) * (ss(top[0].P[:, 1].min() - .010, top[0].P[:, 1].min() + .035, p.P[:, 1]) if p.name == 'trousers' else 1); w = 1 / (d + .01); w /= w.sum(1, keepdims=True); k = (a * {'neck': .95, 'trousers': .9}.get(p.name, .88))[:, None]
         p.W = p.W * (1 - k) + (Wc[i] * w[..., None]).sum(1) * k; p.P = p.P - p.N * (a * np.clip((.016 if wide else .008) - .5 * np.maximum(-h - .01, 0), 0, 1))[:, None]
 
 
@@ -84,12 +90,12 @@ def cull(D):
     """
     cloth = [p for p in D.parts if not p.flesh and p.layer not in (LAYER['HAIR'], LAYER['EYE'], LAYER['MOUTH']) and not p.name.startswith('shoe')]
     for p in D.parts:
-        far = {'trousers': .050, 'shirt': .045, 'neck': .030, 'handL': .030, 'handR': .030, 'calfL': .05, 'calfR': .05}.get(p.name)
+        far = {'trousers': .11 if D.kind == 'kid' else .07, 'shirt': .045, 'neck': .030, 'handL': .030, 'handR': .030, 'calfL': .05, 'calfR': .05}.get(p.name)
         if not far or (p.name == 'neck' and D.kind == 'grownup'): continue      # his collar is open: all of that neck can be seen
         on = [q for q in cloth if q.name in ('jacket', 'jumper')] if p.name in ('shirt', 'trousers') else [q for q in cloth if q.name != p.name]
         C, N = np.concatenate([q.P for q in on]), np.concatenate([q.N for q in on]); rim = []
         for q in on: e = np.sort(np.concatenate([q.T[:, [0, 1]], q.T[:, [1, 2]], q.T[:, [2, 0]]]), 1); e, c = np.unique(e, axis=0, return_counts=True); rim.append(q.P[np.unique(e[c == 1])])
-        d, i = nearest(p.P, C); i = i[:, 0]; h = ((p.P - C[i]) * N[i]).sum(1); away = nearest(p.P, np.concatenate(rim))[0][:, 0]; gone = (h < -.0015) & (d[:, 0] < .10) & (away > far); m = gone[p.T].all(1)
+        d, i = nearest(p.P, C); i = i[:, 0]; h = ((p.P - C[i]) * N[i]).sum(1); away = nearest(p.P, np.concatenate(rim))[0][:, 0]; gone = (h < -.0015) & (d[:, 0] < .10) & (away > far) & up_the_arm(D, p); m = gone[p.T].all(1)
         if p.name in ('neck', 'shirt'): m &= p.P[p.T][..., 1].max(1) < D.J['neck'][1] - (.02 if p.name == 'neck' else .12)
         if m.sum(): print('  ', D.kind, p.name, 'hidden for good', int(m.sum()), 'of', len(m)); p.drop(m)
 
@@ -145,7 +151,10 @@ def order(V, L):
 def pack(V, a, b, ext, mext, face):
     P, N, UV, FAB, SI, SW, LR, AUX, MO = (v[a:b] for v in V[:9]); n = b - a; z = lambda x, t: np.ascontiguousarray(x, dtype=t).tobytes()
     o = z(np.round(P / ext * 32767).clip(-32767, 32767), '<i2') + b'\0' * (n * 6 % 4)
-    o += z(np.round(UV / [W, H] * 65535).clip(0, 65535), '<u2') + z(np.round(FAB / 4 * 32767).clip(-32767, 32767), '<i2') + z(np.concatenate([np.round(unit(N) * 127), np.zeros((n, 1))], 1), np.int8) + z(SI, np.uint8) + z(SW, np.uint8) + z(LR.clip(0, 255).round(), np.uint8) + z(AUX.clip(0, 255).round(), np.uint8)
+    # What a part is made of is the same all over it, so a point only says which part it is of; only hair has a length and
+    # only an ear is thin, so those share a byte; and four weights that add up to 255 are three.
+    one = np.stack([AUX[:, 0], np.where(LR[:, 0] == LAYER['HAIR'], AUX[:, 1], AUX[:, 2]), AUX[:, 3]], 1)
+    o += z(np.round(UV / [W, H] * 65535).clip(0, 65535), '<u2') + z(np.round(FAB / 4 * 32767).clip(-32767, 32767), '<i2') + z(np.round(unit(N) * 127), np.int8) + z(SI, np.uint8) + z(SW[:, :3], np.uint8) + z(one.clip(0, 255).round(), np.uint8); o += b'\0' * (-len(o) % 4)
     m = MO[:face]; dn = V[9][a:b][:face]
     o += z(np.concatenate([np.round(m / mext[None, :, None] * 127), np.round(dn * 127).clip(-127, 127)[:, :, None]], 2).clip(-127, 127), np.int8)
     return o
@@ -189,7 +198,7 @@ def main():
         for k, m in enumerate((0, 1)): d = weldn(normals(P + V[8][:, m], T), w) - weldn(base, w); V[9][:, k * 2:k * 2 + 2] = d[:, :2]
         V, L, cnt = order(V, L); n1, n = cnt[0] + cnt[1], len(V[0]); ext = float(np.abs(V[0] - [0, low, 0]).max() * 1.001); V[0] = V[0] - [0, low, 0]; mext = np.abs(V[8]).max((0, 2)) * 1.001
         idx = lambda t: t.astype('<u2').tobytes() + b'\0' * (t.size * 2 % 4); head = pack(V, 0, n1, ext, mext, cnt[0]); lv = [idx(L[k]) for k in (1, 2, 3)]; open(os.path.join(o.out, kind + '.bin'), 'wb').write(head + b''.join(lv)); open(os.path.join(o.out, kind + '.fine.bin'), 'wb').write(pack(V, n1, n, ext, mext, cnt[2]) + idx(L[0]))
-        meta[kind] = {**figures(D, low), 'parts': ' '.join(p.name for p in D.parts), 'points': n1, 'face': cnt[0], 'finePoints': n - n1, 'fineFace': cnt[2], 'triangles': [len(x) for x in L], 'ext': ext, 'shapes': [float(x) for x in mext], 'iris': [round(x, 6) for x in ((BOX['iris'][0] + BOX['iris'][2] / 2) / W, (BOX['iris'][1] + BOX['iris'][3] / 2) / H, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][2] / W, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][3] / H)]}
+        meta[kind] = {**figures(D, low), 'parts': ' '.join(p.name for p in D.parts), 'stuff': [[int(p.layer), round(p.rough * 255), round(p.relief * 200), round(p.flesh * 255)] for p in D.parts], 'points': n1, 'face': cnt[0], 'finePoints': n - n1, 'fineFace': cnt[2], 'triangles': [len(x) for x in L], 'ext': ext, 'shapes': [float(x) for x in mext], 'iris': [round(x, 6) for x in ((BOX['iris'][0] + BOX['iris'][2] / 2) / W, (BOX['iris'][1] + BOX['iris'][3] / 2) / H, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][2] / W, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][3] / H)]}
         say('points', cnt, 'triangles', [len(x) for x in L], {f: os.path.getsize(os.path.join(o.out, f)) // 1024 for f in sorted(os.listdir(o.out)) if f.startswith(kind)}, 'kB'); json.dump(meta, open(mj, 'w'), separators=(',', ':'))
 
 
