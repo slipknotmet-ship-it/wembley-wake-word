@@ -200,7 +200,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
           float r = clamp( ( b.y - 0.17 * t2 ) / ( 0.44 + 0.15 * t2 ), 0.0, 1.0 );
           hull = abs( b.x ) - 0.56 * pow( 1.0 - t2, 0.62 ) * pow( r * ( 2.0 - r ), 0.39 );
           if ( t2 < 1.0 && r > 0.0 && hull < 0.0 ) discard;
-          dark = 1.0 - 0.62 * exp( - max( max( hull, abs( b.z ) - 2.1 ), 0.0 ) * 3.2 );
+          dark = 1.0 - 0.72 * exp( - max( max( hull, abs( b.z ) - 2.1 ), 0.0 ) * 2.1 );
         }
         float f = lakeField( p );
         vec3 v = cameraPosition - vW;
@@ -269,13 +269,13 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         vec2 sl = vS.xy + small + wake;
         vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y ) );
 
-        float rough = clamp( ( 0.12 + 0.34 * ruffle + 0.42 * uWet + 0.5 * mark.a ) * mix( 0.55, 1.0, smoothstep( 0.02, 0.26, vS.z ) ) + 0.30 * far, 0.0, 1.0 );
+        float rough = clamp( ( 0.08 + 0.50 * ruffle + 0.42 * uWet + 0.5 * mark.a ) * mix( 0.55, 1.0, smoothstep( 0.02, 0.26, vS.z ) ) + 0.30 * far, 0.0, 1.0 );
         vec2 stir = vec2( 0.0 );
         for ( int i = 0; i < 2; i ++ ) {
           vec4 o = uFeet[ i ];
           if ( o.w <= 0.0 ) continue;
           float d = distance( p, o.xy ) - o.z;
-          dark *= 1.0 - 0.60 * exp( - max( d, 0.0 ) * 3.6 / max( o.z * 2.0, 0.6 ) );
+          dark *= 1.0 - 0.74 * exp( - max( d, 0.0 ) * 1.9 / max( o.z * 2.0, 0.6 ) );
           #ifndef LEAN
           // A wet, torn line where it goes in, and never all the way round.
           float e = ( d - 0.05 * na ) * 7.0 / max( o.z * 2.0, 0.6 );
@@ -296,19 +296,19 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         vec3 rd = reflect( - v, nr );
         rd.y = abs( rd.y ) + 0.02;
         rd = normalize( rd );
-        vec3 mirror = skyAt( rd, 0.4 + 4.0 * rough );
+        vec3 mirror = skyAt( rd, 0.3 + 4.8 * rough );
         vec4 stands = vec4( 0.0 );
         if ( MIRROR_ON ) {
           vec4 m = uMirror * vec4( vW, 1.0 );
-          stands = textureLod( tMirror, m.xy / m.w + vec2( sl.x * 0.05, sl.y * 0.10 ), clamp( 0.3 + 2.6 * rough, 0.0, 3.0 ) ) * uMirrorOn;
+          stands = textureLod( tMirror, m.xy / m.w + vec2( sl.x * 0.05, sl.y * 0.10 ), clamp( 0.2 + 3.2 * rough, 0.0, 3.2 ) ) * uMirrorOn;
           mirror = mirror * ( 1.0 - stands.a ) + stands.rgb;
         }
-        mirror *= mix( 1.0, dark, 0.45 );
+        mirror *= mix( 1.0, dark, 0.72 );
 
         // ---- window
         float deep = smoothstep( 0.0, 12.0, f );
         vec3 tint = mix( vec3( 1.0 ), skyTint, 0.6 ) * uLight;
-        vec3 body = mix( vec3( 0.26, 0.42, 0.34 ), vec3( 0.030, 0.118, 0.140 ), deep );
+        vec3 body = mix( vec3( 0.26, 0.42, 0.34 ), vec3( 0.036, 0.138, 0.160 ), deep );
         float lit = dot( nw, uSun );
         // The small waves are seen by their shading too, or the dark water under you is glass.
         body *= ( 0.62 + 0.56 * lit ) * ( 1.0 - 1.25 * dot( fine, normalize( uSun.xz ) ) * ( 1.0 - far ) );
@@ -318,7 +318,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         body = mix( body, vec3( 0.16, 0.36, 0.35 ), 0.55 * mark.a * ( 0.4 + 0.6 * deep ) );
         // A trough sees less of the sky than a crest. And a shadow does lie ON water, but only on
         // what floats in it: weak where it is deep and clear, plain where it is milky or shallow.
-        body *= dark * ( 0.80 + 0.20 * smoothstep( 0.02, 0.30, vS.z ) ) * mix( 1.0, open, 0.34 + 0.30 * mark.a + 0.20 * ( 1.0 - deep ) );
+        body *= dark * ( 0.66 + 0.42 * smoothstep( 0.02, 0.32, vS.z ) ) * mix( 1.0, open, 0.62 + 0.33 * max( mark.a, 1.0 - deep ) );
         // Under a wet sky it is the colour of the sky.
         body = mix( body, vec3( dot( body, vec3( 0.3, 0.5, 0.2 ) ) ) * vec3( 0.92, 1.02, 1.06 ), 0.55 * uWet );
         body *= tint;
