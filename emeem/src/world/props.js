@@ -437,12 +437,20 @@ export function createProps(ctx, assets, groundMaterial) {
    */
   /** A stone this small for its distance is a pixel or two in the haze, and costs as much as a boulder. */
   const SPECK = 0.0055;
+  const all = [];
   function fill(chunks, px, pz, view) {
     for (let i = 0; i < batches.length; i++) batches[i].n = 0;
     const camZ = pz + 5.4;
     buildings.begin(px, pz, view);
     trees.begin(view, px, pz);
+    // The houses first: what stands behind them need not be drawn.
+    all.length = 0;
     for (const chunk of chunks) {
+      all.push(chunk);
+      if (view.free) continue;
+      for (const it of chunk.items) if (it.walls && it.z >= view.cutZ && Math.hypot(it.x - px, it.z - pz) - it.r <= view.far) buildings.stand(it);
+    }
+    for (const chunk of all) {
       const items = chunk.items;
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
@@ -459,11 +467,13 @@ export function createProps(ctx, assets, groundMaterial) {
           if (ahead + it.r < -17) continue;
           if (Math.abs(dx) - it.r > 11 + Math.max(0, ahead) * view.tan) continue;
         }
-        if (!k) { trees.see(it, px, pz); continue; }       // trees look after themselves
+        // Trees look after themselves. One behind a house may still throw its shadow round the corner.
+        if (!k) { trees.see(it, px, pz, d > 14 && buildings.hides(it.x, it.z, it.r, it.tree[1] + it.tree[4] * 1.06)); continue; }
         // Houses are not batched with the rest: see world/buildings.js.
         if (k.house) { buildings.draw(it, camZ - it.z); continue; }
         if (k === kinds.lamp && d < 46) buildings.halo(it.x, 5.05, it.z);      // damp air round a lit lantern
         const near = d - it.r * 0.5 < view.near * k.lod;
+        if (!near && d > 14 && buildings.hides(it.x, it.z, it.r, 6.5 + it.r)) continue;
         let b = near ? k.near : k.far;
         if (b.n >= b.cap) { b = k.far; if (b.n >= b.cap) continue; }
         const j = b.n++;

@@ -1518,7 +1518,7 @@ export function createWorld(ctx) {
     const dx = centreX - fillX;
     const dz = centreZ - fillZ;
     props.trees.at(centreX, centreZ);
-    if (!propsDirty && free === fillFree && Math.abs(tan - fillTan) < 0.12 && dx * dx + dz * dz < 6) return;
+    if (!propsDirty && !props.buildings.again && free === fillFree && Math.abs(tan - fillTan) < 0.12 && dx * dx + dz * dz < 6) return;
     propsDirty = false;
     fillX = centreX;
     fillZ = centreZ;

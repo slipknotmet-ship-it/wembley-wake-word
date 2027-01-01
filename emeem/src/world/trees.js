@@ -669,14 +669,15 @@ export function createTrees(assets, group) {
     bands.far.set(n * 1.9 - 2, n * 1.9 + 3, 1e5, 2e5);
   }
   /** One tree that is in the picture, or near enough behind it to throw its shadow in. */
-  function see(it, px, pz) {
+  function see(it, px, pz, hidden = false) {
     const dx = it.x - px;
     const dz = it.z - camZ;
     const d = Math.sqrt(dx * dx + dz * dz);
-    if (it.log) push(it.log[d < bands.near.w + 3 ? 0 : d < bands.mid.w + 3 ? 1 : 2], it.tree);
+    if (it.log && !(hidden && d > 30)) push(it.log[d < bands.near.w + 3 ? 0 : d < bands.mid.w + 3 ? 1 : 2], it.tree);
     if (it.c < 0) return;
     const C = crowns[it.c];
     const s = it.near;
+    if (hidden) { if (d < 26 || d * s < castFar) push(C.cast, it.tree); return; }
     if ((d - REACH) * s < bands.near.w) push(C.near, it.tree);
     if ((d + REACH) * s > bands.mid.x && (d - REACH) * s < bands.mid.w) push(C.mid, it.tree);
     if ((d + REACH) * s > bands.far.x && far.n < far.cap) { far.kind.array[far.n] = it.c; push(far, it.tree); }

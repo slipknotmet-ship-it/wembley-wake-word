@@ -223,7 +223,7 @@ const SNOWED = /* glsl */`
 			gTip += vec3( 0.0, 1.1, 0.0 ) * drift;
 			sn = max( sn, drift );
 			#ifndef LEAN
-			if ( m < 15.5 ) sn = max( sn, there * into * ( 0.55 * smoothstep( 0.55, 0.72, gN.y + ( a.a - 0.5 ) * 0.22 + ( b.a - 0.5 ) * 0.16 ) + 0.10 * smoothstep( 0.45, 0.8, a.a * 0.6 + b.a * 0.4 ) ) );
+			if ( m < 15.5 ) sn = max( sn, there * into * smoothstep( 0.36, 0.64, a.a ) * ( 0.44 * smoothstep( 0.55, 0.73, gN.y + ( b.a - 0.5 ) * 0.18 ) + 0.07 ) );
 			#endif
 		}
 		if ( vLip > -90.0 && up < 0.6 ) {

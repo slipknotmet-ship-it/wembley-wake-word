@@ -12,6 +12,7 @@ import { HouseBatch, pack } from './buildingBatch.js';
 import { createBreath } from './buildingBreath.js';
 import { layBlock } from './buildingBlocks.js';
 import { createSkin } from './buildingSkin.js';
+import { createBehind } from './behind.js';
 import { LYING } from '../engine/field.js';
 
 /**
@@ -136,6 +137,13 @@ export function buildStock(detail) {
     for (const q of not) { out.push([s, q[0], 0.3]); s = Math.max(s, q[1]); }
     return [...out, [s, W - 0.05, 0.3]];
   };
+  /** What the smallest level holds up against the sun in place of a wall: a sheet as wide and as high. */
+  const card = (W, yard, top) => {
+    const M = new Mason(2, false, yard);
+    M.side(0, 0, 0, 1, 0);
+    M.quad([0, 0, 0], [W, 0, 0], [W, top, 0], [0, top, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    return Object.values(yard.take(M)).map((r) => [0, ...r]);
+  };
   const add = (name, W, out, make, F = null, brick = C.WALL, drifts = null) => {
     const g = []; let first = null;
     for (let lod = detail > 0 ? 0 : 1; lod < 3; lod++) {
@@ -150,7 +158,10 @@ export function buildStock(detail) {
       g[lod] = runs;
     }
     if (!g[0]) g[0] = g[1];
-    parts[name] = { name, W, out, F, g, lamps: first.lamps, vents: first.vents };
+    let top = 0;
+    for (const [, a, , n] of g[2]) for (let i = a; i < a + n; i++) top = Math.max(top, yard.P[yard.I[i] * 3 + 1]);
+    if (detail === 0) g[3] = out === 9 ? g[2] : out === 3 ? [] : card(W, yard, top);
+    parts[name] = { name, W, out, F, g, top, lamps: first.lamps, vents: first.vents };
   };
   for (const k in FRONTS) { const F = grid({ ...FRONTS[k] }); add(k, F.W, F.out ?? 1, (M) => F.make(M, F), F, C.WALL, bare(k, F, F.W)); }
   for (const k in PANELS) { const F = grid({ ...PANELS[k] }); add(k, F.W, F.out ?? 1, (M) => F.make(M, F), F, C.WALL, [[0, F.W, 0.24]]); }
@@ -486,9 +497,14 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
       for (const [from, to] of [[e.part.lamps, lamps], [e.part.vents, vents]]) for (const [u, v, w, k] of from) to.push(at[j] * u + at[j + 8] * w + at[j + 12], v * e.sy + at[j + 13], at[j + 2] * u + at[j + 10] * w + at[j + 14], k);
     }
     // One fire in three is lit, and it is in one grate of the house; every other cellar has its boiler on.
+    // How high it goes with everything that is on it, and the walls that hide what is behind it (behind.js).
+    // Not every house is a box: the market is open below, and a steeple is none at all.
+    let top = p.h;
+    for (const e of p.pieces) if (e.part.out === 9) top = Math.max(top, e.y + e.part.top * e.sy);
+    const K = KINDS[p.kind], solid = !!K && !K.land && p.kind !== 'market', turned = q % 2 === 1;
     const fire = hash(Math.round(x * 7), Math.round(z * 7) + 5), breathes = [];
     for (let i = 0, hot = false; i < vents.length; i += 4) if (vents[i + 3] ? fire > 0.5 : fire < 0.34 && !hot) { if (!vents[i + 3]) hot = true; breathes.push(vents[i], vents[i + 1], vents[i + 2], vents[i + 3]); }
-    items.push({ k: house_, x, z, r: p.r, p, at, face, list, n, lv: -1, was: -1, at_: 0, seen: false, lamps, vents: breathes, on: p.on, flip: p.flip, die: p.die, top: p.h + (KINDS[p.kind] && KINDS[p.kind].whole ? 32 : 8) });
+    items.push({ k: house_, x, z, r: p.r, p, at, face, list, n, lv: -1, was: -1, at_: 0, seen: false, lamps, vents: breathes, on: p.on, flip: p.flip, die: p.die, top: top + y, walls: solid ? p.h + y : 0, hx: (turned ? p.d : p.w) / 2, hz: (turned ? p.w : p.d) / 2, out: Math.max(p.over, p.front || 0, p.side || 0) + 0.6 });
     // After dark the shops light the pavement in front of them (`pool` is props.js's own).
     if (kinds.pool) {
       for (const [gx, gz, w, turn] of p.glow) {
@@ -535,7 +551,7 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
 
   // How far the near and the middle shape go, in `near`s of the tier, measured from the
   // wall and not from the middle of the house.
-  const REACHES = detail > 0.8 ? [2.3, 5.2] : detail > 0 ? [1.0, 2.6] : [-9, 1.15];
+  const REACHES = detail > 0.8 ? [2.3, 5.2] : detail > 0 ? [1.0, 2.6] : [-9, 0.85];
   // The shadow is thrown by the middle shape close by and by the far one beyond. On the
   // smallest phone always by the far one: its outline is the same, and there the shadows
   // cost more than the houses did.
@@ -543,12 +559,26 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
   /** How long one shape takes to give way to the next (FADE, buildingSkin.js), and how far back you go before it does so again. */
   const TURN = 1 / 3, BACK = 1.5;
   let ex = 0, ez = 0, dn = 0, dm = 0, view = null, drifts = 0;
-  let sx = 0, sz = 0, half = 1e9;
+  let sx = 0, sz = 0, half = 1e9, hiding = false, waits = 0;
   /** Can anything of this house throw a shadow onto the map? Whatever lies beside it is drawn for nothing. */
   function inSun(it) {
     const x = it.x - sx, z = it.z - sz, u = x * ACROSS.x + z * ACROSS.z, v = x * UPWARD.x + z * UPWARD.z, r = it.r * 0.7;
     return Math.abs(u) - it.r < half && v - r < half && v + r + it.top * UPWARD.y > -half;
   }
+
+  const behind = createBehind();
+  /**
+   * Is the camera where a list for (ex, ez) expects it? After a jump to somewhere else it has yet to get
+   * there: then nothing is left out, and `again` asks world.js for another list in the next picture.
+   */
+  const there = (c) => !!c && Math.abs(c.position.x - ex) < 6 && Math.abs(c.position.z - ez) < 6 && c.position.y < 9;
+  /** All the houses there are, one by one, between begin() and the first draw(): who hides whom has to be known before. */
+  function stand(it) {
+    if (!it.walls) return;
+    if (hiding) behind.wall(it.x, it.z, it.hx, it.hz, it.walls); else if (waits > 0 && waits < 30) H.again = true;
+  }
+  /** Is something this wide and high behind houses? For everybody who fills a list. */
+  const hides = (x, z, r, top) => hiding && behind.hides(x, z, r, r, top);
 
   /** Before the first house of a list. px, pz: where the player is; the camera stands 5.4 m behind. */
   function begin(px, pz, v) {
@@ -559,6 +589,10 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
     // Is there snow anywhere between here and the end of what you see?
     const lies = LYING.uSnowK.value;
     drifts = Math.max(lies.x, lies.y, lies.z, lies.w) > 0.12 ? DRIFT : 0;
+    const cam = engine && engine.camera;
+    hiding = H.hiding && !view.free && there(cam);
+    waits = hiding || !H.hiding || view.free ? 0 : waits + 1; H.again = false;
+    if (hiding) behind.begin(cam.position.x, cam.position.y, cam.position.z, view.tan);
     mesh.begin();
     if (breath) breath.begin();
   }
@@ -566,10 +600,11 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
   function draw(it, ahead) {
     const dx = it.x - ex, dz = it.z - ez, d = Math.sqrt(dx * dx + dz * dz) - it.r * 0.5;
     // Seen, or only good for its shadow?
-    const seen = view.free || (ahead + it.r > -1.5 && Math.abs(dx) - it.r < 4 + Math.max(0, ahead) * view.tan);
+    const near = view.free || (ahead + it.r > -1.5 && Math.abs(dx) - it.r < 4 + Math.max(0, ahead) * view.tan);
+    const seen = near && !(hiding && behind.hides(it.x, it.z, it.hx + it.out, it.hz + it.out, it.top));
     const sun = d < 46 && inSun(it), pool = detail > 0 && seen && d < 60;
-    if (breath && seen) {
-      if (d < 42 && night.value > 0.01) for (let i = 0, a = it.lamps; i < a.length; i += 4) breath.halo(a[i], a[i + 1], a[i + 2], a[i + 3], 0.8);
+    if (breath && near) {
+      if (seen && d < 42 && night.value > 0.01) for (let i = 0, a = it.lamps; i < a.length; i += 4) breath.halo(a[i], a[i + 1], a[i + 2], a[i + 3], 0.8);
       if (d < 62) for (let i = 0, a = it.vents; i < a.length; i += 4) breath.puffs(a[i], a[i + 1], a[i + 2], a[i + 3], 0.55 + 0.4 * it.die, it.die);
     }
     // Which of its three shapes: near, middle or far. One that was not in sight before has nothing to turn from.
@@ -581,17 +616,18 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
     const a = Math.round(age * 100) + it.die * 0.998, w = a + 64, { main, sun: shade, pool: wet } = mesh, back = view.free ? 1e9 : 3.6;
     for (let i = 0; i < it.n; i++) {
       const j = i * 4, f = it.face, facing = ex * f[j] + ez * f[j + 1] - f[j + 2] > -(f[j + 3] + back);
-      // A wall that turns its back on the sun throws no shadow that the rest of the house does not throw.
-      const shady = sun && (f[j + 3] > 1e5 || f[j] * SUN.x + f[j + 1] * SUN.z > -0.01);
+      // The map is made of what turns its back on the sun. On the other side there are only the bays and
+      // the railings to throw one, and the smallest level has those round the corner and no further.
+      const g = it.list[i * 2], shady = sun && (detail > 0 || d < 12 || f[j + 3] > 1e5 || f[j] * SUN.x + f[j + 1] * SUN.z < 0.01);
       if (!facing && !shady) continue;
-      const g = it.list[i * 2], code = it.list[i * 2 + 1];
+      const code = it.list[i * 2 + 1];
       if (facing && seen) {
         runs(main, g[lv], mesh.slot(it.at, i * 16, code, a, it.x, it.z), it, drifts);
         if (it.was >= 0) runs(main, g[it.was], mesh.slot(it.at, i * 16, code, w, it.x, it.z), it, drifts);
       }
       if (shady || (pool && facing)) {
         const slot = mesh.slot(it.at, i * 16, code, 128 + it.die * 0.998, it.x, it.z);
-        if (shady) runs(shade, g[d < fine ? 1 : 2], slot, it);
+        if (shady) runs(shade, g[d < fine ? 1 : detail > 0 || d < 12 ? 2 : 3], slot, it);
         if (pool && facing) runs(wet, g[2], slot, it);
       }
     }
@@ -605,7 +641,7 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
   /** A lamp in the street that is lit, told between begin() and end(): it gets the same glow as the ones on the houses. */
   const halo = (x, y, z, size = 1.5, much = 1) => { if (breath && night.value > 0.01) breath.halo(x, y, z, size, much); };
 
-  const H = { breath, halo, plan, row, put, works, place, colliders, detail, kinds: Object.keys(KINDS), material: skin.material, mesh, parts, begin, draw, end, looks, high: HIGH, low: LOW, kerb: KERB, paved: false };
+  const H = { breath, halo, plan, row, put, works, place, colliders, detail, kinds: Object.keys(KINDS), material: skin.material, mesh, parts, begin, draw, end, looks, high: HIGH, low: LOW, kerb: KERB, paved: false, stand, hides, hiding: true, again: false };
   H.block = (seed, o) => layBlock(H, seed, o);
   return H;
 }

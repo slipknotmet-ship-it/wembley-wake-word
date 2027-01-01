@@ -95,7 +95,7 @@ const kit = await page.evaluate(() => {
   const { H } = window.__T, g = H.mesh.geometry, P = g.attributes.position.array, N = g.attributes.normal.array, K = g.attributes.aKind.array, I = g.index.array, out = [];
   for (const part of Object.values(H.parts)) {
     const row = { name: part.name, tris: [], box: [], bad: 0, against: 0 };
-    for (const runs of part.g) {
+    for (const runs of part.g.slice(0, 3)) {
       const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; let n = 0;
       for (const [, first, , count] of runs) {
         n += count / 3;
@@ -283,6 +283,29 @@ for (const size of [[422, 195], [448, 252]]) {
   ok(`${shape}: the whole picture`, c.top.calls < LIMIT.calls && c.top.tris < LIMIT.tris, `at most ${c.top.calls} calls (${c.at.calls}), ${c.top.tris} triangles (${c.at.tris})`);
   ok(`${shape}: the houses in it`, c.top.bc < 70 && c.top.bt < LIMIT.bt, `at most ${c.top.bc} calls, ${c.top.bt} triangles (${c.at.bt})`);
 }
+
+/* ------------------------------------------------- what stands behind what */
+console.log('\n== what is left out because something stands before it ==');
+const behind = await page.evaluate(() => {
+  const E = window.__EMEEM__, T = window.__T, H = T.H, gl = E.engine.renderer.getContext(), cam = E.ctx.camera, r = { places: 0, saved: 0, of: 0, off: 0, worst: '', worstN: 0 };
+  const shot = () => { E.engine.render(); E.engine.render(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const a = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4); gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+  const list = (on) => { H.hiding = on; E.world.refreshProps(); E.world.refreshProps(); };
+  // The lists are good for two and a half metres, and for a jump. So the camera goes there and looks again.
+  for (const [x, z] of [[0, -334], [-60, -334], [32, -345], [-32, -372], [0, -716], [-32, -740], [32, -1100], [0, -1128]]) {
+    T.stand(x, z, 'day', 3);
+    for (const [a, b, c] of [[0, 0, 0], [2.3, 0, -1], [-2.3, 2.4, -2]]) {
+      const look = (on) => { list(on); cam.position.x += a; cam.position.y += b; cam.position.z += c; cam.updateMatrixWorld(); const s = shot(), n = E.engine.gpu.triangles; cam.position.x -= a; cam.position.y -= b; cam.position.z -= c; cam.updateMatrixWorld(); return [n, s]; };
+      const [n0, all] = look(false), [n1, some] = look(true); let off = 0;
+      for (let i = 0; i < all.length; i += 4) if (Math.abs(all[i] - some[i]) + Math.abs(all[i + 1] - some[i + 1]) + Math.abs(all[i + 2] - some[i + 2]) > 24) off++;
+      r.places++; r.size = all.length / 4; r.saved += n0 - n1; r.of += n0; r.off += off; if (off > r.worstN) { r.worstN = off; r.worst = `${x},${z} moved ${a},${b},${c}`; }
+    }
+  }
+  H.hiding = true;
+  return r;
+});
+// (Two houses that touch do so within a hair, and through it a pixel or two of the next street came.)
+ok('nobody is left out who could be seen', behind.worstN <= 24, `${behind.off} pixels of ${behind.places * behind.size} in ${behind.places} pictures${behind.worst ? `, most at ${behind.worst}: ${behind.worstN}` : ''}`);
+ok('and it is worth it', behind.saved > behind.of * 0.06, `${Math.round(behind.saved / behind.of * 100)} % of all triangles`);
 
 /* ------------------------------------------------------- the thirteen points */
 console.log('\n== the thirteen points: what is switched off is missed ==');
