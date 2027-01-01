@@ -9,8 +9,7 @@ import { FIELD, FIELD_PARS } from './ground.js';
  * Air you cannot see has no depth. Each place gives it something of its own:
  *
  *   forest    pollen, bright only where a sunbeam finds it, and falling leaves
- *   mountain  spindrift racing low over the stones, on the wind
- *   beach     sand on the move at ankle height, and salt spray
+ *   mountain  nothing, and the beach neither: out there the air is clear
  *   city      ash, scraps of paper, and steam rising out of the street
  *   the lake  mist lying on the water
  *
@@ -91,23 +90,15 @@ export function createMotes(tier = 2) {
         float rise = 0.05, high = 5.0, low = 0.15, bunch = 1.0;
         vec2 size = vec2( 0.02 );
         vec3 col = vec3( 1.0 );
-        float alpha = 0.8, spin = 0.0, kind = 0.0, along = 0.0, lamp = 0.0, soft = 0.0;
+        float alpha = 0.8, spin = 0.0, kind = 0.0, lamp = 0.0, soft = 0.0;
         if ( place == 0 ) {
           if ( r1 < 0.55 ) { size *= 1.5 + 1.6 * r2; col = vec3( 1.9, 1.7, 1.05 ); alpha = 1.0; lamp = 1.0; high = 3.6; }
           else { kind = 1.0; size = vec2( 0.085, 0.130 ) * ( 0.8 + 0.6 * r2 ); go = WIND * ( 0.7 + r3 * 0.6 ); rise = - 0.55 - 0.45 * r2; high = 5.5; low = 0.03; spin = 1.0;
             col = mix( vec3( 0.74, 0.30, 0.05 ), vec3( 0.86, 0.68, 0.10 ), r3 ); alpha = 1.0; }
-        } else if ( place == 1 ) {
-          go = WIND * ( 5.5 + 3.5 * r2 ); rise = 0.0; high = 1.5; bunch = 2.6; low = 0.03; along = 1.0; kind = 2.0;
-          col = vec3( 0.92, 0.95, 1.0 );
-          // Short, and no more than half there: a long bright one is a scratch on the lens.
-          if ( r1 < 0.72 ) { size = vec2( 0.20 + 0.18 * r3, 0.024 ); alpha = 0.42; }
-          else { size = vec2( 2.6 + 1.8 * r3, 0.42 ); kind = 3.0; alpha = 0.42; soft = 0.22; low = 0.10; high = 0.7; }
-        } else if ( place == 2 ) {
-          go = WIND * ( 4.6 + 3.0 * r2 ); rise = 0.0; high = 0.55; bunch = 2.0; low = 0.02; along = 1.0; kind = 2.0;
-          col = vec3( 0.86, 0.68, 0.44 );
-          if ( r1 < 0.60 ) { size = vec2( 0.17 + 0.14 * r3, 0.021 ); alpha = 0.45; }
-          else if ( r1 < 0.86 ) { size = vec2( 3.0 + 2.0 * r3, 0.30 ); kind = 3.0; alpha = 0.46; soft = 0.16; low = 0.08; high = 0.35; }
-          else { size = vec2( 0.030 ); kind = 0.0; along = 0.0; go = WIND * 1.6; rise = - 0.25; high = 3.4; bunch = 1.0; col = vec3( 1.0 ); alpha = 0.7; lamp = 0.6; }
+        } else if ( place < 3 ) {
+          // Nothing on the mountain and the beach. Spindrift and blown sand were
+          // here, and to whoever played it they were lights crossing the floor.
+          alpha = 0.0;
         } else {
           if ( r1 < 0.70 ) { size = vec2( 0.028 + 0.030 * r2 ); kind = 1.0; go = WIND * ( 0.5 + r3 * 0.5 ); rise = - 0.22 - 0.16 * r2; high = 6.0; low = 0.02; spin = 1.0; col = vec3( 0.40 + 0.25 * r3 ); alpha = 0.9; }
           else if ( r1 < 0.76 ) { size = vec2( 0.11, 0.16 ) * ( 0.7 + 0.8 * r3 ); kind = 4.0; go = WIND * ( 1.1 + 0.9 * r2 ); rise = 0.0; high = 0.5; bunch = 2.0; low = 0.09; spin = 1.0; col = mix( vec3( 0.30, 0.27, 0.22 ), vec3( 0.60, 0.58, 0.52 ), r2 ); alpha = 1.0; }
@@ -119,7 +110,7 @@ export function createMotes(tier = 2) {
         vec2 w0 = at + uAt;
         float lake = lakeField( w0 );
         if ( r3 > 0.86 && lake > 1.5 ) {
-          size = vec2( 7.0 + 4.0 * r2, 0.9 ); kind = 3.0; go = WIND * 0.35; along = 0.0; spin = 0.0; rise = 0.0; high = 0.5; low = 0.45; bunch = 1.0; lamp = 0.0; soft = 0.6;
+          size = vec2( 7.0 + 4.0 * r2, 0.9 ); kind = 3.0; go = WIND * 0.35; spin = 0.0; rise = 0.0; high = 0.5; low = 0.45; bunch = 1.0; lamp = 0.0; soft = 0.6;
           col = vec3( 0.86, 0.90, 0.95 ); alpha = 0.32 * smoothstep( 1.5, 6.0, lake );
           at = mod( aSeed.xz * box + go * t - uAt, box ) - box * 0.5;
         } else if ( lake > 0.0 && place != 0 && kind > 1.5 ) alpha = 0.0;
@@ -129,10 +120,8 @@ export function createMotes(tier = 2) {
         y = pow( y, bunch ) * high + low;
         vec3 w = vec3( at.x + uAt.x, y, at.y + uAt.y );
         float gust = gustAt( w.xz );
-        w.x += sin( t * ( 0.6 + r2 ) + r1 * 40.0 ) * 0.28 * ( 1.0 - along );
-        w.z += cos( t * ( 0.5 + r3 ) + r2 * 40.0 ) * 0.28 * ( 1.0 - along );
-        // A gust picks up what lies about, unless the rain has stuck it down.
-        if ( along > 0.5 ) alpha *= uStill < 0.5 ? 0.0 : 0.35 + 1.1 * gust;
+        w.x += sin( t * ( 0.6 + r2 ) + r1 * 40.0 ) * 0.28;
+        w.z += cos( t * ( 0.5 + r3 ) + r2 * 40.0 ) * 0.28;
         if ( kind > 3.5 ) w.y += abs( sin( t * 2.3 + r3 * 30.0 ) ) * ( 0.10 + 0.7 * gust );
 
         vec3 v = cameraPosition - w;
@@ -145,8 +134,7 @@ export function createMotes(tier = 2) {
           X = vec3( cos( a1 ), sin( a1 ) * 0.5, sin( a1 ) );
           Y = normalize( cross( X, vec3( sin( a2 ), cos( a2 ), 0.4 ) ) );
           X = normalize( X );
-        } else if ( along > 0.5 ) { X = vec3( WIND.x, 0.0, WIND.y ); Y = normalize( cross( v, X ) ); if ( Y.y < 0.0 ) Y = - Y; }
-        else { X = normalize( vec3( v.z, 0.0, - v.x ) ); Y = kind > 2.5 ? vec3( 0.0, 1.0, 0.0 ) : cross( v, X ); }
+        } else { X = normalize( vec3( v.z, 0.0, - v.x ) ); Y = kind > 2.5 ? vec3( 0.0, 1.0, 0.0 ) : cross( v, X ); }
         // Pollen far off would be thinner than a pixel, and gone.
         if ( kind < 0.5 ) size *= max( 1.0, far / 6.0 );
         vec3 p = w + X * position.x * size.x + Y * position.y * size.y;
@@ -157,7 +145,7 @@ export function createMotes(tier = 2) {
 
         // The light where it is: the same clouds and the same roof of branches.
         vec2 lp = w.xz - uSlant * w.y;
-        float sun = 1.0 - uMatter.y * smoothstep( 0.52, 0.72, textureLod( tNoise, lp * uCloud.z - uCloud.xy, 0.0 ).b );
+        float sun = 1.0 - uMatter.y * smoothstep( 0.34, 0.84, textureLod( tNoise, lp * uCloud.z - uCloud.xy, 0.0 ).b );
         if ( uCloud.w > 0.01 ) { vec2 c = textureLod( tNoise, lp * 0.043 + sin( uWind.w * vec2( 0.31, 0.23 ) ) * 0.004, 0.0 ).ba; sun *= 1.0 - uCloud.w * ( 1.0 - smoothstep( 0.40, 0.60, c.x * 0.42 + c.y * 0.58 ) ); }
         // Dust is brightest seen against the light, but it never goes out.
         vec3 lit = uAmb + uSunC * sun * mix( 0.32, 0.62, lamp );
@@ -187,8 +175,7 @@ export function createMotes(tier = 2) {
           // A leaf: two arcs that meet in a point, and a rib.
           a = step( abs( vQ.x ), ( 1.0 - vQ.y * vQ.y ) * ( 0.62 + 0.2 * vRnd ) );
           c *= 0.80 + 0.45 * smoothstep( 0.0, 0.25, abs( vQ.x ) ) - 0.15 * step( vQ.x, 0.0 );
-        } else if ( vKind < 2.5 ) a = ( 1.0 - vQ.x * vQ.x ) * ( 1.0 - abs( vQ.y ) );
-        else if ( vKind < 3.5 ) {
+        } else if ( vKind < 3.5 ) {
           // Vapour: a soft patch with the noise eaten out of it.
           float n = texture2D( tNoise, vQ * 0.09 + vRnd * 7.0 + vec2( vQ.y * 0.03, - vY * 0.01 ) ).a;
           a = max( 1.0 - r2, 0.0 );

@@ -52,7 +52,34 @@ export function pickLens(level) {
   };
 }
 
+/**
+ * The graphics chip, by the name it gives itself. It is the one thing that tells
+ * this year's best phone from a cheap one: both have eight cores and eight
+ * gigabytes as far as a page can see, and a Galaxy Ultra as it leaves the shop
+ * draws a screen no wider than theirs.
+ * @returns {number} 0 nothing known, 1 a top phone of the last years, 2 one of the newest
+ */
+export function topPhone(name = chip()) {
+  if (/similar/i.test(name)) return 0;               // Firefox says what it is like, not what it is
+  if (/Adreno \(TM\) 8[3-9]\d|Xclipse 9[5-9]\d|(Immortalis|Mali)-G(925|1\d{3}|9[3-9]\d)/.test(name)) return 2;
+  if (/Adreno \(TM\) 7[45]\d|Xclipse 94\d|Immortalis-G7[2-9]\d/.test(name)) return 1;
+  return 0;
+}
+function chip() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const ask = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(ask ? ask.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();       // a page may only have so many
+    return name;
+  } catch { return ''; }
+}
+
 export function pickTier() {
+  const top = topPhone();
+  // Their screens show more than twice a page's own dots. The governor takes it
+  // back in small steps if the chip gets hot.
+  if (top === 2) { const u = TIERS[3].up; u.dpr = 2.6; u.phone = [0.62, 0.54, 0.47, 0.41]; }
   try {
     const q = new URLSearchParams(location.search).get('q');
     if (q !== null && TIERS[+q]) return { level: +q, pinned: true };
@@ -64,7 +91,7 @@ export function pickTier() {
   if ((mem && mem <= 4) || (cores <= 4 && !/iPhone|iPad|Mac/.test(navigator.userAgent))) return { level: 1, pinned: false };
   // An iPhone tells you nothing but its screen: the small ones are the old ones.
   if (/iPhone/.test(navigator.userAgent) && px < 2300) return { level: 1, pinned: false };
-  if (isComputer() && cores >= 8) return { level: 3, pinned: false };
+  if (top || (isComputer() && cores >= 8)) return { level: 3, pinned: false };
   if (mem >= 8 && cores >= 8 && px >= 2400) return { level: 3, pinned: false };
   return { level: 2, pinned: false };
 }
