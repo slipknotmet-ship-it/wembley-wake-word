@@ -42,8 +42,8 @@ async function open(q, { block = null, post = 0, url = URL_, width = 844, height
     window.requestAnimationFrame = (f) => { q.push(f); window.__held = (t) => { const r = q; q = []; for (const g of r) g(t); }; return 0; };
   });
   if (block) await page.route(block, (r) => r.abort());
-  await page.goto(`${url}${url.includes('?') ? '&' : '?'}q=${q}${post ? '' : '&post=0'}`, { waitUntil: 'load', timeout: 180000 });
-  await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 200000, polling: 100 });
+  await page.goto(`${url}${url.includes('?') ? '&' : '?'}q=${q}${post ? '' : '&post=0'}`, { waitUntil: 'load', timeout: 420000 });
+  await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 420000, polling: 100 });
   await page.evaluate(() => {
     const E = window.__EMEEM__, S = E.state, draw = E.engine.render, R = E.engine.renderer, gl = R.getContext();
     let now = performance.now() + 1e5;
