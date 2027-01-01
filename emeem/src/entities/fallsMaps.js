@@ -127,10 +127,17 @@ export function createFallsMaps(renderer, { lean }) {
     renderer.setRenderTarget(was);
     renderer.autoClear = auto; renderer.toneMapping = tone;
   }
-  function* take(texture, w, h) {
+  /** In `strips`, because every point of it looks at two hundred others: all at once it would be a dropped frame. */
+  function* take(texture, w, h, strips) {
     split.uniforms.tS.value = texture;
     split.uniforms.uPx.value.set(0.5 / w, 0.5 / h);
-    for (const [i, name] of ['fall', 'foam', 'spray'].entries()) { split.uniforms.uPart.value = i; draw(split, out[name]); yield; }
+    for (const [i, name] of ['fall', 'foam', 'spray'].entries()) {
+      const t = out[name], n = i === 1 ? 1 : strips;
+      split.uniforms.uPart.value = i;
+      t.scissorTest = n > 1;
+      for (let k = 0; k < n; k++) { t.scissor.set(0, (k * t.height) / n, t.width, t.height / n); draw(split, t); yield; }
+      t.scissorTest = false;
+    }
   }
 
   return {
@@ -139,7 +146,7 @@ export function createFallsMaps(renderer, { lean }) {
     first() {
       page = new THREE.WebGLRenderTarget(1024, 512, { depthBuffer: false });
       draw(stand, page);
-      const g = take(page.texture, 1024, 512);
+      const g = take(page.texture, 1024, 512, 1);
       while (!g.next().done);
       page.dispose();
     },
@@ -159,7 +166,7 @@ export function createFallsMaps(renderer, { lean }) {
         t.needsUpdate = true;
         renderer.initTexture(t);
         yield;
-        yield* take(t, image.width, image.height);
+        yield* take(t, image.width, image.height, 8);
         real = true;
         t.dispose();
         if (image.close) image.close();

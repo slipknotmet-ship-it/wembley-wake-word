@@ -46,12 +46,14 @@ function fallen() {
  *   rocks: everything that might stand in the pool, for the water to find its way round
  */
 export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rocks }) {
-  const renderer = ctx.engine.renderer, lean = BUILD.lean;
+  const renderer = ctx.engine.renderer, lean = BUILD.lean, began = performance.now();
   const group = new THREE.Group();
   group.name = 'falls-wet';
   const maps = createFallsMaps(renderer, { lean });
   maps.first();
   const fell = fallen();
+  // The smallest phones draw the same water with half the looking: see LEAN in the shaders.
+  const few = lean ? { LEAN: 1 } : {};
   const sharp = THREE.ShaderChunk.common.includes('mipRead');
   const light = { uT, uLight, uSunC: { value: new THREE.Vector3(1, 1, 1) }, uShadeC: { value: new THREE.Vector3(0.7, 0.75, 0.8) }, uSunD: { value: ctx.engine.sunDir.clone().normalize() } };
   // In the gorge the light comes from behind the camera (renderer.js turns it round).
@@ -71,7 +73,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
 
   const fall = createCurtain();
   const pool = createPool();
-  const spray = createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, maps, basin });
+  const spray = createSpray({ DROP, FALL_HALF, lean, few, sharp, light, uMist, fog, maps, basin });
   group.add(pool, fall, ...spray.meshes);
 
   /* ------------------------------------------------------------------- the fall */
@@ -116,6 +118,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     g.setIndex(I);
     const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
       name: 'falls-water',
+      defines: { ...few },
       uniforms: { ...fog(), ...SKY, ...light, tFall: { value: maps.tex.fall } },
       vertexShader: /* glsl */`
         attribute vec4 aFall; attribute vec2 aBed; uniform sampler2D tFall; uniform float uT;
@@ -145,11 +148,16 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           vec3 e = normalize( vE );
           vec2 slip = clamp( e.xy / max( abs( e.z ), 0.3 ), - 1.8, 1.8 );      // how the things behind slide past the things in front
           float torn = smoothstep( 1.2, 11.0, d );
-          float big = rd( vec2( x / 21.0 + 0.37, ( uT - vFall.y ) * 0.31 ) ).a;
           float gulp = rd( vec2( x / 9.0 + 0.11, ( uT - vFall.y * 1.02 ) * 0.62 ) ).a;
           vec4 a = rd( vec2( x / 5.3, ( uT - vFall.y ) * 1.25 ) );
           vec4 b = rd( vec2( ( x + slip.x * 0.7 ) / 3.7 + 0.31, ( uT - vFall.y * 1.07 + slip.y * 0.7 / v ) * 1.55 + 0.2 ) );
           vec4 c = rd( vec2( ( x + slip.x * 1.7 ) / 7.1 + 0.63, ( uT - vFall.y * 1.15 + slip.y * 1.7 / v ) * 1.05 + 0.7 ) );
+        #ifdef LEAN
+          float big = 0.42 + ( gulp - 0.42 ) * 0.5, rag = smoothstep( 9.0, 30.0, d );
+          vec4 g1 = rd( vec2( mix( x / 1.9, x / 3.3, rag ) + 0.17, ( uT - vFall.y * 0.985 ) * mix( 2.9, 7.0, rag ) ) );
+          a.r = clamp( a.r * mix( 0.62, 0.24, rag ) + g1.r * mix( 0.55, 0.80, rag ) - 0.05 * ( 1.0 - rag ), 0.0, 1.0 ); a.yz = mix( a.yz, g1.yz, 0.45 + 0.25 * rag ); a.a = mix( a.a, g1.a, rag );
+        #else
+          float big = rd( vec2( x / 21.0 + 0.37, ( uT - vFall.y ) * 0.31 ) ).a;
           // And each rope is a bundle of finer ones, going at speeds of their own.
           vec4 g1 = rd( vec2( ( x + slip.x * 0.1 ) / 1.9 + 0.17, ( uT - vFall.y * 0.985 ) * 2.9 ) ), g2 = rd( vec2( ( x + slip.x * 0.9 ) / 1.5 + 0.51, ( uT - vFall.y * 1.06 ) * 3.7 ) );
           a.r = clamp( a.r * 0.62 + g1.r * 0.55 - 0.05, 0.0, 1.0 ); a.yz = a.yz * 0.55 + g1.yz * 0.45;
@@ -161,6 +169,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           b.r = mix( b.r, b.r * 0.24 + g4.r * 0.80, rag ); b.yz = mix( b.yz, g4.yz, rag * 0.8 ); b.a = mix( b.a, g4.a, rag );
           c.r = mix( c.r, c.r * 0.35 + g4.a * 0.75, rag );
           gulp = mix( gulp, g4.a * 0.6 + g3.a * 0.4, rag * 0.8 ); big = mix( big, 0.44, rag * 0.6 );
+        #endif
           // How much there is of it here: what came over the edge, in gulps, and less and less toward the sides.
           float side = 1.0 - abs( vBed.y );
           float much = 0.66 + 0.40 * vBed.x + ( big - 0.42 ) * 1.5 + ( gulp - 0.42 ) * 0.9 + 0.30 * smoothstep( 14.0, 40.0, d );
@@ -174,15 +183,20 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           // In the folds between the ropes there is less light: the average about here against what is here.
           float oa = clamp( 0.70 + ( a.r - a.a ) * 1.2, 0.0, 1.0 ), ob = clamp( 0.58 + ( b.r - b.a ) * 1.2, 0.0, 1.0 ), oc = clamp( 0.38 + ( c.r - c.a ) * 1.4, 0.0, 1.0 );
           vec3 ca = whiteAt( vP, BUMP( a, 2.3 ), oa, a.r );
+        #ifdef LEAN
+          vec3 deep = whiteAt( vP, N0, 0.5, 0.6 ), cb = deep * ( 0.66 + 0.56 * ob * ( 1.0 - 0.45 * fa ) ), cc = deep * ( 0.56 + 0.50 * oc * ( 1.0 - 0.35 * fb ) );
+        #else
+          vec3 deep = whiteAt( vP, N0, 0.52, 0.6 );
           vec3 cb = whiteAt( vP + vec3( 0.0, 0.0, 0.7 ), BUMP( b, 2.0 ), ob * ( 1.0 - 0.45 * fa ), b.r ) * 0.90;
           vec3 cc = whiteAt( vP + vec3( 0.0, 0.0, 1.7 ), BUMP( c, 1.8 ), oc * ( 1.0 - 0.35 * fb ), c.r ) * 0.74;
+        #endif
           float wa = fa, wb = fb * ( 1.0 - wa ), wc = fc * ( 1.0 - wa - wb );
           float all = wa + wb + wc;
           vec3 col = ( ca * wa + cb * wb + cc * wc ) / max( all, 0.001 );
           float alpha = all;
           // What is too fine to be a rope hangs between them, more of it the further down.
           float veil = smoothstep( 4.0, 34.0, d ) * 0.74 * smoothstep( 0.0, 0.30, side + ( gulp - 0.42 ) * 0.4 ) * ( 0.55 + 0.9 * c.a );
-          col = mix( whiteAt( vP, N0, 0.52, 0.6 ) * 0.92, col, all / max( all + veil * ( 1.0 - all ), 0.001 ) );
+          col = mix( deep * 0.92, col, all / max( all + veil * ( 1.0 - all ), 0.001 ) );
           alpha = all + veil * ( 1.0 - all );
           // THE TONGUE. Before it tears it is glass: green where you look into it, sky where it turns to the sky.
           float glass = 1.0 - smoothstep( 0.3, 4.4, d + ( a.r - 0.45 ) * 3.4 + ( gulp - 0.42 ) * 8.0 + ( 0.6 - vBed.x ) * 2.4 );
@@ -233,6 +247,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     g.setIndex(new THREE.BufferAttribute(I, 1));
     const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
       name: 'falls-pool',
+      defines: { ...few },
       uniforms: { ...fog(), ...SKY, ...light, ...basin, tFall: { value: maps.tex.fall } },
       vertexShader: /* glsl */`
         uniform sampler2D tSwell; uniform sampler2D tRun; uniform sampler2D tFoam; uniform vec4 uPool; uniform float uT;
@@ -272,7 +287,12 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           vec3 q = p + r * t;
           float up = ( q.y + ${DROP.toFixed(1)} ) / ${DROP.toFixed(1)}, back = step( tz, tx );
           vec2 w = back > 0.5 ? q.xy : q.zy;
-          float n = texture2D( tNoise, w * vec2( 0.021, 0.055 ) ).a, m = texture2D( tNoise, w * vec2( 0.11, 0.19 ) ).a;
+          float n = texture2D( tNoise, w * vec2( 0.021, 0.055 ) ).a;
+        #ifdef LEAN
+          float m = n;
+        #else
+          float m = texture2D( tNoise, w * vec2( 0.11, 0.19 ) ).a;
+        #endif
           vec3 rock = mix( vec3( 0.050, 0.046, 0.040 ), vec3( 0.25, 0.21, 0.17 ), smoothstep( 0.25, 0.85, n * 0.65 + m * 0.35 ) ) * uShadeC * ( 0.45 + 0.35 * up + 0.9 * sunAt( q ) );
           float white = back * ( 1.0 - smoothstep( 5.2, 8.2, abs( q.x ) + ( n - 0.5 ) * 2.0 ) );
           rock = mix( rock, uShadeC * 0.86 + uSunC * 0.25 * sunAt( q ), white * 0.92 );
@@ -302,20 +322,28 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           float shore = texture2D( tRock, at ).r * 8.0 - 2.0;
           // FOAM. Where there is plenty it is a skin; as it wears thin it opens into a net, and then into threads.
           float much = r.z, air = r.w;
-          float lap = ( 1.0 - smoothstep( 0.0, 0.25 + 0.75 * f.r, shore ) ) * ( 0.25 + 0.7 * smoothstep( 0.20, 0.75, f.r * 0.5 + f2.r * 0.5 ) );
+          float lap = ( 1.0 - smoothstep( 0.0, 0.25 + 0.75 * f.r, shore ) ) * ( 0.34 + 0.7 * smoothstep( 0.18, 0.70, f.r * 0.5 + f2.r * 0.5 ) );
           much = max( much, lap );
           float net = f.g * 0.58 + f2.g * 0.42 + ( f.r - 0.5 ) * 0.35;
           float foam = smoothstep( 1.02 - much * 1.02, 1.32 - much * 0.86, net + 0.10 );
+        #ifdef LEAN
+          float patchy = f2.r;
+        #else
           float patchy = mix( texture2D( tFoam, t.xy / 17.0 + 0.4 ).r, texture2D( tFoam, t.zw / 17.0 + 0.1 ).r, w );
           float near = 1.0 - smoothstep( 4.0, 16.0, far );
           float fizz = near > 0.0 ? ( mix( texture2D( tFoam, t.xy / 0.83 ).r, texture2D( tFoam, t.zw / 0.83 + 0.2 ).r, w ) - 0.45 ) * near : 0.0;
           f.r = clamp( f.r + fizz * 0.55, 0.0, 1.0 );
+        #endif
           float thick = smoothstep( 0.62, 1.12, much + ( f2.r - 0.5 ) * 0.55 + ( patchy - 0.45 ) * 0.9 );
           // Even there it is not all white: between the heaps you see down into the green.
           foam = max( foam * ( 0.72 + 0.28 * thick ), thick * ( 0.50 + 0.62 * smoothstep( 0.12, 0.50, f.r * 0.7 + f2.r * 0.35 ) ) );
           foam = min( foam, 1.0 );
           // WHICH WAY IT FACES: the swell, the small waves on it, and the heaps.
+        #ifdef LEAN
+          vec2 m1 = mix( texture2D( tNoise, t.xy * 0.27 ).rg, texture2D( tNoise, t.zw * 0.27 + 0.5 ).rg, w ) - 0.5, m2 = m1;
+        #else
           vec2 m1 = mix( texture2D( tNoise, t.xy * 0.43 ).rg, texture2D( tNoise, t.zw * 0.43 + 0.5 ).rg, w ) - 0.5, m2 = mix( texture2D( tNoise, t.yx * 0.16 + uT * 0.02 ).rg, texture2D( tNoise, t.wz * 0.16 + 0.3 ).rg, w ) - 0.5;
+        #endif
           float wild = 0.20 + 0.75 * smoothstep( 0.05, 0.9, much + air * 0.5 );
           vec2 fine = ( m1 * 0.9 + m2 * 0.9 ) * wild;
           vec3 n = normalize( vec3( - slope.x - fine.x, 1.0, - slope.y - fine.y ) );
@@ -326,10 +354,14 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           vec3 look = refract( e, n, 0.752 );
           float through = down / max( - look.y, 0.25 );
           vec2 floorAt = vP.xz + look.xz * through;
+        #ifdef LEAN
+          float st = texture2D( tNoise, floorAt * 0.5 ).a;
+        #else
           float st = texture2D( tNoise, floorAt * 0.31 ).a * 0.6 + texture2D( tNoise, floorAt * 1.05 ).a * 0.4;
-          vec3 bed = mix( vec3( 0.055, 0.050, 0.040 ), vec3( 0.27, 0.24, 0.18 ), smoothstep( 0.30, 0.75, st ) ) * uShadeC;
-          vec3 pass = exp( - through * vec3( 1.25, 0.36, 0.48 ) );
-          vec3 dark = vec3( 0.032, 0.100, 0.086 ), jade = vec3( 0.27, 0.47, 0.43 );
+        #endif
+          vec3 bed = mix( vec3( 0.055, 0.050, 0.040 ), vec3( 0.36, 0.32, 0.23 ), smoothstep( 0.30, 0.75, st ) ) * uShadeC;
+          vec3 pass = exp( - through * vec3( 0.95, 0.26, 0.36 ) );
+          vec3 dark = vec3( 0.042, 0.142, 0.116 ), jade = vec3( 0.27, 0.47, 0.43 );
           float milk = clamp( air * 1.05 + much * 0.25, 0.0, 1.0 );
           vec3 body = mix( dark, jade, milk * ( 0.75 + 0.5 * ( f2.r - 0.4 ) ) ) * uShadeC;
           bed *= pass;
@@ -410,7 +442,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
   function* triangles() {
     const t = new Float32Array(9);
     let n = 0;
-    for (const o of rocks()) {
+    for (const o of stands) {
       o.updateMatrix();
       const g = o.geometry, pos = g.attributes.position, idx = g.index, count = idx ? idx.count : pos.count;
       if (!g.boundingSphere) g.computeBoundingSphere();
@@ -429,30 +461,52 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
       }
     }
   }
-  let stats = null;
+  let stats = null, stands = [], hurry = false;
   function* getReady() {
+    stands = rocks();
     stats = yield* flow.find(triangles, -DROP);
     for (let k = 0; k < rock.image.data.length; k++) rock.image.data[k] = byte(((flow.sd[k] + 2) / 8) * 255);
     rock.needsUpdate = true;
     yield;
     // It has been coming down here for ten thousand years. Ten seconds will do.
-    for (let i = 0; i < (lean ? 200 : 330); i++) { flow.step(1 / 30); yield; }
+    for (let i = 0; i < (lean ? 200 : 330) && !(hurry && i > 40); i++) { flow.step(1 / 30); yield; }
     tell();
+    if (hurry || shown) return;
+    yield;
+    // And over to the graphics chip with all of it, one thing at a time, in a picture of four dots that is
+    // thrown away. Left to the moment the shot begins, it all goes across in that one frame.
+    shown = true;
+    const tiny = new THREE.WebGLRenderTarget(4, 4), plain = new THREE.MeshBasicMaterial({ colorWrite: false }), hall = new THREE.Scene(), eye2 = new THREE.PerspectiveCamera();
+    for (const m of [fall, pool, ...spray.meshes]) {
+      const d = new THREE.Mesh(m.geometry, plain), was = renderer.getRenderTarget();
+      d.frustumCulled = false;
+      hall.add(d);
+      renderer.setRenderTarget(tiny);
+      renderer.render(hall, eye2);
+      renderer.setRenderTarget(was);
+      hall.remove(d);
+      yield;
+    }
+    for (const t of [rock, tSwell, tRun]) { renderer.initTexture(t); yield; }
+    tiny.dispose();
+    plain.dispose();
   }
-  let work = getReady(), ready = false, sent = false, later = null;
+  let work = getReady(), ready = false, sent = false, later = null, shown = false;
 
   const api = {
     group, flow, maps, spray,
     /** Called all the way through the forest: a little of what has to be ready each time. */
     prepare(ms) {
       if (!sent) { sent = true; maps.fetch().then((g) => { later = g; }, () => {}); }
+      // Other rock than last time, because it has only now arrived: round that, then, and not round what was there.
+      if (stands.length && rocks() !== stands) { work = getReady(); ready = false; }
       const end = performance.now() + ms;
       while (work && performance.now() < end) if (work.next().done) { work = null; ready = true; }
       if (!work && later && later.next().done) later = null;
       return !work && !later;
     },
     /** The shot begins. Whatever is left is done now. */
-    begin() { while (work) if (work.next().done) { work = null; ready = true; } waited = 0; basin.uSeen.value = 0; },
+    begin() { hurry = true; while (work) if (work.next().done) { work = null; ready = true; } hurry = false; waited = 0; basin.uSeen.value = 0; },
     /** On by `dt` of the water's own seconds. */
     run(dt) {
       if (dt <= 0) return;
@@ -465,7 +519,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
       // sky is doing: an evening's red is all in the sun, and white water painted with it is mud.
       const t = SKY.skyTint.value, g = 0.21 * t.x + 0.72 * t.y + 0.07 * t.z, c = 0.68 * Math.min(1, 6 * Math.abs(t.x - t.z)), k = uLight.value * (1 + 0.28 * c);
       const even = (v, to) => v + (g * to - v) * c;
-      light.uSunC.value.set(L.sun.r, L.sun.g, L.sun.b).multiplyScalar(0.80);
+      light.uSunC.value.set(L.sun.r, L.sun.g, L.sun.b).multiplyScalar(0.80 + 0.55 * c);
       light.uShadeC.value.set(even(t.x, 0.96), 1.035 * even(t.y, 1.0), 1.05 * even(t.z, 1.10)).multiplyScalar(k);
     },
     splash: {
@@ -475,8 +529,9 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     },
     /** Height of the water there, over -DROP. */
     heightAt: flow.heightAt,
-    debug: () => ({ ready, stats, real: maps.real(), cells: flow.nx * flow.nz }),
+    debug: () => ({ ready, stats, real: maps.real(), cells: flow.nx * flow.nz, built, left: !!work, portrait }),
   };
+  const built = performance.now() - began;
   group.userData.water = api;          // for the suites, and for nobody else
   return api;
 }

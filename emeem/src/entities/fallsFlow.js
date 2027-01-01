@@ -297,7 +297,7 @@ export function createFlow({ dx, half, reach, seed = 1 }) {
 
   /** Something big goes in. */
   function hit(x, z, big) {
-    add(up, x, z, 0.85 * big, -13 * big);
+    add(up, x, z, 0.85 * big, -7 * big);
     for (let a = 0; a < 7; a++) { const t = a * 0.9 + rnd(), r = (1.5 + rnd() * 0.5) * big; add(up, x + Math.cos(t) * r, z + Math.sin(t) * r, 0.6 * big, (4.5 + 4 * rnd()) * big); }
     for (let a = 0; a < 9; a++) { const t = rnd() * 6.3, r = rnd() * 1.9 * big; add(foam, x + Math.cos(t) * r, z + Math.sin(t) * r, 0.9 * big, 0.8); add(air, x + Math.cos(t) * r, z + Math.sin(t) * r, 1.1 * big, 0.7); }
   }

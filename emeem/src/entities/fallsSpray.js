@@ -30,7 +30,7 @@ vec3 sprayAt( vec3 p, vec4 t, vec3 right, vec3 up, vec3 to, float low ) {
 	return whiteAt( p, n, mix( open, open * 0.80, low ), t.a );
 }`;
 
-export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, maps, basin }) {
+export function createSpray({ DROP, FALL_HALF, lean, few, sharp, light, uMist, fog, maps, basin }) {
   let seed = 911;
   const rnd = () => { seed = (Math.imul(seed, 48271) >>> 0) % 2147483647; return seed / 2147483647; };
   const card = new THREE.PlaneGeometry(1, 1);
@@ -60,6 +60,7 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
     aLook: [3, (i) => [[0, 3, 4, 2, 6, 1, 3, 7][i % 8], i >= BURSTS - AWAY ? 2 + rnd() * 9 : 0, 0.55 + rnd() * 0.5]],
   }), new THREE.ShaderMaterial({
     name: 'falls-burst',
+    defines: { ...few },
     uniforms: { ...fog(), ...SKY, ...light, ...basin, uMist, tSpray: { value: maps.tex.spray } },
     vertexShader: /* glsl */`
       attribute vec4 aAt; attribute vec3 aLook; uniform float uT; uniform sampler2D tSwell; uniform vec4 uPool;
@@ -105,9 +106,11 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
         float k = floor( vKind + 0.5 );
         vec4 t = texture2D( tSpray, ( vec2( mod( k, 4.0 ), floor( k / 4.0 ) ) + clamp( vC, 0.01, 0.99 ) ) * vec2( 0.25, 0.5 ) );
         // It does not fade like a picture, it thins like spray: the thin of it goes first.
+      #ifndef LEAN
         // Close to, there is always more in it: the same again, smaller, going the same way.
         float bit = texture2D( tFoam, vec2( dot( vP, vRight ), vP.y - uT * 1.6 ) * 0.62 + k * 0.37 ).r * 0.6 + texture2D( tFoam, vec2( dot( vP, vRight ), vP.y - uT * 2.4 ) * 1.7 + k * 0.21 ).r * 0.4 - 0.46;
         t.r = clamp( t.r + bit * 0.85 * smoothstep( 0.02, 0.35, t.a ), 0.0, 1.0 );
+      #endif
         float gone = mix( - 0.05, 0.62, smoothstep( 0.30, 1.0, vAge ) );
         float a = smoothstep( gone, gone + 0.42, mix( t.r, t.a, 0.25 + 0.45 * vAge ) ) * ( 1.0 - smoothstep( 0.78, 1.0, vAge ) ) * smoothstep( 0.0, 0.06, vAge );
         a *= mix( 0.85 * step( ${POOL_Y}, vP.y ), smoothstep( 0.0, 0.9, vP.y - ${POOL_Y} - swellAt( vP.xz ) ) * 0.92, vLow );
@@ -124,6 +127,7 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
   const SLICES = lean ? 5 : 9, R = 17;
   const mist = mesh('falls-mist', 8, many(SLICES, { aI: [1, (i) => [SLICES - 1 - i]] }), new THREE.ShaderMaterial({
     name: 'falls-mist',
+    defines: { ...few },
     uniforms: { ...fog(), ...SKY, ...light, uMist, uHit: { value: new THREE.Vector4(0, 0, 0, -1) }, tNoise: MATTER.tNoise, tRock: basin.tRock, uPool: basin.uPool, tSwell: basin.tSwell },
     vertexShader: /* glsl */`
       attribute float aI; varying vec3 vP; varying float vStep; varying float vNear;
@@ -148,7 +152,11 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
         float side = max( abs( vP.x ) - ${(FALL_HALF - 0.5).toFixed(1)}, 0.0 ), out2 = max( - 2.0 - vP.z, 0.0 ), r = length( vec2( side, out2 ) );
         // It rolls out low over the water, and climbs where the wall turns it up.
         vec2 go = vec2( sign( vP.x ) * 0.5, - 1.0 ) * uT;
+      #ifdef LEAN
+        float n = texture2D( tNoise, vec2( vP.x + vP.z * 0.7 + go.x * 0.3, h - uT * 0.7 ) * 0.06 ).a;
+      #else
         float n = texture2D( tNoise, vP.xz * 0.043 - go * 0.050 + vec2( 0.0, h * 0.03 ) ).b * 0.55 + texture2D( tNoise, vec2( vP.x + vP.z * 0.7, h - uT * 0.9 ) * 0.085 + 0.3 ).a * 0.45;
+      #endif
         float tall = 2.6 + 7.5 * exp( - r * 0.20 ) + 4.0 * smoothstep( 5.0, 14.0, abs( vP.x ) ) * exp( - out2 * 0.12 );
         float rim = 1.0 - smoothstep( 0.62, 0.98, length( vP - vec3( 0.0, ${(-DROP + 5).toFixed(1)}, - 6.0 ) ) / ${R.toFixed(1)} );
         float rho = rim * ( exp( - r * 0.115 ) + 0.9 * exp( - r * 0.45 ) ) * exp( - max( h, 0.0 ) / tall ) * smoothstep( 0.22, 0.72, n + 0.20 * exp( - r * 0.3 ) );
@@ -218,6 +226,8 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
         vec4 a = texture2D( tFall, vec2( vS.x * 3.0 + vS.z * 0.4, 0.3 - vS.y * 0.42 ) ), b = texture2D( tFoam, vec2( vS.x * 4.0, vS.y * 1.1 + vS.z * 0.5 ) );
         // A sheet of water does not fade. Holes come in it, they grow, and then there is only the net between them, and then drops.
         float old = smoothstep( 0.02, 0.50, vOld ) * 0.86 + 0.14 + 0.16 * vS.z, body = a.r * 0.70 + b.r * 0.42 + ( 0.5 - vS.y ) * - 0.30;
+        // Right at the lens it would be a rag hung across the picture: it has come apart by then.
+        old = mix( 1.25, old, smoothstep( 2.6, 5.2, length( vE ) ) );
         float keep = smoothstep( mix( 0.02, 0.86, old ), mix( 0.22, 1.02, old ), body );
         keep *= smoothstep( - 0.25, 0.25, vGone );
         if ( keep < 0.02 ) discard;
@@ -259,6 +269,8 @@ export function createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, m
         // Drawn out the way it is going, as the eye sees it: thrown water has heads and tails.
         vec3 side = cross( go, vTo ); vRight = side / max( length( side ), 0.001 ); vUp = cross( vTo, vRight );
         float s = aV.w * uBig, age = clamp( t / mix( 0.75 + aK.w * 0.6, 1.9, one ), 0.0, 1.0 );
+        // One that comes right at the lens would be a white rag across the picture. It is drops by then.
+        age = mix( min( 1.0, age + 0.7 * ( 1.0 - smoothstep( 4.2, 6.6, length( cameraPosition - ( modelMatrix * vec4( c, 1.0 ) ).xyz ) ) ) ), age, one );
         vec2 q = one > 0.5 ? position.xy * vec2( s, s + length( go ) * 0.013 ) : vec2( position.x * ( aK.w > 0.5 ? 1.0 : - 1.0 ), position.y + 0.15 ) * s * ( 0.55 + 1.7 * age );
         // A tail points back, so a clot on its way down is the other way up.
         if ( one < 0.5 && go.y < 0.0 ) { float k = smoothstep( 0.0, - 2.5, go.y ); vUp = normalize( mix( vUp, vec3( 0.0, 1.0, 0.0 ), k ) ); }

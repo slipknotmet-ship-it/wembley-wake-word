@@ -17,6 +17,8 @@ They were resized, colour-corrected and re-packed for this game.
 
 The car (`car/`) is this project's own work: `tools/car/bake.mjs` builds it from numbers, and nothing in it was downloaded.
 
+The water of the waterfall (`falls.webp`: its ropes, its foam and its spray) is this project's own work too: `tools/bake-falls.py` works it out, and nothing in it was photographed or downloaded.
+
 The three people in `people/` are made from the core assets of
 [MakeHuman](http://www.makehumancommunity.org), which its team shares under
 **CC0** (public domain): the base mesh and its shapes and expressions; the team's
