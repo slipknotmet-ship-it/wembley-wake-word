@@ -88,7 +88,7 @@ const MAP = /* glsl */`
 		vec3 s = vec3( 0.0 ); vec3 t;
 		float bare = 1.0 - max( moss, loose );
 		// One kind of stone twice over: its cracks ten metres long everywhere, and the same a hand's breadth long for what is near.
-		float close = 1.0 - smoothstep( 12.0, 24.0, away );
+		float close = 1.0 - smoothstep( 11.0, 19.0, away );
 		if ( bare > 0.02 ) {
 			float layer = black > 0.5 ? 1.0 : broad + ( ragged - 0.5 ) * 0.3 > 0.52 ? 2.0 : 0.0;
 			t = vec3( 0.0 ); vec3 big = stoneAt( layer, vQ.yzx, g.yzx, 0.115, t ); tip += t.zxy * bare * 3.2;
@@ -128,7 +128,8 @@ const LOOSE = /* glsl */`
 		if ( moss < 0.98 ) {
 			float layer = kind > 0.5 ? 1.0 : 0.0;
 			t = vec3( 0.0 ); s = stoneAt( layer, vQ, g, 0.41, t ) * ( 1.0 - moss ); tip = t * ( 1.0 - moss ) * 2.6;
-			if ( MATTER_ON && away < 22.0 ) { t = vec3( 0.0 ); vec3 f = stoneAt( layer, vQ.zxy, g.zxy, 0.15, t ); s *= f.b * 2.0; tip += t.yzx * ( 1.0 - moss ) * 2.6; }
+			float big = 1.0 - smoothstep( 10.0, 16.0, away );
+			if ( MATTER_ON && big > 0.0 ) { t = vec3( 0.0 ); vec3 f = stoneAt( layer, vQ.zxy, g.zxy, 0.15, t ); s *= mix( 1.0, f.b * 2.0, big ); tip += t.yzx * ( 1.0 - moss ) * 2.6 * big; }
 		}
 		if ( moss > 0.02 ) { t = vec3( 0.0 ); s += stoneAt( 3.0, vQ, g, 0.6, t ) * moss; tip += t * moss * 2.0; }
 		float near = MATTER_ON ? 1.0 - smoothstep( 7.0, 13.0, away ) : 0.0;
@@ -292,7 +293,7 @@ export function createGorge(ctx, { DROP, old }) {
   const props = ctx.world.props;
   const group = new THREE.Group();
   group.name = 'gorge';
-  const log = { ready: false, began: 0, took: 0, steps: [], bytes: 0, error: '' };
+  const log = { ready: false, built: false, began: 0, took: 0, steps: [], bytes: 0, error: '' };
   const renderer = () => ctx.engine.renderer;
   const level = () => (ctx.engine.level ?? 2);
 
@@ -564,8 +565,10 @@ export function createGorge(ctx, { DROP, old }) {
       head.trees.forEach((t, i) => {
         const [x, y, z, H, yaw, tilt, pine, sun, sky] = t;
         if (lean && i % 2) return;
-        const k = 0.5 + 0.3 * sun + 0.25 * sky;
-        props.trees.put(rim, { x, y, z, yaw, H, wide: H * (H < 7 ? 0.105 : 0.058), foot: 0.026 * H, base: H * (pine ? 0.42 : 0.16), crown: pine ? 'pine_a' : H < 7 ? (i % 2 ? 'fir_y' : 'fir_z') : i % 2 ? 'fir_a' : 'fir_b', trunk: i % 2, bend: 0.5 + tilt * 2, bendDir: i, tint: [k, k, k], pine: !!pine });
+        // What has come up on a ledge is young: thin, and lighter than the old ones along the top.
+        const young = H < 7;
+        const k = (0.5 + 0.3 * sun + 0.25 * sky) * (young ? 1.35 : 1) * (0.9 + 0.2 * ((i * 0.618) % 1));
+        props.trees.put(rim, { x, y, z, yaw, H, wide: H * (H < 7 ? 0.105 : 0.058), foot: (young ? 0.016 : 0.026) * H, base: H * (pine ? 0.42 : 0.16), crown: pine ? 'pine_a' : H < 7 ? (i % 2 ? 'fir_y' : 'fir_z') : i % 2 ? 'fir_a' : 'fir_b', trunk: i % 2, bend: 0.5 + tilt * 2, bendDir: i, tint: young ? [k * 1.3, k * 1.04, k * 0.72] : [k, k, k], pine: !!pine });
         // Those beside the fall stand against the sky in the first second.
         rim[rim.length - 1].fine = level() > 1 && H > 7 && Math.abs(x) < 24 && z > -16;
       });
@@ -708,11 +711,16 @@ export function createGorge(ctx, { DROP, old }) {
     if (begun) return;
     begun = true;
     log.hurry = !!hurry;
-    wait(hurry ? 0 : 3000).then(build).then(rehearse).then(() => {
+    wait(hurry ? 0 : 3000).then(build).then(rehearse).then(async () => {
+      log.built = true;
+      // Whoever went over the edge before it was finished sees the other one to the end: no changing of walls in mid-fall.
+      const seen = () => { for (let o = old; o; o = o.parent) if (!o.visible) return false; return true; };
+      while (seen()) await wait(200);
       for (const p of parts) group.add(p);
       group.traverse((x) => { if (x.isMesh) { x.castShadow = x.receiveShadow = false; } });
       old.visible = false;
-      old.traverse((x) => { if (x.isMesh) x.geometry.dispose(); });
+      // Only the wall was its own; the trees and stones are the forest's.
+      old.traverse((x) => { if (x.name === 'falls-rock') x.geometry.dispose(); });
       log.took = performance.now() - log.began;
       log.ready = true;
     }).catch((e) => {

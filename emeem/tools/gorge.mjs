@@ -240,6 +240,17 @@ await page.close();
 if (!quick) {
   for (const q of [0, 1, 3]) {
     const p = await open(q, { size: { width: 422, height: 195 } });
+    if (q === 1) {
+      const swap = await p.page.evaluate(async () => {
+        const T = window.__T, G = window.__EMEEM__.falls.gorge(); T.begin(); T.over(); T.to(1, 0);
+        for (let i = 0; i < 1800 && !G.log.built && !G.log.error; i++) await new Promise((r) => setTimeout(r, 50));
+        await new Promise((r) => setTimeout(r, 1000));
+        const during = G.ready; T.to(99, 0);
+        for (let i = 0; i < 100 && !G.ready; i++) await new Promise((r) => setTimeout(r, 50));
+        return { built: G.log.built, during, after: G.ready };
+      });
+      ok('whoever is over the edge before it is done sees no change of walls', swap.built && !swap.during && swap.after, JSON.stringify(swap));
+    }
     const r = await p.page.evaluate(async () => { window.__T.begin(); return window.__T.ready(false); });
     ok(`level ${q}: it is ready in the forest`, r.ready && p.before === 0, r.error || `${r.took.toFixed(0)} ms`);
     await sums(p.page, q);
