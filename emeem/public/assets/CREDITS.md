@@ -13,3 +13,5 @@ credit is required; it is given gladly.
 - **Canoe**: wood_peeling_paint_weathered, wood_table_001
 
 They were resized, colour-corrected and re-packed for this game.
+
+The car (`car/`) is this project's own work: `tools/car/bake.mjs` builds it from numbers, and nothing in it was downloaded.

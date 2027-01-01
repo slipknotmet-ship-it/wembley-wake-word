@@ -33,8 +33,9 @@ const browser = await chromium.launch({
 });
 const errors = [];
 
-async function open(query, viewport) {
+async function open(query, viewport, before) {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  if (before) await before(page);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
   await page.addInitScript(() => {
@@ -275,7 +276,7 @@ if (part('getting in and getting out')) {
       const p = S.player.pos;
       out.out.push(S.player.car ? 'still in' : Math.hypot(p.x - c.x, p.z - c.z));
       const s = Math.sin(c.yaw), k = Math.cos(c.yaw), dx = p.x - c.x, dz = p.z - c.z;
-      if (Math.abs(-dx * s - dz * k) < 1.95 && Math.abs(dx * k - dz * s) < 0.81) out.inside++;
+      if (Math.abs(-dx * s - dz * k) < 2.145 && Math.abs(dx * k - dz * s) < 0.86) out.inside++;
       const hit = [];
       T.real.box({ x: p.x - 0.4, y: 0.36, z: p.z - 0.4 }, { x: p.x + 0.4, y: 1.4, z: p.z + 0.4 }, hit);
       if (hit.length) out.wall++;
@@ -345,7 +346,7 @@ if (part('getting in and getting out')) {
       T.sim(0.02);
       const p = S.player.pos;
       const inWall = boxes.some((b) => p.x > b[0] - 0.44 && p.x < b[1] + 0.44 && p.z > b[2] - 0.44 && p.z < b[3] + 0.44);
-      const inCar = Math.abs(p.x - c.x) < 0.81 + 0.4 && Math.abs(p.z - c.z) < 1.95 + 0.4;
+      const inCar = Math.abs(p.x - c.x) < 0.86 + 0.4 && Math.abs(p.z - c.z) < 2.145 + 0.4;
       out.push({ name, ok: !S.player.car && !inWall && !inCar, x: +(p.x - c.x).toFixed(1), z: +(p.z - c.z).toFixed(1) });
     }
     return out;
@@ -437,7 +438,7 @@ if (part('hitting things')) {
         for (const b of boxes) {
           if ((b[4] || 3) <= 0.35) continue;
           const dx = Math.max(b[0] - c.x, c.x - b[1], 0), dz = Math.max(b[2] - c.z, c.z - b[3], 0);
-          deep = Math.max(deep, 0.78 - Math.hypot(dx, dz));
+          deep = Math.max(deep, 0.80 - Math.hypot(dx, dz));
         }
         back = Math.min(back, c.v);
         if (first === null && T.count('crash')) first = { t, v: c.v, fuel: P.fuel };
@@ -622,7 +623,7 @@ if (part('people in the road')) {
     /** Metres from a person to the bodywork. */
     const gap = (c, q) => {
       const s = Math.sin(c.yaw), k = Math.cos(c.yaw), dx = q.x - c.x, dz = q.z - c.z;
-      return Math.hypot(Math.max(0, Math.abs(-dx * s - dz * k) - 1.95), Math.max(0, Math.abs(dx * k - dz * s) - 0.81));
+      return Math.hypot(Math.max(0, Math.abs(-dx * s - dz * k) - 2.145), Math.max(0, Math.abs(dx * k - dz * s) - 0.86));
     };
     let seed = 7;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -848,7 +849,7 @@ if (part('the Protector')) {
     S.monster.pos.set(c.x + 2.4, S.monster.pos.y, c.z);
     for (let i = 0; i < 90 && S.phase === 'playing'; i++) T.step(1 / 60);
     const p = P.pos;
-    const res = { phase: S.phase, car: P.car, fuel: P.fuel, inside: Math.abs(p.x - c.x) < 0.81 && Math.abs(p.z - c.z) < 1.95, d: Math.hypot(p.x - S.monster.pos.x, p.z - S.monster.pos.z) };
+    const res = { phase: S.phase, car: P.car, fuel: P.fuel, inside: Math.abs(p.x - c.x) < 0.86 && Math.abs(p.z - c.z) < 2.145, d: Math.hypot(p.x - S.monster.pos.x, p.z - S.monster.pos.z) };
     for (let i = 0; i < 30; i++) T.step(1 / 30);
     res.seat = E.cars.seat.on; res.scale = E.player.object3D.scale.x;
     return res;
@@ -979,6 +980,100 @@ if (part('at 30 and at 120 frames a second')) {
   ok('and it never shivers against the road, whatever the screen', r.jitter.every((j) => j[1] < 0.02), r.jitter.map(([hz, w]) => `${hz} Hz: ${(w * 100).toFixed(1)} cm`).join(', '));
 }
 
+// ------------------------------------------------------------ what it looks like
+if (part('the body and its lamps')) {
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, T = window.__T, kids = E.cars.group.children;
+    const of = (name) => kids.find((m) => m.name === name);
+    const out = { box: [9, 9, 9, -9, -9, -9], wide: 0, low: 9 };
+    for (const name of ['car-paint', 'car-trim']) {
+      const a = of(name).geometry.attributes.position;
+      for (let i = 0; i < a.count; i++) {
+        const q = [a.getX(i), a.getY(i), a.getZ(i)];
+        q.forEach((v, k) => { out.box[k] = Math.min(out.box[k], v); out.box[k + 3] = Math.max(out.box[k + 3], v); });
+        if (q[1] < 0.9) out.wide = Math.max(out.wide, Math.abs(q[0]) * 2);      // not the mirrors
+        if (name === 'car-paint' && q[2] > 1.45) out.low = Math.min(out.low, q[1]);
+      }
+    }
+    // Lamps: [head, brake, indicator, reversing] as the lens is told them.
+    const lamp = () => Array.from(of('car-lens').geometry.attributes.aLamp.array.slice(0, 4));
+    const over = (sec, fn) => { const hi = [0, 0, 0, 0], lo = [9, 9, 9, 9]; T.run(sec, 1 / 30, () => { if (fn) fn(); lamp().forEach((v, k) => { hi[k] = Math.max(hi[k], v); lo[k] = Math.min(lo[k], v); }); }); return { hi, lo }; };
+    T.fresh(6, -352); T.run(0.2);
+    const c = E.cars.pool.filter((q) => q.key).sort((a, b) => Math.hypot(a.x - S.player.pos.x, a.z - S.player.pos.z) - Math.hypot(b.x - S.player.pos.x, b.z - S.player.pos.z))[0];
+    S.player.pos.set(c.x + 4, 0, c.z); T.stick(null);
+    out.free = over(2);
+    S.player.pos.set(c.x, 0, c.z);
+    out.mine = over(1.5, () => T.stick(0));
+    out.in = S.player.car;
+    T.stick(null); E.cars.setSpeed(9); T.step(1 / 30);
+    out.brake = over(0.5, () => T.stick(Math.PI));
+    return out;
+  });
+  const size = [r.box[5] - r.box[2], r.wide, r.box[4]];
+  ok('it is the size it drives as', Math.abs(size[0] - 4.29) < 0.03 && Math.abs(size[1] - 1.72) < 0.03 && Math.abs(size[2] - 1.27) < 0.03, `${size.map(f2).join(' x ')} m`);
+  ok('nothing of it hangs down behind the back wheels', r.low > 0.365, `${f2(r.low)} m off the road`);
+  ok('one you may have winks its indicators', r.free.hi[2] > 0.6 && r.free.lo[2] < 0.05, `${f2(r.free.lo[2])} to ${f2(r.free.hi[2])}`);
+  ok('and not once you are in it', r.in === 1 && r.mine.lo[2] === 0 && r.mine.hi[0] > 0.3, `headlamps ${f2(r.mine.hi[0])}`);
+  ok('the brake lamps come on when you brake', r.brake.hi[1] > 1 && r.mine.lo[1] < 0.5, `${f2(r.mine.lo[1])} to ${f2(r.brake.hi[1])}`);
+
+  // At both ends (the middle tiers are below, where the cost is): nothing wrong in
+  // a shader, and the models are on the card before anybody sees a car.
+  for (const [q, name, big] of [['q=0', 'the weakest phone'], ['q=3&detail=1', 'a desktop computer', true]]) {
+    const asked = [];
+    const p2 = await open(q, { width: 480, height: 222 }, async (p) => {
+      p.on('request', (x) => { if (/\/car\//.test(x.url())) asked.push(x.url().split('/').pop()); });
+    });
+    const was = errors.length;
+    const s2 = await p2.evaluate(() => {
+      const E = window.__EMEEM__, S = E.state, T = window.__T, out = { sent: 0, layers: 0 };
+      for (const m of E.cars.group.children) { if (!/^car-/.test(m.name) || m.name === 'car-soft') continue; out.layers++; m.geometry.attributes.position.onUpload(() => { out.sent++; }); }
+      T.step(1 / 60, true);
+      out.ready = out.sent;
+      T.fresh(6, -352); T.run(0.2);
+      const c = E.cars.pool.filter((k) => k.key).sort((a, b) => Math.hypot(a.x - S.player.pos.x, a.z - S.player.pos.z) - Math.hypot(b.x - S.player.pos.x, b.z - S.player.pos.z))[0];
+      S.player.pos.set(c.x, 0, c.z);
+      T.run(0.6, 1 / 30, () => T.stick(0));
+      c.dent[0] = c.dent[1] = c.dent[2] = c.dent[3] = 1;
+      T.step(1 / 30, true);
+      out.in = S.player.car; out.tri = E.cars.debug().triangles;
+      // The finished picture with it and without it: a shader that failed draws nothing.
+      const gl = E.engine.renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+      const look = () => {
+        T.step(0, true);
+        const V = E.ctx.camera.position.clone().set(c.x, c.y + 0.6, c.z + 1.5).project(E.ctx.camera), px = new Uint8Array(4 * 81);
+        gl.readPixels(Math.round((V.x * 0.5 + 0.5) * W) - 4, Math.round((V.y * 0.5 + 0.5) * H) - 4, 9, 9, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        return px;
+      };
+      const a = look();
+      E.cars.group.visible = false;
+      const b = look();
+      E.cars.group.visible = true;
+      out.shows = a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / 243;
+      return out;
+    });
+    ok(`it draws on ${name}`, errors.length === was && s2.in === 1 && s2.shows > 8, `${errors.slice(was, was + 1).join('')}${f1(s2.shows)} of 255 from the road behind it`);
+    ok('and is on the card before the first run', s2.ready === s2.layers, `${s2.ready} of ${s2.layers} models`);
+    ok(big ? 'which has the fine model' : 'which never asks for the fine model', big ? s2.tri.hi > 20000 && s2.tri.hi < 45000 && asked.includes('car-hi.bin') : !asked.includes('car-hi.bin'), `${asked.join(', ')}${big ? `: ${s2.tri.hi} triangles` : ''}`);
+    await p2.close();
+  }
+
+  // Half a file is no file: the street gets plain cars, and they drive.
+  const p3 = await open('q=0&post=0', { width: 480, height: 222 }, (p) => p.route('**/car.bin', async (route) => {
+    const got = await route.fetch();
+    await route.fulfill({ status: 200, body: (await got.body()).subarray(0, 40000) });
+  }));
+  const plain = await p3.evaluate(() => {
+    const E = window.__EMEEM__, T = window.__T;
+    T.drive(0, -765); T.run(1, 1 / 30, () => T.stick(0)); T.step(1 / 30, true);
+    return { car: E.state.player.car, v: E.state.player.carSpeed, tri: E.cars.debug().triangles.near };
+  });
+  ok('with half the file it is a plain car, and it drives', plain.car === 1 && plain.v > 4 && plain.tri < 1500, `${plain.tri} triangles, ${f1(plain.v)} m/s`);
+  await p3.close();
+
+  const sizes = await page.evaluate(async () => Promise.all(['car.bin', 'car-hi.bin'].map(async (f) => (await (await fetch(`./assets/car/${f}`)).arrayBuffer()).byteLength)));
+  ok('its files are under 700 kB together', sizes[0] + sizes[1] < 700000, `${sizes.join(' and ')} bytes`);
+}
+
 // ------------------------------------------------------------- what it costs
 if (part('what it costs to draw')) {
   await page.close();
@@ -1009,7 +1104,7 @@ if (part('what it costs to draw')) {
     });
     ok(`driving through the city at ${w}x${h}`, r.on === 3 && r.calls < 320 && r.tris < 400000, `${r.calls} draws, ${r.tris} triangles, ${r.g} of the draws are cars`);
     ok('and it adds nothing to the beach', r.beach.cars === 0 && r.beach.drawn === 0 && r.beach.tris < 400000, `${r.beach.calls} draws, ${r.beach.tris} triangles`);
-    if (w === 844) ok('a car is about 9,000 triangles close to and far fewer beyond', r.tri.near < 9300 && r.tri.far < 1700, `${r.tri.near} and ${r.tri.far}`);
+    if (w === 844) ok('a car is under 14,000 triangles close to and far fewer beyond', r.tri.near < 14000 && r.tri.mid < 3600 && r.tri.far < 1300, `${r.tri.near}, ${r.tri.mid} and ${r.tri.far}`);
     await p2.close();
   }
 }
