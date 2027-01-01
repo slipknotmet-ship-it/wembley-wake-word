@@ -347,7 +347,7 @@ export const CONFIG = {
        * purpose: a car that holds 13 m/s in a circle is a car nothing can catch.
        */
       scrub: 0.34,
-      length: 3.9, width: 1.62, height: 1.25,
+      length: 4.29, width: 1.72, height: 1.27,
       reach: 0.55,        // m from the bodywork at which the hand gets in
       drain: 0.030,       // gauge per second behind the wheel: 33 s, never more
       crashCost: 1 / 3,   // of the one gauge. Three real hits and it is scrap.

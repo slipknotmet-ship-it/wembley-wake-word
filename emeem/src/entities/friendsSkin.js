@@ -1,16 +1,18 @@
 /**
  * entities/friendsSkin.js  -  what the three walkers are made of.
  *
- * ONE MATERIAL FOR EVERYTHING ON ALL OF THEM. Leather, knitwear, hair, skin
- * and rubber differ in only four numbers - which relief, how rough, how deep,
- * how creased - so those ride on the vertices and each person is one draw call.
- * It is a plain MeshStandardMaterial underneath, which is what puts them in the
- * same photographed light as the hand and the Protector.
+ * ONE PROGRAM FOR EVERYTHING ON ALL OF THEM. Wool, nylon, hair, skin and an eye
+ * differ in a few numbers, and those ride on the vertices, so each person is one
+ * draw call. It is a plain MeshStandardMaterial underneath, which is what puts
+ * them in the same photographed light as the hand and the Protector.
  *
- * The relief is one texture array, painted into typed arrays at load. RG is the
- * SLOPE of the surface rather than a normal: slopes of different things can be
- * added together, so a crease in the cloth and the weave of the cloth are two
- * reads and one sum, with no tangents stored anywhere.
+ * Each has two sheets, baked by tools/bake-people.py: colour, and the slope of
+ * the surface with how much sky it sees. A sheet has a texel every millimetre or
+ * two; the threads of the cloth and the pores of the skin are finer than that and
+ * come from a small tiling array painted here at load. Both are kept as SLOPES and
+ * not as normals, because slopes can be added: two reads, one sum, and no tangents
+ * to download. (Only hair needs to know which way it runs; friendsBody.js works
+ * that out from the strips themselves as it unpacks them.)
  *
  * THREE THINGS TAKE LIGHT IN THEIR OWN WAY, and the sun is worked out here for
  * each. Skin lets it in: red light travels furthest under it, so the edge of a
@@ -19,22 +21,12 @@
  * strands and not a spot. Cloth is fuzz: it catches the light at its edges.
  */
 
-export const LAYER = { SKIN: 0, QUILT: 1, GRAIN: 2, KNIT: 3, TWILL: 4, HAIR: 5, WEB: 6, FOLD: 7, CABLE: 8, RIB: 9, STITCH: 10, FRECKLE: 11 };
+import { LAYER, bodyOf, madeOf } from './friendsBody.js';
 
 /** Metres covered by one repeat of each layer, across and along. */
 const TILE = [
-  [0.090, 0.090],
-  [0.082, 0.100],   // the quilting: one diamond wide, one tall
-  [0.110, 0.110],
-  [0.050, 0.050],
-  [0.026, 0.026],
-  [0.080, 0.170],   // hair runs along v
-  [0.036, 0.036],
-  [0.420, 0.420],
-  [0.112, 0.086],   // one plaited cable, the gutter beside it, one full twist
-  [0.021, 0.021],
-  [0.036, 0.030],
-  [0.074, 0.074],
+  [0.022, 0.022], [0.060, 0.060], [0.016, 0.016], [0.034, 0.034], [0.034, 0.034], [0.020, 0.020],
+  [0.040, 0.170], [0.034, 0.034], [0.060, 0.060], [0.022, 0.022], [1, 1], [0.02, 0.02],
 ];
 
 const TAU = Math.PI * 2;
@@ -113,177 +105,135 @@ function paint(S) {
     }
   };
 
+  // Pores: small pits with a little plump skin between them, never in rows.
+  const pits = new Float32Array(S * S).fill(1), pick = rng(23);
+  for (let n = 0; n < 420; n++) {
+    const cx = pick() * S, cy = pick() * S, r = (0.00022 + 0.00020 * pick()) / TILE[0][0] * S, k = Math.ceil(r * 1.6);
+    for (let y = -k; y <= k; y++) for (let x = -k; x <= k; x++) {
+      const at = ((Math.floor(cy) + y + S) & (S - 1)) * S + ((Math.floor(cx) + x + S) & (S - 1)), d = Math.hypot(x + 0.5 - (cx % 1), y + 0.5 - (cy % 1)) / r;
+      pits[at] = Math.min(pits[at], clamp01(d * 0.8));
+    }
+  }
   layer(LAYER.SKIN, (i) => {
-    H[i] = fine[i] * 0.00035;
-    A[i] = 0.955 + 0.09 * mid[i];
-    R[i] = (fine[i] - 0.5) * 0.10;
+    H[i] = 0.00005 * pits[i] + fine[i] * 0.00008 + mid[i] * 0.00006;
+    A[i] = 0.97 + 0.02 * pits[i] + 0.03 * mid[i];
+    R[i] = (1 - pits[i]) * 0.16 + (fine[i] - 0.5) * 0.14;
   });
 
+  // Nylon: nearly flat, faintly ribbed by the weave, puckered where it likes.
   layer(LAYER.QUILT, (i, u, v) => {
-    // Two families of diagonals; the padding rises off every line of stitches.
-    const a = Math.abs(u + v - Math.round(u + v)), b = Math.abs(u - v - Math.round(u - v));
-    const pa = 1 - Math.exp(-a / 0.115), pb = 1 - Math.exp(-b / 0.115);
-    // Thread pulls the leather into little puckers beside itself.
-    const near = Math.exp(-Math.min(a, b) / 0.075);
-    const s = a < b ? u - v : u + v;
-    const pucker = Math.sin(TAU * s * 7 + 6 * mid[i]) * near;
-    const d = Math.min(a, b);
-    const thread = d < 0.022 && Math.abs(s * 8 - Math.round(s * 8)) < 0.30 ? 1 : 0;
-    H[i] = 0.0165 * pa * pb + 0.00045 * pucker + thread * 0.0007 + fine[i] * 0.00035 + mid[i] * 0.0012;
-    A[i] = (0.50 + 0.56 * Math.min(1, d / 0.10)) * (0.94 + 0.12 * slow[i]) + thread * 0.35;
-    // Worn shiny on the crown of each diamond, dull down in the seams.
-    R[i] = 0.16 * near - 0.05 * pa * pb + (mid[i] - 0.5) * 0.12;
+    const w = Math.cos(TAU * u * 30) * Math.cos(TAU * v * 30);
+    H[i] = slow[i] * 0.0026 + mid[i] * 0.0011 + 0.00002 * w;
+    A[i] = 0.95 + 0.08 * slow[i] + 0.02 * w;
+    R[i] = (mid[i] - 0.5) * 0.16;
   });
 
-  layer(LAYER.GRAIN, (i) => {
-    const crease = 1 - clamp01(Math.abs(mid[i] - 0.5) * 16);
-    H[i] = slow[i] * 0.0035 - crease * 0.0004 + fine[i] * 0.0005;
-    A[i] = 0.93 + 0.13 * slow[i] - 0.10 * crease;
-    R[i] = (mid[i] - 0.5) * 0.14 + 0.06 * crease;
-  });
-
-  // Marl: pale and dark fibres spun into one yarn, so the flecks lie in rows.
-  const marl = noise(S, [[20, 64, 1], [40, 128, 1.1]], 14);
-  layer(LAYER.KNIT, (i, u, v) => {
-    const cx = u * 14 - Math.floor(u * 14) - 0.5;
-    const loop = v * 16 + Math.abs(cx) * 1.1;
-    H[i] = 0.00042 * Math.cos(TAU * loop) * (1 - 1.5 * Math.abs(cx));
-    A[i] = 0.62 + 0.76 * marl[i] - 0.10 * Math.abs(cx);
+  layer(LAYER.WEAVE, (i, u, v) => {
+    const w = Math.cos(TAU * u * 9), t = Math.cos(TAU * v * 12), over = (Math.floor(u * 18) + Math.floor(v * 24)) & 1;
+    H[i] = 0.00013 * (over ? Math.abs(w) : Math.abs(t)) + fine[i] * 0.00005;
+    A[i] = 0.90 + 0.10 * (over ? Math.abs(w) : Math.abs(t)) + 0.08 * (fine[i] - 0.5);
     R[i] = 0;
   });
 
+  const marl = noise(S, [[20, 64, 1], [40, 128, 1.1]], 14);
+  // A V of yarn, over and over: what knitting looks like from close to.
+  const vee = (a, b) => { const x = a - Math.floor(a) - 0.5; return [Math.cos(TAU * (b + Math.abs(x) * 0.9)), Math.abs(x)]; };
+  const knit = (wide, tall, deep) => (i, u, v) => {
+    const [st, off] = vee(u * wide, v * tall), yarn = Math.cos(TAU * (u * wide * 4 + v * tall * 2));
+    H[i] = deep * (st * (1 - off) - 1.5 * off) + deep * 0.12 * yarn + fine[i] * 0.00022;
+    A[i] = (1.04 - 0.34 * off + 0.10 * st) * (0.84 + 0.32 * marl[i]);
+    R[i] = 0;
+  };
+  layer(LAYER.CABLE, knit(5, 5, 0.0007));
+  layer(LAYER.RIB, knit(5, 5, 0.0006));
+  layer(LAYER.KNIT, knit(6, 6, 0.0006));
+
   layer(LAYER.TWILL, (i, u, v) => {
-    const w = Math.cos(TAU * (u * 10 + v * 10));
-    H[i] = 0.00012 * w + fine[i] * 0.0002;
-    A[i] = 0.98 + 0.045 * w + 0.12 * (slow[i] - 0.5) + 0.08 * (fine[i] - 0.5);
+    const w = Math.cos(TAU * (u * 14 + v * 14));
+    H[i] = 0.00010 * w + fine[i] * 0.00012;
+    A[i] = 0.97 + 0.06 * w + 0.10 * (slow[i] - 0.5) + 0.10 * (fine[i] - 0.5);
     R[i] = 0;
   });
 
   const strand = noise(S, [[40, 3, 1], [84, 5, 0.9], [17, 2, 0.8]], 15);
-  layer(LAYER.HAIR, (i) => {
-    H[i] = strand[i] * 0.0036;
-    A[i] = 0.55 + 0.90 * strand[i];
-    R[i] = (0.5 - strand[i]) * 0.3;
+  layer(LAYER.HAIR, (i) => { H[i] = strand[i] * 0.0006; A[i] = 0.72 + 0.56 * strand[i]; R[i] = (0.5 - strand[i]) * 0.3; });
+
+  layer(LAYER.LEATHER, (i) => {
+    const crease = 1 - clamp01(Math.abs(mid[i] - 0.5) * 16);
+    H[i] = slow[i] * 0.0012 - crease * 0.00025 + fine[i] * 0.0003;
+    A[i] = 0.95 + 0.10 * slow[i] - 0.10 * crease;
+    R[i] = (mid[i] - 0.5) * 0.14 + 0.06 * crease;
   });
 
-  layer(LAYER.WEB, (i, u, v) => {
-    const w = Math.cos(TAU * v * 9);
-    H[i] = 0.00030 * w + 0.00012 * Math.cos(TAU * u * 14);
-    A[i] = 0.95 + 0.07 * w;
+  // Plain heavy cotton: threads over and under, some of them thicker.
+  const slub = noise(S, [[6, 32, 1], [32, 6, 1]], 18);
+  layer(LAYER.CANVAS, (i, u, v) => {
+    const a = Math.cos(TAU * u * 16), b = Math.cos(TAU * v * 16);
+    H[i] = 0.00009 * a * b + 0.00010 * slub[i] + fine[i] * 0.00006;
+    A[i] = 0.93 + 0.06 * a * b + 0.16 * (slub[i] - 0.5) + 0.06 * fine[i];
     R[i] = 0;
   });
 
-  // Creases. Cloth folds ACROSS the way it is pushed together, and every sleeve
-  // and trouser leg here is pushed together lengthways: wide in u, short in v.
-  const wx = noise(S, [[3, 3, 1], [6, 6, 0.5]], 16);
-  const ridge = noise(S, [[3, 7, 1], [5, 13, 0.55]], 17);
-  layer(LAYER.FOLD, (i) => {
-    const x = i % S, y = (i / S) | 0;
-    const yy = (y + Math.round((wx[i] - 0.5) * S * 0.30) + S) % S;
-    const r = Math.abs(ridge[yy * S + x] - 0.5) * 2;
-    // Soft-topped with a narrow valley: cloth rolls over and only nips in where
-    // it turns back.
-    H[i] = 0.017 * Math.sqrt(r + 0.05) + 0.022 * wx[i];
-    A[i] = 0.92 + 0.12 * Math.min(1, r * 2.2);
-    R[i] = 0;
-  });
-
-  // A V of yarn, over and over: what knitting looks like from close to.
-  const vee = (a, b) => { const x = a - Math.floor(a) - 0.5; return [Math.cos(TAU * (b + Math.abs(x) * 0.9)), Math.abs(x)]; };
-
-  // THE CABLES. Two fat ropes of wool that take turns to pass over each other,
-  // with a sunk gutter either side and a narrow twist down the middle of it.
-  // Deep, and dark in the hollows, because from ten metres off that is all of it
-  // there is to see.
-  layer(LAYER.CABLE, (i, u, v) => {
-    let h = 0, top = 0, side = 0;
-    for (const s of [1, -1]) {
-      const x = u - 0.5 - s * 0.118 * Math.cos(TAU * v), w = 0.165;
-      const k = 1 - (x * x) / (w * w);
-      if (k <= 0) continue;
-      const z = Math.sqrt(k) * (0.74 + 0.34 * s * Math.sin(TAU * v));
-      if (z > h) { h = z; side = s; top = x / w; }
-    }
-    const g = Math.min(u, 1 - u) / 0.052;                          // the thin twist, at the edge of the tile
-    const chain = g < 1 ? Math.sqrt(1 - g * g) * (0.44 + 0.16 * Math.sin(TAU * (v * 3 + (u < 0.5 ? u : u - 1) * 6))) : 0;
-    const [st, off] = side ? vee(top * 1.5 + 0.5, v * 13 + side * top * 0.55) : vee(u * 18, v * 13);
-    const best = Math.max(h, chain);
-    H[i] = 0.0088 * best + 0.00042 * st * (1 - off) + fine[i] * 0.0002;
-    A[i] = (0.46 + 0.62 * Math.pow(best, 0.75)) * (0.93 + 0.07 * st) * (0.78 + 0.44 * marl[i]);
-    R[i] = 0;
-  });
-
-  // Ribbing: two up, two down.
-  layer(LAYER.RIB, (i, u, v) => {
-    const c = Math.cos(TAU * u), [st] = vee(u * 4, v * 5);
-    H[i] = 0.0023 * Math.max(-0.7, c) + 0.00022 * st;
-    A[i] = (0.80 + 0.24 * c) * (0.96 + 0.05 * st) * (0.88 + 0.24 * marl[i]);
-    R[i] = 0;
-  });
-
-  // Plain stitch, for the collar.
-  layer(LAYER.STITCH, (i, u, v) => {
-    const [st, off] = vee(u * 7, v * 7);
-    H[i] = 0.00052 * st * (1 - off) - 0.0007 * off;
-    A[i] = 1.05 - 0.24 * off + 0.06 * st;
-    R[i] = 0;
-  });
-
-  // Skin that has been out in the sun: the same skin, and a scatter of freckles.
-  const dots = new Float32Array(S * S), pick = rng(23);
-  for (let n = 0; n < 52; n++) {
-    const cx = pick() * S, cy = pick() * S, r = (0.0009 + 0.0011 * pick()) / TILE[LAYER.FRECKLE][0] * S, dark = 0.35 + 0.65 * pick();
-    for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) {
-      const px = Math.floor(cx) + x, py = Math.floor(cy) + y, d = Math.hypot(px + 0.5 - cx, (py + 0.5 - cy) * 1.15) / r;
-      const at = ((py + S) & (S - 1)) * S + ((px + S) & (S - 1));
-      dots[at] = Math.max(dots[at], dark * clamp01(1.35 - d));
-    }
-  }
-  layer(LAYER.FRECKLE, (i) => {
-    H[i] = fine[i] * 0.00035;
-    A[i] = 0.975 + 0.05 * mid[i] - 0.34 * dots[i];
-    R[i] = (fine[i] - 0.5) * 0.10;
-  });
+  layer(LAYER.EYE, (i) => { H[i] = 0; A[i] = 1; R[i] = 0; });
+  layer(LAYER.MOUTH, (i) => { H[i] = fine[i] * 0.0002; A[i] = 0.95 + 0.1 * mid[i]; R[i] = 0; });
   return data;
 }
 
 const VERT_PARS = /* glsl */`
-attribute vec4 aSurf;      // layer (and a fraction: see VERT_FRONT), roughness, relief depth, crease depth
-attribute vec4 aLit;       // sky it sees, how much it shines by itself, how much it is flesh, how thin
+attribute vec2 aFab;       // where on the cloth, a quarter of it in metres
+attribute vec4 aSurf;      // layer, roughness, how much of the fine relief, how much it is flesh
+attribute vec4 aAux;       // sky it sees, how far along its strand, how thin it is
+attribute vec4 aFace0;     // a smile, a mouth open, eyes shut, a fright: where each takes this point (or, of hair, the way it runs)
+attribute vec4 aFace1;
+attribute vec4 aFace2;
+attribute vec4 aFace3;
+uniform vec4 uFace;
+uniform vec4 uFaceSize;
 varying vec4 vSurf;
-varying vec4 vLit;
+varying vec3 vAux;
+varying vec3 vStrand;
+varying vec2 vSheet;
 varying vec2 vMetres;
 varying vec2 vTile;
 `;
-const VERT_BODY = /* glsl */`
-#include <uv_vertex>
-const vec2 TILES[ ${TILE.length} ] = vec2[ ${TILE.length} ]( ${TILE.map(([a, b]) => `vec2( ${(1 / a).toFixed(4)}, ${(1 / b).toFixed(4)} )`).join(', ')} );
-vSurf = aSurf;
-vLit = aLit;
-vMetres = uv;
-vTile = uv * TILES[ int( aSurf.x + 0.5 ) ];
+const VERT_NORMAL = /* glsl */`
+#include <beginnormal_vertex>
+// A lifted cheek is lit from a different side as well as being somewhere else.
+objectNormal.xy += uFace.x * vec2( aFace0.w, aFace1.w ) + uFace.y * vec2( aFace2.w, aFace3.w );
 `;
-/** Some of it is painted on: a mouth lies on a face that is pulled about under it,
- *  so it is drawn where it is but counts as a centimetre or so nearer the lens. */
-const VERT_FRONT = /* glsl */`
-#include <project_vertex>
-float front = ( aSurf.x - floor( aSurf.x + 0.5 ) ) * 0.1;
-if ( front > 0.001 ) {
-	vec4 nearer = projectionMatrix * vec4( mvPosition.xyz * ( 1.0 - front / max( - mvPosition.z, 0.2 ) ), 1.0 );
-	gl_Position.z = nearer.z / nearer.w * gl_Position.w;
-}
+const VERT_BODY = /* glsl */`
+#include <begin_vertex>
+bool hair = floor( aSurf.x * 255.0 + 0.5 ) == ${LAYER.HAIR}.0 && aSurf.w < 0.5;      // lashes are both, and move with the lid
+vStrand = vec3( 0.0 );
+#ifdef USE_SKINNING
+	if ( hair ) vStrand = normalMatrix * ( skinMatrix * vec4( aFace0.xyz, 0.0 ) ).xyz;
+#endif
+if ( ! hair ) transformed += uFace.x * uFaceSize.x * aFace0.xyz + uFace.y * uFaceSize.y * aFace1.xyz + uFace.z * uFaceSize.z * aFace2.xyz + uFace.w * uFaceSize.w * aFace3.xyz;
+const vec2 TILES[ ${TILE.length} ] = vec2[ ${TILE.length} ]( ${TILE.map(([a, b]) => `vec2( ${(1 / a).toFixed(4)}, ${(1 / b).toFixed(4)} )`).join(', ')} );
+vSurf = vec4( floor( aSurf.x * 255.0 + 0.5 ), aSurf.y, aSurf.z * 1.275, aSurf.w );
+vAux = aAux.xyz;
+vSheet = uv;
+vMetres = aFab * 4.0;
+vTile = vMetres * TILES[ int( vSurf.x ) ];
 `;
 const FRAG_PARS = /* glsl */`
 uniform sampler2DArray uRelief;
+uniform sampler2D uColour;
+uniform sampler2D uSlope;
+uniform vec4 uEye;         // where the iris is on the sheet, and how big
 varying vec4 vSurf;
-varying vec4 vLit;
+varying vec3 vAux;
+varying vec3 vStrand;
+varying vec2 vSheet;
 varying vec2 vMetres;
 varying vec2 vTile;
 vec4 gRelief;
-vec4 gFold;
+vec3 gSlope;
 vec3 gStrand;              // which way the hair runs, just here
 float gHair;
 float gCloth;
+float gEye;
+float gGloss;
 // Which way u and v run across the surface, from how they change on screen.
 mat2x3 surfaceAxes( vec3 p, vec3 n, vec2 m ) {
 	vec3 q0 = dFdx( p ), q1 = dFdy( p );
@@ -303,7 +253,7 @@ const FRAG_LIGHT = /* glsl */`
 void RE_Direct_Walker( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
 	vec3 L = directLight.direction;
 	float nl = dot( geometryNormal, L ), nv = saturate( dot( geometryNormal, geometryViewDir ) );
-	float flesh = vLit.z;
+	float flesh = vSurf.w;
 	vec3 light = directLight.color, bare = light;
 	#if NUM_DIR_LIGHTS > 0
 		// How much of the sun got past whatever is in the way, told apart from how
@@ -314,95 +264,157 @@ void RE_Direct_Walker( const in IncidentLight directLight, const in vec3 geometr
 			light = bare * mix( vec3( past ), pow( vec3( past ), vec3( 0.62, 1.05, 1.20 ) ), flesh );
 		}
 	#endif
-	// Round the corner from the light: not at all on leather, a little on wool, a
+	// Round the corner from the light: not at all on nylon, a little on wool, a
 	// good way on skin, and furthest in red.
-	vec3 round_ = mix( vec3( 0.14 * gCloth ), vec3( 0.32, 0.14, 0.09 ), flesh );
+	vec3 round_ = mix( vec3( 0.14 * gCloth ), vec3( 0.27, 0.13, 0.09 ), flesh );
 	vec3 soft = saturate( ( vec3( nl ) + round_ ) / ( 1.0 + round_ ) );
 	if ( gHair > 0.5 ) {
 		float along = dot( gStrand, L );
-		soft = vec3( mix( saturate( nl ), sqrt( max( 0.0, 1.0 - along * along ) ) * saturate( nl * 0.7 + 0.42 ), 0.55 ) );
+		soft = vec3( mix( saturate( nl ), sqrt( max( 0.0, 1.0 - along * along ) ) * saturate( nl * 0.65 + 0.45 ), 0.6 ) );
 		// Two bands of shine: a pale one off the outside of each strand, and a
 		// wider one lower down, in the colour of the hair it has been through.
 		vec3 H = normalize( L + geometryViewDir );
-		float uneven = ( gRelief.b - 0.5 ) * 0.36;
-		float a = dot( normalize( gStrand + geometryNormal * ( uneven - 0.05 ) ), H ), b = dot( normalize( gStrand + geometryNormal * ( uneven + 0.20 ) ), H );
-		float there = saturate( nl * 1.4 + 0.30 );
-		reflectedLight.directSpecular += light * there * ( vec3( 0.030, 0.024, 0.020 ) * pow( max( 0.0, 1.0 - a * a ), 46.0 )
-			+ 0.34 * pow( max( 0.0, 1.0 - b * b ), 9.0 ) * material.diffuseContribution );
+		float uneven = ( gRelief.b - 0.5 ) * 0.44;
+		float a = dot( normalize( gStrand + geometryNormal * ( uneven - 0.07 ) ), H ), b = dot( normalize( gStrand + geometryNormal * ( uneven + 0.17 ) ), H );
+		float there = saturate( nl * 1.4 + 0.30 ) * mix( 0.35, 1.0, vAux.x );
+		reflectedLight.directSpecular += light * there * ( vec3( 0.052, 0.045, 0.038 ) * gRelief.b * pow( max( 0.0, 1.0 - a * a ), 60.0 )
+			+ 0.32 * pow( max( 0.0, 1.0 - b * b ), 14.0 ) * material.diffuseContribution );
+		// Held up against the sun it is lit from behind and through.
+		reflectedLight.directDiffuse += light * material.diffuseContribution * 0.16 * pow( saturate( - dot( geometryViewDir, L ) ), 4.0 );
 	} else {
 		reflectedLight.directSpecular += saturate( nl ) * light * BRDF_GGX_Multiscatter( L, geometryViewDir, geometryNormal, material );
 	}
 	vec3 shine = soft * light;
 	// Fuzz standing up off the wool, lit from the side.
-	shine += gCloth * light * pow( 1.0 - nv, 3.0 ) * 0.55 * soft;
+	shine += gCloth * light * pow( 1.0 - nv, 3.0 ) * 0.40 * soft;
 	reflectedLight.directDiffuse += shine * BRDF_Lambert( material.diffuseContribution );
 	// And what comes straight through an ear.
-	reflectedLight.directDiffuse += vLit.w * bare * ( 0.10 + 0.55 * saturate( - nl ) ) * vec3( 0.34, 0.052, 0.022 );
+	reflectedLight.directDiffuse += vAux.z * flesh * bare * ( 0.06 + 0.50 * saturate( - nl ) ) * vec3( 0.34, 0.052, 0.022 );
 }
 `;
 
+let relief = null;
+
 /**
+ * A material for each of them: one program, their own two sheets.
  * @param {object} THREE
  * @param {object} [renderer] uploads the texture now rather than on first sight
  */
 export function createFriendsMaterial(THREE, renderer) {
-  const S = 128;
-  const relief = new THREE.DataArrayTexture(paint(S), S, S, TILE.length);
-  relief.format = THREE.RGBAFormat;
-  relief.type = THREE.UnsignedByteType;
-  relief.wrapS = relief.wrapT = THREE.RepeatWrapping;
-  relief.magFilter = THREE.LinearFilter;
-  relief.minFilter = THREE.LinearMipmapLinearFilter;
-  relief.generateMipmaps = true;
-  relief.anisotropy = 4;
-  relief.needsUpdate = true;
-  if (renderer && renderer.initTexture) renderer.initTexture(relief);
-
-  const uniforms = { uRelief: { value: relief } };
-  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, metalness: 0 });
-  material.name = 'friends';
-  material.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniforms);
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + VERT_PARS)
-      .replace('#include <uv_vertex>', VERT_BODY)
-      .replace('#include <project_vertex>', VERT_FRONT);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
-      .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + FRAG_LIGHT)
-      .replace('#include <color_fragment>', /* glsl */`
-	#include <color_fragment>
+  if (!relief) {
+    const S = bodyOf('grownup')?.detail > 0.6 ? 256 : 128;
+    relief = new THREE.DataArrayTexture(paint(S), S, S, TILE.length);
+    relief.format = THREE.RGBAFormat;
+    relief.type = THREE.UnsignedByteType;
+    relief.wrapS = relief.wrapT = THREE.RepeatWrapping;
+    relief.magFilter = THREE.LinearFilter;
+    relief.minFilter = THREE.LinearMipmapLinearFilter;
+    relief.generateMipmaps = true;
+    relief.anisotropy = 4;
+    relief.needsUpdate = true;
+    if (renderer && renderer.initTexture) renderer.initTexture(relief);
+  }
+  const material = {};
+  for (const kind of ['grownup', 'redhead', 'kid']) {
+    const body = bodyOf(kind), made = madeOf(kind);
+    const uniforms = {
+      uRelief: { value: relief }, uColour: { value: body && body.colour }, uSlope: { value: body && body.slope },
+      uFace: { value: new THREE.Vector4() }, uFaceSize: { value: new THREE.Vector4().fromArray(made.shapes) }, uEye: { value: new THREE.Vector4().fromArray(made.iris) },
+    };
+    // Hair and the open front of a jacket are seen from both sides.
+    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.BackSide, alphaToCoverage: true });
+    m.name = 'friends';
+    m.userData.face = uniforms.uFace.value;
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, uniforms);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\n' + VERT_PARS)
+        .replace('#include <beginnormal_vertex>', VERT_NORMAL)
+        .replace('#include <begin_vertex>', VERT_BODY);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
+        .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + FRAG_LIGHT)
+        .replace('#include <color_fragment>', /* glsl */`
 	float stuff = floor( vSurf.x + 0.5 );
 	gHair = stuff == ${LAYER.HAIR}.0 ? 1.0 : 0.0;
-	gCloth = stuff == ${LAYER.HAIR}.0 || stuff == ${LAYER.FRECKLE}.0 || stuff < ${LAYER.KNIT}.0 ? 0.0 : 1.0;
+	gEye = stuff == ${LAYER.EYE}.0 ? 1.0 : 0.0;
+	gCloth = stuff == ${LAYER.WEAVE}.0 || stuff == ${LAYER.TWILL}.0 || stuff == ${LAYER.CANVAS}.0 ? 0.6 : stuff == ${LAYER.KNIT}.0 || stuff == ${LAYER.CABLE}.0 || stuff == ${LAYER.RIB}.0 ? 1.0 : 0.0;
+	vec4 sheet = texture2D( uColour, vSheet );
+	gSlope = texture2D( uSlope, vSheet ).xyz;
 	gRelief = texture( uRelief, vec3( vTile, stuff ) );
-	gFold = texture( uRelief, vec3( vMetres * ${(1 / TILE[LAYER.FOLD][0]).toFixed(4)}, ${LAYER.FOLD}.0 ) );
+	gGloss = 0.0;
+	float there = 1.0;
+	if ( gHair > 0.5 ) {
+		// Each smaller copy of a sheet of strands has less in it, and hair would go
+		// thin with distance: so the further off, the less it takes to count.
+		vec2 px = vSheet * vec2( textureSize( uColour, 0 ) );
+		float away = max( 0.0, 0.5 * log2( max( dot( dFdx( px ), dFdx( px ) ), dot( dFdy( px ), dFdy( px ) ) ) ) );
+		there = sheet.a * ( 1.0 + 0.30 * away );
+		// A strip seen from its edge is a wire. So it thins out as it turns.
+		vec3 flat_ = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
+		there *= smoothstep( 0.04, 0.24, abs( dot( flat_, normalize( vViewPosition ) ) ) );
+		there = smoothstep( 0.30, 0.30 + max( fwidth( there ), 0.05 ), there );
+		if ( there < 0.5 / 255.0 ) discard;
+		// Dark at the root, where it is thick and no light gets down to it.
+		sheet.rgb *= mix( 0.76, 1.0, smoothstep( 0.0, 0.07, vAux.y ) );
+	} else gGloss = vSurf.w * ( sheet.a * 2.0 - 1.0 );
+	if ( gEye > 0.5 ) {
+		// The lid and its lashes throw a shadow on the top of the eye. Without it
+		// anybody looks astonished, or made of glass.
+		vec2 d = ( vSheet - uEye.xy ) / uEye.zw;
+		sheet.rgb *= 1.0 - 0.55 * smoothstep( 0.15, 1.35, - d.y ) - 0.22 * smoothstep( 1.3, 2.6, length( d ) );
+	}
+	diffuseColor = vec4( sheet.rgb, there );
 	// What darkens skin darkens it toward brown, not toward grey.
 	float tone = mix( 1.0, gRelief.b * 2.0, min( vSurf.z, 1.0 ) );
-	diffuseColor.rgb *= pow( vec3( tone ), mix( vec3( 1.0 ), vec3( 0.65, 1.15, 1.45 ), vLit.z ) ) * mix( 1.0, gFold.b * 2.0, min( vSurf.w, 1.0 ) );`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( vSurf.y + ( gRelief.a - 0.5 ) * min( vSurf.z, 1.0 ), 0.05, 1.0 );')
-      .replace('#include <normal_fragment_maps>', /* glsl */`
+	diffuseColor.rgb *= pow( vec3( tone ), mix( vec3( 1.0 ), vec3( 0.65, 1.15, 1.45 ), vSurf.w ) );`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( vSurf.y + ( gRelief.a - 0.5 ) * min( vSurf.z, 1.0 ) - 0.26 * gGloss, 0.06, 1.0 );')
+        .replace('#include <normal_fragment_maps>', /* glsl */`
 	{
-		vec2 slope = ( gRelief.rg * 2.0 - 1.0 ) * vSurf.z + ( gFold.rg * 2.0 - 1.0 ) * vSurf.w;
-		mat2x3 axes = surfaceAxes( - vViewPosition, normal, vMetres );
-		gStrand = normalize( axes[ 1 ] + vec3( 0.0, 1e-4, 0.0 ) );
-		normal = normalize( normal - axes * slope );
+		vec3 eye = normalize( vViewPosition );
+		mat2x3 axes = surfaceAxes( - vViewPosition, normal, vSheet * vec2( 2.0, 1.0 ) );
+		if ( gHair > 0.5 ) {
+			// A strip of hair has no back: it is lit as the head under it is.
+			normal = normalize( vNormal );
+			float away = dot( normal, eye );
+			if ( away < 0.1 ) normal = normalize( normal + eye * ( 0.1 - away ) );
+			gStrand = normalize( vStrand + vec3( 0.0, 1e-4, 0.0 ) );
+		}
+		vec2 slope = ( gSlope.xy * 2.0 - 1.0 ) * ( 1.0 - gEye );
+		vec3 n = normal + axes * slope;
+		if ( vSurf.z > 0.02 && gHair < 0.5 ) n -= surfaceAxes( - vViewPosition, normal, vMetres ) * ( ( gRelief.rg * 2.0 - 1.0 ) * vSurf.z );
+		if ( gEye > 0.5 ) {
+			// The clear dome over the iris, which is what catches the light.
+			vec2 d = ( vSheet - uEye.xy ) / uEye.zw;
+			n += axes * ( d * 0.34 * smoothstep( 1.25, 0.8, length( d ) ) );
+		}
+		normal = normalize( n );
 	}`)
-      .replace('#include <aomap_fragment>', /* glsl */`
+        .replace('#include <aomap_fragment>', /* glsl */`
 	{
 		float nv = saturate( dot( normal, normalize( vViewPosition ) ) );
+		float sky = gHair + gEye > 0.5 ? vAux.x : gSlope.z;
 		// Fuzz: cloth, hair and cheeks all catch a little light at the edge, and
 		// it is what lifts a dark jacket off a dark wood behind it.
 		float rim = pow( 1.0 - nv, 3.0 ) * smoothstep( 0.30, 0.62, vSurf.y );
-		reflectedLight.indirectDiffuse *= vLit.x * ( 1.0 + 0.9 * rim );
-		reflectedLight.indirectSpecular *= vLit.x;
-		reflectedLight.directDiffuse *= mix( 1.0, vLit.x, 0.4 );
+		// In a crease of skin the light that gets in has been through skin.
+		vec3 deep = mix( vec3( sky ), pow( vec3( sky ), vec3( 0.86, 1.0, 1.05 ) ), vSurf.w );
+		reflectedLight.indirectDiffuse *= deep * ( 1.0 + 0.7 * rim );
+		reflectedLight.indirectSpecular *= sky * mix( 1.0, sky, 0.5 );
+		reflectedLight.directDiffuse *= mix( vec3( 1.0 ), deep, 0.45 );
+		reflectedLight.directSpecular *= mix( 1.0, sky, 0.7 );
+		if ( gEye > 0.5 ) {
+			// The bright piece of sky behind whoever is looking, in the wet of the eye.
+			// The sun is hardly ever in the right place for it, and without it nobody is at home.
+			float glint = smoothstep( 0.965, 0.985, dot( reflect( - normalize( vViewPosition ), normal ), normalize( vec3( -0.34, 0.50, 0.80 ) ) ) );
+			reflectedLight.indirectSpecular += glint * 2.0 * sky * reflectedLight.indirectDiffuse / max( diffuseColor.rgb, vec3( 0.002 ) );
+		}
 		// The sky comes through an ear as well as the sun does.
-		reflectedLight.indirectDiffuse *= 1.0 + vLit.w * vec3( 1.1, 0.12, 0.0 );
-		// Scaled by the light that is there, so it never glows in the dark.
-		reflectedLight.indirectDiffuse += reflectedLight.indirectDiffuse * vLit.y;
+		reflectedLight.indirectDiffuse *= 1.0 + vAux.z * vSurf.w * vec3( 0.9, 0.10, 0.0 );
 	}`);
-  };
-  material.customProgramCacheKey = () => 'friends';
-  return { material, uniforms, relief };
+    };
+    m.customProgramCacheKey = () => 'friends';
+    material[kind] = m;
+  }
+  return { material, relief };
 }

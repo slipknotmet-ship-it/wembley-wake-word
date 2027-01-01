@@ -12,8 +12,8 @@ import { createTread } from './friendsTread.js';
  * to you, and run for it when they see the Protector. They are not part of the
  * game: nothing collides with them, nothing scores, nothing makes a sound, and the
  * Protector does not know that they exist. This file decides WHEN and WHERE they
- * are and WHAT they do; friendsRig.js moves them, and friendsBody.js,
- * friendsRedhead.js and friendsSkin.js are what they look like.
+ * are and WHAT they do; friendsRig.js moves them, and friendsBody.js and
+ * friendsSkin.js are what they look like.
  *
  * YOU MEET THEM NOW AND THEN. They used to be about all the time, running along
  * with you, and it was too much of them. Now there are places where you come
@@ -1028,6 +1028,7 @@ export function createFriends(ctx) {
       // body cannot be told from the full one, and the beach has none to spare.
       const tall = 0.9 * ctx.renderer.domElement.height / (d * halfH);
       w.f.far = tall < (w.f.far ? 142 : 130);
+      w.f.tall = tall;
       // Nothing to draw where nothing can be seen.
       w.f.mesh.visible = !(d > fogFrom + 1);
       w.f.update(dt);

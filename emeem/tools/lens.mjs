@@ -410,7 +410,8 @@ const look = () => { const E = window.__EMEEM__, L = E.engine.lens; __T.fresh(0,
     T.fresh(0, -640); T.run(30, 2);
     const hole = document.querySelector('.emhud-porthole').getBoundingClientRect(), g = T.grab();
     const px = (x, y) => { const i = ((g.h - 1 - Math.round(y)) * g.w + Math.round(x)) * 4; return g.b[i] + g.b[i + 1] + g.b[i + 2]; };
-    const dear = R.info.programs.filter((q) => (gl.getAttachedShaders(q.program) || []).some((s) => /mipRead/.test(gl.getShaderSource(s)))).length;
+    // The function itself: the ground names it too, in lines that only count where it is there.
+    const dear = R.info.programs.filter((q) => (gl.getAttachedShaders(q.program) || []).some((s) => /vec4 mipRead\(/.test(gl.getShaderSource(s)))).length;
     return { dear, of: R.info.programs.length, corner: px(hole.left + 1, hole.top + 1), top: px(hole.left + hole.width / 2, hole.top + 2), gl: gl.getError() };
   });
   ok('The lowest level is smoothed, and pays for nothing else', !r.on && r.aa && r.black < 0.2 && e.dear === 0 && e.gl === 0 && p.errors.length === 0, `${e.dear} of ${e.of} shaders read the dear way` + p.errors.slice(0, 1));
