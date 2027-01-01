@@ -637,9 +637,9 @@ export function createBoats(ctx) {
     handOver,
     /** What it is made of, for when it comes apart. */
     parts: { hull: hullGeo, paddle: paddleGeo, material },
-    /** The boat under you, for whoever sits in it: it pitches and rolls, and you with it. */
     /** Which side the paddle is on, and whether its blade is in the water. */
     get oar() { _oar.side = strokeSide; _oar.wet = riding >= 0 && strokeT > 0.02 && strokeT < CATCH; return _oar; },
+    /** The boat under you, for whoever sits in it: it pitches and rolls, and you with it. */
     get seat() { return riding >= 0 ? boats[riding].mesh : null; },
     /** True while the player is aboard - player.js hands over its controls. */
     riding: () => riding >= 0,
