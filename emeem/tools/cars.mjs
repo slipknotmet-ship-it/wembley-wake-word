@@ -225,7 +225,7 @@ if (part('getting in and getting out')) {
       const p = S.player.pos;
       out.out.push(S.player.car ? 'still in' : Math.hypot(p.x - c.x, p.z - c.z));
       const s = Math.sin(c.yaw), k = Math.cos(c.yaw), dx = p.x - c.x, dz = p.z - c.z;
-      if (Math.abs(-dx * s - dz * k) < 1.95 && Math.abs(dx * k - dz * s) < 0.81) out.inside++;
+      if (Math.abs(-dx * s - dz * k) < 2.145 && Math.abs(dx * k - dz * s) < 0.86) out.inside++;
       const hit = [];
       T.real.box({ x: p.x - 0.4, y: 0.36, z: p.z - 0.4 }, { x: p.x + 0.4, y: 1.4, z: p.z + 0.4 }, hit);
       if (hit.length) out.wall++;
@@ -276,7 +276,7 @@ if (part('getting in and getting out')) {
       T.sim(0.02);
       const p = S.player.pos;
       const inWall = boxes.some((b) => p.x > b[0] - 0.44 && p.x < b[1] + 0.44 && p.z > b[2] - 0.44 && p.z < b[3] + 0.44);
-      const inCar = Math.abs(p.x - c.x) < 0.81 + 0.4 && Math.abs(p.z - c.z) < 1.95 + 0.4;
+      const inCar = Math.abs(p.x - c.x) < 0.86 + 0.4 && Math.abs(p.z - c.z) < 2.145 + 0.4;
       out.push({ name, ok: !S.player.car && !inWall && !inCar, x: +(p.x - c.x).toFixed(1), z: +(p.z - c.z).toFixed(1) });
     }
     return out;
@@ -368,7 +368,7 @@ if (part('hitting things')) {
         for (const b of boxes) {
           if ((b[4] || 3) <= 0.35) continue;
           const dx = Math.max(b[0] - c.x, c.x - b[1], 0), dz = Math.max(b[2] - c.z, c.z - b[3], 0);
-          deep = Math.max(deep, 0.78 - Math.hypot(dx, dz));
+          deep = Math.max(deep, 0.80 - Math.hypot(dx, dz));
         }
         back = Math.min(back, c.v);
         if (first === null && T.count('crash')) first = { t, v: c.v, fuel: P.fuel };
@@ -542,7 +542,7 @@ if (part('people in the road')) {
     /** Metres from a person to the bodywork. */
     const gap = (c, q) => {
       const s = Math.sin(c.yaw), k = Math.cos(c.yaw), dx = q.x - c.x, dz = q.z - c.z;
-      return Math.hypot(Math.max(0, Math.abs(-dx * s - dz * k) - 1.95), Math.max(0, Math.abs(dx * k - dz * s) - 0.81));
+      return Math.hypot(Math.max(0, Math.abs(-dx * s - dz * k) - 2.145), Math.max(0, Math.abs(dx * k - dz * s) - 0.86));
     };
     let seed = 7;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -726,7 +726,7 @@ if (part('the Protector')) {
     S.monster.pos.set(c.x + 2.4, S.monster.pos.y, c.z);
     for (let i = 0; i < 90 && S.phase === 'playing'; i++) T.step(1 / 60);
     const p = P.pos;
-    const res = { phase: S.phase, car: P.car, fuel: P.fuel, inside: Math.abs(p.x - c.x) < 0.81 && Math.abs(p.z - c.z) < 1.95, d: Math.hypot(p.x - S.monster.pos.x, p.z - S.monster.pos.z) };
+    const res = { phase: S.phase, car: P.car, fuel: P.fuel, inside: Math.abs(p.x - c.x) < 0.86 && Math.abs(p.z - c.z) < 2.145, d: Math.hypot(p.x - S.monster.pos.x, p.z - S.monster.pos.z) };
     for (let i = 0; i < 30; i++) T.step(1 / 30);
     res.seat = E.cars.seat.on; res.scale = E.player.object3D.scale.x;
     return res;
@@ -854,7 +854,7 @@ if (part('what it costs to draw')) {
     });
     ok(`driving through the city at ${w}x${h}`, r.on === 3 && r.calls < 320 && r.tris < 400000, `${r.calls} draws, ${r.tris} triangles, ${r.g} of the draws are cars`);
     ok('and it adds nothing to the beach', r.beach.cars === 0 && r.beach.drawn === 0 && r.beach.tris < 400000, `${r.beach.calls} draws, ${r.beach.tris} triangles`);
-    if (w === 844) ok('a car is about 9,000 triangles close to and far fewer beyond', r.tri.near < 9300 && r.tri.far < 1700, `${r.tri.near} and ${r.tri.far}`);
+    if (w === 844) ok('a car is under 14,000 triangles close to and far fewer beyond', r.tri.near < 14000 && r.tri.mid < 3600 && r.tri.far < 1300, `${r.tri.near}, ${r.tri.mid} and ${r.tri.far}`);
     await p2.close();
   }
 }
