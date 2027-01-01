@@ -100,17 +100,26 @@ def cull(D):
         if m.sum(): print('  ', D.kind, p.name, 'hidden for good', int(m.sum()), 'of', len(m)); p.drop(m)
 
 
+def lids(f):
+    """How much of each point of a face is eyelid: what moves furthest when the eyes shut."""
+    m = np.linalg.norm(f.morph[2], axis=1); return ss(.30, .75, m / m.max())
+
+
 def shade(D):
     """
     How much sky each point of every surface sees, with everything he has on in the way.
-    (His mouth is shut while this is worked out, and would be a black hole when he laughs; and light gets into hair.)
+    (His mouth is shut while this is worked out, and would be a black hole when he laughs; light gets into hair; and an arm
+    that hangs at his side now will be over his head in a minute, with what was the inside of the sleeve in full daylight.)
     """
     rng = np.random.default_rng(2); cloud = np.concatenate([scatter(p.P, p.levels[0] if hasattr(p, 'levels') else p.T, .0045, rng)[0] for p in D.parts]); g = np.stack([rng.uniform(-.5, .5, 9000), np.full(9000, D.floor), rng.uniform(-.5, .5, 9000)], 1); cloud = np.concatenate([cloud, g]); Q, N, at = [], [], []
     for p in D.parts:
         Q.append(p.P); N.append(p.N); at.append((p, 'ao'))
         if p.fine: Q.append(p.fine[0]); N.append(p.fine[2]); at.append((p, 'fine_ao'))
     a = occlusion(np.concatenate(Q), np.concatenate(N), cloud, dirs=88, cell=.0052, bias=.0075); o = 0
-    for (p, k), q in zip(at, Q): v = a[o:o + len(q)]; o += len(q); v = .28 + .72 * v if p.name in ('head', 'neck') else v if p.layer not in (LAYER['HAIR'], LAYER['MOUTH']) else .42 + .58 * v if p.layer == LAYER['HAIR'] else np.maximum(v, .74 if p.name.startswith('teeth') else .55); setattr(p, k, np.clip(v * 1.08, 0, 1))
+    for (p, k), q in zip(at, Q): v = a[o:o + len(q)]; o += len(q); v = .28 + .72 * v if p.name in ('head', 'neck') else .38 + .62 * v if p.name in ('jumper', 'jacket') else .22 + .78 * v if p.name == 'trousers' else v if p.layer not in (LAYER['HAIR'], LAYER['MOUTH']) else .42 + .58 * v if p.layer == LAYER['HAIR'] else np.maximum(v, .74 if p.name.startswith('teeth') else .55); setattr(p, k, np.clip(v * 1.08, 0, 1))
+    # And an upper lid is folded away in the dark while the eye is open, which is how this was worked out; when it comes down it is in the light.
+    f = D.face; lid = lids(f)
+    for k, m in (('ao', lid), ('fine_ao', lid[nearest(f.fine[0], f.P)[1][:, 0]])): v = getattr(f, k); setattr(f, k, np.maximum(v, v + (.88 - v) * m))
 
 
 def build(D, kind):
