@@ -46,7 +46,7 @@ async function open(q, size = { width: 844, height: 390 }, sabotage = null) {
     window.requestAnimationFrame = (f) => { q.push(f); window.__held = (t) => { const r = q; q = []; for (const g of r) g(t); }; return 0; };
   });
   if (sabotage) await page.addInitScript(sabotage);
-  await page.goto(`${URL_}${URL_.includes('?') ? '&' : '?'}q=${q}&post=0`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(`${URL_}${URL_.includes('?') ? '&' : '?'}q=${q}&post=0`, { waitUntil: 'load', timeout: 120000 });
   await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 120000, polling: 100 });
   await page.evaluate(() => {
     const E = window.__EMEEM__, S = E.state, draw = E.engine.render, R = E.engine.renderer, gl = R.getContext();

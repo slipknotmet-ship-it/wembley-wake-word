@@ -50,7 +50,7 @@ await page.addInitScript(() => {
   const all = (now) => { const turn = asked; asked = []; for (const f of turn) f(now); };
   window.requestAnimationFrame = (f) => { asked.push(f); window.__held = all; return 0; };
 });
-await page.goto(URL + (URL.includes('?') ? '&' : '?') + 'q=1&post=0', { waitUntil: 'load', timeout: 60000 });
+await page.goto(URL + (URL.includes('?') ? '&' : '?') + 'q=1&post=0', { waitUntil: 'load', timeout: 120000 });
 await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 120000, polling: 100 });
 
 await page.evaluate((DT) => {

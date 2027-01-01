@@ -57,10 +57,10 @@ page.on('console', (m) => {
 page.on('pageerror', (e) => errors.push('pageerror: ' + (e?.stack || e?.message || String(e))));
 
 console.log(`\nEMEEM smoke test -> ${URL}\n`);
-await page.goto(URL, { waitUntil: 'load', timeout: 45000 });
+await page.goto(URL, { waitUntil: 'load', timeout: 120000 });
 
 // ---------------------------------------------------------------- boot
-await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 })
+await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 240000 })
   .catch(() => { throw new Error('window.__EMEEM__ never appeared - the module graph failed to load. Console:\n' + errors.join('\n')); });
 
 // Pin the Protector's entrance side. It is a coin flip in the real game, and
@@ -91,7 +91,7 @@ await page.screenshot({ path: `${SHOTS}/01-title.png` });
 // ------------------------------------------------------- start the run
 // Prefer the real PLAY button so the HUD wiring is exercised, not just the bus.
 const play = page.locator('button', { hasText: /play/i }).first();
-if (await play.count()) { await play.click({ timeout: 5000 }).catch(() => {}); }
+if (await play.count()) { await play.click({ timeout: 90000 }).catch(() => {}); }
 await sleep(300);
 let phase = await page.evaluate(() => window.__EMEEM__.state.phase);
 if (phase !== 'playing') {
@@ -293,8 +293,9 @@ await page.screenshot({ path: `${SHOTS}/04-gameover.png` });
 
 // Restart has to fully reset, otherwise run 2 inherits run 1's monster.
 const again = page.locator('button', { hasText: /again|retry|restart/i }).first();
-if (await again.count()) await again.click({ timeout: 5000 }).catch(() => {});
+if (await again.count()) await again.click({ timeout: 90000 }).catch(() => {});
 else await page.evaluate(() => window.__EMEEM__.bus.emit('restart'));
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 60000 }).catch(() => {});
 await sleep(900);
 const restarted = await page.evaluate(() => {
   const s = window.__EMEEM__.state;

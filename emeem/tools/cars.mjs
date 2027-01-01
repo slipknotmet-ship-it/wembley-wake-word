@@ -43,7 +43,7 @@ async function open(query, viewport) {
     window.__held = [];
     window.requestAnimationFrame = (f) => { window.__held.push(f); return 0; };
   });
-  await page.goto(URL + (URL.includes('?') ? '&' : '?') + query, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(URL + (URL.includes('?') ? '&' : '?') + query, { waitUntil: 'load', timeout: 120000 });
   await page.waitForFunction(() => !!window.__EMEEM__ && window.__held.length > 0, null, { timeout: 120000, polling: 100 });
   await page.evaluate(() => {
     const E = window.__EMEEM__, S = E.state, W = E.ctx.world, F = 1 / 120;

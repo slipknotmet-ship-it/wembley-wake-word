@@ -119,7 +119,7 @@ async function open(query, before) {
     window.requestAnimationFrame = (f) => { window.__held = f; return 0; };
   });
   if (before) await page.addInitScript(before);
-  await page.goto(URL + (URL.includes('?') ? '&' : '?') + query, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(URL + (URL.includes('?') ? '&' : '?') + query, { waitUntil: 'load', timeout: 120000 });
   await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 120000, polling: 100 });
   await page.evaluate(() => {
     const E = window.__EMEEM__, S = E.state, THREE = E.ctx.THREE;

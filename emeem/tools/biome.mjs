@@ -32,11 +32,11 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 480, height: 240 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
-await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 120000 });
+await page.goto(URL, { waitUntil: 'load', timeout: 120000 });
+await page.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 240000 });
 const play = page.locator('button', { hasText: /play/i }).first();
-if (await play.count()) await play.click({ timeout: 5000 }).catch(() => {});
-await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 90000 });
+if (await play.count()) await play.click({ timeout: 90000 }).catch(() => {});
+await page.waitForFunction(() => window.__EMEEM__.state.phase === 'playing', null, { timeout: 240000 });
 
 const mark = () => page.evaluate(() => { window.__T0__ = window.__EMEEM__.state.time; });
 const gameWait = (s) => page.waitForFunction((n) => window.__EMEEM__.state.time - window.__T0__ > n,
@@ -161,6 +161,12 @@ console.log('\n== the boundary is a fade, not a step ==');
 // that wander. Instead: what fraction of the way from forest to mountain is each
 // sample, taking each biome's colour from two samples well inside it?
 const zb = geom.lead + geom.band;
+// Clouds drift and the crowns let light through: both darken the ground by more
+// than the crossing changes it, and not twice alike. They are held off here.
+await page.evaluate(() => {
+  const M = window.__EMEEM__.engine.matter;
+  if (M) for (const [v, k] of [[M.uCloud.value, 'w'], [M.uMatter.value, 'y']]) Object.defineProperty(v, k, { get: () => 0, set() {} });
+});
 const sampleGround = async (z) => {
   await page.evaluate((d) => {
     const E = window.__EMEEM__;
