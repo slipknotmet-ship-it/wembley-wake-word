@@ -85,7 +85,7 @@ const blank = () => ({
   v: LEARN_VERSION,
   rounds: 0,                 // how many were ever finished: what "after five rounds" is counted in
   brave: 0,
-  minutes: 15,
+  minutes: 20,
   played: 0, at: 0,          // seconds since the last break, and when that was written down
   step: { numbers: 0, words: 0, remember: 0 },
   top: { numbers: -1, words: -1, remember: -1 },
@@ -106,7 +106,7 @@ export function tidy(raw) {
   const o = blank();
   if (!raw || typeof raw !== 'object' || raw.v !== LEARN_VERSION) return o;
   o.rounds = whole(raw.rounds, 0, 1e7, 0); o.brave = whole(raw.brave, 0, 1e7, 0);
-  o.minutes = MINUTES.includes(raw.minutes) ? raw.minutes : 15;
+  o.minutes = MINUTES.includes(raw.minutes) ? raw.minutes : 20;
   o.played = whole(raw.played, 0, 86400, 0); o.at = whole(raw.at, 0, 1e15, 0);
   for (const k of KINDS) {
     const last = STEPS[k].length - 1;
@@ -172,7 +172,7 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
    */
   function question(id) {
     const home = homeOf(id), [what, a, b] = split(id), A = +a, B = +b;
-    const q = { id, what, kind: home.kind, step: home.i, way: 'row', title: '', want: [], got: [], more: [], misses: 0, hint: 0, total: 0, need: 0, done: false };
+    const q = { id, what, kind: home.kind, step: home.i, way: 'row', title: '', want: [], got: [], more: [], misses: 0, hint: 0, total: 0, need: 0, done: false, first: !data.facts[id] };
     if (what === 'count') { q.title = 'What comes next?'; q.from = A; q.want = range(A + 1, A + 3, String); q.more = others(q.want, 2, (v) => v !== A, 1, 10); }
     else if (what === 'by') { q.title = `Count by ${a}s`; q.from = B; q.want = range(1, 3, (i) => String(B + i * A)); q.more = others(q.want, 3, (v) => v > B || v % A !== 0, 1, 100); }
     else if (what === 'more') { q.title = 'Which is more?'; q.want = [String(B)]; q.more = [String(A)]; }

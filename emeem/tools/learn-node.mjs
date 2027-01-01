@@ -197,8 +197,8 @@ section('being caught, and the break');
   const e = L.endRound();
   ok('going on after being caught is worth a brave point, and nothing is taken away', e.brave.filter((b) => b === 'caught').length === 1 && q === null && L.data.brave >= 1, e.line);
   let t = 2e12; const B = makeLearn({ seed: 1, storage: shelf(), now: () => t });
-  for (let i = 0; i < 14 * 60; i++) { t += 1000; B.tick(1); } const early = B.breakDue(); for (let i = 0; i < 61; i++) { t += 1000; B.tick(1); }
-  ok('a break after the quarter of an hour that is set, not before', !early && B.breakDue());
+  for (let i = 0; i < 19 * 60; i++) { t += 1000; B.tick(1); } const early = B.breakDue(); for (let i = 0; i < 61; i++) { t += 1000; B.tick(1); }
+  ok('a break after the twenty minutes that are standard, not before', !early && B.breakDue());
   ok('one more round, once', B.oneMore() === true && B.isLast && B.oneMore() === false && B.breakDue()); B.rested();
   ok('and then it begins again, with no lock', !B.breakDue() && !B.isLast);
   B.setMinutes(0); for (let i = 0; i < 9000; i++) { t += 1000; B.tick(1); } ok('a parent can turn it off', !B.breakDue());

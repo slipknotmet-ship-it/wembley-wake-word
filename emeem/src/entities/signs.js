@@ -1,0 +1,336 @@
+import * as THREE from 'three';
+import { FIELD } from '../world/ground.js';
+import { giveMatter, grain } from '../engine/matter.js';
+import { lay, inkAt } from '../learn/glyphs.js';
+
+/**
+ * entities/signs.js - the stones of Learn mode.
+ *
+ * A river pebble as tall as you, stood on its edge, with a dish of white enamel
+ * let into the face of it and the number or the letter cut into the enamel. An
+ * emeem sits on top. Run up to it and the emeem jumps into your hand, and the
+ * stone goes back into the ground.
+ *
+ * They are big because they are read by somebody who is running and who reads
+ * slowly, off a screen the size of a hand: fifteen metres from the camera a sign
+ * has to be as high as a line of large print. Nearer by they are a little
+ * smaller, so that they never stand in the way; nobody sees them shrink, because
+ * they are coming nearer all the while. And they turn to you.
+ *
+ * All the stones are one draw, and their signs are one stack of little pictures
+ * that say how far every point is from the edge of the cut. Those are worked out
+ * here, one a frame, from the strokes in learn/glyphs.js: no font, no download,
+ * and the edge is as sharp at two metres as at twenty.
+ *
+ * Nothing in here knows what a sign means. learn/play.js does.
+ */
+
+const MANY = 14;                    // seven lie about, and as many again may be going or coming
+const LAYERS = 16;
+const CELL = [2.16, 1.56];          // how much of the writing one picture holds, in letter heights
+const PX = 76;                      // picture points to a letter height
+const W = Math.round(CELL[0] * PX), H = Math.round(CELL[1] * PX);
+const FAR_OFF = 0.2;
+const ROUND = 2.5;                  // between a circle and a square with soft corners
+const DISH = 0.84;                  // how much of the face the enamel takes
+/** Half the width and height of a stone by how many signs are on it. */
+const SIZE = [[1.08, 1.10], [1.46, 1.10], [1.66, 1.16]];
+const TALL = 1.43;                  // metres of writing, if it fits
+const UP_TIME = 0.55, DOWN_TIME = 0.28, JUMP_TIME = 0.16;
+const SWEET = 1.75;                 // the emeem on top, against one that lies in the grass
+const BACK = -0.19;                 // radians it leans away from you
+
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const ease = (t) => t * t * (3 - 2 * t);
+/** Out of the ground, a little too far, and settling. */
+const spring = (t) => { const u = t - 1; return 1 + u * u * (2.6 * u + 1.6); };
+
+/** A pebble that stands on its edge and looks along +Z, two across and two high. */
+function pebble() {
+  // From the middle of the face outward, over the rim, and in again at the back.
+  const ring = [[0, 0.03], [0.45, 0.03], [DISH - 0.035, 0.03], [DISH, 0.07], [0.895, 0.085], [0.955, 0.03], [0.992, -0.09], [1, -0.20], [0.965, -0.33], [0.86, -0.43], [0.60, -0.50], [0, -0.53]];
+  const N = 30, pos = [], dish = [], idx = [];
+  ring.forEach(([r, z], k) => {
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+      const round = (v) => Math.sign(v) * Math.abs(v) ** (2 / ROUND);
+      // Water never made anything quite even, but the enamel was poured in later.
+      const rough = k > 3 ? 1 + 0.018 * Math.sin(a * 2 + 0.7) + 0.012 * Math.sin(a * 5 + 2.1) : 1;
+      pos.push(round(c) * r * rough, round(s) * r * rough, z + (k > 5 ? 0.02 * Math.sin(a * 3 + k) : 0));
+      dish.push(k < 4 ? r / DISH : 1 + k);
+      if (k && i) { const b = k * (N + 1) + i, t = b - N - 1; if (k > 1) idx.push(t - 1, b - 1, t); if (k < ring.length - 1) idx.push(t, b - 1, b); }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aDish', new THREE.Float32BufferAttribute(dish, 1));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // The first and the last of a ring are the same place, and must look the same way.
+  const n = g.attributes.normal;
+  for (let k = 0; k < ring.length; k++) {
+    const a = k * (N + 1), b = a + N, x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = Math.hypot(x, y, z) || 1;
+    n.setXYZ(a, x / l, y / l, z / l); n.setXYZ(b, x / l, y / l, z / l);
+  }
+  for (let i = 0; i <= N; i++) { n.setXYZ(i, 0, 0, 1); n.setXYZ((ring.length - 1) * (N + 1) + i, 0, 0, -1); }
+  return g;
+}
+
+function stoneMaterial(assets, tSign) {
+  const m = new THREE.MeshLambertMaterial({ map: assets.tex.cliff_d, normalMap: assets.tex.cliff_n });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, FIELD, { tSign: { value: tSign } });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', /* glsl */`#include <common>
+        attribute float aDish; attribute vec4 aSign; attribute vec2 aHalf;
+        varying vec3 vPW; varying vec3 vPN; varying vec3 vL; varying vec3 vLN; varying vec3 vAx; varying vec3 vAy; varying vec3 vSign; varying float vUp;`)
+      .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
+        mat3 turn = mat3( instanceMatrix );
+        vec3 isc = vec3( length( turn[0] ), length( turn[1] ), length( turn[2] ) );
+        vAx = turn[0] / isc.x; vAy = turn[1] / isc.y;
+        vPW = ( modelMatrix * instanceMatrix * vec4( position, 1.0 ) ).xyz;
+        // In metres of the stone itself, whatever size it is being shown at, so
+        // that neither the veins nor the writing slide about on it.
+        vL = position * vec3( aHalf, aHalf.y );
+        vLN = normalize( normal / vec3( aHalf, aHalf.y ) );
+        vPN = normalize( vAx * vLN.x + vAy * vLN.y + cross( vAx, vAy ) * vLN.z );
+        vSign = vec3( aSign.xy, aDish ); vUp = vPW.y - aSign.z;`);
+    sh.fragmentShader = giveMatter(sh.fragmentShader)
+      .replace('#include <common>', /* glsl */`#include <common>
+        uniform highp sampler2DArray tSign;
+        varying vec3 vPW; varying vec3 vPN; varying vec3 vL; varying vec3 vLN; varying vec3 vAx; varying vec3 vAy; varying vec3 vSign; varying float vUp;
+        float enamel; float ink; float dIn;
+        float cutAt( vec2 p ) { return texture( tSign, vec3( p / ( vSign.y * vec2( ${CELL[0].toFixed(3)}, ${CELL[1].toFixed(3)} ) ) + 0.5, vSign.x ) ).r; }`)
+      .replace('#include <map_fragment>', /* glsl */`
+        vec3 tw = pow( abs( normalize( vLN ) ), vec3( 4.0 ) ); tw /= tw.x + tw.y + tw.z;
+        vec3 tp = vL * 0.42 + vSign.x * 0.37;
+        vec3 rock = texture2D( map, tp.zy ).rgb * tw.x + texture2D( map, tp.xz ).rgb * tw.y + texture2D( map, tp.xy ).rgb * tw.z;
+        // Worn smooth and bleached: most of what colour it had has been rubbed off,
+        // and there is a pale vein or two running through it.
+        float grey = dot( rock, vec3( 0.3, 0.6, 0.1 ) );
+        rock = mix( vec3( grey ), rock, 0.45 ) * 1.15 + vec3( 0.030, 0.032, 0.036 );
+        float vein = vL.y * 0.9 + vL.x * 0.5 + vL.z * 1.3 + vSign.x * 1.7 + grey * 1.1;
+        rock = mix( rock, vec3( 0.52, 0.50, 0.46 ), 0.55 * smoothstep( 0.965, 0.995, sin( vein * 4.3 ) ) );
+        enamel = vSign.z < 1.5 ? 1.0 - smoothstep( 0.985, 1.0, vSign.z ) : 0.0;
+        dIn = vSign.z < 1.0 ? cutAt( vL.xy ) : ${FAR_OFF.toFixed(1)};
+        float aa = max( fwidth( dIn ), 0.004 ) * 0.75;
+        ink = ( 1.0 - smoothstep( - aa, aa, dIn ) ) * enamel;
+        float rim = smoothstep( 0.925, 0.935, vSign.z ) * ( 1.0 - smoothstep( 0.965, 0.975, vSign.z ) ) * enamel;
+        vec3 white = vec3( 0.86, 0.835, 0.765 );
+        // Deeper in the glaze where it ran together, at the foot of the cut and along the edge.
+        white *= mix( 1.0, 0.86, smoothstep( 0.86, 1.0, vSign.z ) );
+        vec3 blue = vec3( 0.014, 0.030, 0.105 );
+        // The upper edge of the cut keeps the light off what is right under it.
+        blue *= mix( 1.0, 0.45, ink * smoothstep( - 0.05, 0.01, cutAt( vL.xy + vec2( 0.0, 0.045 * vSign.y ) ) ) );
+        diffuseColor.rgb = mix( rock, mix( white, blue, max( ink, rim * 0.92 ) ), enamel );
+        // Where it stands in the ground, and under its own shoulder.
+        diffuseColor.rgb *= mix( 0.38, 1.0, smoothstep( -0.05, 0.42, vUp ) );
+        diffuseColor.rgb *= 1.0 - 0.45 * smoothstep( 0.90, 1.0, vSign.z ) * step( vSign.z, 1.001 ) * ( 1.0 - enamel );`)
+      .replace('#include <normal_fragment_maps>', /* glsl */`
+        gRough = 0.62; gOcc = 1.0;
+        if ( MATTER_ON ) {
+          vec3 ln = normalize( vLN );
+          vec4 na = texture2D( normalMap, tp.zy ), nb = texture2D( normalMap, tp.xz ), nc = texture2D( normalMap, tp.xy );
+          vec2 ro = na.ba * tw.x + nb.ba * tw.y + nc.ba * tw.z;
+          vec3 bend = vec3( 0.0, na.y * 2.0 - 1.0, na.x * 2.0 - 1.0 ) * tw.x + vec3( nb.x * 2.0 - 1.0, 0.0, nb.y * 2.0 - 1.0 ) * tw.y + vec3( nc.xy * 2.0 - 1.0, 0.0 ) * tw.z;
+          ln = normalize( ln + bend * 0.55 * ( 1.0 - enamel ) );
+          gRough = mix( 0.34 + 0.42 * ro.x, 0.17, enamel );
+          gOcc = mix( ro.y, 1.0, max( enamel, 0.4 ) );
+          if ( enamel > 0.01 ) {
+            // The wall of the cut: it falls away from the face, and the glaze is round along the top of it.
+            vec2 g = vec2( cutAt( vL.xy + vec2( 0.018 * vSign.y, 0.0 ) ), cutAt( vL.xy + vec2( 0.0, 0.018 * vSign.y ) ) ) - dIn;
+            ln.xy -= g * 55.0 * 0.62 * ( 1.0 - smoothstep( 0.0, 0.040, abs( dIn + 0.006 ) ) ) * enamel;
+            // Poured by hand, so what it mirrors is never quite straight.
+            ln.xy += ( textureLod( tNoise, vL.xy * 0.11 + vSign.x * 0.3, 0.0 ).ba - 0.5 ) * 0.045 * enamel;
+            gRough = mix( gRough, 0.28, ink );
+            gOcc *= 1.0 - 0.45 * ink;
+          }
+          vec3 wn = normalize( vAx * ln.x + vAy * ln.y + cross( vAx, vAy ) * ln.z );
+          normal = normalize( ( viewMatrix * vec4( wn, 0.0 ) ).xyz );
+          ${grain('vPW', 'vPN', '2.1', '0.5')}
+        }
+        gOcc *= mix( 0.45, 1.0, smoothstep( -0.05, 0.5, vUp ) );`);
+  };
+  m.customProgramCacheKey = () => 'emeem-sign';
+  return m;
+}
+
+/**
+ * @param {object} ctx  the game's context; needs scene, assets, world, engine
+ * @param {THREE.Group} sweets  the ordinary field of emeems, whose sweets these are
+ */
+export function createSigns(ctx, sweets) {
+  const group = new THREE.Group();
+  group.name = 'signs';
+  group.visible = false;
+  ctx.scene.add(group);
+
+  /* ------------------------------------------------------ the little pictures */
+  const pixels = new Uint16Array(W * H * LAYERS).fill(THREE.DataUtils.toHalfFloat(FAR_OFF));
+  const tSign = new THREE.DataArrayTexture(pixels, W, H, LAYERS);
+  tSign.format = THREE.RedFormat; tSign.type = THREE.HalfFloatType;
+  tSign.minFilter = tSign.magFilter = THREE.LinearFilter; tSign.generateMipmaps = false;
+  tSign.unpackAlignment = 2;
+  tSign.needsUpdate = true;
+  const drawn = Array.from({ length: LAYERS }, () => ({ text: '', used: 0 }));
+  let clock = 0;
+  /** The picture of a sign, drawn if need be. About a millisecond, so one a frame and no more. */
+  function picture(text, may) {
+    let old = 0;
+    for (let i = 0; i < LAYERS; i++) { if (drawn[i].text === text) { drawn[i].used = clock; return i; } if (drawn[i].used < drawn[old].used) old = i; }
+    if (!may) return -1;
+    const g = lay(text), mx = (g.x0 + g.x1) / 2, my = (g.lo + g.hi) / 2, at = old * W * H, half = THREE.DataUtils.toHalfFloat, far = half(FAR_OFF);
+    const reach = [(g.x1 - g.x0) / 2 + 0.1, (g.hi - g.lo) / 2 + 0.1];
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const x = (i + 0.5) / PX - CELL[0] / 2, y = (j + 0.5) / PX - CELL[1] / 2;
+      pixels[at + j * W + i] = Math.abs(x) > reach[0] || Math.abs(y) > reach[1] ? far : half(Math.max(-FAR_OFF, Math.min(FAR_OFF, inkAt(g, x + mx, y + my))));
+    }
+    tSign.addLayerUpdate(old); tSign.needsUpdate = true;
+    drawn[old].text = text; drawn[old].used = clock;
+    return old;
+  }
+
+  /* -------------------------------------------------------------- the stones */
+  const geo = pebble(), mat = stoneMaterial(ctx.assets, tSign);
+  const stones = new THREE.InstancedMesh(geo, mat, MANY);
+  const aSign = new THREE.InstancedBufferAttribute(new Float32Array(MANY * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  const aHalf = new THREE.InstancedBufferAttribute(new Float32Array(MANY * 2).fill(1), 2).setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aSign', aSign); geo.setAttribute('aHalf', aHalf);
+  stones.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  stones.castShadow = stones.receiveShadow = true;
+  stones.frustumCulled = false;      // one draw for all of them, and they are always in front of you
+  group.add(stones);
+  // For the upscaler, which follows what moves: see motion.js.
+  const copies = Array.from({ length: MANY }, () => { const o = new THREE.Object3D(); o.visible = false; o.matrixAutoUpdate = false; return o; });
+  stones.userData.followed = copies;
+
+  // Where it meets the grass, past the reach of the shadow map.
+  const flat = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
+  const foot = new THREE.InstancedMesh(flat, ctx.world.props.materials.contact, MANY);
+  foot.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  foot.frustumCulled = false; foot.renderOrder = 1;
+  group.add(foot);
+
+  /* -------------------------------------------------------------- the sweets */
+  // The very ones of the ordinary field: same sugar, same colours.
+  const sugar = []; let drop = null;
+  for (const o of sweets.children) {
+    if (!o.isMesh || !o.material || !o.material.customProgramCacheKey || o.material.customProgramCacheKey() !== 'glaze-emeem') continue;
+    drop = drop || o.geometry; if (!sugar.includes(o.material)) sugar.push(o.material);
+  }
+  const all = Array.from({ length: MANY }, (_, i) => {
+    const mesh = new THREE.Mesh(drop, sugar[i % sugar.length]);
+    mesh.castShadow = true; mesh.visible = false;
+    group.add(mesh);
+    return {
+      key: 0, text: '', x: 0, z: 0, y: 0, mode: 'off', t: 0, wait: 0, layer: -1, em: 1, half: SIZE[0], yaw: 0, size: 1, up: 0, nudge: 0, spin: i * 2.1, tone: i % sugar.length,
+      mesh, sweet: 'off', st: 0, from: new THREE.Vector3(), top: new THREE.Vector3(), copy: copies[i],
+    };
+  });
+  let keys = 0, tones = 0;
+
+  /** How large the writing can be on this stone. */
+  function fit(g, half) {
+    const X = half[0] * DISH * 0.955, Y = half[1] * DISH * 0.955, w = (g.x1 - g.x0) / 2, h = (g.hi - g.lo) / 2;
+    return Math.min(TALL / (h * 2), (1.06 / ((w / X) ** ROUND + (h / Y) ** ROUND)) ** (1 / ROUND));
+  }
+
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+
+  /**
+   * Puts a stone down. It comes out of the ground.
+   * @param {string} text  what is on it
+   * @param {{x:number,y:number,z:number}} [hop]  where its emeem jumps over from, if it does
+   * @returns {number} what to call it by
+   */
+  function put(text, x, z, wait = 0, hop = null) {
+    const o = all.find((a) => a.mode === 'off' && a.sweet === 'off') || all.find((a) => a.mode === 'down') || all[0];
+    const g = lay(text), wide = g.x1 - g.x0;
+    o.key = ++keys; o.text = text; o.x = x; o.z = z; o.y = ctx.world.sampleGroundY(x, z); o.mode = 'up'; o.t = 0; o.wait = wait; o.layer = -1;
+    o.half = SIZE[wide > 1.75 ? 2 : wide > 0.95 ? 1 : 0]; o.em = fit(g, o.half); o.nudge = 0; o.up = 0; o.size = 0;
+    o.yaw = Math.atan2(ctx.camera.position.x - x, ctx.camera.position.z - z);
+    if (hop) { o.from.set(hop.x, hop.y, hop.z); if (hop.tone !== undefined) o.tone = hop.tone; } else o.tone = tones++ % sugar.length;
+    o.mesh.material = sugar[o.tone];
+    o.sweet = hop ? 'over' : 'wait'; o.st = 0;
+    return o.key;
+  }
+  const find = (key) => all.find((a) => a.key === key && a.mode !== 'off');
+  /** The emeem jumps into the hand and the stone goes under. */
+  function give(key) { const o = find(key); if (!o) return; o.mode = 'down'; o.t = 0; o.sweet = 'hand'; o.st = 0; o.from.copy(o.mesh.position); }
+  /** The stone and its emeem go under, with nobody having touched them. */
+  function sink(key) { const o = find(key); if (!o || o.mode === 'down') return; o.mode = 'down'; o.t = 0; }
+  function clear(now) { for (const o of all) { if (now) { o.mode = o.sweet = 'off'; o.key = 0; o.mesh.visible = o.copy.visible = false; } else if (o.mode !== 'off') sink(o.key); } }
+
+  function update(dt, hand) {
+    clock += dt;
+    const cam = ctx.camera.position;
+    let n = 0, spare = true;
+    for (const o of all) {
+      o.copy.visible = false;
+      if (o.mode === 'off' && o.sweet === 'off') { o.mesh.visible = false; continue; }
+      if (o.wait > 0) { o.wait -= dt; o.mesh.visible = false; continue; }
+      if (o.mode !== 'off') {
+        if (o.layer < 0 || drawn[o.layer].text !== o.text) { o.layer = picture(o.text, spare); if (o.layer < 0) { o.mesh.visible = false; continue; } spare = false; }
+        drawn[o.layer].used = clock;
+        o.t += dt;
+        if (o.mode === 'up') { o.up = spring(clamp01(o.t / UP_TIME)); if (o.t >= UP_TIME) { o.mode = 'there'; o.up = 1; } }
+        if (o.mode === 'down') { o.up = 1 - ease(clamp01(o.t / DOWN_TIME)); if (o.t >= DOWN_TIME) { o.mode = 'off'; if (o.sweet === 'sit' || o.sweet === 'wait') o.sweet = 'off'; } }
+      }
+      const dx = cam.x - o.x, dz = cam.z - o.z, far = Math.hypot(dx, dz);
+      const size = 0.70 + 0.30 * clamp01((far - 7.6) / 7.4) + 0.14 * clamp01((far - 15) / 8);
+      o.size = size;
+      const h = o.half[1] * size;
+      if (o.mode !== 'off') {
+        const turn = Math.atan2(dx, dz) - o.yaw;
+        o.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-5 * dt));
+        // The one that would do rocks a little, once there has been some trouble.
+        const rock = o.nudge ? Math.sin(clock * 5.2) * 0.075 * Math.max(0, Math.sin(clock * 1.3)) : 0;
+        _q.setFromEuler(_e.set(BACK, o.yaw, rock));
+        const deep = (1 - o.up) * h * 2.12;
+        _p.set(o.x, o.y + h * 0.93 - deep, o.z); _s.set(o.half[0] * size, h, h);
+        _m.compose(_p, _q, _s);
+        stones.setMatrixAt(n, _m);
+        aSign.setXYZW(n, o.layer, o.em, o.y, 0); aHalf.setXY(n, o.half[0], o.half[1]);
+        o.copy.matrixWorld.copy(_m); o.copy.visible = true;
+        const k = clamp01(o.up * 1.3);
+        _m.makeScale(o.half[0] * size * 1.35 * k + 1e-4, 1, h * 0.95 * k + 1e-4).setPosition(o.x, o.y + 0.03, o.z - 0.12 * size);
+        foot.setMatrixAt(n, _m);
+        n++;
+        // The top of the stone, where the sweet sits.
+        o.top.set(0, 1, 0).applyQuaternion(_q).multiplyScalar(h * 0.985).add(_p); o.top.y += 0.13 * SWEET * size;
+      }
+      const s = o.mesh;
+      o.st += dt; o.spin += dt * 1.6;
+      let k = SWEET * size;
+      if (o.sweet === 'wait') { o.sweet = 'sit'; o.st = 0; }
+      if (o.sweet === 'sit') s.position.copy(o.top).setY(o.top.y + 0.05 * Math.sin(clock * 2.6 + o.spin * 0.1));
+      else if (o.sweet === 'hand') {
+        const t = clamp01(o.st / JUMP_TIME);
+        s.position.lerpVectors(o.from, hand, t); s.position.y += Math.sin(t * Math.PI) * 0.35;
+        k = SWEET * size * (1 - t) + 0.9 * t;
+        if (t >= 1) o.sweet = 'off';
+      } else if (o.sweet === 'over') {
+        // Out of the hand again in two hops over the grass, and up on to its stone.
+        const t = clamp01(o.st / 0.85), two = t < 0.55 ? t / 0.55 : (t - 0.55) / 0.45;
+        const mx = o.from.x + (o.x - o.from.x) * 0.6, mz = o.from.z + (o.z - o.from.z) * 0.6, my = o.y + 0.25;
+        if (t < 0.55) s.position.set(o.from.x + (mx - o.from.x) * two, o.from.y + (my - o.from.y) * two + Math.sin(two * Math.PI) * 1.3, o.from.z + (mz - o.from.z) * two);
+        else s.position.set(mx + (o.top.x - mx) * two, my + (o.top.y - my) * two + Math.sin(two * Math.PI) * 1.5, mz + (o.top.z - mz) * two);
+        k = 0.9 + (SWEET * size - 0.9) * t;
+        if (t >= 1) { o.sweet = 'sit'; o.st = 0; }
+      }
+      s.visible = o.sweet !== 'off';
+      s.scale.setScalar(k); s.rotation.set(0.25, o.spin, 0);
+    }
+    stones.count = foot.count = n;
+    stones.visible = foot.visible = n > 0;
+    stones.instanceMatrix.needsUpdate = foot.instanceMatrix.needsUpdate = aSign.needsUpdate = aHalf.needsUpdate = true;
+  }
+
+  return {
+    group, all, put, give, sink, clear, update, find,
+    nudge(key, on) { const o = find(key); if (o) o.nudge = on ? 1 : 0; },
+    /** For main.js to build the shaders from, behind the loading card. */
+    swatch() { stones.count = 1; stones.visible = true; stones.setMatrixAt(0, _m.makeScale(1, 1, 1)); return stones; },
+    triangles: geo.index.count / 3,
+  };
+}

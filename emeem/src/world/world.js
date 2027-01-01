@@ -673,6 +673,7 @@ export function createWorld(ctx) {
 
   /** Inside `r` of where this run starts? Nothing may be placed there. */
   function nearSpawn(px, pz, r) {
+    if (ctx.learn && ctx.learn.glade(px, pz, r)) return true;   // [learn] nothing tall where signs are read
     const dx = px - ctx.state.spawn.x;
     const dz = pz - ctx.state.spawn.z;
     return dx * dx + dz * dz < r * r;
