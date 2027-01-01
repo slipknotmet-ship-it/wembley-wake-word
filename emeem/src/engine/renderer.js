@@ -122,6 +122,7 @@ export function createRenderer(canvasEl, quality) {
   const lens = pickLens(startLevel);
   if ((lens.up || lens.lens) && !canDrawHalfFloat()) lens.up = lens.lens = false;
   const lensed = lens.up || lens.lens;
+  lens.studio = studio;
   // A phone that starts at the bottom stays there, and gets shaders to match.
   BUILD.lean = tier === TIERS[0];
   const level = () => (BUILD.lean ? 0 : grade(TIERS.indexOf(tier)));
@@ -899,7 +900,7 @@ export function createRenderer(canvasEl, quality) {
   /** Drawing small and rebuilding sharp, the air, the film: see post.js. Null draws straight to the screen. */
   let post = lensed ? createPost(renderer, camera, sun, lens) : null;
   /** What this level spends on them. */
-  const spend = { post: 0, taps: 0, steps: 0 };
+  const spend = { post: 0, taps: 0, steps: 0, studio: false };
   let steps = [1];
   let step = 0;
   const pc = isComputer() ? 1 : 0;
@@ -908,6 +909,7 @@ export function createRenderer(canvasEl, quality) {
     spend.post = T.post;
     spend.taps = T.taps[pc];
     spend.steps = T.steps[pc];
+    spend.studio = T === TIERS[STUDIO];
     setSteps();
   }
   /** Studio's depend on how large the window is, so resize() asks again. */

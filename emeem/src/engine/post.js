@@ -49,6 +49,15 @@ vec3 dis( vec3 c ) { return sqrt( max( c, 0.0 ) ); }`;
 const GLOWS = 5;
 /** Metres the air is walked. Past this the fog in atmosphere.js has taken over. */
 const REACH = 46;
+/**
+ * At studio the sun's shadows reach almost twice as far, so the air is walked as
+ * far as they go and there are beams between the trunks at the back as well. And
+ * the contact shade, which everybody else has at half size along with the air, is
+ * a picture of its own at full size there: dark under every leaf and not a soft
+ * patch under every fern. Both can be turned down to what ultra has without
+ * building a shader, because a page that began at studio may have to step down.
+ */
+const REACH_STUDIO = 84;
 
 /**
  * A block of smoke: three sizes of soft noise that repeats without a seam.
@@ -95,7 +104,7 @@ function smoke() {
  * @param {THREE.WebGLRenderer} renderer
  * @param {THREE.PerspectiveCamera} camera
  * @param {THREE.DirectionalLight} sun
- * @param {{up:boolean, lens:boolean}} want  the upscaler, and the lens effects
+ * @param {{up:boolean, lens:boolean, studio?:boolean}} want  the upscaler, the lens effects, and more of both
  */
 export function createPost(renderer, camera, sun, want) {
   const scene = new THREE.Scene();
@@ -127,6 +136,7 @@ export function createPost(renderer, camera, sun, want) {
   let turn = 0;
   const airA = half();
   const airB = half();
+  const fine = want.studio ? [half(), half()] : null;
   const down = Array.from({ length: GLOWS }, half);
   const up = Array.from({ length: GLOWS - 1 }, half);
 
@@ -163,7 +173,7 @@ export function createPost(renderer, camera, sun, want) {
     uInvView: { value: new THREE.Matrix4() },
     uShadowM: { value: new THREE.Matrix4() },
     uMist: { value: new THREE.Vector4() },          // density, how fast it thins with height, banks, canopy
-    uTime: { value: 0 },
+    uTime: { value: 0 }, ...(fine ? { uWalk: { value: REACH } } : {}),
     uAcross: { value: new THREE.Vector3(1, 0, 0) }, uAlong: { value: new THREE.Vector3(0, 0, 1) },
     ...(beams ? { tShadow: { value: null }, tSmoke: { value: null } } : {}),
   }, /* glsl */`
@@ -172,7 +182,7 @@ export function createPost(renderer, camera, sun, want) {
     ${DITHER}
     uniform float uFrame; uniform int uTaps; uniform int uSteps; uniform vec4 uUp;
     #if BEAMS
-    uniform mat4 uInvView; uniform mat4 uShadowM; uniform vec4 uMist; uniform float uTime; uniform vec3 uAcross; uniform vec3 uAlong;
+    uniform mat4 uInvView; uniform mat4 uShadowM; uniform vec4 uMist; uniform float uTime; uniform vec3 uAcross; uniform vec3 uAlong;${fine ? ' uniform float uWalk;' : ''}
     uniform highp sampler3D tSmoke;
     #if ANSWERS
     uniform highp sampler2DShadow tShadow;
@@ -210,7 +220,7 @@ export function createPost(renderer, camera, sun, want) {
         for ( int i = 0; i < 16; i ++ ) {
           if ( i >= uTaps ) break;
           float f = ( float( i ) + dither ) / taps;
-          float rad = mix( 0.10, 2.1, f * sqrt( f ) );
+          float rad = mix( ${fine ? '0.05' : '0.10'}, 2.1, f * sqrt( f ) );
           vec2 o = aim * rad * lens;
           aim = golden * aim;
           vec3 s = viewAt( vUv + clamp( o, -0.25, 0.25 ) ) - p;
@@ -229,7 +239,7 @@ export function createPost(renderer, camera, sun, want) {
         vec3 a = uInvView[ 3 ].xyz;
         vec3 w = ( uInvView * vec4( p, 1.0 ) ).xyz - a;
         float full = length( w );
-        float len = min( full, ${REACH.toFixed(1)} );
+        float len = min( full, ${fine ? 'uWalk' : REACH.toFixed(1)} );
         w /= full;
         float N = float( uSteps ), size = len / N;
         for ( int i = 0; i < 32; i ++ ) {
@@ -289,11 +299,12 @@ export function createPost(renderer, camera, sun, want) {
     uAO: { value: 0 }, uSunC: { value: new THREE.Vector3() }, uHaze: { value: new THREE.Vector3() }, uSunV: { value: new THREE.Vector3(0, 0, -1) },
     uFog: { value: new THREE.Vector2(20, 100) },
     uAir: { value: 0 },
+    ...(fine ? { tShade: { value: fine[0].texture }, uFine: { value: 0 } } : {}),
   }, /* glsl */`
     varying vec2 vUv;
     ${DEPTH}
     ${SPACES}
-    uniform sampler2D tA; uniform sampler2D tAir;
+    uniform sampler2D tA; uniform sampler2D tAir;${fine ? ' uniform sampler2D tShade; uniform float uFine;' : ''}
     uniform float uAO; uniform float uAir; uniform vec3 uSunC; uniform vec3 uHaze; uniform vec3 uSunV; uniform vec2 uFog;
     void main() {
       float raw = textureLod( tDepth, vUv, 0.0 ).r;
@@ -307,7 +318,7 @@ export function createPost(renderer, camera, sun, want) {
           float k = 1.0 / ( 0.02 + abs( s.a - z ) / z );
           q += s * k; w += k;
         }
-        q /= w;
+        q /= w;${fine ? '\n        if ( uFine > 0.5 ) q.r = textureLod( tShade, vUv, 0.0 ).r;' : ''}
         vec3 l = lin( c );
         float solid = raw < 0.99999 ? 1.0 - smoothstep( uFog.x, uFog.y, z ) : 0.0;
         // Light that gets into a corner has come off its sides, and brings their
@@ -456,6 +467,7 @@ export function createPost(renderer, camera, sun, want) {
     const hh = Math.max(1, ih >> 1);
     airA.setSize(hw, hh);
     airB.setSize(hw, hh);
+    if (fine) for (const t of fine) t.setSize(iw, ih);
     common.uTexel.value.set(1 / iw, 1 / ih);
   }
 
@@ -509,8 +521,19 @@ export function createPost(renderer, camera, sun, want) {
   const _dir = new THREE.Vector3();
   const _up = new THREE.Vector3(0, 1, 0);
 
+  /** Across into `b` and down again into `a`. The upscaler's memory does most of the smoothing, where there is one. */
+  function smooth(a, b) {
+    blur.uniforms.uWide.value = upscaler ? 2 : 4;
+    blur.uniforms.tA.value = a.texture;
+    blur.uniforms.uDir.value.set(1 / a.width, 0);
+    pass(blur, b);
+    blur.uniforms.tA.value = b.texture;
+    blur.uniforms.uDir.value.set(0, 1 / a.height);
+    pass(blur, a);
+  }
+
   /**
-   * @param {{post:number, taps:number, steps:number}} level  see TIERS in quality.js
+   * @param {{post:number, taps:number, steps:number, studio?:boolean}} level  see TIERS in quality.js
    * @param {object} look   from look.js
    * @param {{time:number, focus:number, blur:number, dread:number, x:number, z:number, env:object, keep:THREE.Vector4[]}} o
    */
@@ -530,14 +553,21 @@ export function createPost(renderer, camera, sun, want) {
     const auto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
 
-    if (shaded || misty) {
+    const apart = !!fine && shaded && !!level.studio;
+    if (apart) {
+      airPlain.uniforms.uTaps.value = Math.min(16, level.taps);
+      pass(airPlain, fine[0]);
+      smooth(fine[0], fine[1]);
+    }
+    if ((shaded && !apart) || misty) {
       const m = misty ? airBeams : airPlain;
       const u = m.uniforms;
-      u.uTaps.value = shaded ? Math.min(16, level.taps) : 0;
+      u.uTaps.value = shaded && !apart ? Math.min(16, level.taps) : 0;
       if (misty) {
         const asks = answers() ? 1 : 0;
         if (m.defines.ANSWERS !== asks) { m.defines.ANSWERS = asks; m.needsUpdate = true; }
         u.uSteps.value = Math.min(32, level.steps);
+        if (fine) u.uWalk.value = level.studio ? REACH_STUDIO : REACH;
         u.uInvView.value.copy(camera.matrixWorld);
         u.uShadowM.value.copy(sun.shadow.matrix);
         u.tShadow.value = sun.shadow.map.depthTexture;
@@ -550,19 +580,13 @@ export function createPost(renderer, camera, sun, want) {
         u.uAlong.value.copy(_dir).cross(u.uAcross.value).normalize();
       }
       pass(m, airA);
-      // The upscaler's memory does most of the smoothing, where there is one.
-      blur.uniforms.uWide.value = upscaler ? 2 : 4;
-      blur.uniforms.tA.value = airA.texture;
-      blur.uniforms.uDir.value.set(1 / airA.width, 0);
-      pass(blur, airB);
-      blur.uniforms.tA.value = airB.texture;
-      blur.uniforms.uDir.value.set(0, 1 / airA.height);
-      pass(blur, airA);
+      smooth(airA, airB);
     }
 
     const j = join.uniforms;
     j.uAO.value = shaded ? 1 : 0;
     j.uAir.value = misty ? 1 : 0;
+    if (fine) j.uFine.value = apart ? 1 : 0;
     j.uSunV.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
     if (look) {
       j.uFog.value.set(look.near, look.far);
@@ -642,7 +666,7 @@ export function createPost(renderer, camera, sun, want) {
   function sound() {
     const gl = renderer.getContext();
     let ok = true;
-    for (const t of [main, whole[0], whole[1], airA, airB, down[0], ...(upscaler ? upscaler.targets : [])]) {
+    for (const t of [main, whole[0], whole[1], airA, airB, ...(fine || []), down[0], ...(upscaler ? upscaler.targets : [])]) {
       renderer.setRenderTarget(t);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) ok = false;
     }
@@ -651,7 +675,7 @@ export function createPost(renderer, camera, sun, want) {
   }
 
   function dispose() {
-    for (const t of [main, ...whole, airA, airB, ...down, ...up]) t.dispose();
+    for (const t of [main, ...whole, airA, airB, ...(fine || []), ...down, ...up]) t.dispose();
     for (const m of [airPlain, airBeams, blur, join, first, downM, upM, finish]) m.dispose();
     if (airBeams.uniforms.tSmoke.value) airBeams.uniforms.tSmoke.value.dispose();
     if (upscaler) upscaler.dispose();
