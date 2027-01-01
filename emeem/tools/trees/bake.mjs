@@ -4,10 +4,9 @@
  *     node --max-old-space-size=2200 tools/trees/bake.mjs --scans <dir> [--out public/assets/tree] [--work <dir>] [--only far]
  *
  * <dir> holds one folder for each Poly Haven model, as its glTF comes (1k):
- * fir_tree_01, pine_tree_01, fir_sapling_medium, pine_sapling_medium,
- * island_tree_01, island_tree_02 and island_tree_03; with the twigs' alpha masks beside their
- * colours and the two trunks' colours at 2k. All CC0. It needs python3 with
- * Pillow for the pictures, about six minutes and a gigabyte and a half.
+ * fir_tree_01, pine_tree_01, fir_sapling_medium and pine_sapling_medium, with the twigs'
+ * alpha masks beside their colours and the two trunks' colours at 2k. All CC0. It needs
+ * python3 with Pillow for the pictures, about two minutes and not quite a gigabyte.
  *
  * What comes out:
  *   leaves_d / leaves_n   boughs, photographed: colour and cover; slope and how much light comes through

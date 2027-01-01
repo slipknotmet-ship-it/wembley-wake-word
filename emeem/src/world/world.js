@@ -864,7 +864,7 @@ export function createWorld(ctx) {
       tree.snag = true;
       tree.H = h * range(rng, 0.75, 1.5);
       props.trees.put(items, tree);
-      contact(px, pz, foot * 2.4, foot * 2.4, 0);
+      contact(px, pz, foot * 3.6, foot * 3.6, 0);
       return;
     }
     // Trees used to ask for these numbers. They are still drawn, so that every wood stays where it was.
@@ -874,7 +874,7 @@ export function createWorld(ctx) {
     draw(2);
     props.trees.put(items, tree);
     if (biomeNow < 2) props.trees.young(items, tree, colliderHalf, (x, z, r) => contact(x, z, r, r, 0));
-    contact(px, pz, foot * 3.2, foot * 3.2, 0);
+    contact(px, pz, foot * 4.8, foot * 4.8, 0);   // roots spread: the dark has to begin where they end
   }
 
   /**

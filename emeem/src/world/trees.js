@@ -180,8 +180,14 @@ function shadeMaterial(tex, crown) {
   const own = { ...FIELD, uCrown: { value: crown } };
   d.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own);
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${POSE}${CROWN}`)
-      .replace('#include <begin_vertex>', 'vec3 transformed = crownAt( position, 0.92 );');
+    // A wood this thick would shade its floor completely: boughs lie over boughs. So there are gaps, and they
+    // run the way the sun does, or the next bough down would close them. They belong to the tree and not to
+    // the ground: when it sways, the light between the needles wanders with it.
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${POSE}${CROWN}uniform vec2 uSlant; varying vec2 vGap;`)
+      .replace('#include <begin_vertex>', 'vec3 transformed = crownAt( position, 0.92 ); vGap = transformed.xz - sway( transformed.y - iAt.y ) - uSlant * transformed.y;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tNoise; varying vec2 vGap;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { vec4 gn = textureLod( tNoise, vGap * 0.062, 0.0 ); diffuseColor.a *= 1.6 - 1.6 * smoothstep( 0.53, 0.63, gn.b * 0.72 + gn.a * 0.28 ); }`);
   };
   d.customProgramCacheKey = () => 'emeem-tree-shade';
   return d;
@@ -336,7 +342,7 @@ function needles(n, group) {
   const at = new THREE.InstancedBufferAttribute(new Float32Array(n * 4).fill(-50), 4);
   g.setAttribute('iDrop', at);
   g.instanceCount = n;
-  const m = new THREE.MeshLambertMaterial({ color: 0x8a6a3a, side: THREE.DoubleSide });
+  const m = new THREE.MeshLambertMaterial({ color: 0x4f3a20, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, FIELD);
     s.vertexShader = s.vertexShader
@@ -686,5 +692,5 @@ export function createTrees(assets, group) {
     drawn() { past.uTimeThen.value = FIELD.uTime.value; past.uWindThen.value.copy(MATTER.uWind.value); },
   };
 
-  return { put, young, begin, see, done, at, stand, names, bands, batches, crowns, far, logs, info: J ? J.trees : {} };
+  return { put, young, begin, see, done, at, stand, eye, field: FIELD, names, bands, batches, crowns, far, logs, info: J ? J.trees : {} };
 }
