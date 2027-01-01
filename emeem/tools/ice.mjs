@@ -206,6 +206,36 @@ if (part('him')) {
   ok('the card says how far he really is', Math.abs(r.leash.card - r.leash.end) < 1.5);
 }
 
+/* ------------------------------------------------ the canoe that froze in */
+if (part('canoe')) {
+  console.log('\n== the canoe nobody pulled out ==');
+  const r = await page.evaluate((z0) => {
+    const T = window.__T, E = window.__EMEEM__, S = E.state, P = S.player, M = S.monster, out = { waits: [], jumps: [] };
+    const at = () => { T.stand(60, z0 + 40, 'seasons', 'day', 3); return E.ctx.skates.debug().canoe; };
+    // Pressed against it, and him coming from the other side: he has you, from everywhere.
+    for (const side of [1, -1]) for (const along of [-1.1, 0, 1.1]) {
+      const c = at(), s = Math.sin(c.yaw), k = Math.cos(c.yaw), x = c.x + k * side * 0.95 + s * along, z = c.z - s * side * 0.95 + k * along;
+      P.pos.set(x, 0, z); P.vel.set(0, 0, 0); T.keys(); M.pos.set(c.x - k * side * 9, M.pos.y, c.z + s * side * 9); M.vel.set(0, 0, 0);
+      let t = 0; while (t < 14 && S.phase === 'playing') { T.step(); t += 1 / 30; } out.waits.push(S.phase === 'playing' ? 99 : +t.toFixed(1));
+    }
+    // Hopped onto it: never flung aside. What a frame moves you by, over what your speed explains.
+    for (const skates of [0, 1]) for (const from of [1, -1]) for (let d = 3; d < 8; d += 0.5) for (const off of [0, 0.7]) {
+      const c = at(), v = skates ? 10.8 : 7.2; let hop = 0, most = 0, on = 0;
+      P.pos.set(c.x + off, 0, c.z + 9 * from); P.vel.set(0, 0, -v * from); T.keys(from > 0 ? 'KeyW' : 'KeyS');
+      for (let i = 0; i < 60 && S.phase === 'playing'; i++) {
+        P.skates = skates; M.pos.set(P.pos.x, M.pos.y, P.pos.z + 45); M.vel.set(0, 0, 0); const x = P.pos.x, z = P.pos.z, y = P.pos.y;
+        if (!hop && Math.abs(z - c.z) < d) { hop = 1; T.key('Space', true); } T.step(); T.key('Space', false);
+        if (i > 1) most = Math.max(most, Math.hypot(P.pos.x - x - P.vel.x / 30, P.pos.z - z - P.vel.z / 30));
+        if (y > 0.3 && Math.hypot(P.pos.x - c.x, P.pos.z - c.z) < 1) on++;
+      }
+      out.jumps.push(+most.toFixed(2)); out.over = (out.over || 0) + (on > 0);
+    }
+    T.keys(); return out;
+  }, LAKE);
+  ok('behind it nobody is safe for good', r.waits.every((t) => t < 12), `caught after ${r.waits.join(', ')} s`);
+  ok('whoever hops onto it slides off and is not flung', r.over > 20 && Math.max(...r.jumps) < 0.3, `${r.over} of ${r.jumps.length} hops went over it, at most ${Math.max(...r.jumps)} m in a frame more than your speed explains`);
+}
+
 /* -------------------------------------------------------- what lies on it */
 if (part('lie')) {
   console.log('\n== what lies on it ==');

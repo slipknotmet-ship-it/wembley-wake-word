@@ -1012,13 +1012,38 @@ export function createRenderer(canvasEl, quality) {
     if (broken) dropLens(broken);
   }
 
+  /**
+   * What throws a shadow is drawn with shaders three picks itself, by what kind of thing it is (one or many,
+   * with bones, with holes in its leaves, seen from both sides), and it builds each when the first of its kind
+   * comes into the sun's box. compileAsync knows nothing of them. So one of every kind stands in it for the
+   * rehearsal. Returns what puts them back.
+   */
+  function oneOfEachShadow() {
+    const seen = new Set(), undo = [];
+    const say = (o, k, v) => { if (o[k] !== v) { const was = o[k]; undo.push(() => { o[k] = was; }); o[k] = v; } };
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.castShadow || !o.geometry) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!m || !m.visible) return;
+      const own = o.customDepthMaterial, g = o.geometry, holes = m.alphaTest > 0;
+      const kind = [own ? own.uuid : holes ? m.uuid : '', m.shadowSide === null ? m.side : `s${m.shadowSide}`, m.map ? m.map.channel : '-', holes && !!m.alphaMap,
+        !!o.isInstancedMesh, !!(o.isInstancedMesh && o.instanceColor), !!o.isSkinnedMesh, Object.keys(g.morphAttributes).map((k) => g.morphAttributes[k].length).join('.')].join();
+      if (seen.has(kind)) return;
+      seen.add(kind);
+      say(o, 'frustumCulled', false);
+      for (let p = o; p && p !== scene; p = p.parent) say(p, 'visible', true);
+    });
+    return () => { while (undo.length) undo.pop()(); };
+  }
+
   /** Two frames and a look in the mirror: the second frame has the soft shadows the first one made possible. */
   function rehearse() {
     // His own little picture too, though there is no frame for it on the first screen.
     const keep = portraitRect;
     if (!keep) portraitRect = { x: 0, y: 0, w: 24, h: 24 };
     try {
-      render();
+      const back = oneOfEachShadow();
+      try { render(); } finally { back(); }
       renderer.getDrawingBufferSize(_buf);
       mirror.render(tier === TIERS[STUDIO] ? STUDIO : level(), _buf, look ? look.out : null, false, elapsed, true);
       render();

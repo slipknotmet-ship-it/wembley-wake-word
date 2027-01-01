@@ -183,7 +183,7 @@ export function createSkates(ctx, hand) {
 
   /** It is frozen in, so it is you that gives way: out to the side of it. */
   const LONG = 1.9, BROAD = 0.42;
-  function keepOff(pos, vel, r) {
+  function keepOff(pos, vel, r, dt) {
     const dx = pos.x - canoe.position.x, dz = pos.z - canoe.position.z;
     if (pos.y > 0.55 || dx * dx + dz * dz > 9) return;
     const s = Math.sin(canoe.rotation.y), c = Math.cos(canoe.rotation.y);
@@ -193,8 +193,10 @@ export function createSkates(ctx, hand) {
     const d = Math.hypot(nx, nz), least = BROAD * (1 - 0.5 * (a / LONG) ** 2) + r;
     if (d >= least || d < 1e-4) return;
     nx /= d; nz /= d;
-    pos.x += nx * (least - d); pos.z += nz * (least - d);
     const into = vel.x * nx + vel.z * nz;
+    // All of it at once for whoever runs into it; whoever comes down on it from above slides off.
+    const push = Math.min(least - d, (3.5 + Math.max(0, -into)) * dt);
+    pos.x += nx * push; pos.z += nz * push;
     if (into < 0) { vel.x -= nx * into; vel.z -= nz * into; }
   }
 
@@ -226,7 +228,11 @@ export function createSkates(ctx, hand) {
     for (const s of spots) if (s.there) s.pair.rotation.set(Math.sin(sway * 1.3 + s.x) * 0.05, 0.25, Math.sin(sway * 1.7 + s.z) * 0.07);
 
     const playing = state.phase === 'playing';
-    if (playing && canoe.visible && !p.car) { keepOff(p.pos, p.vel, 0.42); keepOff(state.monster.pos, state.monster.vel, 0.6); }
+    if (playing && canoe.visible && !p.car) { 
+      keepOff(p.pos, p.vel, 0.42, dt);
+      // Within his reach of you he climbs it: behind a canoe nobody is safe for good.
+      if (state.monster.distanceToPlayer > 2.3) keepOff(state.monster.pos, state.monster.vel, 0.6, dt);
+    }
     if (playing && !on && lake >= 0 && !p.car && !p.boat) {
       for (const s of spots) {
         if (!s.there || (p.pos.x - s.x) ** 2 + (p.pos.z - s.z) ** 2 > S.reach * S.reach) continue;
@@ -299,5 +305,5 @@ export function createSkates(ctx, hand) {
     clearShore();
     cuts.clear();
   }
-  return { group, update, reset, debug: () => ({ on, lake, been, dry, spots: spots.map((s) => ({ x: s.x, z: s.z, there: s.there })), off: off.visible ? { x: off.position.x, z: off.position.z, hold: offHold } : null, cuts: cuts.mesh.geometry.instanceCount }) };
+  return { group, update, reset, debug: () => ({ on, lake, been, dry, canoe: canoe.visible ? { x: canoe.position.x, z: canoe.position.z, yaw: canoe.rotation.y } : null, spots: spots.map((s) => ({ x: s.x, z: s.z, there: s.there })), off: off.visible ? { x: off.position.x, z: off.position.z, hold: offHold } : null, cuts: cuts.mesh.geometry.instanceCount }) };
 }

@@ -1119,6 +1119,22 @@ if (part('what it costs to draw')) {
   }
 }
 
+{
+  console.log('\n== a frozen lake is not a wall ==');
+  const r = await page.evaluate(() => {
+    const T = window.__T, E = window.__EMEEM__, S = E.state, was = { ...S.env }, c = T.drive(20, -1372, 0), out = {};
+    S.env.weather = 'seasons'; T.events.length = 0; let jerk = 0, v = 0;
+    const go = () => { T.stick(0); const n = Math.hypot(S.player.vel.x, S.player.vel.z) || Math.abs(c.v); jerk = Math.max(jerk, v - n); v = n; };
+    T.sim(6, go);
+    out.crashes = T.count('crash'); out.ice = E.world.iceAt(c.x, c.z - 1.9); out.z = c.z; out.v = Math.abs(c.v); out.jerk = jerk; out.fuel = S.player.fuel; out.dents = Math.max(...c.dent);
+    T.sim(4, () => T.stick(Math.PI)); out.back = c.z - out.z; T.stick(null); Object.assign(S.env, was); T.city();
+    return out;
+  });
+  ok('the car runs out over the edge of the ice and comes to rest there', r.ice > 0.3 && r.ice < 0.9 && r.v < 1, `${r.ice.toFixed(2)} of the way in, ${r.v.toFixed(1)} m/s, at ${r.z.toFixed(1)}`);
+  ok('without a crash, a dent or a jolt', r.crashes === 0 && r.dents === 0 && r.jerk < 2.5, `${r.crashes} crashes, ${r.jerk.toFixed(1)} m/s lost at once`);
+  ok('and it drives away again', r.back > 3, `${r.back.toFixed(1)} m`);
+}
+
 ok('no errors on the page', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();
 console.log(fails.length ? `\n${fails.length} of ${checks} FAILED:\n - ${fails.join('\n - ')}` : `\nall ${checks} checks passed`);
