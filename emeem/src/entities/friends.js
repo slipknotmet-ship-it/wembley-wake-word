@@ -982,9 +982,11 @@ export function createFriends(ctx) {
     for (const b of bands) {
       const p = b.patch, x0 = state.player.pos.x, z0 = state.player.pos.z + CAM_BACK + 15;
       survey(p, x0, z0);
-      for (let i = 0; i < b.who.length; i++) for (let n = 0; n < 24; n++) {
-        const x = x0 + rand(-1, 1) * (3 + n * 0.5) + i * 1.2, z = z0 + rand(-2, 4);
-        if (n < 23 && !footing(p, x, z, 0.4)) continue;
+      // Further back each time: with the lake at your feet all of the first few
+      // are too near the water, and the last resort was a bramble.
+      for (let i = 0; i < b.who.length; i++) for (let n = 0; n < 72; n++) {
+        const x = x0 + rand(-1, 1) * Math.min(3 + n * 0.5, 15) + i * 1.2, z = z0 + rand(-2, 4 + n * 0.25);
+        if (n < 71 && !footing(p, x, z, 0.4)) continue;
         settle(b.who[i], x, z, 0); break;
       }
     }

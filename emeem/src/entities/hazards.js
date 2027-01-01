@@ -501,6 +501,7 @@ export function createHazards(ctx) {
       const r = kind === 'vents' ? K.radius : K.radius[0] + sizeRoll * (K.radius[1] - K.radius[0]);
       if (!fits(x, z, r)) continue;
       if (ctx.pickups && ctx.pickups.near && ctx.pickups.near(x, z, r + 2.2)) continue;
+      if (!fresh && ctx.friends && ctx.friends.near(x, z, r + 2.2)) continue;      // [friends] nor under somebody's feet
       let s = null;
       for (let i = 0; i < spots.length; i++) if (!spots[i].active) { s = spots[i]; break; }
       if (!s) return;
