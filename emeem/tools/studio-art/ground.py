@@ -226,22 +226,23 @@ def beach(tile):
     """
     out = maps('aerial_beach_01', N)
     # Ridges a metre from each other are cut by the wind. These are a hand apart, and sand that
-    # fine runs: no sharp edge stays. And here and there somebody has been, and it is half flat.
-    soft = .74 + .26 * clouds(N, 9, 31)[..., None]
+    # fine runs: no sharp edge stays. And they are not everywhere, or the beach is baked clay:
+    # where somebody has walked or the wind has dropped some more there is next to nothing of them.
+    there = clouds(N, 6, 31)[..., None]
+    there = .26 + .50 * there * there * (3 - 2 * there)
     light = (out[..., :3] @ GREY)[..., None]
-    calm = blur(light, 2.6 * K) / light
-    out[..., :3] *= calm * (blur(light, 60 * K) / blur(light, 2.6 * K)) ** (1 - .78 * soft)
-    out[..., 3:5] = blur(out[..., 3:5], 2.6 * K) * soft
-    out[..., 5] = blur(out[..., 5:6], 2.6 * K)[..., 0] ** soft[..., 0]
-    h = blur(out[..., 7:8], 2.6 * K)
-    out[..., 7:8] = blur(h, 60 * K) * (1 - soft) + h * soft
+    out[..., :3] *= blur(light, 60 * K) * (blur(light, 2.6 * K) / blur(light, 60 * K)) ** there / light
+    out[..., 3:5] = blur(out[..., 3:5], 2.6 * K) * there
+    out[..., 5:6] = blur(out[..., 5:6], 2.6 * K) ** there
+    out[..., 7:8] = blur(out[..., 7:8] - blur(out[..., 7:8], 60 * K), 2.6 * K) * there
     # Sand that lies in waves itself is turned by halves only: waves across waves look like cloth.
-    a = quilt(maps('sand_03', round(METRES['sand_03'] / tile * N)), N, 4, 11, .5, .5, .3, (0, 2))
+    a = quilt(maps('sand_03', round(METRES['sand_03'] / tile * N)), N, 4, 11, .5, .5, .8, (0, 2))
     light = a[..., :3] @ GREY
     out[..., :3] *= np.clip(light / blur(light, 5 * K), .4, 2.2)[..., None] ** 1.1
     out[..., 3:5] += a[..., 3:5] - blur(a[..., 3:5], 5 * K)
     grain = a[..., 7] - blur(a[..., 7], 7 * K)
-    out[..., 7] = unit(even(out[..., 7], 40 * K, .6)) + grain * .55
+    lumps = blur(a[..., 7], 7 * K) - blur(a[..., 7], 60 * K)
+    out[..., 7] = out[..., 7] + lumps * .42 + grain * .24
     return out
 
 
@@ -343,12 +344,12 @@ def bake(name):
                 hi = m
         return m
     shade = lambda e: np.clip(blur(sunlit(h * px * e, 90 * K), .5), 0, 1)
-    # Except for sand: as many shadows as the phones' has, and its soft ridges would stand like walls.
+    # Except for sand: with as many shadows as the phones' its soft ridges would stand like walls.
     ex = nearest(lambda e: shade(e).mean(), ex * .25, ex * (.8 if name == 'beach' else 1.4), sun0.mean(), 5)
     s = shade(ex)
     p = nearest(lambda e: (s ** e).mean(), .5, 1.2 if name == 'beach' else 2.0, sun0.mean(), 12)
     s = s ** p
-    q = nearest(lambda e: shone(c, nx * e, ny * e, s), .7, 1.3, want, 12)
+    q = nearest(lambda e: shone(c, nx * e, ny * e, s), .7, 1.05 if name == 'beach' else 1.3, want, 12)
     nx, ny = nx * q, ny * q
     c *= np.clip(want / shone(c, nx, ny, s), .94, 1.06)    # and what is still missing, if anything, in the colour
     a8 = lambda v: np.clip(np.round(v * 255), 0, 255).astype(np.uint8)
