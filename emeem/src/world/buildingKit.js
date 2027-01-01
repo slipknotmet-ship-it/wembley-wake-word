@@ -19,15 +19,34 @@
  *          belongs to, and on glass who is behind it: 0 a home, 1 an office, 2 a hall
  *   aDirt  how open to the sky it is, rain streaks, soot, glow after dark. On glass:
  *          where the pane lies in the room behind it
- *   aWin   on glass: how big that room is, a die for what is in it, the bars
+ *   aWin   on glass: how big that room is, a die for what is in it, the bars. On stone and
+ *          paint: what lights the snow on it after dark, see WARM
+ *   aLip   SNOW ON LEDGES. The houses are built once, and in winter a hand of snow lies on
+ *          every sill, step and cornice of them: with a thickness, for a white line is all
+ *          you see of it from the street. So a vertex on the upper edge of a ledge says how
+ *          deep the snow on it may get, and is lifted by that; one at the foot of the side
+ *          beneath says how far below the edge it is. What the skin gets in between is the
+ *          height over the stone: from nought up it is snow. Not one triangle more.
  */
 
 /** Tiling surfaces, in the order of WALLS in tools/bake-city.py. Six of them are brick. */
 export const S = { RED: 0, STOCK: 1, DARK: 2, CLINK: 3, ASHLAR: 4, PLASTER: 5, CLAP: 6, SHINGLE: 7, CONCRETE: 8, METAL: 9, WORN: 10, SLATE: 11, BLOCK: 12, WASH: 13,
   LOOK: 16,        // whichever surface this house wears in that colour slot
-  PAINT: 32, GLASS: 33, SHOP: 34, BITS: 35, CLOTH: 36, LAMP: 37, SIGN: 38, MIRROR: 39, GILT: 40 };
+  PAINT: 32, GLASS: 33, SHOP: 34, BITS: 35, CLOTH: 36, LAMP: 37, SIGN: 38, MIRROR: 39, GILT: 40, DRIFT: 41 };
 /** Colour slots. The first ten are dealt out per house, the rest are the same for all. */
 export const C = { WALL: 0, BASE: 1, TRIM: 2, FRAME: 3, DOOR: 4, IRON: 5, ACCENT: 6, ROOF: 7, PARTY: 8, COPPER: 9, STONE: 10, BLACK: 11, WHITE: 12, CLAY: 13, ZINC: 14, WOOD: 15 };
+/** aLip, in one signed byte: so many metres of snow on top; so many metres under the edge; and where a fire keeps it bare. */
+const DEEP = (d) => Math.max(1, Math.min(126, Math.round(d / 0.0015)));
+const DROP = (h) => -Math.max(1, Math.min(126, Math.round(Math.sqrt(Math.max(0, h) / 0.002))));
+export const BARE = -1;
+/** How much stays lying on something so wide, and so far under a roof. */
+export const holds = (w, ao = 1) => Math.min(0.13, 0.02 + 0.38 * w) * Math.max(0, Math.min(1, (ao - 0.35) / 0.4));
+/** The four corners of a side whose upper edge has snow d deep on it: lower left, lower right, upper right, upper left. */
+export const lips = (d, h0, h1 = h0) => (d > 0.004 ? [DROP(h0), DROP(h1), DEEP(d), DEEP(d)] : null);
+export const lids = (d) => (d > 0.004 ? [DEEP(d), DEEP(d), DEEP(d), DEEP(d)] : null);
+/** aWin of a ledge: lit by the window with this die when that is lit, or by a lamp that always is, 0..1. */
+export const WARM = { pane: (die) => [1, 0, die & 255, 0], lamp: (k) => [0, Math.round(k * 255), 0, 0] };
+
 /** Who is behind a pane. OLD is a home whose windows kept some of their first glass, which the sun has turned violet. */
 export const LIFE = { HOME: 0, OFFICE: 1, HALL: 2, OLD: 3, CHURCH: 4, BAR: 5 };
 
@@ -105,6 +124,8 @@ export class Mason {
     // For buildingBreath.js, [x, y, z, size]: lamps that are lit, and what smokes or steams.
     this.lamps = []; this.vents = [];
     this.brick = C.WALL;      // what the wall behind everything is of
+    this.warm = null;         // WARM: what lights the snow on what is built now
+    this.most = 0.13;         // no more snow than this on anything: on some of it you can stand
     this.side(0, 0, 0, 1, 0);
   }
 
@@ -141,7 +162,7 @@ export class Mason {
   }
   back() { [this.ox, this.oz, this.nx, this.nz, this.along, this.turn] = this.stack.pop(); return this; }
 
-  vert(s, y, o, n0, n1, n2, u, v, d, w) {
+  vert(s, y, o, n0, n1, n2, u, v, d, w, lip) {
     const { nx, nz, yard: Y } = this;
     const i = Y.count++;
     if (i >= Y.cap) Y.grow();
@@ -155,8 +176,10 @@ export class Mason {
     j = i * 2; U[j] = u; U[j + 1] = v;
     j = i * 4;
     N[j] = Math.round((n0 * nz + n2 * nx) * 127); N[j + 1] = Math.round(n1 * 127); N[j + 2] = Math.round((-n0 * nx + n2 * nz) * 127);
+    if (lip) N[j + 3] = lip;
     K[j] = this.mat; K[j + 1] = this.slot; K[j + 2] = this.floor; K[j + 3] = this.life;
     if (typeof d === 'number') D[j] = byte(d); else { D[j] = byte(d[0]); D[j + 1] = byte(d[1] || 0); D[j + 2] = byte(d[2] || 0); D[j + 3] = byte(d[3] || 0); }
+    if (!w) w = this.warm;
     if (w) { W[j] = w[0]; W[j + 1] = w[1]; W[j + 2] = w[2]; W[j + 3] = w[3]; }
     return i;
   }
@@ -165,8 +188,9 @@ export class Mason {
    * Four corners, anticlockwise as you look at the face. `m` is how the surface is
    * laid on it: 0 along the wall and up, 1 along and out, 2 out and up, or four uvs.
    * `d` is one shade or four; a shade is openness, or [openness, streak, soot, glow].
+   * `lip`: aLip of the four, from lips() or lids().
    */
-  quad(a, b, c, d, m = 0, D = 1, w = null, nrm = null) {
+  quad(a, b, c, d, m = 0, D = 1, w = null, nrm = null, lip = null) {
     let nn = nrm;
     if (!nn) {
       const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
@@ -182,7 +206,7 @@ export class Mason {
       const s = p[0] + this.along;
       const n = nrm && Array.isArray(nrm[0]) ? nrm[k] : nn;
       const uv = Array.isArray(m) ? m[k] : m === 0 ? [s, p[1]] : m === 1 ? [s, p[2]] : [p[2], p[1]];
-      this.vert(p[0], p[1], p[2], n[0], n[1], n[2], uv[0], uv[1], Array.isArray(D) && D.length === 4 && (Array.isArray(D[0]) || D.corners) ? D[k] : D, w);
+      this.vert(p[0], p[1], p[2], n[0], n[1], n[2], uv[0], uv[1], Array.isArray(D) && D.length === 4 && (Array.isArray(D[0]) || D.corners) ? D[k] : D, w, lip ? lip[k] : 0);
     }
     this.I.push(i, i + 1, i + 2, i, i + 2, i + 3);
     return this;
@@ -202,21 +226,26 @@ export class Mason {
   }
 
   /** A flat piece of wall facing the street. D: bottom left, bottom right, top right, top left. */
-  face(s0, y0, s1, y1, o = 0, D = 1) { return this.quad([s0, y0, o], [s1, y0, o], [s1, y1, o], [s0, y1, o], 0, D); }
-  top(s0, o0, s1, o1, y, D = 1) { return this.quad([s0, y, o1], [s1, y, o1], [s1, y, o0], [s0, y, o0], 1, D); }
+  face(s0, y0, s1, y1, o = 0, D = 1, lip = null) { return this.quad([s0, y0, o], [s1, y0, o], [s1, y1, o], [s0, y1, o], 0, D, null, null, lip); }
+  top(s0, o0, s1, o1, y, D = 1, lip = null) { return this.quad([s0, y, o1], [s1, y, o1], [s1, y, o0], [s0, y, o0], 1, D, null, null, lip); }
   under(s0, o0, s1, o1, y, D = 0.45) { return this.quad([s0, y, o0], [s1, y, o0], [s1, y, o1], [s0, y, o1], 1, D); }
-  left(s, y0, y1, o0, o1, D = 1) { return this.quad([s, y0, o0], [s, y0, o1], [s, y1, o1], [s, y1, o0], 2, D); }
-  right(s, y0, y1, o0, o1, D = 1) { return this.quad([s, y0, o1], [s, y0, o0], [s, y1, o0], [s, y1, o1], 2, D); }
+  left(s, y0, y1, o0, o1, D = 1, lip = null) { return this.quad([s, y0, o0], [s, y0, o1], [s, y1, o1], [s, y1, o0], 2, D, null, null, lip); }
+  right(s, y0, y1, o0, o1, D = 1, lip = null) { return this.quad([s, y0, o1], [s, y0, o0], [s, y1, o0], [s, y1, o1], 2, D, null, null, lip); }
 
-  /** A block standing proud of the wall. `f`: which faces, of Front Left Right Top Bottom (and K, its back). */
-  box(s0, y0, o0, s1, y1, o1, f = 'FLRTB', ao = 1) {
+  /**
+   * A block standing proud of the wall. `f`: which faces, of Front Left Right Top Bottom (and K, its back).
+   * `snow`: how deep it may lie on it, if that is not to follow from how wide it is; BARE where it melts.
+   */
+  box(s0, y0, o0, s1, y1, o1, f = 'FLRTB', ao = 1, snow = null) {
+    const d = snow ?? (f.includes('T') ? Math.min(this.most, holds(Math.min(s1 - s0, o1 - o0), ao)) : 0);
+    const l = d === BARE ? [-127, -127, -127, -127] : lips(d, y1 - y0), t = d === BARE ? l : lids(d);
     for (const c of f) {
-      if (c === 'F') this.face(s0, y0, s1, y1, o1, ao);
-      else if (c === 'L') this.left(s0, y0, y1, o0, o1, ao * 0.92);
-      else if (c === 'R') this.right(s1, y0, y1, o0, o1, ao * 0.92);
-      else if (c === 'T') this.top(s0, o0, s1, o1, y1, ao);
+      if (c === 'F') this.face(s0, y0, s1, y1, o1, ao, l);
+      else if (c === 'L') this.left(s0, y0, y1, o0, o1, ao * 0.92, l);
+      else if (c === 'R') this.right(s1, y0, y1, o0, o1, ao * 0.92, l);
+      else if (c === 'T') this.top(s0, o0, s1, o1, y1, ao, t);
       else if (c === 'B') this.under(s0, o0, s1, o1, y0, ao * 0.42);
-      else this.quad([s1, y0, o0], [s0, y0, o0], [s0, y1, o0], [s1, y1, o0], 0, ao);
+      else this.quad([s1, y0, o0], [s0, y0, o0], [s0, y1, o0], [s1, y1, o0], 0, ao, null, null, l);
     }
     return this;
   }
@@ -268,7 +297,7 @@ export class Mason {
     const A = [deep, near, near, deep].map((v) => [v]);
     this.quad([h0, v0, o1], [h0, v0, o0], [h0, v1, o0], [h0, v1, o1], 2, [A[1], A[0], A[0], A[1]]);
     this.quad([h1, v0, o0], [h1, v0, o1], [h1, v1, o1], [h1, v1, o0], 2, [A[0], A[1], A[1], A[0]]);
-    if (bottom) this.quad([h0, v0, o1], [h1, v0, o1], [h1, v0, o0], [h0, v0, o0], 1, [A[1], A[1], A[0], A[0]]);
+    if (bottom) { this.warm = WARM.pane(this.die); this.quad([h0, v0, o1], [h1, v0, o1], [h1, v0, o0], [h0, v0, o0], 1, [A[1], A[1], A[0], A[0]], null, null, [DEEP(ON_SILL), DEEP(ON_SILL), 1, 1]); this.warm = null; }
     if (arch) {
       const a = this.arc(h0, h1, v1, arch, this.lod ? 4 : 8);
       for (let i = 0; i < a.length - 1; i++) this.quad([a[i][0], a[i][1], o0], [a[i + 1][0], a[i + 1][1], o0], [a[i + 1][0], a[i + 1][1], o1], [a[i][0], a[i][1], o1], 1, [[deep * 0.7], [deep * 0.7], [0.5], [0.5]]);
@@ -284,18 +313,21 @@ export class Mason {
   run(p, s0, s1, l = 1, r = 1, ao = 1) {
     const L = l === 'c' ? 0 : l;
     const R = r === 'c' ? 0 : r;
+    // Snow lies on what of it leans back to the wall, and shows on the edge below that.
+    const on = (i) => { if (i < 1 || i > p.length - 2) return 0; const w = p[i][1] - p[i + 1][1]; return w > 0.02 && Math.abs(p[i + 1][0] - p[i][0]) < 0.75 * w ? holds(w, ao) : 0; };
+    const lie = (i) => lids(on(i)) || (Math.abs(p[i + 1][1] - p[i][1]) < 0.6 * (p[i + 1][0] - p[i][0]) ? lips(on(i + 1), p[i + 1][0] - p[i][0]) : null);
     for (let i = 0; i < p.length - 1; i++) {
       const [ya, oa] = p[i];
       const [yb, ob] = p[i + 1];
       const down = yb <= ya + 1e-6 || ob > oa + Math.abs(yb - ya);
       const k = ob > oa + 0.02 && down ? 0.45 : 1;
-      this.quad([s0 - oa * L, ya, oa], [s1 + oa * R, ya, oa], [s1 + ob * R, yb, ob], [s0 - ob * L, yb, ob], Math.abs(yb - ya) > Math.abs(ob - oa) ? 0 : 1, ao * k);
+      this.quad([s0 - oa * L, ya, oa], [s1 + oa * R, ya, oa], [s1 + ob * R, yb, ob], [s0 - ob * L, yb, ob], Math.abs(yb - ya) > Math.abs(ob - oa) ? 0 : 1, ao * k, null, null, lie(i));
     }
     // Ends: a fan from the wall.
     const cap = (s, d) => {
       for (let i = 0; i < p.length - 1; i++) {
         const a = [s, p[i][0], 0], b = [s, p[i][0], p[i][1]], c = [s, p[i + 1][0], p[i + 1][1]], e = [s, p[i + 1][0], 0];
-        if (d < 0) this.quad(a, b, c, e, 2, ao, null, [-1, 0, 0]); else this.quad(b, a, e, c, 2, ao, null, [1, 0, 0]);
+        if (d < 0) this.quad(a, b, c, e, 2, ao, null, [-1, 0, 0], lie(i)); else this.quad(b, a, e, c, 2, ao, null, [1, 0, 0], lie(i));
       }
     };
     if (l === 'c') cap(s0, -1);
@@ -410,6 +442,34 @@ export class Mason {
   }
 }
 
+/* ------------------------------------------------------------ the winter */
+
+/**
+ * What the wind has heaped against the foot of a wall from s0 to s1, `top` metres at its
+ * highest. The skin lowers it where there is less snow and on the sides out of the wind
+ * (DRIFT in buildingSkin.js), and it is only drawn at all where snow lies.
+ */
+export function drift(M, s0, s1, top = 0.5) {
+  const L = s1 - s0;
+  if (L < 0.5) return;
+  const n = Math.max(3, Math.round(L / (M.lod ? 1.5 : 0.62))), P = M.lod ? [[1, 0], [0.34, 0.36], [0, 1]] : [[1, 0], [0.60, 0.14], [0.27, 0.38], [0.09, 0.66], [0, 1]];
+  const high = (s) => { const q = s + top * 31; return top * (0.58 + 0.24 * Math.sin(q * 1.07) + 0.18 * Math.sin(q * 2.3 + 1)) * (0.45 + 0.55 * Math.min(1, Math.min(s - s0, s1 - s) / 1.1 + 0.02)); };
+  const at = (s, k) => { const h = high(s); return [s, h * P[k][0], 0.01 + (0.22 + 1.9 * h) * P[k][1]]; };
+  M.floor = 0; M.use(S.DRIFT, C.WHITE);
+  const rows = P.map((_, k) => {
+    const row = [];
+    for (let i = 0; i <= n; i++) {
+      const s = s0 + (L * i) / n, a = at(s, k), b = at(Math.min(s1, s + 0.2), k), c = at(Math.max(s0, s - 0.2), k), u = at(s, Math.max(0, k - 1)), d = at(s, Math.min(P.length - 1, k + 1));
+      // Along it and up it; what stands on both is where it looks.
+      const ax = b[0] - c[0], ay = b[1] - c[1], az = b[2] - c[2], bx = u[0] - d[0], by = u[1] - d[1], bz = u[2] - d[2];
+      const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, l = Math.hypot(x, y, z) || 1;
+      row.push(M.vert(a[0], a[1], a[2], x / l, y / l, z / l, s, a[2], k ? 0.95 : 0.8));
+    }
+    return row;
+  });
+  for (let k = 0; k < rows.length - 1; k++) for (let i = 0; i < n; i++) M.I.push(rows[k + 1][i], rows[k + 1][i + 1], rows[k][i + 1], rows[k + 1][i], rows[k][i + 1], rows[k][i]);
+}
+
 /* ------------------------------------------------------------ windows */
 
 /** Packs how a window is divided: panes across, panes up, a heavier bar half way up, and how thick the frame is (cm). */
@@ -434,7 +494,7 @@ export function window_(M, h0, v0, h1, v1, deep, { kind = 'sash', nx = 2, ny = 2
   const f = kind === 'grid' ? 0.035 : fw;
   const t = kind === 'grid' ? 0.03 : 0.055;
   M.use(S.PAINT, slot);
-  const bar = (a0, b0, a1, b1, oo, d, faces) => M.box(a0, b0, oo, a1, b1, oo + d, faces, 0.85);
+  const bar = (a0, b0, a1, b1, oo, d, faces) => M.box(a0, b0, oo, a1, b1, oo + d, faces, 0.85, 0);      // no snow on these: they are a hand deep in the wall
   if (!arch) bar(h0, top - f, h1, top, o, t, 'FB');
   else {
     const a = M.arc(h0, h1, v1, arch, 8);
@@ -473,10 +533,14 @@ export function window_(M, h0, v0, h1, v1, deep, { kind = 'sash', nx = 2, ny = 2
   M.mat = mat; M.slot = was;
 }
 
+const ON_SILL = 0.062;
 /** The stone it stands on. Under it is where the rain runs down. */
 export function sill(M, h0, h1, v, { out = 0.09, h = 0.09, over = 0.07, brackets = false } = {}) {
   if (M.lod === 2) return;
-  M.box(h0 - over, v - h, 0, h1 + over, v, out, M.lod ? 'FTB' : 'FLRTB');
+  // By night the snow on it is the colour of whoever is at home.
+  M.warm = WARM.pane(M.die);
+  M.box(h0 - over, v - h, 0, h1 + over, v, out, M.lod ? 'FTB' : 'FLRTB', 1, ON_SILL);
+  M.warm = null;
   if (brackets && M.lod === 0) for (const s of [h0, h1 - 0.1]) M.box(s, v - h - 0.13, 0, s + 0.1, v - h, out * 0.7, 'FLRB', 0.75);
 }
 
@@ -618,7 +682,7 @@ export function fireEscape(M, s0, s1, y, H, out, up, last) {
   const slot = C.IRON;
   M.use(S.PAINT, slot);
   const near = M.lod === 0;
-  M.box(s0, y - 0.1, 0.02, s1, y, out, near ? 'FLR' : 'FTB', 0.8);
+  M.box(s0, y - 0.1, 0.02, s1, y, out, near ? 'FLR' : 'FTB', 0.8, 0.075);
   if (near) {
     // You see the sky through the floor of it, in slats.
     const uv = (a) => { const q = M.cut('bars', [0, 0.16, 1, 0.84]); return a ? [q[3], q[0], q[1], q[2]] : [q[0], q[1], q[2], q[3]]; };
@@ -626,7 +690,7 @@ export function fireEscape(M, s0, s1, y, H, out, up, last) {
     M.use(S.BITS, slot);
     for (let i = 0; i < n; i++) {
       const a = s0 + ((s1 - s0) * i) / n, b = s0 + ((s1 - s0) * (i + 1)) / n;
-      M.quad([a, y - 0.01, out], [b, y - 0.01, out], [b, y - 0.01, 0.02], [a, y - 0.01, 0.02], uv(0), 0.9);
+      M.quad([a, y - 0.01, out], [b, y - 0.01, out], [b, y - 0.01, 0.02], [a, y - 0.01, 0.02], uv(0), 0.9, null, null, lids(0.075));
       M.quad([a, y - 0.02, 0.02], [b, y - 0.02, 0.02], [b, y - 0.02, out], [a, y - 0.02, out], uv(0), 0.55);
     }
     M.use(S.PAINT, slot);

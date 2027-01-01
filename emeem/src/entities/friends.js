@@ -97,7 +97,7 @@ export function createFriends(ctx) {
     group.add(f.mesh);
     return {
       f, m: f.m, kind, kid: kind === 'kid', i, band: null,
-      mode: 'calm', t: 0, wallH: 0, wallT: -9, goalX: 0, goalZ: 0, goalAt: -9, tight: true, gx: 0, gz: 0, way: 0, side: 0, planIn: 0, spin: 0, near: 99, best: 99, slow: 0,
+      mode: 'calm', t: 0, wallH: 0, wallT: -9, goalX: 0, goalZ: 0, goalAt: -9, path: new Float32Array(128), steps: 0, sawAt: 0, tight: true, gx: 0, gz: 0, way: 0, side: 0, planIn: 0, spin: 0, near: 99, best: 99, slow: 0,
       delay: -1, watchIn: i * 0.05, dodgeX: 0, dodgeZ: 0, dodgeFor: 0, dodgeV: 0, letBy: false,
       waveIn: 1, waveT: 0, waveGap: 0, waves: 0, clear: false, clearIn: i * 0.08, framed: false, unseen: 9, act: '', actT: 0, actIn: 1, skipIn: 3, skipT: 0, long: false,
     };
@@ -546,7 +546,7 @@ export function createFriends(ctx) {
   }
   function fright(w) {
     if (w.mode === 'startle' || w.mode === 'flee') return;
-    w.mode = 'startle'; w.t = 0; w.delay = -1; w.waveT = 0; w.act = '';
+    w.mode = 'startle'; w.t = 0; w.delay = -1; w.waveT = 0; w.act = ''; w.sawAt = clock;
     w.f.startle();
     // As long a start as there is time for.
     w.dodgeFor = clock - w.goalAt < 4 ? 0 : clamp((w.near - bulk - 2.6) / Math.max(itV, 2.5) - 1.0, 0, 0.45);
@@ -568,6 +568,18 @@ export function createFriends(ctx) {
   // is how long it is, which is what decides whether there is time for it.
   const far = new Uint16Array(CELLS), real = new Uint16Array(CELLS), from = new Int16Array(CELLS), spare = new Float32Array(CELLS), done = new Uint8Array(CELLS);
   const heads = new Int32Array(64), nextIn = new Int32Array(POOL), cellIn = new Int16Array(POOL), trail = new Int16Array(200);
+  // The way one of his party is running, four metres to either side of it, and how
+  // many decimetres of a way are not in there. In a town the same place can be run
+  // to down two streets, and a row of houses between a child and his own is a long
+  // row: so they do not only go to the same place, they go the same way.
+  const lane = new Uint8Array(CELLS), astray = new Uint16Array(CELLS);
+  function follow(o, ox, oz) {
+    lane.fill(0);
+    for (let n = -1; n < o.steps; n++) {
+      const x = Math.round((n < 0 ? o.m.x : o.path[n * 2]) - ox), z = Math.round((n < 0 ? o.m.z : o.path[n * 2 + 1]) - oz);
+      for (let j = Math.max(0, z - 4); j <= Math.min(WIDE - 1, z + 4); j++) for (let i = Math.max(0, x - 4); i <= Math.min(WIDE - 1, x + 4); i++) lane[j * WIDE + i] = 1;
+    }
+  }
   const SX = [1, -1, 0, 0, 1, 1, -1, -1], SZ = [0, 0, 1, -1, 1, -1, 1, -1];
   /** Everything surveyed marks the squares it is in; only how steep a square of
    *  dune is, and whether it is in the lake, is left until somebody asks. */
@@ -614,17 +626,24 @@ export function createFriends(ctx) {
       if (q > much) { much = q; pal = o; }
     }
     // For a grown-up of his party that comes before any comfort of his own.
-    const cap = pal && pal.band === w.band ? (pal.kid ? 34 : w.kid ? 24 : 14) : pal && pal.kid ? 14 : 7;
+    const mates = !!pal && pal.band === w.band;
+    // Something between them all the same? Then being back together counts for more with every moment of it.
+    if (!mates || plain(m.x, ground(m.x, m.z) + 1.2, m.z, pal.m.x, pal.m.z, 1.2)) w.sawAt = clock;
+    const lost = mates ? clamp((clock - w.sawAt - 0.3) * 1.5, 0, 1.5) : 0;
+    if (!w.kid) much *= 1 + lost;
+    const cap = mates ? (pal.kid ? 34 : w.kid ? 24 : 14) * (1 + lost) : pal && pal.kid ? 14 : 7;
     // Counted from the nearest to it that this map goes, or from far enough away
     // every square would be as bad as every other, and nobody would come back.
     const even = pal ? Math.max(0, Math.hypot(pal.goalX - m.x, pal.goalZ - m.z) - PATCH) : 0;
     const own = clock - w.goalAt < 0.6;
+    const with_ = mates ? (w.kid ? 0.03 : 0.07) * (1 + lost) : 0;
+    if (with_) follow(pal, ox, oz);
     // If there is no way out with time to spare then the one with the least of it
     // missing: better a close shave than a safe corner that is a trap.
     for (let go = 0; go < 4 && !out; go++, least -= 0.22) {
     far.fill(NONE); done.fill(0); heads.fill(-1); let last = NONE;
     used = open_ = level_ = 0; top = -1e9; goal = -1;
-    far[k0] = real[k0] = 0; from[k0] = -1; spare[k0] = start; push(k0, 0);
+    far[k0] = real[k0] = astray[k0] = 0; from[k0] = -1; spare[k0] = start; push(k0, 0);
     while (open_ > 0) {
       const e = heads[level_ & 63];
       if (e < 0) { level_++; continue; }
@@ -637,6 +656,7 @@ export function createFriends(ctx) {
         const end = (Math.sqrt((x - mx) * (x - mx) + (z - mz) * (z - mz)) - hold) / itsPace - late - real[k] / RUN;
         let v = 14 * Math.min(spare[k], 0.6) + 2.2 * Math.min(end, 2) + (edge ? 100 : Math.min(level_, 120) * 0.02);                   // a way out before any corner, however snug
         if (pal) { const q = Math.max(0, Math.sqrt((x - pal.goalX) ** 2 + (z - pal.goalZ) ** 2) - even); v -= Math.min(cap, much * q) + 0.05 * q; }
+        if (with_) v -= Math.min(40, with_ * astray[k]);
         if (own) v -= Math.min(5, 0.18 * Math.sqrt((x - w.goalX) ** 2 + (z - w.goalZ) ** 2));
         if (v + 1.2 > top) { if (inside(x, z) > 0.5 && away(x, z) < 45) v += 1.2; if (v > top) { top = v; goal = k; } }
       }
@@ -659,12 +679,13 @@ export function createFriends(ctx) {
         // close is a corner run into.
         if (k !== k0 && ((a > 0 && !free(p, q - 1)) || (a < WIDE - 1 && !free(p, q + 1)) || (c > 0 && !free(p, q - WIDE)) || (c < WIDE - 1 && !free(p, q + WIDE)))) d += 3;
         if (k !== k0 && p.wet && beside(cx, cz, 4)) d += 4;
+        if (with_ && k !== k0 && !lane[q]) d += 6;
         if (d >= far[q]) continue;
         const ex = cx - px, ez = cz - pz, u = vv > 0.1 ? clamp((ex * vx + ez * vz) / vv, 0, 1) : 0;
         if ((ex - vx * u) ** 2 + (ez - vz * u) ** 2 < room * room && k !== k0) continue;
         const slack = (Math.sqrt((cx - mx) * (cx - mx) + (cz - mz) * (cz - mz)) - hold) / itsPace - late - long / RUN;
         if (slack < least) continue;
-        far[q] = d; real[q] = long; from[q] = k; spare[q] = Math.min(spare[k], slack); push(q, d);
+        far[q] = d; real[q] = long; astray[q] = astray[k] + (with_ && !lane[q] ? 10 : 0); from[q] = k; spare[q] = Math.min(spare[k], slack); push(q, d);
       }
     }
     }
@@ -678,6 +699,8 @@ export function createFriends(ctx) {
     w.goalX = ox + (goal % WIDE); w.goalZ = oz + ((goal / WIDE) | 0); w.goalAt = clock; w.tight = spare[goal] < 0.45;
     let n = 0;
     for (let k = goal; k !== k0 && n < 200; k = from[k]) trail[n++] = k;
+    w.steps = 0;
+    for (let i = n - 1, by = Math.max(1, Math.ceil(n / 64)); i >= 0; i -= by) { w.path[w.steps * 2] = ox + (trail[i] % WIDE); w.path[w.steps++ * 2 + 1] = oz + ((trail[i] / WIDE) | 0); }
     // Straight for the furthest square of the way that can be run straight to.
     for (let i = Math.max(0, n - 14); i < n; i += i > n - 5 ? 1 : 2) {
       const k = trail[i], dx = ox + (k % WIDE) - m.x, dz = oz + ((k / WIDE) | 0) - m.z, l = Math.hypot(dx, dz) || 1;

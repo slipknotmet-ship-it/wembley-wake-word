@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { SKY, SKY_PARS } from '../engine/atmosphere.js';
-import { giveMatter, grain } from '../engine/matter.js';
+import { giveMatter, grain, WIND_DIR } from '../engine/matter.js';
 import { seeThrough } from '../engine/see.js';
 import { FIELD } from './ground.js';
+import { LYING_PARS } from '../engine/field.js';
+import { SNOW_ON } from './snow.js';
 
 /**
  * world/buildingSkin.js - ONE material for every house in the city.
@@ -106,17 +108,32 @@ const CUT = /* glsl */`
 `;
 
 const VERT_PARS = /* glsl */`
-	attribute vec4 aKind; attribute vec4 aDirt; attribute vec4 aWin;
+	attribute vec4 aKind; attribute vec4 aDirt; attribute vec4 aWin; attribute float aLip;
 	uniform highp sampler2D tLook;
 	uniform float uSince;
-	varying vec3 vPW; varying vec3 vPN; varying vec2 vU; varying vec4 vDirt;
+	varying vec3 vPW; varying vec3 vPN; varying vec2 vU; varying vec4 vDirt; varying float vLip;
 	flat varying vec4 vTint; flat varying vec4 vWin; flat varying vec4 vWho; flat varying vec2 vFade;
+	${LYING_PARS}
 `;
 const VERT = /* glsl */`
 	${CUT}
 	// The foot goes on into the ground: the pavement may lie a hand higher or lower.
 	float foot = position.y < 0.005 && batchingMatrix[ 3 ].y < 1.0 ? 0.24 : 0.0;
 	transformed.y -= foot;
+	if ( aKind.x > 40.5 ) {
+		// DRIFT: as high as the snow is deep, and highest where the wind blows against the wall.
+		float into = smoothstep( -0.2, 0.9, - dot( normalize( batchingMatrix[ 2 ].xz ), vec2( ${WIND_DIR.x.toFixed(3)}, ${WIND_DIR.y.toFixed(3)} ) ) );
+		float heap = smoothstep( 0.25, 0.95, lyingAt( batchingMatrix[ 3 ].xz ).x ) * ( 0.34 + 0.66 * into );
+		transformed.y *= transformed.y > 0.0 ? heap : 1.0; transformed.z *= 0.25 + 0.75 * heap;
+	}
+	// SNOW ON LEDGES, see aLip in buildingKit.js: how high this is over the stone it lies on.
+	// Bare by a fire is -200, and a surface that is no ledge -100.
+	vLip = -100.0;
+	if ( aLip > 0.5 ) {
+		vLip = aLip * 0.0015 * smoothstep( 0.12, 0.95, lyingAt( batchingMatrix[ 3 ].xz ).x ) * ( 0.88 + 0.12 * sin( dot( batchingMatrix * vec4( transformed, 1.0 ), vec4( 2.1, 0.0, 1.7, 0.0 ) ) ) );
+		transformed.y += vLip / length( batchingMatrix[ 1 ].xyz );
+	} else if ( aLip < -126.5 ) vLip = -200.0;
+	else if ( aLip < -0.5 ) vLip = -0.002 * aLip * aLip * length( batchingMatrix[ 1 ].xyz );
 	vec4 pw = batchingMatrix * vec4( transformed, 1.0 );
 	vPW = ( modelMatrix * pw ).xyz;
 	vPN = normalize( mat3( batchingMatrix ) * ( objectNormal / vec3( dot( batchingMatrix[ 0 ].xyz, batchingMatrix[ 0 ].xyz ), dot( batchingMatrix[ 1 ].xyz, batchingMatrix[ 1 ].xyz ), dot( batchingMatrix[ 2 ].xyz, batchingMatrix[ 2 ].xyz ) ) ) );
@@ -129,7 +146,7 @@ const VERT = /* glsl */`
 		vTint = vec4( tint.rgb, m );
 		vWho = vec4( hSeed, aKind.z, aKind.y, aKind.w );
 		// PAINTED: something was painted onto this brick once, in the colour of that slot; 2 is the picture.
-		if ( m < 15.5 ) vWin = aKind.w < 7.5 ? vec4( 0.0 ) : vec4( texelFetch( tLook, ivec2( int( mod( aKind.w, 16.0 ) + 0.5 ), int( hRow + 0.5 ) ), 0 ).rgb, aKind.w > 31.5 ? 2.0 : 1.0 );
+		if ( m < 15.5 ) vWin = aKind.w < 7.5 ? vec4( aWin.xyz, 0.0 ) : vec4( texelFetch( tLook, ivec2( int( mod( aKind.w, 16.0 ) + 0.5 ), int( hRow + 0.5 ) ), 0 ).rgb, aKind.w > 31.5 ? 2.0 : 1.0 );
 		// Brick is as long as it is, however far the wall is stretched, and runs on where storeys were left out.
 		if ( m < 15.5 ) vU = vec2( uv.x, uv.y - hDown - foot ) * vec2( length( batchingMatrix[ 0 ].xyz ), length( batchingMatrix[ 1 ].xyz ) );
 		else if ( m > 32.5 && m < 34.5 && determinant( mat3( batchingMatrix ) ) < 0.0 ) {
@@ -149,11 +166,100 @@ const FADE = /* glsl */`
 	}
 `;
 
+/**
+ * WHAT THE WINTER HAS LAID ON IT. Snow lies on what faces the sky, has a thickness on every
+ * ledge (vLip), slides off slates in slabs, is blown against the foot of the walls that
+ * stand in the wind and a little into their rough stones, and after dark has the colour of
+ * the window above it. It never lies on glass, nor where a fire keeps the chimney warm.
+ */
+const SNOWED = /* glsl */`
+	float gSn = 0.0;               // how much of this pixel is snow
+	vec3 gTip = vec3( 0.0 );       // which way it bends the light, in the world
+	void snowed( float m, float seed, vec3 wn, float lipW, inout vec3 c ) {
+		if ( vLip < -150.0 ) return;
+		float much = clamp( uSnow, 0.0, 1.0 ), up = wn.y, px = distance( vPW, cameraPosition ) * 0.0016;
+		bool lies = up > 0.6;
+		vec2 p = lies ? vPW.xz : vec2( vPW.x + vPW.z, vPW.y );
+		vec4 a = textureLod( tNoise, p * 0.23 + 0.17, max( 0.0, log2( px * 90.0 ) ) );
+		#ifdef LEAN
+		vec4 b = a;
+		#else
+		vec4 b = textureLod( tNoise, p * 1.45 + seed, max( 0.0, log2( px * 560.0 ) ) );
+		#endif
+		float r = a.a * 0.6 + b.a * 0.4 - 0.5;
+		// What faces the sky, and further round the more has fallen; but not what has a roof over it.
+		float from = mix( 1.15, 0.42, sqrt( much ) );
+		float sn = smoothstep( 0.0, 0.10, much ) * smoothstep( from, from + 0.20, up + r * 0.55 ) * smoothstep( 0.30, 0.58, vDirt.x + r * 0.4 );
+		float there = smoothstep( 0.10, 0.45, much );
+		if ( m > 40.5 ) sn = 1.0;
+		if ( m > 34.5 && m < 35.5 ) {
+			// Out of the picture of parts. Leaves and twigs carry it in tufts, iron in its curls.
+			// Doors and shutters, which are in there too, carry none.
+			float face = gN.y + ( b.a - 0.5 ) * 0.7;
+			if ( vU.y < 0.4355 ) sn = max( sn, there * 0.94 * smoothstep( 0.50, 0.68, face + ( a.a - 0.5 ) * 0.4 ) * step( -0.5, up ) );
+			else if ( vU.x > 0.7505 && vU.x < 0.94 ) sn = max( sn, there * 0.9 * smoothstep( 0.64, 0.78, gN.y + ( b.a - 0.5 ) * 0.25 ) * step( -0.5, up ) );
+		} else if ( m > 10.5 && m < 11.5 && up > 0.15 && up < 0.97 && vLip < -90.0 ) {
+			// SLATE is smooth, and lets go of it in slabs. What has not gone yet ends in a torn edge.
+			float x = vU.x, v = vU.y;
+			float l = textureLod( tNoise, vec2( x * 0.085 + seed * 3.0, seed * 7.1 ), 0.0 ).a, k = textureLod( tNoise, vec2( x * 0.41, seed * 5.3 ), 0.0 ).b;
+			if ( up > 0.6 ) {
+				float e = v - ( ( l - 0.34 ) * 3.6 + ( k - 0.5 ) * 0.9 + ( b.a - 0.5 ) * 0.10 );
+				float slab = smoothstep( 0.0, 0.025 + px, e ) * there;
+				c *= 1.0 - 0.45 * there * smoothstep( -0.10, 0.0, e ) * ( 1.0 - slab );      // its shadow on the slates
+				gTip = vec3( wn.x, -0.25, wn.z ) * 1.6 * slab * ( 1.0 - smoothstep( 0.03, 0.15, e ) );      // and the face of the break
+				sn = max( slab, there * 0.5 * smoothstep( 0.56, 0.70, b.a * 0.6 + a.b * 0.5 ) );
+			} else {
+				// Too steep to lie. It clings in patches, and what comes down stays in the gutter.
+				float pile = smoothstep( -0.04, 0.05, 0.16 + 0.55 * l + ( b.a - 0.5 ) * 0.16 - v );
+				sn = there * max( pile, 0.85 * smoothstep( 0.50, 0.66, a.a * 0.55 + b.a * 0.40 + 0.12 * k + 0.10 * ( 1.0 - clamp( v, 0.0, 1.0 ) ) ) );
+				gTip = vec3( 0.0, 0.55, 0.0 ) * pile;
+			}
+		}
+		if ( up < 0.6 && up > -0.3 && m < 32.5 ) {
+			// BLOWN. What stands in the wind has a drift at its foot and some of it in its joints.
+			float into = smoothstep( 0.10, 0.90, - dot( wn.xz, vec2( ${WIND_DIR.x.toFixed(3)}, ${WIND_DIR.y.toFixed(3)} ) ) );
+			float high = there * ( 0.13 + 0.07 * much + into * 0.16 * much * a.a + 0.05 * ( b.a - 0.5 ) );
+			float d = high - vPW.y, drift = smoothstep( - px, 0.05 + px, d );
+			gTip += vec3( 0.0, 1.1, 0.0 ) * drift;
+			sn = max( sn, drift );
+			#ifndef LEAN
+			if ( m < 15.5 ) sn = max( sn, there * into * ( 0.55 * smoothstep( 0.55, 0.72, gN.y + ( a.a - 0.5 ) * 0.22 + ( b.a - 0.5 ) * 0.16 ) + 0.10 * smoothstep( 0.45, 0.8, a.a * 0.6 + b.a * 0.4 ) ) );
+			#endif
+		}
+		if ( vLip > -90.0 && up < 0.6 ) {
+			// The edge of what lies on the ledge: it hangs over a little, and nowhere ends in a line.
+			float lip = there * smoothstep( - lipW, lipW, vLip - ( b.a - 0.42 ) * 0.045 * much );
+			gTip += vec3( 0.0, 0.9, 0.0 ) * lip * smoothstep( 0.0, 0.06, vLip );
+			sn = max( sn, lip );
+		}
+		// Steps are trodden, in the middle.
+		if ( lies && vWin.y > 0.5 && m < 15.5 && vWin.w < 0.5 ) sn *= 1.0 - 0.80 * there * smoothstep( 0.62, 0.20, abs( vU.x ) + r * 1.3 );
+		#ifndef LEAN
+		gTip += vec3( a.r + b.r - 1.0, 0.0, a.g + b.g - 1.0 ) * 0.8;
+		#endif
+		vec3 s = ${SNOW_ON} * ( 0.95 + 0.12 * b.b ) * mix( vec3( 0.76, 0.87, 1.0 ), vec3( 1.01 ), clamp( 0.25 + 1.1 * a.a, 0.0, 1.0 ) );
+		c = mix( c, s, sn );
+		gR = mix( gR, 0.62, sn ); gO = mix( gO, max( gO, 0.80 ), sn * 0.8 ); gN = mix( gN, vec3( 0.5, 0.5, 1.0 ), sn );
+		gSheen *= 1.0 - sn; gGlow *= 1.0 - sn;
+		if ( uNightP > 0.01 && sn > 0.01 && m < 32.5 && vWin.w < 0.5 ) {
+			// Somebody is at home up there. The same dice as the window's own: see MAP and roomAt().
+			vec3 warm = vec3( 1.0, 0.60, 0.27 ) * vWin.y / 255.0;
+			if ( vWin.x > 0.5 ) {
+				float die = vWin.z + floor( seed * 97.0 ) + vWho.y * 5.0, life = vWho.w < 7.5 ? vWho.w : 0.0, k1 = h1( die * 0.71 + 4.1 ), k2 = h1( die * 0.13 + 9.2 );
+				warm = ( k2 < 0.72 ? vec3( 1.25, 0.60, 0.21 ) : k2 < 0.9 ? vec3( 1.1, 0.78, 0.48 ) : vec3( 0.50, 0.68, 1.0 ) ) * ( 0.45 + 1.05 * fract( k1 * 17.0 ) )
+					* step( 1.0 - ( life > 0.5 ? 0.50 : 0.46 ) * min( 1.0, uNightP * 1.4 ) - ( life > 0.5 && life < 1.5 ? 0.22 : life > 3.5 ? 0.0 : 0.05 ), k1 ) * 0.9;
+			}
+			gGlow += s * warm * uNightP * sn * 0.75;
+		}
+		gSn = sn;
+	}
+`;
+
 const FRAG_PARS = /* glsl */`
 	precision highp sampler2DArray;
 	uniform sampler2DArray tWallD; uniform sampler2DArray tWallN;
 	uniform sampler2D tBitsD; uniform sampler2D tBitsN; uniform sampler2D tShops;
-	varying vec3 vPW; varying vec3 vPN; varying vec2 vU; varying vec4 vDirt;
+	varying vec3 vPW; varying vec3 vPN; varying vec2 vU; varying vec4 vDirt; varying float vLip;
 	flat varying vec4 vTint; flat varying vec4 vWin; flat varying vec4 vWho; flat varying vec2 vFade;
 	uniform float uTime; uniform float uWet; uniform float uSnow; uniform float uNightP;
 	uniform float uThru;           // light that comes THROUGH cloth and leaves; 0 only when a check wants to see what it does
@@ -165,6 +271,7 @@ const FRAG_PARS = /* glsl */`
 	const float SIZE[14] = float[14]( ${SIZES.map((v) => v.toFixed(2)).join(', ')} );
 	float h1( float n ) { return fract( sin( n * 127.1 ) * 43758.5453 ); }
 	float h2( vec2 p ) { return fract( sin( dot( p, vec2( 41.3, 289.1 ) ) ) * 9751.33 ); }
+	${SNOWED}
 	vec4 bitAt( vec4 r, vec2 q ) {
 		return texture( tBitsD, vec2( ( r.x + r.z * clamp( q.x, 0.01, 0.99 ) ) / 2048.0, 1.0 - ( r.y + r.w * ( 1.0 - clamp( q.y, 0.01, 0.99 ) ) ) / 1024.0 ) );
 	}
@@ -302,7 +409,7 @@ const FRAG_PARS = /* glsl */`
 /** What the surface is, in place of reading one picture. */
 const MAP = /* glsl */`
 	{
-		float m = vTint.a, seed = vWho.x;
+		float m = vTint.a, seed = vWho.x, lipW = fwidth( vLip );
 		vec3 wn = normalize( vPN );
 		gO = vDirt.x;
 		if ( m < 15.5 ) {
@@ -488,6 +595,8 @@ const MAP = /* glsl */`
 			diffuseColor.rgb = c * ( 0.78 + 0.3 * g.b ) * mix( 1.0, 0.72, ( 1.0 - vU.y ) * g.a * 0.6 );
 			gR = 0.95;
 			gGlow = diffuseColor.rgb * uSkyL * ( wn.y < 0.0 ? 0.35 : 0.0 ) * uThru;     // the sun through the cloth
+		} else if ( m > 40.5 ) {
+			diffuseColor.rgb = ${SNOW_ON}; gR = 0.62;
 		} else if ( m > 39.5 ) {
 			// Gold leaf: its colour is the sky's, seen through gold.
 			diffuseColor.rgb = vec3( 0.62, 0.40, 0.10 ) * ( 0.75 + 0.25 * texture( tNoise, vPW.xy * 0.7 + vPW.z * 0.5 ).b );
@@ -515,8 +624,7 @@ const MAP = /* glsl */`
 		#endif
 		if ( gGlass < 0.5 ) {
 			diffuseColor.rgb *= mix( 1.0, 0.64, uWet * ( m < 15.5 ? 1.0 : 0.35 ) );
-			float sn = uSnow * smoothstep( 0.55, 0.9, wn.y );
-			diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), sn );
+			if ( uSnow > 0.01 && ( m < 36.5 || m > 38.5 ) ) snowed( m, seed, wn, lipW, diffuseColor.rgb );
 		}
 	}
 `;
@@ -533,8 +641,10 @@ const NORMAL = /* glsl */`
 		vec2 nn = ( gN.xy * 2.0 - 1.0 ) * 1.25;
 		normal = normalize( tt * nn.x * k + bb * nn.y * k + normal );
 	}
-	if ( vTint.a < 15.5 ) {${grain('vPW', 'vPN', '2.60', '0.75')}}
-	gRough = mix( gRough, gRough * 0.35 + 0.10, uWet * smoothstep( -0.5, 0.5, normalize( vPN ).y ) );
+	if ( vTint.a < 15.5 && gSn < 0.5 ) {${grain('vPW', 'vPN', '2.60', '0.75')}}
+	gRough = mix( gRough, gRough * 0.35 + 0.10, uWet * ( 1.0 - gSn ) * smoothstep( -0.5, 0.5, normalize( vPN ).y ) );
+	// Snow is round where stone has an edge, and lies in soft waves.
+	if ( gSn > 0.01 ) normal = normalize( normal + ( viewMatrix * vec4( gTip, 0.0 ) ).xyz * gSn );
 `;
 
 /** The sky in the glass, and the houses across the street in front of the sky. */

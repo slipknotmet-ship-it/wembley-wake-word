@@ -1,4 +1,4 @@
-import { S, C, bars, surround, sconce } from './buildingKit.js';
+import { lips, lids, WARM, S, C, bars, surround, sconce } from './buildingKit.js';
 import { DOOR_W, DOOR_H, classic, plain } from './buildingParts.js';
 
 /**
@@ -21,6 +21,9 @@ export const STEPS = {
 export const REACH = { high: LAND + 7 * TREAD + 0.35, low: 1.15 };
 
 const W = DOOR_W / 2;
+const TROD = 0.045;      // the snow on steps: you walk on it, and it is swept now and then
+/** The lantern by the door shines on the snow before it, so far from the wall. */
+const lantern = (M, o) => { M.warm = WARM.lamp(0.85 / (1 + (o * o) / 1.9)); };
 const stone = (M) => M.use(S.LOOK, C.TRIM);
 
 /** The sides and the ceiling of the way in, and its back with the door in it. */
@@ -58,22 +61,25 @@ function flight(M, up, half, { slot = C.TRIM } = {}) {
   M.use(S.LOOK, slot);
   const end = LAND + (N - 1) * TREAD;
   if (M.lod === 2) {
-    M.top(-half, 0, half, LAND, up, 0.9);
-    M.quad([-half, 0, end], [half, 0, end], [half, up, LAND], [-half, up, LAND], 1, 0.8);
+    lantern(M, 0.8); M.top(-half, 0, half, LAND, up, 0.9); lantern(M, 1.8);
+    M.quad([-half, 0, end], [half, 0, end], [half, up, LAND], [-half, up, LAND], 1, 0.8); M.warm = null;
     M.quad([-half, 0, 0], [-half, 0, end], [-half, up, LAND], [-half, up, 0], 2, 0.8); M.quad([half, 0, end], [half, 0, 0], [half, up, 0], [half, up, LAND], 2, 0.8);
     return;
   }
   const r = up / N, nose = M.lod ? 0 : 0.035;
-  M.top(-half, -0.02, half, LAND + nose, up, [[1], [1], [0.75], [0.75]]);
+  lantern(M, 0.7); M.top(-half, -0.02, half, LAND + nose, up, [[1], [1], [0.75], [0.75]], lids(TROD));
   for (let i = 0; i < N; i++) {
     const y = up - r * (i + 1), o = LAND + i * TREAD;
-    M.face(-half, y, half, y + r - (nose ? 0.05 : 0), o, [[0.62, 0, 0.35], [0.62, 0, 0.35], [0.85], [0.85]]);
-    if (nose) { M.face(-half, y + r - 0.05, half, y + r, o + nose, 1); M.under(-half, o, half, o + nose, y + r - 0.05, 0.4); }
-    if (i < N - 1) M.top(-half, o, half, o + TREAD + nose, y, [[1], [1], [0.7, 0, 0.25], [0.7, 0, 0.25]]);
-    for (const d of [-1, 1]) { const s = half * d; if (d < 0) M.left(s, 0, y + r, i ? o - TREAD : 0, o, 0.85); else M.right(s, 0, y + r, i ? o - TREAD : 0, o, 0.85); }
+    lantern(M, o);
+    M.face(-half, y, half, y + r - (nose ? 0.05 : 0), o, [[0.62, 0, 0.35], [0.62, 0, 0.35], [0.85], [0.85]], nose ? null : lips(TROD, r));
+    if (nose) { M.face(-half, y + r - 0.05, half, y + r, o + nose, 1, lips(TROD, 0.05)); M.under(-half, o, half, o + nose, y + r - 0.05, 0.4); }
+    if (i < N - 1) M.top(-half, o, half, o + TREAD + nose, y, [[1], [1], [0.7, 0, 0.25], [0.7, 0, 0.25]], lids(TROD));
+    for (const d of [-1, 1]) { const s = half * d; if (d < 0) M.left(s, 0, y + r, i ? o - TREAD : 0, o, 0.85, lips(TROD, y + r)); else M.right(s, 0, y + r, i ? o - TREAD : 0, o, 0.85, lips(TROD, y + r)); }
   }
+  M.warm = null;
 }
 
+const CAP = 0.1;
 /** A slanting wall beside the steps from the landing to the newel, `t` thick, `h` above the nosings. */
 function cheek(M, d, half, up, h, t, out = LAND + (N - 1) * TREAD) {
   const a = d < 0 ? -half - t : half, b = a + t;
@@ -81,13 +87,13 @@ function cheek(M, d, half, up, h, t, out = LAND + (N - 1) * TREAD) {
   // What you see of it from the side, from above and from the front.
   for (const s of [a, b]) for (let i = 0; i < 2; i++) {
     const [o0, y0] = P[i], [o1, y1] = P[i + 1];
-    if (s === a) M.quad([s, 0, o0], [s, 0, o1], [s, y1, o1], [s, y0, o0], 2, 0.9); else M.quad([s, 0, o1], [s, 0, o0], [s, y0, o0], [s, y1, o1], 2, 0.9);
+    if (s === a) M.quad([s, 0, o0], [s, 0, o1], [s, y1, o1], [s, y0, o0], 2, 0.9, null, null, M.lod ? lips(CAP, y0, y1) : null); else M.quad([s, 0, o1], [s, 0, o0], [s, y0, o0], [s, y1, o1], 2, 0.9, null, null, M.lod ? lips(CAP, y1, y0) : null);
   }
   const e = M.lod ? 0 : 0.045;
   for (let i = 0; i < 2; i++) {
     const [o0, y0] = P[i], [o1, y1] = P[i + 1];
-    M.quad([a - e, y1, o1], [b + e, y1, o1], [b + e, y0, o0], [a - e, y0, o0], 1, 1);
-    if (e) for (const s of [a - e, b + e]) { const q = s < (a + b) / 2; M.quad(q ? [s, y0 - 0.09, o0] : [s, y1 - 0.09, o1], q ? [s, y1 - 0.09, o1] : [s, y0 - 0.09, o0], q ? [s, y1, o1] : [s, y0, o0], q ? [s, y0, o0] : [s, y1, o1], 2, 0.95); }
+    M.quad([a - e, y1, o1], [b + e, y1, o1], [b + e, y0, o0], [a - e, y0, o0], 1, 1, null, null, lids(CAP));
+    if (e) for (const s of [a - e, b + e]) { const q = s < (a + b) / 2; M.quad(q ? [s, y0 - 0.09, o0] : [s, y1 - 0.09, o1], q ? [s, y1 - 0.09, o1] : [s, y0 - 0.09, o0], q ? [s, y1, o1] : [s, y0, o0], q ? [s, y0, o0] : [s, y1, o1], 2, 0.95, null, null, lips(CAP, 0.09)); }
   }
 }
 
@@ -118,7 +124,7 @@ function fall(M, s, name, h, up, { o0 = 0.05, lift = 0 } = {}) {
       M.quad([s, yp, p], [s, yq, q], [s, yq + h, q], [s, yp + h, p], uv, 0.95); M.quad([s, yq, q], [s, yp, p], [s, yp + h, p], [s, yq + h, q], [uv[1], uv[0], uv[3], uv[2]], 0.95);
     }
     M.use(S.PAINT, C.IRON);
-    if (M.lod === 0) M.tube([[s, ya + h + lift, a], [s, yb + h + lift, b]], 0.028, 5); else if (M.lod === 1) M.quad([s - 0.03, yb + h + lift, b], [s + 0.03, yb + h + lift, b], [s + 0.03, ya + h + lift, a], [s - 0.03, ya + h + lift, a], 1, 1);
+    if (M.lod === 0) M.tube([[s, ya + h + lift, a], [s, yb + h + lift, b]], 0.028, 5); else if (M.lod === 1) M.quad([s - 0.03, yb + h + lift, b], [s + 0.03, yb + h + lift, b], [s + 0.03, ya + h + lift, a], [s - 0.03, ya + h + lift, a], 1, 1, null, null, lids(0.03));
   }
 }
 /** The same of plain bars, each of them there when you are close. */
@@ -194,7 +200,7 @@ export const DOORS = {
       M.box(-1.2, y, 0, 1.2, y + 0.34, LAND - 0.02, M.lod === 2 ? 'FLR' : 'FLRB', 0.97);
       const q = M.lod ? plain(y + 0.34, 0.2, 0.16) : classic(y + 0.3, 0.26, 0.17);
       M.runAlong(q, [[-1.2, 0], [-1.2, LAND - 0.02], [1.2, LAND - 0.02], [1.2, 0]], { l: 0, r: 0 });
-      M.use(S.METAL, C.COPPER).top(-1.3, 0, 1.3, LAND + 0.1, y + 0.56, 1);
+      M.use(S.METAL, C.COPPER).top(-1.3, 0, 1.3, LAND + 0.1, y + 0.56, 1, lids(0.08));
       M.bit('scroll', -1.15, y + 0.56, 0, y + 1.1, LAND - 0.06, { slot: C.IRON }); M.bit('scroll', 0, y + 0.56, 1.15, y + 1.1, LAND - 0.06, { slot: C.IRON });
       if (M.lod === 0) { M.use(S.PAINT, C.BLACK).tube([[0, y, 0.45], [0, y - 0.28, 0.45]], 0.01, 3); M.lathe(0, 0.45, [[y - 0.62, 0.03], [y - 0.58, 0.09]], 6); M.lathe(0, 0.45, [[y - 0.3, 0.12], [y - 0.24, 0.02]], 6); M.use(S.LAMP, C.WHITE).lathe(0, 0.45, [[y - 0.58, 0.075], [y - 0.3, 0.11]], 6, [1, 0, 0, 1]); }
     },
@@ -274,19 +280,19 @@ export const DOORS = {
       M.box(-1.16, y, 0, 1.16, y + 0.3, out, M.lod === 2 ? 'FLR' : 'FLRB');
       M.runAlong(M.lod ? plain(y + 0.28, 0.2, 0.15) : classic(y + 0.26, 0.24, 0.16), [[-1.16, 0], [-1.16, out], [1.16, out], [1.16, 0]], { l: 0, r: 0 });
       if (!M.lod) for (let i = 0; i < 15; i++) { const s = -1.08 + i * 0.154; M.box(s - 0.03, y + 0.2, out, s + 0.03, y + 0.27, out + 0.05, 'FLRB', 0.8); }
-      M.use(S.METAL, C.COPPER).top(-1.28, 0, 1.28, out + 0.12, y + 0.5, 1);
+      M.use(S.METAL, C.COPPER).top(-1.28, 0, 1.28, out + 0.12, y + 0.5, 1, lids(0.08));
       for (const [a, b] of [[-1.14, 0], [0, 1.14]]) M.bit('lace', a, y + 0.5, b, y + 1.12, out - 0.04, { slot: C.IRON });
       if (M.lod < 2) for (const s of [-1.14, 1.14]) M.bitSide('lace', s, y + 0.5, y + 1.12, 0, out - 0.04, 0, { slot: C.IRON, part: [0, 0, 0.9, 1] });
-      M.use(S.ASHLAR, C.STONE).box(-1.25, 0, 0, 1.25, LOW, out + 0.05, 'FLRT', 0.95); M.box(-1.25, 0, out + 0.05, 1.25, LOW / 2, out + 0.4, 'FLRT', 0.9);
+      lantern(M, 0.8); M.use(S.ASHLAR, C.STONE).box(-1.25, 0, 0, 1.25, LOW, out + 0.05, 'FLRT', 0.95, TROD); lantern(M, 1.4); M.box(-1.25, 0, out + 0.05, 1.25, LOW / 2, out + 0.4, 'FLRT', 0.9, TROD); M.warm = null;
     },
   },
 };
 
 /** Three steps of granite, worn in the middle. */
 function granite(M, half) {
-  M.use(S.ASHLAR, C.STONE);
-  if (M.lod === 2) { M.box(-half, 0, 0, half, LOW, 0.9, 'FLRT', 0.95); return; }
-  M.box(-half, LOW / 3, 0, half, LOW, 0.58, 'FLR', 0.9); M.top(-half, -0.35, half, 0.58, LOW, 0.95);
-  M.box(-half - 0.02, LOW / 3, 0.58, half + 0.02, (LOW * 2) / 3, 0.86, 'FLRT', 0.95);
-  M.box(-half - 0.06, 0, 0, half + 0.06, LOW / 3, 1.15, 'FLRT', 0.95);
+  M.use(S.ASHLAR, C.STONE); lantern(M, 0.6);
+  if (M.lod === 2) { M.box(-half, 0, 0, half, LOW, 0.9, 'FLRT', 0.95, TROD); M.warm = null; return; }
+  M.box(-half, LOW / 3, 0, half, LOW, 0.58, 'FLR', 0.9, TROD); M.top(-half, -0.35, half, 0.58, LOW, 0.95, lids(TROD));
+  M.box(-half - 0.02, LOW / 3, 0.58, half + 0.02, (LOW * 2) / 3, 0.86, 'FLRT', 0.95, TROD); lantern(M, 1.3);
+  M.box(-half - 0.06, 0, 0, half + 0.06, LOW / 3, 1.15, 'FLRT', 0.95, TROD); M.warm = null;
 }

@@ -2,7 +2,7 @@
 """
 tools/bake-sky.py - the town beyond the town, second half: haze, clouds, files.
 
-  python3 -I tools/bake-sky.py LAYERS SKIES
+  python3 -I tools/bake-sky.py LAYERS SKIES [LARGE]
 
 LAYERS is what tools/bake-sky.mjs left behind: my own houses a few hundred metres
 off, in four sheets. SKIES holds two skies without any ground from Poly Haven
@@ -13,6 +13,10 @@ Writes public/assets/sky/{city,dusk}_{front,pano,light}.webp and what sky.json
 says about the colour of the horizon. What sky.json says about the LIGHT stays as
 it was, and the small light map keeps its brightness: the town behind has changed,
 not the weather.
+
+With LARGE, a directory, nothing of that is written but LARGE/{city,dusk}.png: the sharp
+front of the same sky for the Studio level, 3413 x 1274, out of layers taken with
+SIZE=1500. tools/studio-art/store.py makes the file of it that the game loads.
 """
 import json
 import os
@@ -24,8 +28,9 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'public', 'assets', 'sky')
 LAYERS, SKIES = sys.argv[1:3]
+LARGE = sys.argv[3] if len(sys.argv) > 3 else None
 AZ, EL0, EL1 = 150, -8, 48            # what the sharp picture covers; engine/atmosphere.js
-PITCH, FOV, SIZE = np.radians(11.25), np.radians(32), 900
+PITCH, FOV, SIZE = np.radians(11.25), np.radians(32), 1500 if LARGE else 900
 
 # How much of each sheet the air takes, from the nearest to the farthest; and at the foot of it.
 AIR = {'towers': (0.70, 0.95), 'town': (0.44, 0.82), 'hill': (0.40, 0.80), 'roofs': (0.16, 0.66)}
@@ -88,7 +93,10 @@ def halve(a):
 
 class Town:
     def __init__(self, time):
-        self.v = {s: [np.asarray(Image.open(f'{LAYERS}/{time}_{s}_{a}.png').convert('RGBA')) for a in range(0, 360, 30)] for s in AIR}
+        views = [a for a in range(0, 360, 30) if not LARGE or a <= 90 or a >= 270]
+        self.at = np.full(12, 0)
+        self.at[[a // 30 for a in views]] = np.arange(len(views))
+        self.v = {s: np.stack([np.asarray(Image.open(f'{LAYERS}/{time}_{s}_{a}.png').convert('RGBA')) for a in views]) for s in AIR}
 
     def sheet(self, name, az, el):
         """Colour and whether there is something, for directions in radians."""
@@ -100,7 +108,7 @@ class Town:
         px, py = ((x / on / t) * 0.5 + 0.5) * SIZE, (0.5 - (up / on / t) * 0.5) * SIZE
         ok = (on > 0) & (px >= 0) & (px < SIZE) & (py >= 0) & (py < SIZE)
         i, j = np.clip(px, 0, SIZE - 1).astype(int), np.clip(py, 0, SIZE - 1).astype(int)
-        out = np.stack(self.v[name])[k % 12, j, i].astype(np.float32) / 255
+        out = self.v[name][self.at[k % 12], j, i].astype(np.float32) / 255
         out[~ok] = 0
         return out[..., :3], out[..., 3]
 
@@ -158,6 +166,14 @@ for name, o in SKY.items():
     w = np.exp(-(((t[:, None] - t[None] + len(t) / 2) % len(t) - len(t) / 2) / (len(t) / 14)) ** 2)
     haze = ((w @ band) / w.sum(1)[:, None]).astype(np.float32)
     town = Town(o['time'])
+    if LARGE:
+        # In strips of the sky, one after the other: whole it wants more memory than it is worth.
+        del raw, half, lum, lit, hold
+        w, n = 3413, 8
+        cut = [w * i // n for i in range(n + 1)]
+        big = [paint(sky, town, o, b - a, 1274, AZ * (a / w - 0.5), AZ * (b / w - 0.5), EL0, EL1, haze) for a, b in zip(cut, cut[1:])]
+        Image.fromarray((np.clip(np.concatenate(big, 1), 0, 1) * 255 + 0.5).astype(np.uint8)).save(f'{LARGE}/{name}.png')
+        continue
     front = paint(sky, town, o, 2048, 768, -AZ / 2, AZ / 2, EL0, EL1, haze)
     pano = paint(sky, town, o, 1024, 512, -180, 180, -90, 90, haze)
     for what, a, q in (('front', front, 84), ('pano', pano, 84)):
@@ -185,4 +201,5 @@ for name, o in SKY.items():
     new = new * ((old * np.cos(np.radians(el))[..., None]).sum() / (new * np.cos(np.radians(el))[..., None]).sum())
     Image.fromarray(np.clip((np.log2(np.maximum(new, 1e-6)) / 16 + 0.5) * 255 + 0.5, 0, 255).astype(np.uint8)).save(path, quality=90, method=6)
     print('  horizon', info['skies'][name]['horizon'], {w: os.path.getsize(f'{OUT}/{name}_{w}.webp') for w in ('front', 'pano', 'light')}, flush=True)
-json.dump(info, open(f'{OUT}/sky.json', 'w'), separators=(',', ':'))
+if not LARGE:
+    json.dump(info, open(f'{OUT}/sky.json', 'w'), separators=(',', ':'))

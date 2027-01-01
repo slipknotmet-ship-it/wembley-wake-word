@@ -383,6 +383,31 @@ ok('12 and the change goes by in small steps', points.turn.n > 0 && points.turn.
 ok('12 no more torn edges than the street they stand in', points.torn.houses < Math.max(1.6, points.torn.rest * 1.25), `${points.torn.houses} against ${points.torn.rest} (1 is clean)`);
 console.log('        13 sharp on the move: tools/lens.mjs judges the city against sixteen times the pixels');
 
+/* ------------------------------------------------------------------- the snow */
+console.log('\n== winter: what lies on them ==');
+const winter = await page.evaluate(async () => {
+  const E = window.__EMEEM__, T = window.__T, S = E.state, H = T.H, mesh = H.mesh, R = E.engine.renderer, gl = R.getContext(), THREE = E.ctx.THREE, r = {};
+  const g = mesh.geometry, L = g.attributes.aLip, N = g.attributes.normal, K = g.attributes.aKind.array, GLASS = [33, 34, 37, 39];
+  r.lids = r.steep = r.glass = 0;
+  for (let i = 0; i < L.count; i++) if (L.getX(i) > 0) { r.lids++; if (GLASS.includes(K[i * 4])) r.glass++; }
+  // Whatever three corners are all covered is the top of something.
+  const I = g.index.array; for (let i = 0; i < I.length; i += 3) if (L.getX(I[i]) > 0 && L.getX(I[i + 1]) > 0 && L.getX(I[i + 2]) > 0 && N.getY(I[i]) < 0.35) r.steep++;
+  const shot = () => { E.engine.render(); E.engine.render(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const a = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4); gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+  const at = (x, z, weather, time) => { const env = S.env; T.stand(x, z, time, 3); env.weather = weather; for (let i = 0; i < 12; i++) { env.weather = weather; T.calm(); T.step(); } env.weather = weather; T.calm(); T.step(1 / 30, true); };
+  const mask = () => { const a = shot(); mesh.visible = false; const b = shot(); mesh.visible = true; const on = []; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) on.push(i); return { a, on }; };
+  const without = (f) => { const u = R.properties.get(H.material).uniforms, was = u.uSnowK; u.uSnowK = { value: new THREE.Vector4(0, 0, 0, 0) }; const x = f(); u.uSnowK = was; return x; };
+  const count = (a, b, on) => { let up = 0, n = 0; for (const i of on) { const d = a[i] + a[i + 1] + a[i + 2] - b[i] - b[i + 1] - b[i + 2]; if (Math.abs(d) > 18) { n++; if (d > 0) up++; } } return { share: +(n / on.length * 100).toFixed(1), up: n ? +(up / n * 100).toFixed(0) : 0 }; };
+  const drifts = () => { let n = 0; for (const p of Object.values(H.parts)) for (const runs of p.g) for (const q of runs) if (q[0] >= 256) n++; return n; };
+  at(0, -334, 'snow', 'day'); { const { a, on } = mask(); r.day = count(a, without(shot), on); r.slid = mesh.main.corners / 3; }
+  at(0, -334, 'clear', 'day'); { const { a, on } = mask(); r.summer = count(a, without(shot), on); r.bare = mesh.main.corners / 3; }
+  r.kinds = drifts();
+  return r;
+});
+ok('snow lies on what faces up, and on no glass', winter.lids > 2000 && winter.steep === 0 && winter.glass === 0, `${winter.lids} corners; ${winter.steep} covered sides, ${winter.glass} on glass`);
+ok('a snowy day shows on the houses, and makes them lighter', winter.day.share > 4 && winter.day.up > 80, `${winter.day.share} % of their pixels, ${winter.day.up} % of those lighter`);
+ok('and a dry one does not', winter.summer.share === 0, `${winter.summer.share} %`);
+ok('it is heaped against the walls only in winter', tier === 0 || (winter.kinds > 0 && winter.slid > winter.bare), tier === 0 ? 'no heaps on the lowest level' : `${winter.kinds} heaps in stock; ${Math.round(winter.slid)} triangles against ${Math.round(winter.bare)}`);
+
 /* ------------------------------------------------------------------ the shader */
 console.log('\n== the shader ==');
 const sh = await page.evaluate(() => {

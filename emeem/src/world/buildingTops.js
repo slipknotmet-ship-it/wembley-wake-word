@@ -1,4 +1,4 @@
-import { S, C, bars, window_, railing } from './buildingKit.js';
+import { lips, lids, BARE, S, C, bars, window_, railing } from './buildingKit.js';
 import { classic, plain, teeth } from './buildingParts.js';
 
 /**
@@ -11,6 +11,7 @@ import { classic, plain, teeth } from './buildingParts.js';
  */
 export const DEEP = 6.6;
 const T = 0.3;              // how thick a party wall is where it comes out through the roof
+const COPE = 0.11;          // the snow on it
 
 /** The wall at either end, as it stands up out of the roof: an outline of [o, y] from the street backwards. */
 function ends(M, W, line, { cap = true, slot = C.PARTY } = {}) {
@@ -22,7 +23,7 @@ function ends(M, W, line, { cap = true, slot = C.PARTY } = {}) {
       if (a !== b) { M.quad([s0, 0, b], [s0, 0, a], [s0, ya, a], [s0, yb, b], 2, 1); M.quad([s1, 0, a], [s1, 0, b], [s1, yb, b], [s1, ya, a], 2, 1); }
       if (cap) M.use(S.CONCRETE, C.STONE);
       const e = cap && M.lod < 2 ? 0.04 : 0;
-      if (a !== b) { M.quad([s0 - e, ya + 0.05 * (e ? 1 : 0), a], [s1 + e, ya + (e ? 0.05 : 0), a], [s1 + e, yb + (e ? 0.05 : 0), b], [s0 - e, yb + (e ? 0.05 : 0), b], 1, 1); if (e && !M.lod) for (const s of [s0 - e, s1 + e]) { const l = s < s0; M.quad(l ? [s, yb, b] : [s, ya, a], l ? [s, ya, a] : [s, yb, b], l ? [s, ya + 0.05, a] : [s, yb + 0.05, b], l ? [s, yb + 0.05, b] : [s, ya + 0.05, a], 2, 0.9); } } else M.quad([s0 - e, ya, a], [s1 + e, ya, a], [s1 + e, yb, b], [s0 - e, yb, b], 0, 1);
+      if (a !== b) { M.quad([s0 - e, ya + 0.05 * (e ? 1 : 0), a], [s1 + e, ya + (e ? 0.05 : 0), a], [s1 + e, yb + (e ? 0.05 : 0), b], [s0 - e, yb + (e ? 0.05 : 0), b], 1, 1, null, null, e ? lids(COPE) : null); if (e && !M.lod) for (const s of [s0 - e, s1 + e]) { const l = s < s0; M.quad(l ? [s, yb, b] : [s, ya, a], l ? [s, ya, a] : [s, yb, b], l ? [s, ya + 0.05, a] : [s, yb + 0.05, b], l ? [s, yb + 0.05, b] : [s, ya + 0.05, a], 2, 0.9, null, null, lips(COPE, 0.05)); } } else M.quad([s0 - e, ya, a], [s1 + e, ya, a], [s1 + e, yb, b], [s0 - e, yb, b], 0, 1);
     }
   }
 }
@@ -126,7 +127,7 @@ export const HEADS = {
       ends(M, W, [[0.05, q(0.05) + 0.1], [m, h + 0.22], [-DEEP, q(-DEEP) + 0.1]], { cap: true });
       // A stack at either end, from before there was any other heat.
       for (const s of [0.02, W - 0.62]) {
-        M.use(S.LOOK, C.PARTY).box(s, 0.8, m - 1.35, s + 0.6, h + 1.25, m - 0.1, 'FLRTK'); M.box(s - 0.05, h + 1.05, m - 1.4, s + 0.65, h + 1.17, m - 0.05, M.lod ? 'FLRK' : 'FLRTBK');
+        M.use(S.LOOK, C.PARTY).box(s, 0.8, m - 1.35, s + 0.6, h + 1.25, m - 0.1, 'FLRTK', 1, BARE); M.box(s - 0.05, h + 1.05, m - 1.4, s + 0.65, h + 1.17, m - 0.05, M.lod ? 'FLRK' : 'FLRTBK', 1, M.lod ? 0 : 0.03);
         if (M.lod < 2) for (let i = 0; i < 3; i++) M.use(S.PLASTER, C.CLAY).lathe(s + 0.3, m - 0.33 - i * 0.38, [[h + 1.25, 0.12], [h + 1.62, 0.1], [h + 1.66, 0.125], [h + 1.72, 0.115]], M.lod ? 5 : 8);
       }
     },
@@ -304,8 +305,9 @@ export const THINGS = {
 
 export function chimney(M, w, d, h, pots) {
   const a = w / 2, b = d / 2;
-  M.use(S.LOOK, C.PARTY).box(-a, -0.6, -b, a, h, b, 'FLRTK');
-  M.box(-a - 0.05, h - 0.42, -b - 0.05, a + 0.05, h - 0.32, b + 0.05, M.lod ? 'FLRK' : 'FLRTBK'); M.box(-a - 0.09, h - 0.2, -b - 0.09, a + 0.09, h - 0.06, b + 0.09, M.lod ? 'FLRK' : 'FLRTBK');
+  // Where a fire burns no snow stays: thin on its ledges, and none on its head.
+  M.use(S.LOOK, C.PARTY).box(-a, -0.6, -b, a, h, b, 'FLRTK', 1, BARE);
+  M.box(-a - 0.05, h - 0.42, -b - 0.05, a + 0.05, h - 0.32, b + 0.05, M.lod ? 'FLRK' : 'FLRTBK', 1, M.lod ? 0 : 0.025); M.box(-a - 0.09, h - 0.2, -b - 0.09, a + 0.09, h - 0.06, b + 0.09, M.lod ? 'FLRK' : 'FLRTBK', 1, M.lod ? 0 : 0.03);
   M.vent(-a + w / pots / 2, h + 0.5, 0, 0);
   if (M.lod === 2) return;
   M.use(S.PLASTER, C.CLAY);

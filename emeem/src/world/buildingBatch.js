@@ -72,7 +72,10 @@ export class HouseBatch extends THREE.Mesh {
     const n = Y.count;
     const at = (A, a, k, norm) => new THREE.BufferAttribute(a.slice(0, n * k), k, norm);
     g.setAttribute('position', at(0, Y.P, 3));
-    g.setAttribute('normal', at(0, Y.N, 4, true));
+    // The fourth byte of a normal is aLip (buildingKit.js).
+    const four = new THREE.InterleavedBuffer(Y.N.slice(0, n * 4), 4);
+    g.setAttribute('normal', new THREE.InterleavedBufferAttribute(four, 3, 0, true));
+    g.setAttribute('aLip', new THREE.InterleavedBufferAttribute(four, 1, 3, false));
     g.setAttribute('uv', at(0, Y.U, 2));
     g.setAttribute('aKind', at(0, Y.K, 4));
     g.setAttribute('aDirt', at(0, Y.D, 4, true));

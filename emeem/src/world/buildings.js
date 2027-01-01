@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { pickTier } from '../engine/quality.js';
 import { FAMILIES, GREAT, KINDS, YARDS, PORCHES, buildLooks } from './buildingStyles.js';
-import { Yard, Mason, C } from './buildingKit.js';
+import { Yard, Mason, C, drift } from './buildingKit.js';
 import { FRONTS, grid } from './buildingParts.js';
 import { DOORS, STEPS, REACH, HIGH, LOW } from './buildingDoors.js';
 import { HEADS, THINGS, DEEP } from './buildingTops.js';
@@ -12,6 +12,7 @@ import { HouseBatch, pack } from './buildingBatch.js';
 import { createBreath } from './buildingBreath.js';
 import { layBlock } from './buildingBlocks.js';
 import { createSkin } from './buildingSkin.js';
+import { LYING } from '../engine/field.js';
 
 /**
  * world/buildings.js - the houses of the city, and how to put one somewhere.
@@ -118,6 +119,8 @@ const pick = (list, r) => list[Math.min(list.length - 1, Math.floor(r * list.len
 /** How high the houses stand above the road. */
 const KERB = 0.15;
 const EXTRAS = ['shutters', 'boxes', 'coolers', 'garden', 'balcony', 'awning', 'sign', 'ivy'];
+/** And this one not the house but the weather decides: what the snow has heaped against it. */
+const DRIFT = 1 << EXTRAS.length;
 
 /**
  * Builds every piece at every distance, all into one heap.
@@ -126,23 +129,31 @@ const EXTRAS = ['shutters', 'boxes', 'coolers', 'garden', 'balcony', 'awning', '
 export function buildStock(detail) {
   const yard = new Yard();
   const parts = {};
-  const add = (name, W, out, make, F = null, brick = C.WALL) => {
+  // Between the door, the railings and the porch there is wall for the snow to blow against.
+  const bare = (name, F, W) => {
+    const not = [YARDS[name], PORCHES[name], F.door && [F.door[0] - 1.4, F.door[0] + 1.4]].filter(Boolean).sort((a, b) => a[0] - b[0]), out = [];
+    let s = 0.05;
+    for (const q of not) { out.push([s, q[0], 0.3]); s = Math.max(s, q[1]); }
+    return [...out, [s, W - 0.05, 0.3]];
+  };
+  const add = (name, W, out, make, F = null, brick = C.WALL, drifts = null) => {
     const g = []; let first = null;
     for (let lod = detail > 0 ? 0 : 1; lod < 3; lod++) {
       const M = new Mason(lod, detail > 0.8, yard);
       if (F) M.life = F.life ?? 0;
       M.brick = brick;
       make(M);
+      if (drifts && detail > 0 && lod < 2) { M.side(0, 0, 0, 1, 0); M.as('drift', () => { for (const q of drifts) drift(M, ...q); }); }
       first = first || M;
       const got = yard.take(M), runs = [];
-      for (const k in got) runs.push([k === 'core' ? 0 : 1 << EXTRAS.indexOf(k), ...got[k]]);
+      for (const k in got) runs.push([k === 'core' ? 0 : k === 'drift' ? DRIFT : 1 << EXTRAS.indexOf(k), ...got[k]]);
       g[lod] = runs;
     }
     if (!g[0]) g[0] = g[1];
     parts[name] = { name, W, out, F, g, lamps: first.lamps, vents: first.vents };
   };
-  for (const k in FRONTS) { const F = grid({ ...FRONTS[k] }); add(k, F.W, F.out ?? 1, (M) => F.make(M, F), F); }
-  for (const k in PANELS) { const F = grid({ ...PANELS[k] }); add(k, F.W, F.out ?? 1, (M) => F.make(M, F), F); }
+  for (const k in FRONTS) { const F = grid({ ...FRONTS[k] }); add(k, F.W, F.out ?? 1, (M) => F.make(M, F), F, C.WALL, bare(k, F, F.W)); }
+  for (const k in PANELS) { const F = grid({ ...PANELS[k] }); add(k, F.W, F.out ?? 1, (M) => F.make(M, F), F, C.WALL, [[0, F.W, 0.24]]); }
   for (const k in DOORS) add(`door ${k}`, 1, 3, (M) => DOORS[k].make(M));
   for (const k in HEADS) {
     // A cornice has no business being stretched, so a roof comes in two widths.
@@ -150,8 +161,8 @@ export function buildStock(detail) {
   }
   for (const k in THINGS) add(`thing ${k}`, 1, 9, (M) => THINGS[k].make(M));
   for (const k in WORKS) add(`works ${k}`, WORKS[k].w, 9, (M) => WORKS[k].make(M));
-  for (const k in FLANKS) add(`flank ${k}`, DEEP, FLANKS[k].out ?? 0.5, (M) => FLANKS[k].make(M), null, C.PARTY);
-  for (const k in BACKS) add(`back ${k}`, 7.2, BACKS[k].out ?? 0.5, (M) => BACKS[k].make(M), null, C.PARTY);
+  for (const k in FLANKS) add(`flank ${k}`, DEEP, FLANKS[k].out ?? 0.5, (M) => FLANKS[k].make(M), null, C.PARTY, k === 'blind' ? null : [[0, DEEP, 0.55]]);
+  for (const k in BACKS) add(`back ${k}`, 7.2, BACKS[k].out ?? 0.5, (M) => BACKS[k].make(M), null, C.PARTY, [[0, 7.2, 0.5]]);
   for (const k in CROWNS) { const K = CROWNS[k], F = K.n ? grid({ ...K }) : null; add(`crown ${k}`, K.W ?? 1, 9, (M) => K.make(M, F), F); }
   return { yard, parts };
 }
@@ -179,7 +190,10 @@ const COS = [1, 0, -1, 0], SIN = [0, 1, 0, -1];
 /**
  * @param {{kinds:object, tex:object, night:object, group:THREE.Group}} o  kinds and group are props.js's own
  */
-export function createBuildings({ kinds, tex, night, group }) {
+export function createBuildings({ kinds, tex, night, group, engine = null }) {
+  // Where the sun stands, and the two ways across its light: its shadow map is a square held up against it.
+  const SUN = (engine && engine.sunDir) || new THREE.Vector3(-0.56, 0.68, 0.47).normalize();
+  const ACROSS = new THREE.Vector3(0, 1, 0).cross(SUN).normalize(), UPWARD = new THREE.Vector3().copy(SUN).cross(ACROSS).normalize();
   const detail = cityDetail();
   const looks = buildLooks();
   const { yard, parts } = buildStock(detail);
@@ -474,7 +488,7 @@ export function createBuildings({ kinds, tex, night, group }) {
     // One fire in three is lit, and it is in one grate of the house; every other cellar has its boiler on.
     const fire = hash(Math.round(x * 7), Math.round(z * 7) + 5), breathes = [];
     for (let i = 0, hot = false; i < vents.length; i += 4) if (vents[i + 3] ? fire > 0.5 : fire < 0.34 && !hot) { if (!vents[i + 3]) hot = true; breathes.push(vents[i], vents[i + 1], vents[i + 2], vents[i + 3]); }
-    items.push({ k: house_, x, z, r: p.r, p, at, face, list, n, lv: -1, was: -1, at_: 0, seen: false, lamps, vents: breathes, on: p.on, flip: p.flip, die: p.die, tall: p.h });
+    items.push({ k: house_, x, z, r: p.r, p, at, face, list, n, lv: -1, was: -1, at_: 0, seen: false, lamps, vents: breathes, on: p.on, flip: p.flip, die: p.die, top: p.h + (KINDS[p.kind] && KINDS[p.kind].whole ? 32 : 8) });
     // After dark the shops light the pavement in front of them (`pool` is props.js's own).
     if (kinds.pool) {
       for (const [gx, gz, w, turn] of p.glow) {
@@ -528,12 +542,23 @@ export function createBuildings({ kinds, tex, night, group }) {
   const fine = detail > 0 ? 24 : -99;
   /** How long one shape takes to give way to the next (FADE, buildingSkin.js), and how far back you go before it does so again. */
   const TURN = 1 / 3, BACK = 1.5;
-  let ex = 0, ez = 0, dn = 0, dm = 0, view = null;
+  let ex = 0, ez = 0, dn = 0, dm = 0, view = null, drifts = 0;
+  let sx = 0, sz = 0, half = 1e9;
+  /** Can anything of this house throw a shadow onto the map? Whatever lies beside it is drawn for nothing. */
+  function inSun(it) {
+    const x = it.x - sx, z = it.z - sz, u = x * ACROSS.x + z * ACROSS.z, v = x * UPWARD.x + z * UPWARD.z, r = it.r * 0.7;
+    return Math.abs(u) - it.r < half && v - r < half && v + r + it.top * UPWARD.y > -half;
+  }
 
   /** Before the first house of a list. px, pz: where the player is; the camera stands 5.4 m behind. */
   function begin(px, pz, v) {
     view = v; ex = px; ez = pz + 5.4;
+    const box = engine && engine.sunBox;
+    sx = px; sz = pz - (box ? box.ahead : 0); half = box ? box.half + 2 : 1e9;
     dn = Math.max(-50, v.near * REACHES[0]); dm = Math.max(dn + 8, v.near * REACHES[1]);
+    // Is there snow anywhere between here and the end of what you see?
+    const lies = LYING.uSnowK.value;
+    drifts = Math.max(lies.x, lies.y, lies.z, lies.w) > 0.12 ? DRIFT : 0;
     mesh.begin();
     if (breath) breath.begin();
   }
@@ -542,7 +567,7 @@ export function createBuildings({ kinds, tex, night, group }) {
     const dx = it.x - ex, dz = it.z - ez, d = Math.sqrt(dx * dx + dz * dz) - it.r * 0.5;
     // Seen, or only good for its shadow?
     const seen = view.free || (ahead + it.r > -1.5 && Math.abs(dx) - it.r < 4 + Math.max(0, ahead) * view.tan);
-    const sun = d < 46, pool = seen && d < 60;
+    const sun = d < 46 && inSun(it), pool = detail > 0 && seen && d < 60;
     if (breath && seen) {
       if (d < 42 && night.value > 0.01) for (let i = 0, a = it.lamps; i < a.length; i += 4) breath.halo(a[i], a[i + 1], a[i + 2], a[i + 3], 0.8);
       if (d < 62) for (let i = 0, a = it.vents; i < a.length; i += 4) breath.puffs(a[i], a[i + 1], a[i + 2], a[i + 3], 0.55 + 0.4 * it.die, it.die);
@@ -556,22 +581,25 @@ export function createBuildings({ kinds, tex, night, group }) {
     const a = Math.round(age * 100) + it.die * 0.998, w = a + 64, { main, sun: shade, pool: wet } = mesh, back = view.free ? 1e9 : 3.6;
     for (let i = 0; i < it.n; i++) {
       const j = i * 4, f = it.face, facing = ex * f[j] + ez * f[j + 1] - f[j + 2] > -(f[j + 3] + back);
-      if (!facing && !sun) continue;
+      // A wall that turns its back on the sun throws no shadow that the rest of the house does not throw.
+      const shady = sun && (f[j + 3] > 1e5 || f[j] * SUN.x + f[j + 1] * SUN.z > -0.01);
+      if (!facing && !shady) continue;
       const g = it.list[i * 2], code = it.list[i * 2 + 1];
       if (facing && seen) {
-        runs(main, g[lv], mesh.slot(it.at, i * 16, code, a, it.x, it.z), it);
-        if (it.was >= 0) runs(main, g[it.was], mesh.slot(it.at, i * 16, code, w, it.x, it.z), it);
+        runs(main, g[lv], mesh.slot(it.at, i * 16, code, a, it.x, it.z), it, drifts);
+        if (it.was >= 0) runs(main, g[it.was], mesh.slot(it.at, i * 16, code, w, it.x, it.z), it, drifts);
       }
-      if (sun || (pool && facing)) {
+      if (shady || (pool && facing)) {
         const slot = mesh.slot(it.at, i * 16, code, 128 + it.die * 0.998, it.x, it.z);
-        if (sun) runs(shade, g[d < fine ? 1 : 2], slot, it);
+        if (shady) runs(shade, g[d < fine ? 1 : 2], slot, it);
         if (pool && facing) runs(wet, g[2], slot, it);
       }
     }
   }
-  function runs(list, g, slot, it) {
+  function runs(list, g, slot, it, also = 0) {
     if (slot < 0) return;
-    for (let i = 0; i < g.length; i++) { const r = g[i]; if (r[0] === 0 || (r[0] & it.on)) list.add(it.flip ? r[2] : r[1], r[3], slot); }
+    const on = it.on | also;
+    for (let i = 0; i < g.length; i++) { const r = g[i]; if (r[0] === 0 || (r[0] & on)) list.add(it.flip ? r[2] : r[1], r[3], slot); }
   }
   const end = () => { mesh.end(); if (breath) breath.end(); };
   /** A lamp in the street that is lit, told between begin() and end(): it gets the same glow as the ones on the houses. */

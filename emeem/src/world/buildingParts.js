@@ -1,4 +1,4 @@
-import { S, C, LIFE, dice, bars, window_, sill, lintel, surround, railing, downpipe, fireEscape, gooseneck, sconce, rust } from './buildingKit.js';
+import { lips, lids, WARM, S, C, LIFE, dice, bars, window_, sill, lintel, surround, railing, downpipe, fireEscape, gooseneck, sconce, rust } from './buildingKit.js';
 
 /**
  * world/buildingParts.js - fronts, doors, roofs, party walls: the pieces a Boston house
@@ -104,9 +104,9 @@ export function column(M, F, L, want, { from = 0, to = F.n, hi = 99 } = {}) {
     }
     const [h0, v0, h1, v1] = size(q, f), arch = q.arch || 0, deep = q.deep ?? 0.16;
     if (lod === 0) M.use(...F.skin(f)).hole(0, y0, L, y1, h0, v0, h1, v1, 0, last ? 0.8 : 0, arch);
-    M.use(...F.skin(f)).reveal(h0, v0, h1, v1, -deep - 0.02, 0, { arch });
     M.room = [-Math.min(1.6, L), y0, L + Math.min(3.2, L * 2), y1 - y0 - 0.2];
     M.die = (f * 37 + Math.round(M.along * 13)) & 255;
+    M.use(...F.skin(f)).reveal(h0, v0, h1, v1, -deep - 0.02, 0, { arch });
     const life = M.life;
     if (q.life !== undefined) M.life = q.life;
     window_(M, h0, v0, h1, v1, deep, { arch, kind: 'sash', nx: 2, ny: 2, ...(q.win || {}) });
@@ -648,7 +648,7 @@ export function shop(M, s0, s1, g, o = {}) {
     M.face(p0, 0, p1, rs, gl + 0.07, [[0.7], [0.7], [0.9], [0.9]]);
     if (M.lod < 2) { M.left(p0, 0, rs, gl, gl + 0.07, 0.8); M.right(p1, 0, rs, gl, gl + 0.07, 0.8); }
     if (near) {
-      M.top(p0, gl, p1, 0.06, rs, 0.95); M.box(p0, rs - 0.06, gl, p1, rs, 0.06, 'FB');
+      M.warm = WARM.lamp(0.8); M.top(p0, gl, p1, 0.06, rs, 0.95, lids(0.03)); M.box(p0, rs - 0.06, gl, p1, rs, 0.06, 'FB', 1, 0.03); M.warm = null;
       const k = Math.max(1, Math.round((p1 - p0) / 0.8));
       for (let i = 0; i < k; i++) { const q0 = p0 + ((p1 - p0) * i) / k + 0.07, q1 = p0 + ((p1 - p0) * (i + 1)) / k - 0.07; M.box(q0, 0.12, gl + 0.07, q1, rs - 0.13, gl + 0.095, 'FLRT'); }
       for (const s of [p0, p1 - 0.06]) M.box(s, rs, gl, s + 0.06, top, gl + 0.08, 'FLR');
@@ -739,6 +739,7 @@ function showcase(M, s0, s1, y, y1, P, { ground: low = false } = {}) {
   M.mat = was[0]; M.slot = was[1];
 }
 
+const SAG = 0.06;      // the snow a cloth can carry
 /** Striped cloth on a frame. High enough that the eye you look through passes under it. */
 export function awning(M, s0, s1, y, out = 1.05, drop = 0.42) {
   const was = [M.mat, M.slot];
@@ -748,19 +749,19 @@ export function awning(M, s0, s1, y, out = 1.05, drop = 0.42) {
   const hi = y + drop, lo = y;
   for (let i = 0; i < n; i++) {
     const a = s0 + ((s1 - s0) * i) / n, b = s0 + ((s1 - s0) * (i + 1)) / n;
-    M.quad([a, lo, out], [b, lo, out], [b, hi, 0.2], [a, hi, 0.2], [[a, 0], [b, 0], [b, 1], [a, 1]], 1);
+    M.quad([a, lo, out], [b, lo, out], [b, hi, 0.2], [a, hi, 0.2], [[a, 0], [b, 0], [b, 1], [a, 1]], 1, null, null, lids(SAG));
     if (near) M.quad([b, lo - 0.012, out], [a, lo - 0.012, out], [a, hi - 0.012, 0.2], [b, hi - 0.012, 0.2], [[b, 0], [a, 0], [a, 1], [b, 1]], 0.5);
   }
   if (near) {
     const k = Math.round((s1 - s0) / 0.24);
     for (let i = 0; i < k; i++) {
       const a = s0 + ((s1 - s0) * i) / k, b = s0 + ((s1 - s0) * (i + 1)) / k, m = (b - a) * 0.16;
-      M.quad([a, lo - 0.14, out], [b, lo - 0.14, out], [b, lo, out], [a, lo, out], [[a, 0.2], [b, 0.2], [b, 0], [a, 0]], 0.95);
+      M.quad([a, lo - 0.14, out], [b, lo - 0.14, out], [b, lo, out], [a, lo, out], [[a, 0.2], [b, 0.2], [b, 0], [a, 0]], 0.95, null, null, lips(SAG, 0.14));
       M.quad([a + m, lo - 0.2, out], [b - m, lo - 0.2, out], [b, lo - 0.14, out], [a, lo - 0.14, out], [[a + m, 0.3], [b - m, 0.3], [b, 0.2], [a, 0.2]], 0.95);
     }
     M.use(S.PAINT, C.ZINC);
     for (const s of [s0 + 0.03, s1 - 0.03]) { M.tube([[s, lo, out - 0.02], [s, hi - 0.03, 0.2]], 0.014, 3); M.tube([[s, lo - 0.02, out - 0.03], [s, lo - 0.02, 0.1]], 0.012, 3); }
-  } else M.quad([s0, lo - 0.18, out], [s1, lo - 0.18, out], [s1, lo, out], [s0, lo, out], [[s0, 0.3], [s1, 0.3], [s1, 0], [s0, 0]], 0.95);
+  } else M.quad([s0, lo - 0.18, out], [s1, lo - 0.18, out], [s1, lo, out], [s0, lo, out], [[s0, 0.3], [s1, 0.3], [s1, 0], [s0, 0]], 0.95, null, null, lips(SAG, 0.18));
   M.use(S.CLOTH, C.ACCENT);
   M.quad([s0, lo, 0.2], [s0, lo, out], [s0, hi, 0.2], [s0, hi, 0.2], [[0.1, 0], [0.1, 0], [0.1, 1], [0.1, 1]], 0.85);
   M.quad([s1, lo, out], [s1, lo, 0.2], [s1, hi, 0.2], [s1, hi, 0.2], [[0.1, 0], [0.1, 0], [0.1, 1], [0.1, 1]], 0.85);

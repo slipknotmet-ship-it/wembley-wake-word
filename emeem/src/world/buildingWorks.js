@@ -11,6 +11,8 @@ import { S, C } from './buildingKit.js';
  * Every one is `w` by `d` by `h` metres round 0, 0, and is stretched a little to fit.
  */
 
+const TROD = 0.035;      // as much snow as you can stand on without going in
+
 /** Kerbstones, one course along, the next across, with a lath between them. */
 function kerbs(M, courses, w, d) {
   const H = 0.5, a = w / 2, b = d / 2;
@@ -62,9 +64,9 @@ function skip(M, w, d, h) {
 }
 
 export const WORKS = {
-  kerbs: { w: 2.3, d: 1.9, h: 1.0, low: true, make(M) { kerbs(M, 2, 2.3, 1.9); } },
-  bricks: { w: 2.3, d: 1.8, h: 0.98, low: true, make(M) { bricks(M, 1, 2.3, 1.8); } },
-  kerbs4: { w: 2.3, d: 1.9, h: 2.0, make(M) { kerbs(M, 4, 2.3, 1.9); } },
-  bricks2: { w: 2.3, d: 1.8, h: 1.96, make(M) { bricks(M, 2, 2.3, 1.8); } },
-  skip: { w: 2.5, d: 1.9, h: 1.95, make(M) { skip(M, 2.5, 1.9, 1.95); } },
+  kerbs: { w: 2.3, d: 1.9, h: 1.0, low: true, make(M) { M.most = TROD; kerbs(M, 2, 2.3, 1.9); } },
+  bricks: { w: 2.3, d: 1.8, h: 0.98, low: true, make(M) { M.most = TROD; bricks(M, 1, 2.3, 1.8); } },
+  kerbs4: { w: 2.3, d: 1.9, h: 2.0, make(M) { M.most = TROD; kerbs(M, 4, 2.3, 1.9); } },
+  bricks2: { w: 2.3, d: 1.8, h: 1.96, make(M) { M.most = TROD; bricks(M, 2, 2.3, 1.8); } },
+  skip: { w: 2.5, d: 1.9, h: 1.95, make(M) { M.most = TROD; skip(M, 2.5, 1.9, 1.95); } },
 };

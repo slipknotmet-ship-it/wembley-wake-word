@@ -10,11 +10,16 @@
  * off, in four sheets one behind the other, and photographed all round without
  * sky, once by day and once at dusk: OUT/<time>_<sheet>_<view>.png, 32
  * degrees wide and high, every 30 degrees, looking 11.25 degrees up.
+ *
+ * The Studio level has a sky half again as sharp. For that the same with SIZE=1500 in
+ * the environment; only the seven views that the sharp front of it looks at are taken, and what is
+ * there already is left alone: on a slow machine it takes more than one go.
  */
 import { createRequire } from 'node:module';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [,, url, out, only] = process.argv;
+const SIZE = +(process.env.SIZE || 900), LARGE = SIZE > 900;
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--ignore-gpu-blocklist'] });
 const late = setTimeout(() => { console.log('TIMEOUT'); browser.close(); process.exit(2); }, (+process.env.MAX || 540) * 1000);
@@ -76,9 +81,9 @@ try {
   await page.goto(`${url}/?q=2&post=0`, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 260000, polling: 100 });
   await page.evaluate(`window.town = ${town}`);
-  await page.evaluate(() => {
+  await page.evaluate((SIZE) => {
     const E = window.__EMEEM__, S = E.state, { THREE, scene } = E.ctx, R = E.engine.renderer || E.ctx.renderer, H = E.world.props.buildings;
-    const SIZE = 900, rt = new THREE.WebGLRenderTarget(SIZE, SIZE, { type: THREE.HalfFloatType }), cam = new THREE.PerspectiveCamera(32, 1, 5, 2000);
+    const rt = new THREE.WebGLRenderTarget(SIZE, SIZE, { type: THREE.HalfFloatType }), cam = new THREE.PerspectiveCamera(32, 1, 5, 2000);
     const sheets = window.town(H), canvas = document.createElement('canvas'), half = THREE.DataUtils.fromHalfFloat;
     canvas.width = canvas.height = SIZE;
     const lut = new Float32Array(65536); for (let i = 0; i < 65536; i++) lut[i] = half(i);
@@ -120,14 +125,14 @@ try {
       x.putImageData(im, 0, 0);
       return { png: canvas.toDataURL('image/png').split(',')[1], seen: seen / SIZE / SIZE, tris: H.mesh.main.corners / 3 };
     };
-  });
+  }, SIZE);
   for (const time of ['day', 'dusk']) {
     await page.evaluate((t) => window.light(t), time);
     for (const sheet of ['roofs', 'hill', 'town', 'towers']) for (let az = 0; az < 360; az += 30) {
-      if (only && !only.split(',').includes(`${time}_${sheet}_${az}`)) continue;
+      if ((only && !only.split(',').includes(`${time}_${sheet}_${az}`)) || (LARGE && ((az > 90 && az < 270) || existsSync(`${out}/${time}_${sheet}_${az}.png`)))) continue;
       const r = await page.evaluate(([s, a]) => window.view(s, a), [sheet, az]);
       writeFileSync(`${out}/${time}_${sheet}_${az}.png`, Buffer.from(r.png, 'base64'));
-      if (only || az === 0) console.log(time, sheet, az, r.seen.toFixed(3), Math.round(r.tris));
+      if (only || LARGE || az === 0) console.log(time, sheet, az, r.seen.toFixed(3), Math.round(r.tris));
     }
   }
 } catch (e) { console.log('FAIL', e.message); }

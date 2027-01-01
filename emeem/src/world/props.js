@@ -333,7 +333,7 @@ export function createProps(ctx, assets, groundMaterial) {
   }
   kind('dune', duneGeometry(), duneGeometry(5, 18), groundMaterial, { cap: 200, nearCap: 80 });
   kind('block', blockGeometry(), null, M.concrete, { cap: 120, lod: 1.6 });
-  const buildings = createBuildings({ kinds, tex: assets.tex.city, night: NIGHT, group });
+  const buildings = createBuildings({ kinds, tex: assets.tex.city, night: NIGHT, group, engine: ctx.engine });
   const trees = createTrees(assets, group);
   const disc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   kind('contact', disc, null, M.contact, { cap: 700, nearCap: 8, lod: 0, cast: false, receive: false, order: 0.5 });
