@@ -11,7 +11,7 @@ import { createFriend, wrapPi } from './friendsRig.js';
  * not part of the game: nothing collides with them, nothing scores, nothing
  * makes a sound, and the Protector does not know that they exist. This file
  * decides WHERE they are and WHAT they do; friendsRig.js moves them, and
- * friendsBody.js, friendsRedhead.js and friendsSkin.js are what they look like.
+ * friendsBody.js and friendsSkin.js are what they look like.
  *
  * NOBODY COMES OR GOES IN THE PICTURE. The player runs at seven metres a second
  * and people on foot do not, so whoever has been left behind the camera has to be
