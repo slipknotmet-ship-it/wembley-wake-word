@@ -213,14 +213,14 @@ if (part('--level')) {
   // The lower half of the page is never drawn for these: it is the words that are looked at.
   for (const [what, device, query, chip, want] of [
     ['a Mac with an M1 Max', 'pc', 'x=1', M1, ['studio graphics', 5, 5, 3, true]],
-    ['the same with a browser that says nothing', 'pc', 'x=1', 'none', ['ultra graphics', 4, 4, 3, false]],
+    ['the same with a browser that says nothing', 'pc', 'x=1', 'none', null],
     ['a phone that asks for the fifth', 'phone', 'q=4', '', ['ultra graphics', 4, 4, 3, false]],
   ]) {
     const page = await open(query, device, { chip, light: true, size: device === 'pc' ? [640, 360] : null });
     const b = await page.evaluate(badge);
-    // Cores decide between high and ultra where nobody says anything, and this machine has few.
-    const few = what.includes('nothing') && b.text === 'high graphics';
-    ok(`${what}: ${want[0]}, ${want[1]} bars`, few || (b.text === want[0] && b.bars === want[1] && b.on === want[2] && b.level === want[3] && b.studio === want[4]), JSON.stringify(b));
+    // Where the chip is not named the cores decide, and this machine has few: which it gets is not the question.
+    if (!want) ok(`${what}: not studio, and four bars as it always was`, !b.studio && b.bars === 4 && b.on === b.level + 1, JSON.stringify(b));
+    else ok(`${what}: ${want[0]}, ${want[1]} bars`, b.text === want[0] && b.bars === want[1] && b.on === want[2] && b.level === want[3] && b.studio === want[4], JSON.stringify(b));
     await page.shut();
   }
 
@@ -256,7 +256,7 @@ if (part('--level')) {
   ok('nothing of them is fetched until one is pressed', meters() === 0);
   await page.keyboard.press('KeyF');
   await page.waitForSelector('#meter', { timeout: 20000, state: 'attached' });
-  const before = await page.evaluate(() => { const T = window.__T; for (let i = 0; i < 30; i++) { T.him(); T.step(i === 20 ? 0.05 : 1 / 60); } return document.getElementById('meter').textContent; });
+  const before = await page.evaluate(() => { const T = window.__T; window.__EMEEM__.engine.setTier(4); for (let i = 0; i < 120; i++) { T.him(); T.step(i === 20 ? 0.05 : 1 / 60); } return document.getElementById('meter').textContent; });
   ok('F shows a counter', /frames a second/.test(before) && /worst 50\.0/.test(before) && /1 late/.test(before) && /triangles/.test(before), before.replace(/\n/g, ' | '));
   await page.keyboard.down('Meta'); await page.keyboard.press('KeyF'); await page.keyboard.up('Meta');
   ok('and leaves the browser its own keys', await page.evaluate(() => !!document.getElementById('meter')));
@@ -280,7 +280,7 @@ if (part('--shadow')) {
   const BANDS = [0, 20, 37, 53, 65, 84, 100];
   const reach = {};
   for (const q of [3, 4]) {
-    const page = await open(`q=${q}`, 'pc');
+    const page = await open(`q=${q}`, 'pc', { size: [640, 360] });
     for (const n of ['forest', 'mountain', 'beach']) {
       reach[n + q] = await page.evaluate(({ v, BANDS }) => {
         const T = window.__T, E = window.__EMEEM__, sun = E.engine.sun; T.stand(...v);
@@ -296,15 +296,18 @@ if (part('--shadow')) {
     if (q === 4) {
       // Every crown that should be throwing one has to have found room in its list.
       const full = await page.evaluate(() => {
-        const T = window.__T, E = window.__EMEEM__, most = {}, out = [];
+        const T = window.__T, E = window.__EMEEM__, most = {}, out = [], strewn = {};
         for (const [x, z] of [[0, 0], [0, -30], [-20, -60], [20, -90], [0, -120], [0, -150], [-22, -165], [10, -190], [-30, -215], [0, -235], [0, -420], [6, -345], [-20, -500], [6, -600], [6, -640], [-20, -690], [30, -760], [0, -850], [0, -940], [0, -1010]]) {
           T.stand(x, z, { steps: 2, drawn: 0 }); E.world.refreshProps();
           for (const [n, k] of Object.entries(E.world.props.kinds)) { if (/^(contact|pool)$/.test(n)) continue; const m = most[n] = most[n] || [0, k.near.cap, k.near.mesh.castShadow]; m[0] = Math.max(m[0], k.near.n); }
+          for (const k of E.world.litter.kinds) k.lod.forEach((l, i) => { if (!l) return; const n = k.name + (i ? ' far' : ''), m = strewn[n] = strewn[n] || [0, l.cap]; m[0] = Math.max(m[0], l.n); });
         }
         for (const [n, m] of Object.entries(most)) if (m[0]) out.push([n, ...m]);
-        return out.sort((a, b) => b[1] / b[2] - a[1] / a[2]);
+        return { out: out.sort((a, b) => b[1] / b[2] - a[1] / a[2]), strewn: Object.entries(strewn).map(([n, m]) => [n, ...m]).sort((a, b) => b[1] / b[2] - a[1] / a[2]) };
       });
-      ok('no list of things near by is full, in twenty places', full.every((m) => m[1] < m[2]), full.slice(0, 8).map((m) => `${m[0]} ${m[1]}/${m[2]}`).join(', '));
+      const { out: trees, strewn } = full;
+      ok('no list of things near by is full, in twenty places', trees.every((m) => m[1] < m[2]), trees.slice(0, 8).map((m) => `${m[0]} ${m[1]}/${m[2]}`).join(', '));
+      ok('and no list of what lies on the ground', strewn.every((m) => m[1] < m[2]), strewn.slice(0, 8).map((m) => `${m[0]} ${m[1]}/${m[2]}`).join(', '));
     }
     await page.shut();
   }
@@ -347,6 +350,17 @@ if (part('--cost')) {
     if (q === 4) ok('studio stays under 700 calls and two million triangles', r.every((v) => v[1] < 700 && v[2] < 2e6), line);
     else ok('ultra stays under 600 and 1.2 million, as before', r.every((v) => v[1] < 600 && v[2] < 1.2e6), line);
     await page.shut();
+    if (q !== 4) continue;
+    // And all the way along, not only where the pictures are taken.
+    const small = await open('q=4', 'pc', { size: [480, 270] });
+    const way = await small.evaluate(() => {
+      const T = window.__T, g = window.__EMEEM__.engine.gpu, out = [];
+      for (let z = -20; z > -960; z -= 40) for (const x of [-20, 12]) { T.stand(x, z, { steps: 6, drawn: 1 }); out.push([x, z, g.calls, g.triangles]); }
+      return out.sort((a, b) => b[3] - a[3]);
+    });
+    const most = Math.max(...way.map((v) => v[2]));
+    ok(`and from ${way.length} places along the way`, most < 700 && way[0][3] < 2e6, `at most ${most} calls; the heaviest are ${way.slice(0, 5).map((v) => `${v[0]},${v[1]}: ${Math.round(v[3] / 1000)}k`).join(', ')}`);
+    await small.shut();
   }
 }
 
