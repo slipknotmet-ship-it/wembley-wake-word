@@ -652,6 +652,8 @@ export function createRenderer(canvasEl, quality) {
     portraitRect = rect && rect.w > 0 && rect.h > 0 ? rect : null;
   }
 
+  /** How round his frame's corners are, in CSS pixels: .emhud-porthole in hud.js. */
+  const PORTRAIT_CORNER = 12;
   let portraitFrame = null;
   function createPortraitFrame() {
     const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8' });
@@ -659,16 +661,21 @@ export function createRenderer(canvasEl, quality) {
     const tri = new THREE.BufferGeometry();
     tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     const m = new THREE.Mesh(tri, new THREE.ShaderMaterial({
-      name: 'portrait', depthTest: false, depthWrite: false, toneMapped: false,
-      uniforms: { tA: { value: target.texture } },
+      name: 'portrait', depthTest: false, depthWrite: false, toneMapped: false, transparent: true,
+      uniforms: { tA: { value: target.texture }, uBox: { value: new THREE.Vector4(1, 1, 0, 1) } },   // width, height, corner, pixels to each
       vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
-      fragmentShader: 'varying vec2 vUv; uniform sampler2D tA; void main() { gl_FragColor = vec4( texture2D( tA, vUv ).rgb, 1.0 ); }',
+      // Cut to the shape of the frame laid over it, whose corners he used to stick out of.
+      fragmentShader: `varying vec2 vUv; uniform sampler2D tA; uniform vec4 uBox;
+        void main() {
+          vec2 d = max( abs( vUv - 0.5 ) * uBox.xy - uBox.xy * 0.5 + uBox.z, 0.0 );
+          gl_FragColor = vec4( texture2D( tA, vUv ).rgb, clamp( 0.5 - ( length( d ) - uBox.z ) * uBox.w, 0.0, 1.0 ) );
+        }`,
     }));
     m.frustumCulled = false;
     m.layers.set(PORTRAIT_LAYER);
     const s = new THREE.Scene();
     s.add(m);
-    return { target, scene: s };
+    return { target, scene: s, box: m.material.uniforms.uBox.value };
   }
 
   function renderPortrait() {
@@ -752,12 +759,13 @@ export function createRenderer(canvasEl, quality) {
     renderer.autoClear = false;
 
     renderer.setClearColor(portraitBg, 1);
-    if (post) {
+    if (portraitFrame) {
       // The screen is not multisampled while the lens is on, because the scene
       // never touches it. This does, so it is smoothed in a small picture of its
-      // own first and then laid down.
+      // own first and then laid down, with its corners off.
       const k = renderer.getPixelRatio();
       const frame = portraitFrame;
+      frame.box.set(pw, ph, PORTRAIT_CORNER, k);
       frame.target.setSize(Math.round(pw * k), Math.round(ph * k));
       renderer.setRenderTarget(frame.target);
       renderer.clear(true, true, false);
@@ -882,8 +890,10 @@ export function createRenderer(canvasEl, quality) {
 
   /** Back to drawing straight to the screen, for good. Nothing on screen is worth a black one. */
   function dropLens(why) {
-    if (!post) return;
     console.warn('Lens effects off: ' + why);
+    if (portraitFrame) portraitFrame.target.dispose();
+    portraitFrame = null;                        // he is drawn the plain way too
+    if (!post) return;
     renderer.setRenderTarget(null);
     post.dispose();
     post = null;
@@ -898,22 +908,22 @@ export function createRenderer(canvasEl, quality) {
    * these are never in the scene, so nothing else would build them.
    */
   async function warm() {
-    if (!post) return;
     const keep = renderer.debug.onShaderError;
     let broken = '';
     renderer.debug.onShaderError = (gl, program, vs, fs) => { broken = broken || gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(program) || 'a shader would not build'; };
     try {
-      await post.warm();
-      if (!portraitFrame) portraitFrame = createPortraitFrame();
-      await renderer.compileAsync(portraitFrame.scene, portraitCam);
+      const frame = createPortraitFrame();
+      await renderer.compileAsync(frame.scene, portraitCam);
+      renderer.properties.get(frame.scene.children[0].material).currentProgram.getUniforms();   // is it any good?
+      portraitFrame = frame;
+      if (post) await post.warm();
       const gl = renderer.getContext();
       while (gl.getError()) { /* whatever came before is not ours */ }
       render();
-      if (!broken && !post.sound()) broken = 'a picture could not be made';
+      if (!broken && post && !post.sound()) broken = 'a picture could not be made';
       if (!broken && gl.getError()) broken = 'the graphics chip refused a step';
-      post.cut();
-    } catch (e) { broken = String((e && e.message) || e); }
-    renderer.debug.onShaderError = keep;
+      if (post) post.cut();
+    } catch (e) { broken = String((e && e.message) || e); } finally { renderer.debug.onShaderError = keep; }
     if (broken) dropLens(broken);
   }
 
