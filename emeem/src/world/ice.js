@@ -360,7 +360,7 @@ export function createIce(ctx) {
   mesh.position.y = CONFIG.world.groundY + 0.012;
   mesh.receiveShadow = true;
   mesh.renderOrder = 0.5;                // under the shade of whoever stands on it
-  const reeds = new THREE.Mesh(buildReeds(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.FrontSide }));
+  const reeds = new THREE.Mesh(buildReeds(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.BackSide }));
   reeds.name = 'reeds';
   reeds.castShadow = true;
   reeds.receiveShadow = true;
