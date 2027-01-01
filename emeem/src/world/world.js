@@ -1219,7 +1219,7 @@ export function createWorld(ctx) {
       for (const c of H.colliders(p, x, zc, yaw)) pushCollider(bucket, c.x, c.z, c.hx, c.hz, c.top);
       lots.push([x - hx, x + hx, zc - hz, zc + hz]);
       contact(x, zc, hx * 1.34, hz * 1.34, 0);
-      litter(rng, x, zc, hx, hz);
+      leftOut(rng, p, x, zc, yaw);
     };
     const seed = Math.floor(rng() * 1e9);
     // From the end nearest the camera to the far one, leaving out what cannot be built on.
@@ -1249,29 +1249,29 @@ export function createWorld(ctx) {
     return true;
   }
 
-  /** What collects against a wall. None of it can stop you. */
-  function litter(rng, px, pz, hxr, hzr) {
-    const junk = 1 + pick(rng, 3);
+  /** What stands and lies in front of a house, clear of its steps and its door. None of it can stop you. */
+  function leftOut(rng, p, px, pz, yaw) {
+    const H = props.buildings;
+    const junk = pick(rng, 3);
     for (let i = 0; i < junk; i++) {
-      const side = rng() < 0.5 ? -1 : 1;
-      const x = px + side * (hxr + range(rng, 0.35, 0.8));
-      const z = pz + range(rng, -hzr, hzr);
-      const what = pick(rng, 7);
-      const wall = px + side * hxr;
+      const what = pick(rng, 6);
+      const end = (i ? -1 : 1) * (p.w / 2 - range(rng, 0.5, 1.1));
       const t = { tint: tint(rng, 1.02, 0.12, 0.03) };
-      if (what === 0) props.put(items, 'tyre', x, W.groundY, z, 1.1, 1.1, 1.1, rng() * TAU, 0.6, t);
-      else if (what === 1) props.put(items, 'bench', wall + side * 0.45, W.groundY, pz, 1.05, 1.05, 1.05, side * Math.PI / 2, 0.8, t);
-      else if (what === 2) props.put(items, 'hydrant', x, W.groundY, z, 1.0, 1.0, 1.0, rng() * TAU, 0.5, t);
+      const put = (name, along, out, k, turn, r) => {
+        const g = H.place(p, px, pz, yaw, along, p.d / 2 + p.front + out, _spot);
+        props.put(items, name, g.x, W.groundY - 0.01, g.z, k, k, k, turn, r, t);
+      };
+      if (what === 0) put('tyre', end, 0.5, 1.1, rng() * TAU, 0.6);
+      else if (what === 1) put('bench', end, 0.5, 1.05, yaw, 0.8);
+      else if (what === 2) put('hydrant', end, 1.1, 1.0, rng() * TAU, 0.5);
       else if (what === 3) {
         // Rubbish never comes one bag at a time.
-        for (let n = 0; n < 3; n++) {
-          const k = range(rng, 0.9, 1.25);
-          props.put(items, n === 2 ? 'carton' : 'trash', wall + side * range(rng, 0.40, 0.72), W.groundY - 0.02, z + (n - 1) * 0.55, k, k, k, rng() * TAU, 0.6, t);
-        }
-      } else if (what === 4) props.put(items, 'bin1', wall + side * 0.52, W.groundY, z, 1.05, 1.05, 1.05, rng() * TAU, 0.6, t);
-      else props.put(items, oneOf(rng, DRY), x, W.groundY, z, 0.9, 0.9, 0.9, rng() * TAU, 0.6, { tint: [0.9, 1.0, 0.6] });
+        for (let n = 0; n < 3; n++) put(n === 2 ? 'carton' : 'trash', end + (n - 1) * 0.55, range(rng, 0.40, 0.72), range(rng, 0.9, 1.25), rng() * TAU, 0.6);
+      } else if (what === 4) put('bin1', end, 0.52, 1.05, rng() * TAU, 0.6);
+      else put(oneOf(rng, DRY), end, 0.4, 0.8, rng() * TAU, 0.6);
     }
   }
+  const _spot = {};
 
   /** Inside a house, or within r of its wall? */
   function inLot(px, pz, r) {

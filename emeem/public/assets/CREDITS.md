@@ -4,7 +4,7 @@ Everything in `sky/`, `ground/`, `tree/`, `prop/` and `city/` was made from asse
 [Poly Haven](https://polyhaven.com), released under **CC0** (public domain). No
 credit is required; it is given gladly.
 
-- **Skies**: misty_pines, lago_disola, spiaggia_di_mondello, potsdamer_platz, neuer_zollhof
+- **Skies**: misty_pines, lago_disola, spiaggia_di_mondello; over the city kloofendal_overcast_puresky by day and belfast_sunset_puresky at dusk and by night. The roofs, the hill, the dome, the steeple and the clock under them are this game's own houses, photographed from far off (`tools/bake-sky.mjs`, `tools/bake-sky.py`).
 - **Ground**: dry_decay_leaves, rock_ground_02, aerial_beach_01, asphalt_02, coast_sand_rocks_02, mud_forest, gray_rocks, ganges_river_pebbles, mossy_cobblestone. Their heights are packed beside the colour, and the shadow every pebble throws was worked out from those.
 - **What lies and grows on it** (`ground/leaf_d.webp`, `ground/litter*`): fern_02, celandine_01, dandelion_01, periwinkle_plant, moss_01, grass_medium_01, namaqualand_stones_01, bark_debris_01, lambis_shell, dead_quiver_branch_01, dead_quiver_branch_02. The fallen leaves, mushroom, pebbles, paper and tins among them were drawn for this game.
 - **Trees**: fir and pine tree scans, photographed in slices for the crowns; their bark
