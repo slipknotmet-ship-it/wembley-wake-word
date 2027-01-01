@@ -728,11 +728,13 @@ if (doing('play')) {
   ok('turning the phone, or another shape of window, moves nobody', turned.every((t) => t.ok) && new Set(turned.map((t) => t.aspect.toFixed(1))).size > 1, JSON.stringify(turned.map((t) => ({ ...t, aspect: +t.aspect.toFixed(2) }))));
   const held = await page.evaluate(() => {
     const E = window.__EMEEM__, T = window.__T, R = E.engine.renderer.info, out = [];
-    for (let r = 0; r < 36; r++) { T.fresh(r * 13 - 220, [0, -165, -640, -345][r % 4]); for (let k = 0; k < 8; k++) { T.calm(); T.step(T.dt, k === 7); } if (r >= 23 && r % 4 === 3) out.push([R.memory.geometries, R.memory.textures, R.programs.length]); }
+    // A shape is counted from the first time it is in the picture, and the litter on the ground alone has some dozens: it takes
+    // about fifty places to have seen nearly all of them (193 after eighty-four). One left behind every run would be twelve here.
+    for (let r = 0; r < 60; r++) { T.fresh(r * 13 - 220, [0, -165, -640, -345][r % 4]); for (let k = 0; k < 8; k++) { T.calm(); T.step(T.dt, k === 7); } if (r >= 47 && r % 4 === 3) out.push([R.memory.geometries, R.memory.textures, R.programs.length]); }
     return out;
   });
   const [first, final] = [held[0], held[held.length - 1]];
-  ok('thirty-six runs on, no more is held than after twenty-four', final[0] <= first[0] + 4 && final[1] <= first[1] + 1 && final[2] <= first[2] + 2, held.map((h) => h.join('/')).join('  ') + ' geometries/textures/programs');
+  ok('sixty runs on, no more is held than after forty-eight', final[0] <= first[0] + 4 && final[1] <= first[1] + 1 && final[2] <= first[2] + 2, held.map((h) => h.join('/')).join('  ') + ' geometries/textures/programs');
 }
 
 // ------------------------------------------------------- the dark under a shoe
