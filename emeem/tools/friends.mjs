@@ -250,7 +250,7 @@ if (doing('feet')) {
 if (doing('fright')) {
   console.log('\n== afraid of it when there is something to be afraid of ==');
   const r = await page.evaluate(() => {
-    const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, M = S.monster, o = { far: [0, 0], open: [0, 0], took: 0, wall: [0, 0], near: [0, 0], why: '' };
+    const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, M = S.monster, o = { far: [0, 0], open: [0, 0], took: 0, wall: [0, 0], near: [0, 0], why: '', why2: '' };
     const eye = (f) => (f.kind === 'kid' ? 1.1 : 1.5), sees = (x, z, f) => T.clear(x, 1.9, z, f.x, f.y + eye(f), f.z);
     const nearest = (x, z) => Math.min(...F.info().folk.map((f) => Math.hypot(f.x - x, f.z - z)));
     // It stands d metres from one of them, in the open or behind something, and
@@ -273,12 +273,15 @@ if (doing('fright')) {
         T.fresh((n * 17) % 60 - 30, [-345, 0, -385, -165][hidden ? (n % 2) * 2 : n % 4] - (n % 5) * 9);
         for (let w = 0, at = null; w < 5 && !at; w++) {
           T.wait(40); if (!(at = spot(d, hidden, n + w))) continue;
-          T.freeze(); let t = 0, got = false; const y = M.pos.y;
+          T.freeze(); let t = 0, got = false; const y = M.pos.y, was = F.info().folk;
           // Not for long: strolling, they come round the corner in the end.
           for (; t < (d > 9 ? 0.3 : 1.5) && !got; t += T.dt) { M.pos.set(at[0], y, at[1]); T.safe(); got = F.info().folk.some((g) => g.mode === 'startle' || g.mode === 'flee'); }
           // (Out of your sight behind a house, he may be somewhere else already.)
           T.tame(); if (!got && d < 9 && nearest(at[0], at[1]) > 12) continue;
-          into[0]++; if (got && into === o.wall) { const g = F.info().folk.find((q) => q.mode === 'startle' || q.mode === 'flee'); o.why = `, the ${g.kind} ${Math.hypot(g.x - at[0], g.z - at[1]).toFixed(1)} m off after ${t.toFixed(2)} s, doing ${g.v.toFixed(1)} m/s`; }
+          // (Nor is it plain sight any more if he has walked behind a post meanwhile.)
+          if (!got && into === o.open && !F.info().folk.some((g) => Math.hypot(g.x - at[0], g.z - at[1]) < d + 0.6 && sees(at[0], at[1], g))) continue;
+          into[0]++; if (!got && into === o.open) o.why2 = `; ${F.info().folk.map((g, k) => `${g.kind} ${g.mode}, ${g.near.toFixed(1)} m off, moved ${Math.hypot(g.x - was[k].x, g.z - was[k].z).toFixed(1)}`).join(', ')}`;
+          if (got && into === o.wall) { const g = F.info().folk.find((q) => q.mode === 'startle' || q.mode === 'flee'); o.why = `, the ${g.kind} ${Math.hypot(g.x - at[0], g.z - at[1]).toFixed(1)} m off after ${t.toFixed(2)} s, doing ${g.v.toFixed(1)} m/s`; }
           if (got) { into[1]++; if (into === o.open) o.took = Math.max(o.took, t); }
         }
       }
@@ -287,7 +290,7 @@ if (doing('fright')) {
     return o;
   });
   ok('twenty metres off in plain sight, nobody minds', r.far[0] >= 5 && r.far[1] === 0, `${r.far[1]} of ${r.far[0]} took fright`);
-  ok('thirteen metres off in plain sight, they do, and at once', r.open[0] >= 5 && r.open[1] === r.open[0] && r.took < 0.5, `${r.open[1]} of ${r.open[0]}, within ${r.took.toFixed(2)} s`);
+  ok('thirteen metres off in plain sight, they do, and at once', r.open[0] >= 5 && r.open[1] === r.open[0] && r.took < 0.5, `${r.open[1]} of ${r.open[0]}, within ${r.took.toFixed(2)} s${r.why2}`);
   ok('thirteen metres off behind a house, nobody has seen it', r.wall[0] >= 3 && r.wall[1] === 0, `${r.wall[1]} of ${r.wall[0]} took fright${r.why}`);
   ok('eight metres off, behind a house or not, they know', r.near[0] >= 3 && r.near[1] === r.near[0], `${r.near[1]} of ${r.near[0]}`);
 }
@@ -363,24 +366,28 @@ if (doing('chase')) {
 if (doing('aside')) {
   console.log('\n== out of your way ==');
   const r = await page.evaluate(() => {
-    const E = window.__EMEEM__, S = E.state, P = S.player, F = E.friends, T = window.__T, o = { hand: [0, 99, 0], car: [0, 99, 0] };
-    for (const [what, speed, from] of [['hand', 7.2, 9], ['car', 13, 24]]) for (let r = 0; r < 12; r++) {
-      T.fresh(r * 9 - 50, [0, -345, -165, -345][r % 4] - r * 2); T.wait(45 + r * 6);
+    const E = window.__EMEEM__, S = E.state, P = S.player, F = E.friends, T = window.__T, o = { hand: [0, 99, 0], car: [0, 99, 0], balked: 0, brushed: 0 };
+    for (const [what, speed, from] of [['hand', 7.2, 9], ['car', 13, 24]]) for (let r = 0; r < (what === 'hand' ? 60 : 24); r++) {
+      T.fresh((r * 9) % 190 - 50, [0, -345, -165, what === 'hand' ? -640 : -345][r % 4] - (r * 2) % 40); T.wait(45 + (r * 6) % 90);
       const k = r % 3, f = F.info().folk[k], a = r * 1.7, x0 = f.x + Math.sin(a) * from, z0 = f.z + Math.cos(a) * from;
       if (!T.clear(x0, 0.6, z0, f.x, 0.6, f.z) || F.info().folk.some((g) => Math.hypot(g.x - x0, g.z - z0) < 5)) continue;
-      P.pos.x = x0; P.pos.z = z0; o[what][0]++; let aside = false;
+      P.pos.x = x0; P.pos.z = z0; o[what][0]++; let aside = false, quick = false, balked = 0, brushed = 0;
       // Straight at him, and on, the way somebody does who is not looking.
       const t = F.info().folk[k], dx = t.x - x0, dz = t.z - z0, d = Math.hypot(dx, dz), vx = (dx / d) * speed, vz = (dz / d) * speed;
       for (let q = 0; q < (from / speed + 0.4) / T.dt; q++) {
         P.vel.x = vx; P.vel.z = vz; T.calm(); T.safe(); P.pos.x = x0 + vx * (q + 1) * T.dt; P.pos.z = z0 + vz * (q + 1) * T.dt;
-        for (const g of F.info().folk) { const n = Math.hypot(g.x - P.pos.x, g.z - P.pos.z); if (n < o[what][1]) { o[what][1] = n; o[what][3] = `the ${g.kind}, ${g.mode}, try ${r}, ${(q * T.dt).toFixed(1)} s in`; } if (g.mode === 'aside') aside = true; }
+        for (const g of F.info().folk) { const n = Math.hypot(g.x - P.pos.x, g.z - P.pos.z); if (n < o[what][1]) { o[what][1] = n; o[what][3] = `the ${g.kind}, ${g.mode}, try ${r}, ${(q * T.dt).toFixed(1)} s in`; } if (g.mode === 'aside') aside = true; if (n < 0.6) brushed = 1; }
+        // Off one way, and then stopped dead to go the other?
+        const h = F.info().folk[k]; if (h.mode === 'aside') { if (h.v > 2.5) quick = true; else if (h.v < 1 && quick) { balked = 1; quick = false; } }
       }
       if (aside) o[what][2]++;
+      if (what === 'hand') { o.balked += balked; o.brushed += brushed; }
     }
     return o;
   });
-  ok('they hop aside for the hand', r.hand[0] >= 5 && r.hand[1] > 0.5, `${r.hand[0]} tries, nearest ${r.hand[1].toFixed(2)} m (${r.hand[3]}), ${r.hand[2]} times somebody hopped`);
-  ok('and in good time for something at thirteen metres a second', r.car[0] >= 4 && r.car[1] > 1.35, `${r.car[0]} tries, nearest ${r.car[1].toFixed(2)} m from the middle of it, ${r.car[2]} times somebody hopped`);
+  ok('they hop aside for the hand', r.hand[0] >= 25 && r.hand[2] >= r.hand[0] * 0.9 && r.brushed <= 1, `${r.hand[0]} tries, brushed past ${r.brushed} times, nearest ${r.hand[1].toFixed(2)} m (${r.hand[3]}), ${r.hand[2]} times somebody hopped`);
+  ok('and know which way, and keep to it', r.balked <= r.hand[0] * 0.2, `${r.balked} of ${r.hand[0]} set off one way and thought better of it`);
+  ok('and in good time for something at thirteen metres a second', r.car[0] >= 8 && r.car[1] > 1.35, `${r.car[0]} tries, nearest ${r.car[1].toFixed(2)} m from the middle of it (${r.car[3]}), ${r.car[2]} times somebody hopped`);
 }
 
 // ------------------------------------------------------------- and the ground
