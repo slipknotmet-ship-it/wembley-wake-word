@@ -7,6 +7,7 @@ import { createRipples, RIPPLE_TIME } from './ripples.js';
 import { CUT, RUN, SEA, SHORE, SURFACE, WAVE_PARS } from './waves.js';
 import { LIFT } from './wakes.js';
 import { FOAM_PARS, SHADE_PARS, shadeUniforms } from './foam.js';
+import { MIST } from './brim.js';
 
 /**
  * world/water.js - the lake surface: what the waves of waves.js look like.
@@ -110,6 +111,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
     uSun: { value: new THREE.Vector3().copy(sunDir) },
     uSunC: { value: new THREE.Color(1, 1, 1) },
     uLight: { value: 1 },
+    uMistC: MIST,
     uHull: { value: new THREE.Matrix4() },                 // into the nearest canoe
     uHullOn: { value: 0 },
     uFeet: { value: [new THREE.Vector4(), new THREE.Vector4()] },   // you and him, if you stand in it: x, z, how wide, how much you stir
@@ -170,7 +172,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
       uniform highp sampler2DArray tRip;
       uniform sampler2D tFoam;
       uniform vec3 uRip, uRip2, uSun, uSunC;
-      uniform float uLight;
+      uniform float uLight; uniform vec3 uMistC;
       uniform mat4 uHull;
       uniform float uHullOn;
       uniform vec4 uFeet[ 2 ];
@@ -483,10 +485,12 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         a = max( a, foam );
 
         // ---- the far edge has no edge: it goes up into the spray that hangs over the falls
-        if ( uLake.z > 0.5 && lip < 39.0 && dist > 12.0 ) {
+        if ( uLake.z > 0.5 && lip < 39.0 ) {
+          // It creeps toward you in tongues, and is the colour of the cloud it comes from.
           float drift = 9.0 * ( noise2( vec2( q.x * 0.10 + uTime * 0.05, uTime * 0.09 ) ) - 0.5 );
+          drift += 5.0 * ( noise2( vec2( q.x * 0.31 + uTime * 0.11, q.y * 0.09 + uTime * 0.13 ) ) - 0.5 );
           float veil = smoothstep( mix( 16.0, 34.0, far ), 2.0, lip + drift ) * smoothstep( 12.0, 40.0, dist );
-          col = mix( col, skyGrade( vec3( 0.70, 0.74, 0.79 ) ), veil * veil * 0.92 );
+          col = mix( col, uMistC, max( veil * veil * 0.96, smoothstep( 6.5, 0.5, lip + drift * 0.28 ) ) );
         }
         a = clamp( a, 0.0, 1.0 );
         if ( a < 0.004 ) discard;

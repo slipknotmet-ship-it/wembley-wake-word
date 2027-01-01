@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../core/config.js';
 import { onCurve } from '../core/glide.js';
+import { fallsLipZ } from '../world/biome.js';
 
 /**
  * EMEEM - the collectibles. THREE KINDS, ONE POOL.
@@ -1388,6 +1389,8 @@ export function createEmeems(ctx) {
     // what the amaam exists to teach.
     let nearD2 = Infinity;
     let nearE = null;
+    // What is past the edge of the falls is not drawn until you have gone over: see cityHides() in world/world.js.
+    const veiled = !!ctx.falls && !ctx.falls.used() && pz < -190 && pz > fallsLipZ(px) - 12;
 
     for (let i = 0; i < POOL_SIZE; i++) {
       const e = pool[i];
@@ -1537,6 +1540,8 @@ export function createEmeems(ctx) {
       const amp = k.moves ? k.bobHeight * (0.8 + 0.85 * (e.speed / k.speed)) : k.bobHeight;
       const y = bp.y + w * amp;
       e.mesh.position.set(bp.x, y, bp.z);
+      const seen = !(veiled && bp.z < fallsLipZ(bp.x));
+      if (e.mesh.visible !== seen) { e.mesh.visible = seen; e.glow.visible = seen && k.hasHalo; }
 
       /**
        * The disc is rotationally symmetric about its own axis, so spinning it

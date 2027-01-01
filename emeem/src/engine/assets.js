@@ -239,6 +239,8 @@ export async function loadAssets(o) {
     Promise.all([json('ground/litter.json'), binary('ground/litter.bin')]).then(([j, b]) => { litter = { json: j, bin: b }; }, () => { lost++; }),
     put('hullD', texture('prop/hull_d.webp', { srgb: true, repeat: true, cap: maxProp, fallback: [150, 40, 30] })),
     put('woodD', texture('prop/wood_d.webp', { repeat: true, cap: maxProp })),
+    // The cloud that hides what is behind the falls. Grey, and four pictures in one: entities/fallsClouds.js.
+    put('cloudP', texture(`cloud${less}.webp`, { mips: false, cap: 4096, fallback: [0, 0, 0] })),
     put('waterN', texture('prop/water_n.webp', { repeat: true, fallback: NORMAL })),
     ...['fac0', 'fac1', 'concrete', 'cliff'].flatMap((n) => [
       put(`${n}_d`, texture(`prop/${n}_d.webp`, { srgb: true, repeat: true })),

@@ -7,6 +7,7 @@ import { BUILD, giveMatter, noiseAt } from '../engine/matter.js';
 import { PUDDLE_PARS, PUDDLES } from '../engine/mirror.js';
 import { LYING } from '../engine/field.js';
 import { SNOW_PARS, SNOW_GLOBALS, SNOW_IS, SNOW_SUN, SNOW_GLINT } from './snow.js';
+import { MIST, VEILED, LIP } from './brim.js';
 
 /**
  * world/ground.js - the photographed ground, and the GLSL twins of the biome
@@ -259,6 +260,7 @@ export function createGroundMaterial(assets) {
     ...SNOW_IS,
     tGD: { value: assets.tex.groundD },
     tGN: { value: assets.tex.groundN },
+    uMistC: MIST, uVeiled: VEILED,
     uFine,
   };
   m.onBeforeCompile = (shader) => {
@@ -291,7 +293,9 @@ export function createGroundMaterial(assets) {
         uniform highp sampler2DArray tGD;
         uniform highp sampler2DArray tGN;
         uniform float uFine;
+        uniform vec3 uMistC; uniform float uVeiled;
         ${FIELD_PARS}
+        ${LIP}
         vec3 gBump;
         vec2 gPool;             // how deep a puddle is here, and its damp rim
         float gTown = 0.0;      // whether that is a street
@@ -551,7 +555,13 @@ export function createGroundMaterial(assets) {
           }
         }
         #endif
-        #include <fog_fragment>`);
+        #include <fog_fragment>
+        // Beside the falls the sand runs out into the same mist as the water, and what lies past the edge, which
+        // is a street, is mist altogether.
+        if ( uVeiled > 0.5 && vWPos.z < - 296.0 ) {
+          float d = vWPos.z - lipAt( vWPos.x ) + 7.0 * ( noise2( vWPos.xz * 0.16 + vec2( uTime * 0.06, 0.0 ) ) - 0.5 );
+          gl_FragColor.rgb = mix( gl_FragColor.rgb, uMistC, max( smoothstep( 9.0, 1.0, d ), step( vWPos.z, lipAt( vWPos.x ) ) ) );
+        }`);
   };
   m.userData.snow = SNOW_IS.uSnowIs;       // for tools/seasons.mjs, which takes things away
   m.customProgramCacheKey = () => 'emeem-ground-photo';
