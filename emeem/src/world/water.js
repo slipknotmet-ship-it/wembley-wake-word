@@ -259,7 +259,9 @@ export function createWater(assets, sunDir, tier) {
         vec3 nw = normalize( vec3( - sl.x, 1.0, - sl.y ) );
 
         // ---- mirror
-        float c = max( dot( nw, v ), 0.0 );
+        // A slope that has turned away from you would be hidden by its own crest. Painted on, it
+        // would be a perfect mirror instead: a flat blue line along every wave. So it stops short.
+        float c = max( dot( nw, v ), 0.55 * v.y );
         float fr = 0.02 + 0.98 * pow( 1.0 - c, 5.0 );
         // Seen low, every slope that faces away is hidden behind one that faces you. So
         // far water shows you more of the sky overhead than a flat mirror would.
@@ -310,7 +312,8 @@ export function createWater(assets, sunDir, tier) {
         float foam = k > 0.01 ? foamAt( fp, k ) * smoothstep( 0.0, 0.2, k ) : 0.0;
         float milk = k * 0.35;                       // air still under the surface: pale, and never white
         if ( mark.b > 0.01 ) {
-          float m = min( mark.b * 1.15, 1.0 );
+          // Not a painted stripe: thick here, open there, and worn away at the sides.
+          float m = clamp( mark.b * 1.35 - 0.62 * ( 1.0 - lace( p * 0.12 ).x ) * ( 1.25 - mark.b ) * smoothstep( 0.02, 0.30, mark.a ) - 0.03, 0.0, 0.88 );
           foam = max( foam, foamAt( p * 0.31, m ) * smoothstep( 0.0, 0.15, m ) );
           milk = max( milk, m * 0.45 );
         }
