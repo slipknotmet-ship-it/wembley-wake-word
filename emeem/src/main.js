@@ -25,6 +25,7 @@ import { createSave } from './core/save.js';
 import { createCampaign } from './core/campaign.js';
 import { createLevelsUI } from './ui/levels.js';
 import { createPause } from './ui/pause.js';
+import { createLearn } from './learn/play.js';           // [learn]
 import { createAudio } from './audio/sfx.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -151,6 +152,9 @@ const powerbar = createPowerbar(uiRoot, ctx);              // [pickups/hazards]
 const touch = createTouchControls(uiRoot, ctx);
 const levels = createLevelsUI(uiRoot, ctx);
 const pause = createPause(uiRoot, ctx);
+// [learn] Last, and before the events below: when a run of another kind begins it
+// has to have put everything back before the handlers in here read it.
+const learn = ctx.learn = createLearn(ctx, { uiRoot, emeems, monster, cars, startRun });
 
 /**
  * Seconds the death camera gets to itself before the game-over card lands.
@@ -254,7 +258,8 @@ function startRun() {
   engine.reset();
   hud.hideOverlays();
   // --- campaign: last, when the world it puts things into is standing.
-  ctx.campaign.onRunStart();
+  if (state.mode === 'learn') learn.onRunStart();          // [learn]
+  else ctx.campaign.onRunStart();
 }
 // 'start' is always a fresh ENDLESS run; 'restart' is another go at whatever you
 // were just playing, which is also how the campaign starts a level.
@@ -390,7 +395,8 @@ function frame(now) {
     // and before the emeems, which read the magnet clock this one runs.
     pickups.update(dt, ctx);
     hazards.update(dt, ctx);
-    emeems.update(dt, ctx);
+    if (state.mode === 'learn') learn.update(dt);          // [learn] signs in place of the field
+    else emeems.update(dt, ctx);
     keepBest();
     // --- campaign: after everything that can move, score or collect.
     ctx.campaign.update(dt);
@@ -412,7 +418,7 @@ function frame(now) {
   cars.update(dt, acc);     // [cars] before the hand, which sits in one
   player.update(dt, ctx);
   monster.update(dt, ctx);
-  friends.update(dt, ctx);
+  if (state.mode !== 'learn') friends.update(dt, ctx);
   // Pickup flashes and the crush animation have to keep playing after a death,
   // or the last emeem you dived for hangs frozen mid-burst behind the game-over
   // card until you restart.
@@ -423,6 +429,7 @@ function frame(now) {
   }
   hud.update(dt, ctx);
   levels.update();
+  learn.late(dt);                                          // [learn]
   powerbar.update(dt, ctx);                                // [pickups/hazards]
   ctx.audio.update(dt, ctx);
 
@@ -451,5 +458,5 @@ requestAnimationFrame(frame);
 // Expose a tiny handle for the automated smoke test / manual debugging.
 window.__EMEEM__ = {
   ctx, state, bus, startRun, engine, world: ctx.world, player, monster, emeems, boats, falls, friends, touch, CONFIG,
-  campaign: ctx.campaign, levels, pickups, hazards, pause, cars,
+  campaign: ctx.campaign, levels, pickups, hazards, pause, cars, learn,
 };

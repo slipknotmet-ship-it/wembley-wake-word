@@ -678,6 +678,7 @@ export function createWorld(ctx) {
 
   /** Inside `r` of where this run starts? Nothing may be placed there. */
   function nearSpawn(px, pz, r) {
+    if (ctx.learn && ctx.learn.glade(px, pz, r)) return true;   // [learn] nothing tall where signs are read
     const dx = px - ctx.state.spawn.x;
     const dz = pz - ctx.state.spawn.z;
     return dx * dx + dz * dz < r * r;
@@ -1765,6 +1766,7 @@ export function createWorld(ctx) {
     group, colliders, perches, pickPerch, queryAABB, sampleGroundY, update, reset,
     /** Wind, water and weather. Runs every frame, whatever the phase. */
     animate,
+    stir: motes.stir,                                          // [learn]
     refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); },
     /** [litter] The tier has changed: as much ground as it can afford. Or say how much. */
     setGrass: () => setDetail(),
