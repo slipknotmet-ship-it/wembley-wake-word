@@ -909,7 +909,7 @@ export function createWorld(ctx) {
     if (key === 'block') {
       props.buildings.works(items, px, pz, across ? Math.PI / 2 : 0, hx, hz, top, rng(), W.groundY);
     } else {
-      props.put(items, key, px, W.groundY, pz, k, k, k, yaw, reach, { tint: tint(rng, 1.05, 0.12, 0.05) });
+      props.put(items, key, px, W.groundY, pz, k, k, k, yaw, reach, { tint: tint(rng, key === 'car' ? 1.9 : 1.05, 0.12, 0.05) });
     }
     footing(px, pz, across ? hz : hx, across ? hx : hz, yaw, key === 'car' ? 0.65 : 0.45);
     return top;
