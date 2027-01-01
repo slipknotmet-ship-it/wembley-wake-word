@@ -1646,6 +1646,12 @@ export function createEmeems(ctx) {
 
   return {
     group, update, reset,
+    /** One of each kind, for main.js to build their shaders from before any is laid out. */
+    swatches() {
+      const g = new THREE.Group();
+      for (const a of Object.values(art)) g.add(new THREE.Mesh(a.geo, a.disc[0]));
+      return g;
+    },
     /** Diagnostics for the suites: the rules each kind is played by. */
     kinds: () => ({ emeem: EMEEM, golden: GOLDEN, amaam: AMAAM, runner: RUNNER }),
   };

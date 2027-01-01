@@ -243,11 +243,13 @@ for (const size of quick ? [[844, 390]] : [[844, 390], [1280, 720]]) {
 console.log('\n== turned down ==');
 const down = await page.evaluate(() => {
   const E = window.__EMEEM__, T = window.__T, M = E.engine.matter, out = [];
-  T.stand(6, -345, 'rain'); const p0 = E.engine.renderer.info.programs.length;
+  T.stand(6, -345, 'rain');
+  // A shape that throws a shadow for the first time needs a three-line shader, which nobody notices.
+  const built = () => E.engine.renderer.info.programs.filter((q) => !q.cacheKey.startsWith('depth,')).length, p0 = built();
   for (const level of [1, 0, 2]) {
     E.engine.setTier(level); E.world.refreshProps();
     for (let i = 0; i < 3; i++) { T.calm(); T.step(1 / 30, true); }
-    out.push({ level, soft: M.uPenumbra.value.w, mirror: E.engine.mirror.on, cloud: M.uCloud.value.w + M.uMatter.value.y, gust: M.uWind.value.z, motes: E.engine.scene.getObjectByName('motes').visible, fresh: E.engine.renderer.info.programs.length - p0 });
+    out.push({ level, soft: M.uPenumbra.value.w, mirror: E.engine.mirror.on, cloud: M.uCloud.value.w + M.uMatter.value.y, gust: M.uWind.value.z, motes: E.engine.scene.getObjectByName('motes').visible, fresh: built() - p0 });
   }
   return out;
 });

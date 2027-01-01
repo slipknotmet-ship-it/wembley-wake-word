@@ -961,10 +961,15 @@ export function createRenderer(canvasEl, quality) {
 
   /** Two frames and a look in the mirror: the second frame has the soft shadows the first one made possible. */
   function rehearse() {
-    render();
-    renderer.getDrawingBufferSize(_buf);
-    mirror.render(level(), _buf, look ? look.out : null, false, elapsed, true);
-    render();
+    // His own little picture too, though there is no frame for it on the first screen.
+    const keep = portraitRect;
+    if (!keep) portraitRect = { x: 0, y: 0, w: 24, h: 24 };
+    try {
+      render();
+      renderer.getDrawingBufferSize(_buf);
+      mirror.render(level(), _buf, look ? look.out : null, false, elapsed, true);
+      render();
+    } finally { portraitRect = keep; }
   }
 
   // --------------------------------------------------------------- reset

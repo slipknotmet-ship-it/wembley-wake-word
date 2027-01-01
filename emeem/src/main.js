@@ -417,7 +417,10 @@ engine.resize();
 // Build every shader now, behind the loading card. Left to itself WebGL builds
 // each one the first time it is needed, which on a phone is a visible hitch the
 // first time you meet a log, a barrier or the lake.
+const swatches = emeems.swatches();
+engine.scene.add(swatches);
 try { await engine.renderer.compileAsync(engine.scene, engine.camera); } catch { /* it will compile as it goes */ }
+engine.scene.remove(swatches);
 try { await engine.warm(); } catch { /* a rehearsal: the card must lift whatever happens in it */ }
 last = performance.now();
 hud.showStart();
