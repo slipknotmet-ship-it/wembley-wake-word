@@ -412,10 +412,12 @@ export function createFriends(ctx) {
    *  ground is not there yet, and in the city there is a house on most of those: so
    *  the place gives a little, and a little more for a corner to come round. */
   function ahead(b, down, place, corner) {
-    const P = state.player.pos, lane = P.x + clamp(run.x, -2.5, 2.5) * 0.8, haze = fogFrom - CAM_BACK + 0.6, d = corner ? rand(34, 90) : rand(haze < 96 ? Math.max(haze, 62) : 60, 97);
+    const P = state.player.pos, haze = fogFrom - CAM_BACK + 0.6, d = corner ? rand(34, 90) : rand(haze < 96 ? Math.max(haze, 62) : 60, 97), lane = world.street(P.x + clamp(run.x, -2.5, 2.5) * 0.8, P.z - d);
     if (Math.abs(down + d - place) > (corner ? 24 : 16)) return false;
     const x = lane + coin() * (corner ? rand(3, 17) : rand(2.2, 7.5)), z = P.z - d;
     if (corner) return put(b, x, z, Math.atan2(lane - x, d), 'come');
+    // In the city not where a house hides them until you are past: three seconds off they have to be in plain sight.
+    if (biomeAt(x, z) === CITY && !plain(lane, 1.8, z + 24, x, z, 1.2)) return false;
     return put(b, x, z, Math.atan2(lane - x, d) + rand(-0.5, 0.5), Math.random() < 0.5 ? 'come' : 'stay');
   }
   /** Out of the wings at a walk, for somebody who is not going anywhere. */
@@ -760,7 +762,7 @@ export function createFriends(ctx) {
     if (b.mode === 'come' || b.mode === 'enter') {
       if (b.mode === 'come' ? ahead < 6 : b.t > 14) { b.mode = 'stay'; b.t = 0; b.until = rand(5, 9); for (const w of b.who) aim(w, w.m.x, w.m.z); return; }
       // To beside where you will pass, each on a line of his own; or into the picture.
-      const lane = P.x + clamp(run.x, -3, 3) * 1.2, side = b.x > lane ? 1 : -1;
+      const lane = world.street(P.x + clamp(run.x, -3, 3) * 1.2, b.z), side = b.x > lane ? 1 : -1;
       for (let i = 0; i < b.who.length; i++) {
         const w = b.who[i];
         if (b.mode === 'enter') { w.gx = eye.x + side * (3 + i * 1.05); w.gz = b.z + (i - 1) * 0.3; } else { w.gx = lane + side * (3 + (side > 0 ? i : b.who.length - 1 - i) * 1.05); w.gz = w.m.z + 6; }

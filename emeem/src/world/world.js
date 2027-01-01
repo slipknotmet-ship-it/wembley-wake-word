@@ -1849,6 +1849,8 @@ export function createWorld(ctx) {
     primeAround,
     /** [cars] Boxes entities/car.js keeps for the cars that are standing still. */
     extras,
+    /** Whoever runs at x now will pass z somewhere near here: in the city that is down an avenue, not through a block. */
+    street: (x, z) => { const mid = Math.round(x / CS) * CS; return biomeAt(x, z, _bscratch) === 3 ? clamp(x, mid - 4, mid + 4) : x; },
     /** 0 on land, 1 in open water. The single source of truth for wetness. */
     waterAt,
     /** Diagnostics for the suites. */
