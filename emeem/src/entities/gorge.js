@@ -76,7 +76,7 @@ vec3 gBounce = vec3( 0.0 ); float gGlint = 0.0; vec3 gN;
 const MAP = /* glsl */`
 	{
 		vec4 wd = texture2D( tWallD, vUvW ), wn = texture2D( tWallN, vUvW ), ww = texture2D( tWallW, vUvW ), wl = texture2D( tWallL, vUvW );
-		if ( vOut.z > 0.02 ) { wd = mix( wd, textureLod( tWallD, vUvW, 4.0 ), vOut.z ); wn = mix( wn, textureLod( tWallN, vUvW, 4.0 ), vOut.z ); }
+		if ( vOut.z > 0.02 ) { wd = mix( wd, textureLod( tWallD, vUvW, 4.0 ), vOut.z ); wn = mix( wn, textureLod( tWallN, vUvW, 4.0 ), vOut.z ); ww = mix( ww, textureLod( tWallW, vUvW, 3.0 ), vOut.z ); }
 		vec2 p = ( wn.rg - 0.5 ) * 3.0; float r2 = dot( p, p ), o = ( 1.0 - r2 ) / ( 1.0 + r2 ); p *= 1.0 + o;
 		gN = normalize( vec3( vOut.x * o + vOut.y * p.x, p.y, vOut.y * o - vOut.x * p.x ) );
 		float away = length( vPW - cameraPosition );
@@ -210,7 +210,7 @@ function createGreen(assets, tex) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aLit; varying vec3 vLit;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = aLit;');
     s.fragmentShader = giveLeaf(s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vLit;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vLit.b * vec3( 0.95, 0.90, 0.66 );')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vLit.b * vec3( 0.78, 0.84, 0.60 );')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vLit.r; reflectedLight.indirectDiffuse *= vLit.g * 0.9 + 0.2;'));
   };
@@ -437,15 +437,15 @@ export function createGorge(ctx, { DROP, old }) {
     const PIECES = 6;
     const which = new Uint8Array(index.length / 3);
     const size = new Uint32Array(PIECES);
-    /* How much rock each point's bit of the picture has to cover. Where the wall turns away from it that is many times as
-       much as elsewhere, and there the picture is taken blurred: what is pulled out long looks painted, and the stone
-       that is laid over it from three sides is never pulled. */
+    /* How far each point's bit of the picture is pulled, along the way it is pulled most. Where the wall turns away from it
+       that is many times as far as elsewhere, and there the picture is taken blurred: what is pulled out long looks painted
+       with a broad brush, and the stone that is laid over it from three sides is never pulled. */
     const rock = new Float32Array(pos.length / 3);
-    const paper = new Float32Array(pos.length / 3);
+    const pulled = new Float32Array(pos.length / 3);
     const all = [0, 0];
-    for (let from = 0; from < index.length; from += 36000) {
+    for (let from = 0; from < index.length; from += 27000) {
       await step('facing', () => {
-        for (let i = from; i < Math.min(index.length, from + 36000); i += 3) {
+        for (let i = from; i < Math.min(index.length, from + 27000); i += 3) {
           const a = index[i] * 3;
           const b = index[i + 1] * 3;
           const c = index[i + 2] * 3;
@@ -454,9 +454,16 @@ export function createGorge(ctx, { DROP, old }) {
           const nx = uy * vz - uz * vy; const ny = uz * vx - ux * vz; const nz = ux * vy - uy * vx;
           const U = at.uv;
           const big = Math.hypot(nx, ny, nz);
-          const flat = Math.abs((U[index[i + 1] * 2] - U[index[i] * 2]) * (U[index[i + 2] * 2 + 1] - U[index[i] * 2 + 1]) - (U[index[i + 2] * 2] - U[index[i] * 2]) * (U[index[i + 1] * 2 + 1] - U[index[i] * 2 + 1]));
-          all[0] += big; all[1] += flat;
-          for (let q = 0; q < 3; q++) { rock[index[i + q]] += big; paper[index[i + q]] += flat; }
+          const pu = (U[index[i + 1] * 2] - U[index[i] * 2]) * 2; const pv = U[index[i + 1] * 2 + 1] - U[index[i] * 2 + 1];
+          const qu = (U[index[i + 2] * 2] - U[index[i] * 2]) * 2; const qv = U[index[i + 2] * 2 + 1] - U[index[i] * 2 + 1];
+          const flat = pu * qv - qu * pv;
+          const d = 1 / (flat || 1e-9);
+          const sx = (ux * qv - vx * pv) * d; const sy = (uy * qv - vy * pv) * d; const sz = (uz * qv - vz * pv) * d;
+          const tx = (vx * pu - ux * qu) * d; const ty = (vy * pu - uy * qu) * d; const tz = (vz * pu - uz * qu) * d;
+          const ss = sx * sx + sy * sy + sz * sz; const tt = tx * tx + ty * ty + tz * tz; const st = sx * tx + sy * ty + sz * tz;
+          const far = Math.sqrt((ss + tt + Math.sqrt((ss - tt) * (ss - tt) + 4 * st * st)) * 0.5) * big;
+          all[0] += big; all[1] += Math.abs(flat);
+          for (let q = 0; q < 3; q++) { rock[index[i + q]] += big; pulled[index[i + q]] += far; }
           for (const q of [a, b, c]) { facing[q] += nx; facing[q + 1] += ny; facing[q + 2] += nz; }
           size[which[i / 3] = Math.min(PIECES - 1, Math.floor(at.uv[index[i] * 2] * PIECES))] += 3;
         }
@@ -465,7 +472,7 @@ export function createGorge(ctx, { DROP, old }) {
     await step('pieces', () => {
       const n8 = new Int8Array(pos.length / 3 * 4);
       for (let i = 0, k = 0; i < pos.length; i += 3, k += 4) { const l = 127 / (Math.hypot(facing[i], facing[i + 1], facing[i + 2]) || 1); n8[k] = facing[i] * l; n8[k + 1] = facing[i + 1] * l; n8[k + 2] = facing[i + 2] * l; }
-      for (let i = 0, usual = all[0] / all[1]; i < rock.length; i++) at.out[i * 3 + 2] = Math.min(1, Math.max(0, (rock[i] / (paper[i] * usual + 1e-9) - 1.2) / 1.8));
+      for (let i = 0, usual = Math.sqrt(all[0] / all[1]); i < rock.length; i++) at.out[i * 3 + 2] = Math.min(1, Math.max(0, (pulled[i] / (rock[i] * usual + 1e-9) - 1.3) / 1.2));
       const shared = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(n8, 4, true), aAt: new THREE.BufferAttribute(at.uv, 2), aOut: new THREE.BufferAttribute(at.out, 3) };
       const list = Array.from(size, (n) => new Uint32Array(n));
       const fill = new Uint32Array(PIECES);

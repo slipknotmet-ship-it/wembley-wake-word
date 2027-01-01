@@ -90,12 +90,12 @@ async function open(q, { block = false, size: viewport = { width: 844, height: 3
       /** The picture with some words of the water's own program changed. Nothing of this is in the game: it is asked here, of a copy. */
       without(swaps, names) {
         const a = T.shot();
+        // Its own words, not what is hung on afterwards: the air hooks itself into onBeforeCompile, and hooked twice it calls itself.
         const back = T.named(names).map((o) => {
-          const m = o.material, was = m.onBeforeCompile, key = m.customProgramCacheKey; let hit = 0;
-          m.onBeforeCompile = (s, r) => { was.call(m, s, r); for (const [from, to] of swaps) { const p = s.fragmentShader.split(from); hit += p.length - 1; s.fragmentShader = p.join(to); } };
-          m.customProgramCacheKey = () => `${key.call(m)}|${swaps.map((x) => x.join()).join()}`;
+          const m = o.material, was = m.fragmentShader; let hit = 0;
+          for (const [from, to] of swaps) { const p = m.fragmentShader.split(from); hit += p.length - 1; m.fragmentShader = p.join(to); }
           m.needsUpdate = true;
-          return () => { m.onBeforeCompile = was; m.customProgramCacheKey = key; m.needsUpdate = true; return hit; };
+          return () => { m.fragmentShader = was; m.needsUpdate = true; return hit; };
         });
         const b = T.shot();
         let hits = 0; for (const f of back) hits += f();
@@ -115,15 +115,15 @@ const got = await page.evaluate(async () => { const T = window.__T, built = T.W.
 ok('then it is, and the pool is found, filled and settled while the player is in the forest', got.ready && got.real && main.asked.length === 1, `${got.stats.triangles} triangles of rock cut at the water's level, ${got.all.toFixed(0)} ms in ${got.frames} frames`);
 ok('a little at a time: ninety-nine frames in a hundred give it under 6 ms', got.most < 6, `${got.most.toFixed(1)} ms, and the longest ${got.worst.toFixed(1)}; what is built before the card lifts took ${got.built.toFixed(0)} ms`);
 const edge = await page.evaluate(() => {
-  const T = window.__T, R = window.__EMEEM__.engine.renderer, mem = () => ({ p: R.info.programs.length, g: R.info.memory.geometries, t: R.info.memory.textures });
+  const T = window.__T, R = window.__EMEEM__.engine.renderer, mem = () => ({ p: R.info.programs.length, l: R.info.programs.slice(), g: R.info.memory.geometries, t: R.info.memory.textures });
   const left = T.W.debug().left, o = T.over(), a = mem();
   // The first picture of the shot, and the water alone in it.
   const seen = new Set(T.W.group.children.map((m) => m.material.name)); T.draw(); T.to(0.9); T.draw(); const b = mem();
   T.to(5.9); T.draw(); const c = mem();
-  return { left, ...o, fresh: b.p - a.p, later: c.p - b.p, tex: c.t - a.t, geo: c.g - a.g, kinds: [...seen] };
+  return { left, ...o, fresh: b.p - a.p, later: c.p - b.p, what: c.l.filter((x) => !a.l.includes(x)).map((x) => `${x.name || x.type}:${x.cacheKey.slice(0, 200)}`), tex: c.t - a.t, geo: c.g - a.g, kinds: [...seen] };
 });
 ok('nothing of the water is left to do when the shot begins', edge.on && !edge.left, `that frame took ${edge.took.toFixed(1)} ms`);
-ok('no shader is made during it', edge.fresh === 0 && edge.later === 0, `${edge.fresh} at the edge, ${edge.later} later`);
+ok('no shader is made during it', edge.fresh === 0 && edge.later === 0, `${edge.fresh} at the edge, ${edge.later} later${edge.what.length ? `: ${edge.what.join(' | ')}` : ''}`);
 ok('and no picture is sent to the chip in the middle of it', edge.tex <= 1, `${edge.tex} more, ${edge.geo} shapes: all of them rock and wood`);
 
 /* ------------------------------------------------------- the thirteen, one at a time */

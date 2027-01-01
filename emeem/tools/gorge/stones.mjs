@@ -103,7 +103,7 @@ export async function dress({ G, F, S: see, scans, work }) {
   /* big ones, standing in the pool; the way the camera and the boat come is left free */
   for (const [k, x, z, r, up, yaw] of [['cut3', 10.6, -3.4, 2.6, 0.55, 0.5], ['b2', 11.6, -12.5, 3.4, 0.35, 2.7], ['cut1', -8.9, -4.0, 2.5, 0.50, 1.1], ['rockA1', -9.9, -12.8, 2.3, 0.15, 0.4], ['b3', 14.2, -19.5, 3.0, 0.25, 0.9], ['cut5', -12.5, -20.5, 3.1, 0.35, 2.2], ['rockA4', 7.3, -18.0, 1.5, 0.05, 1.9], ['cut0', 15.0, -28.5, 3.3, 0.3, 0.3], ['b4', -13.6, -30.0, 2.3, 0.1, 2.9], ['rockB11', 8.6, -6.6, 1.5, 0.15, 4.0], ['rockA5', 1.6, -12.9, 0.95, -0.05, 1.0], ['rockD1', 7.9, -13.3, 1.15, 0.0, 2.0], ['rockB13', -6.9, -7.4, 1.2, 0.05, 5.1], ['cut2', -14.0, -13.0, 2.7, 0.7, 4.2]]) lay(k, x, -DROP + r * up * 0.8, z, r, { yaw });
   /* the slab: eleven metres of wall that has come down and lies half over on where it came from */
-  items.push({ shape: idx.slab, x: 18.0, y: -41.0, z: -9.8, sx: 5.4, sy: 2.4, sz: 3.6, yaw: -0.5, tip: 0, roll: 1.1, few: 0, tone: 0.9 });
+  items.push({ shape: idx.slab, x: 18.0, y: -41.0, z: -9.8, sx: 5.4, sy: 2.4, sz: 3.6, yaw: -0.5, tip: 0, roll: 1.1, few: 0, tone: 0.72 });
   /* the slope: on whatever is loose, smaller higher up, and never two in one place */
   const cand = []; const { W, H } = G; for (let j = G.CAP; j < H; j += 3) for (let i = 0; i < W; i += 3) { const a = j * W + i; if (G.loose[a] > 0.45 && G.Y[a] > -DROP - 0.9 && G.Y[a] < -33) cand.push(a); }
   const free = (x, z, r, y) => { for (const t of items) { const d = Math.hypot(t.x - x, t.z - z, (t.y - y) * 0.8); if (d < (Math.max(t.sx, t.sz) + r) * 0.62) return false; } for (const s of [shortShot(0), shortShot(2.4), { at: [ROCK[0], -DROP, ROCK[2]] }, { at: [0, -DROP, -4] }]) if (Math.hypot(s.at[0] - x, s.at[2] - z) < r + 2.6) return false; return true; };
@@ -116,6 +116,8 @@ export async function dress({ G, F, S: see, scans, work }) {
   /* a few that stopped on the way */
   const ledges = []; for (let j = G.CAP + 4; j < H; j += 2) for (let i = 4; i < W - 4; i += 2) { const a = j * W + i; if (F.N[a * 3 + 1] > 0.72 && G.Y[a] < 0 && G.Y[a] > -36 && G.loose[a] < 0.2 && Math.abs(G.X[a]) > 8.5) ledges.push(a); }
   for (let t = 0, m = 0; t < 400 && m < 24; t++) { const a = ledges[rnd() * ledges.length | 0]; const r = 0.22 + rnd() * 0.5; if (!free(G.X[a], G.Z[a], r, G.Y[a])) continue; lay(pick(SHARP), G.X[a], G.Y[a] + r * 0.3, G.Z[a], r, { few: 1 }); m++; }
+  /* a hollow in the right-hand wall with a pale lip under it was a mouth, and laughed: two that came down have shut it */
+  for (const [k, x, y, z, r, yaw, roll] of [['cut3', -18.7, -19.3, -11.5, 1.75, 0.7, 0.35], ['cut1', -18.3, -20.3, -12.7, 1.05, 2.1, -0.3], ['b2', -18.5, -20.1, -10.2, 0.8, 1.2, 0.2]]) items.push({ shape: idx[k], x, y, z, sx: r, sy: r * 0.95, sz: r, yaw, tip: 0.2, roll, few: 0, tone: 1 });
 
   /* and along the top, where the edge is coming away: nowhere a clean line against the sky */
   for (let t = 0, m = 0; t < 3000 && m < 44; t++) {
