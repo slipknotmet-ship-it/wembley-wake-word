@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { TIERS } from '../engine/quality.js';
 import { fresh } from '../engine/fresh.js';
 
 /**
@@ -33,7 +32,7 @@ export function carDetail(level) {
     if (d !== null && d !== '') return Math.max(0, Math.min(1, +d || 0));
   } catch { /* no address bar */ }
   const computer = typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
-  return computer && level === TIERS.length - 1 ? 1 : 0;
+  return computer && level >= 3 ? 1 : 0;
 }
 
 /**

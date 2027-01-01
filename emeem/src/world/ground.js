@@ -3,7 +3,7 @@ import {
   BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_WARP_A, BIOME_WARP_K,
   LAKE_HALF_X, LAKE_HALF_Z,
 } from './biome.js';
-import { giveMatter, noiseAt } from '../engine/matter.js';
+import { BUILD, giveMatter, noiseAt } from '../engine/matter.js';
 import { PUDDLE_PARS, PUDDLES } from '../engine/mirror.js';
 
 /**
@@ -112,7 +112,7 @@ export const GROUNDS = [
 ];
 
 /** One slow noise says where the drifts are. Litter and grass ask it too: see lieAt(). */
-const LIE = { size: 0.0131, off: 0.21, broad: 0.45 };
+export const LIE = { size: 0.0131, off: 0.21, broad: 0.45 };
 /**
  * Which second ground a place has where that noise is high and where it is low,
  * and how high or low it has to be: from nothing to all of it.
@@ -137,7 +137,7 @@ export function driftAt(biome, x, z) {
   return step(d.from, d.to) - step(d.under, d.all);
 }
 
-/** 0 a phone .. 1 a desktop computer: how finely the relief is traced. Set by setGroundDetail(). */
+/** 0 a phone .. 1 a desktop computer, 3 studio: how finely the relief is traced. Set by setGroundDetail(). */
 const uFine = { value: 0 };
 export const setGroundDetail = (d) => { uFine.value = d; };
 
@@ -370,14 +370,14 @@ export function createGroundMaterial(assets) {
           vec3 pv = ( cameraPosition - vWPos ) / eye;
           vec2 slip = vec2( 0.0 );
           #ifndef LEAN
-          float reach = 1.0 - smoothstep( 9.0, 17.0, eye );
+          float reach = 1.0 - smoothstep( ${BUILD.studio ? '18.0, 34.0' : '9.0, 17.0'}, eye );
           if ( uMatter.x > 1.5 && reach > 0.0 && vWPos.y < 0.01 ) {
-            vec2 dir = - pv.xz / max( pv.y, 0.30 ) * gDeep[ la ] * reach;
+            vec2 dir = - pv.xz / max( pv.y, 0.30 ) * gDeep[ la ] * reach${BUILD.studio ? ' * 1.45' : ''};
             vec2 o = ua + ( gTurn > 0.5 ? gOff.zw : gOff.xy );
             float lod = max( 0.0, log2( foot * gScale[ la ] * float( textureSize( tGD, 0 ).x ) ) );
             int steps = 3 + int( uFine * 7.0 );
             float dt = 1.0 / float( steps ), t = 0.0, over = 0.0, was = 0.0;
-            for ( int i = 0; i < 10; i ++ ) {
+            for ( int i = 0; i < ${BUILD.studio ? 24 : 10}; i ++ ) {
               if ( i >= steps ) break;
               // How far the ray still is above the ground, having come down t of the way.
               over = ( 1.0 - t ) - ( textureLod( tGD, vec3( o + dir * t, float( la ) ), lod ).a * 2.0 - 1.0 );
@@ -520,10 +520,10 @@ export function createGroundMaterial(assets) {
             vec3 wn = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
             vec3 pv = normalize( cameraPosition - vWPos );
             float deep = gPool.x;
-            float fr = 0.03 + 0.97 * pow( 1.0 - max( dot( mix( wn, vec3( 0.0, 1.0, 0.0 ), 0.5 ), pv ), 0.0 ), 5.0 );
+            float fr = 0.03 + 0.97 * pow( 1.0 - max( dot( mix( wn, vec3( 0.0, 1.0, 0.0 ), 0.5 ), pv ), 0.0 ), ${BUILD.studio ? '3.2' : '5.0'} );
             // A film of water on rough ground shows only a long smear of what is there.
-            vec4 mi = mirrorAt( vWPos, wn.xz * mix( 0.10, 0.05, deep ), mix( 3.6, 0.0, deep ) );
-            float amt = clamp( fr * mix( 0.55, 1.55, deep ), 0.0, 0.9 ) * hold;
+            ${BUILD.text ? BUILD.text.SHEEN : `vec4 mi = mirrorAt( vWPos, wn.xz * mix( 0.10, 0.05, deep ), mix( 3.6, 0.0, deep ) );
+            float amt = clamp( fr * mix( 0.55, 1.55, deep ), 0.0, 0.9 ) * hold;`}
             // Out of town a pool has nothing standing over it, and what you see in it is
             // sky. Less than a third of it and it reads as a stain on the ground.
             amt = max( amt, ( 0.30 + 0.25 * fr ) * smoothstep( 0.35, 1.0, deep ) );

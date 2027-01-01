@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MATTER, noiseAt } from './matter.js';
+import { BUILD, MATTER, noiseAt } from './matter.js';
 import { lakeCentreZ } from '../world/biome.js';
 
 /**
@@ -115,6 +115,8 @@ export function createMirror(renderer, scene, camera) {
     }
     if (!look || look.gorge) return false;
     if (look.skyA !== 'city' && look.skyB !== 'city' && look.biome !== 3) return false;
+    // Studio's town has had a shower: there is a shine on all of the street.
+    if (BUILD.studio && look.wet > 0.1) return true;
     const open = PUDDLES.dry + (PUDDLES.wet - PUDDLES.dry) * look.wet;
     // A fan of points over the street in front of the lens.
     camera.getWorldDirection(_dir);
@@ -128,8 +130,8 @@ export function createMirror(renderer, scene, camera) {
   }
 
   function resize(tier, buf) {
-    const k = tier > 2 ? 0.6 : 0.5;
-    const cap = tier > 2 ? 1024 : 768;
+    const k = tier > 3 ? 1 : tier > 2 ? 0.6 : 0.5;
+    const cap = tier > 3 ? 2048 : tier > 2 ? 1024 : 768;
     const s = Math.min(1, cap / (buf.x * k)) * k;
     const w = Math.max(64, Math.round(buf.x * s));
     const h = Math.max(32, Math.round(buf.y * s));

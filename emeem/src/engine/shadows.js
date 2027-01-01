@@ -23,8 +23,16 @@ import { MATTER } from './matter.js';
  *
  * Nothing about the shadow map changes. Whoever reads it as a comparison
  * texture (the sunbeams in post.js do) can go on doing so.
+ *
+ * STUDIO has a shadow map four times as large over a box twice as wide, and gets a
+ * small map twice as wide to match: with the old one, one reading in four of the
+ * large map would do for all. Such a page may step down to the narrower box in
+ * mid-run, so there the width of the box is a number the shader is told and not
+ * one that is written into it. Everybody else's shaders are as they were.
  */
-const SIZE = 256;
+const SMALL = 256;
+/** Metres to a dot of the small map, whoever's it is. */
+const DOT = 48 / SMALL;
 /** Tallest blocker the map can tell apart, in metres along the beam. */
 const REACH = 32;
 /** Metres of blur per metre of distance. The real sun is 0.009; this is a hazier one. */
@@ -90,7 +98,9 @@ ${s.slice(j)}`;
 
 const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
 
-export function createSoftShadows(renderer, sun) {
+/** @param {{studio?:boolean}} [o] */
+export function createSoftShadows(renderer, sun, { studio = false } = {}) {
+  const SIZE = studio ? SMALL * 2 : SMALL;
   const gl = renderer.getContext();
   const scene = new THREE.Scene();
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -129,17 +139,17 @@ export function createSoftShadows(renderer, sun) {
   // metre to the side has no say in it, a crown fifteen metres up has.
   const spread = new THREE.ShaderMaterial({
     name: 'shade-spread', depthTest: false, depthWrite: false, toneMapped: false,
-    uniforms: { tA: { value: A.texture } },
+    uniforms: { tA: { value: A.texture }, ...(studio ? { uDot: { value: 1 / SIZE } } : {}) },
     vertexShader: VS,
     fragmentShader: /* glsl */`
       varying vec2 vUv;
-      uniform sampler2D tA;
+      uniform sampler2D tA;${studio ? ' uniform float uDot;' : ''}
       void main() {
-        const float M = ${(48 / SIZE).toFixed(5)};
+        const float M = ${DOT.toFixed(5)};
         float sum = 0.0, w = 0.0, any = 0.0;
         for ( int i = 0; i < 25; i ++ ) {
           float r = sqrt( float( i ) / 24.0 ) * 3.4, a = float( i ) * 2.399963;
-          vec2 s = texture2D( tA, vUv + vec2( cos( a ), sin( a ) ) * r / ${SIZE.toFixed(1)} ).rg;
+          vec2 s = texture2D( tA, vUv + vec2( cos( a ), sin( a ) ) * r ${studio ? '* uDot' : `/ ${SIZE.toFixed(1)}`} ).rg;
           float h = s.x * s.x * ${REACH.toFixed(1)};
           float k = s.y * smoothstep( 0.0, 0.35, min( h * ${SUN_SIZE.toFixed(3)}, ${WIDEST.toFixed(2)} ) + M * 1.6 - r * M + 0.2 );
           sum += h * k; w += k;
@@ -200,6 +210,8 @@ export function createSoftShadows(renderer, sun) {
       const keep = renderer.getRenderTarget();
       const auto = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
+      const wide = sun.shadow.camera.right - sun.shadow.camera.left;
+      if (studio) spread.uniforms.uDot.value = DOT / wide;
       read.uniforms.tDepth.value = depth;
       read.uniforms.uN.value = Math.max(1, Math.min(8, Math.round(sun.shadow.mapSize.x / SIZE)));
       groundRow(old, read.uniforms.uRow.value);
@@ -229,13 +241,13 @@ export function createSoftShadows(renderer, sun) {
       sun.shadow.updateMatrices(sun);
       const now = sun.shadow.matrix.elements;
       const e = was.elements;
-      MATTER.uBlockAt.value.set(e[12] - now[12], e[13] - now[13], 48 * 0.55 / (sun.shadow.camera.far - sun.shadow.camera.near));
+      MATTER.uBlockAt.value.set(e[12] - now[12], e[13] - now[13], wide * 0.55 / (sun.shadow.camera.far - sun.shadow.camera.near));
       groundRow(sun.shadow.matrix, MATTER.uGroundRow.value);
       // A new run starts somewhere else altogether, and what the map knows about
       // the old place is no use there: it would say that nothing shades you. One
       // frame with plain edges is not noticed. One without shadows is.
       const here = Math.abs(e[12] - now[12]) + Math.abs(e[13] - now[13]) < 0.3;
-      P.set(SUN_SIZE, 1 / 48, tier > 2 ? 1.5 : 1.05, works && here ? 1 : 0);
+      P.set(SUN_SIZE, 1 / wide, tier > 2 ? 1.5 : 1.05, works && here ? 1 : 0);
     },
   };
 }

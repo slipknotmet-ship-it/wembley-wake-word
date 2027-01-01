@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createUpscaler, SKY_Z } from './upscale.js';
 import { createGrade, GRADE_PARS } from './grade.js';
+import { BUILD, MATTER } from './matter.js';
 
 /**
  * engine/post.js - what a lens and the air do to a picture.
@@ -49,6 +50,15 @@ vec3 dis( vec3 c ) { return sqrt( max( c, 0.0 ) ); }`;
 const GLOWS = 5;
 /** Metres the air is walked. Past this the fog in atmosphere.js has taken over. */
 const REACH = 46;
+/**
+ * At studio the sun's shadows reach almost twice as far, so the air is walked as
+ * far as they go and there are beams between the trunks at the back as well. And
+ * the contact shade, which everybody else has at half size along with the air, is
+ * a picture of its own at full size there: dark under every leaf and not a soft
+ * patch under every fern. Both can be turned down to what ultra has without
+ * building a shader, because a page that began at studio may have to step down.
+ */
+const REACH_STUDIO = 84;
 
 /**
  * A block of smoke: three sizes of soft noise that repeats without a seam.
@@ -95,7 +105,7 @@ function smoke() {
  * @param {THREE.WebGLRenderer} renderer
  * @param {THREE.PerspectiveCamera} camera
  * @param {THREE.DirectionalLight} sun
- * @param {{up:boolean, lens:boolean}} want  the upscaler, and the lens effects
+ * @param {{up:boolean, lens:boolean, studio?:boolean}} want  the upscaler, the lens effects, and more of both
  */
 export function createPost(renderer, camera, sun, want) {
   const scene = new THREE.Scene();
@@ -127,6 +137,7 @@ export function createPost(renderer, camera, sun, want) {
   let turn = 0;
   const airA = half();
   const airB = half();
+  const fine = want.studio ? [half(), half()] : null;
   const down = Array.from({ length: GLOWS }, half);
   const up = Array.from({ length: GLOWS - 1 }, half);
 
@@ -141,7 +152,7 @@ export function createPost(renderer, camera, sun, want) {
   const upscaler = want.up ? createUpscaler({ renderer, mat, pass, half, common, main }, camera) : null;
 
   /** What is switched on. The suites and the comparison pictures turn these off one by one. */
-  const on = { ao: true, air: true, glow: true, grade: true, film: true, sharpen: true, stretch: false, sharp: 0.5 };
+  const on = { ao: true, rays: true, air: true, glow: true, grade: true, film: true, sharpen: true, stretch: false, sharp: 0.5 };
 
   const DEPTH = /* glsl */`
     uniform highp sampler2D tDepth; uniform vec4 uProj; uniform vec2 uTexel;
@@ -157,22 +168,24 @@ export function createPost(renderer, camera, sun, want) {
   };
   // Two programs, not one with a switch in it: a shadow sampler with nothing
   // bound makes the whole draw fail, and a failed draw here is a black world.
-  const makeAir = (beams) => mat(`post-air-${beams}`, {
+  // Studio has a third, for the contact shade it draws by itself: see RAYS in studio/shaders.js.
+  const makeAir = (beams, rays = 0) => mat(`post-air-${rays ? 'rays' : beams}`, {
     ...common,
     uTaps: { value: 8 }, uSteps: { value: 8 },
     uInvView: { value: new THREE.Matrix4() },
     uShadowM: { value: new THREE.Matrix4() },
     uMist: { value: new THREE.Vector4() },          // density, how fast it thins with height, banks, canopy
-    uTime: { value: 0 },
+    uTime: { value: 0 }, ...(fine ? { uWalk: { value: REACH }, uLeaf: { value: new THREE.Vector2(0.47, 0.58) } } : {}),
     uAcross: { value: new THREE.Vector3(1, 0, 0) }, uAlong: { value: new THREE.Vector3(0, 0, 1) },
     ...(beams ? { tShadow: { value: null }, tSmoke: { value: null } } : {}),
+    ...(rays ? { tShadow: { value: null }, uSunV: { value: new THREE.Vector3(0, 0, -1) }, tNoise: MATTER.tNoise, uMatter: MATTER.uMatter, uCloud: MATTER.uCloud, uSlant: MATTER.uSlant, uWind: MATTER.uWind } : {}),
   }, /* glsl */`
     varying vec2 vUv;
     ${DEPTH}
     ${DITHER}
     uniform float uFrame; uniform int uTaps; uniform int uSteps; uniform vec4 uUp;
     #if BEAMS
-    uniform mat4 uInvView; uniform mat4 uShadowM; uniform vec4 uMist; uniform float uTime; uniform vec3 uAcross; uniform vec3 uAlong;
+    uniform mat4 uInvView; uniform mat4 uShadowM; uniform vec4 uMist; uniform float uTime; uniform vec3 uAcross; uniform vec3 uAlong;${fine ? ' uniform float uWalk; uniform vec2 uLeaf;' : ''}
     uniform highp sampler3D tSmoke;
     #if ANSWERS
     uniform highp sampler2DShadow tShadow;
@@ -181,7 +194,7 @@ export function createPost(renderer, camera, sun, want) {
     uniform highp sampler2D tShadow;
     float open( vec3 s ) { return step( s.z, textureLod( tShadow, s.xy, 0.0 ).r ); }
     #endif
-    #endif
+    #endif${rays ? BUILD.text.RAYS : ''}
 
     void main() {
       float raw = textureLod( tDepth, vUv, 0.0 ).r;
@@ -210,7 +223,7 @@ export function createPost(renderer, camera, sun, want) {
         for ( int i = 0; i < 16; i ++ ) {
           if ( i >= uTaps ) break;
           float f = ( float( i ) + dither ) / taps;
-          float rad = mix( 0.10, 2.1, f * sqrt( f ) );
+          float rad = mix( ${fine ? '0.05' : '0.10'}, 2.1, f * sqrt( f ) );
           vec2 o = aim * rad * lens;
           aim = golden * aim;
           vec3 s = viewAt( vUv + clamp( o, -0.25, 0.25 ) ) - p;
@@ -223,13 +236,13 @@ export function createPost(renderer, camera, sun, want) {
         ao = clamp( 1.0 - occ / taps * 5.8, 0.2, 1.0 );
         ao = mix( ao, 1.0, smoothstep( 45.0, 90.0, - p.z ) );
       }
-      float lit = 0.0, thru = 1.0;
+      float lit = 0.0, thru = 1.0;${rays ? '\n      lit = sunRay( p, raw, dither );' : ''}
       #if BEAMS
       {
         vec3 a = uInvView[ 3 ].xyz;
         vec3 w = ( uInvView * vec4( p, 1.0 ) ).xyz - a;
         float full = length( w );
-        float len = min( full, ${REACH.toFixed(1)} );
+        float len = min( full, ${fine ? 'uWalk' : REACH.toFixed(1)} );
         w /= full;
         float N = float( uSteps ), size = len / N;
         for ( int i = 0; i < 32; i ++ ) {
@@ -251,8 +264,8 @@ export function createPost(renderer, camera, sun, want) {
           // the sun's own direction, so every gap in the leaves is a shaft.
           v = mix( 1.0, v, in1 );
           if ( uMist.w > 0.0 && v > 0.0 ) {
-            float leaf = textureLod( tSmoke, vec3( vec2( dot( q, uAcross ), dot( q, uAlong ) ) * 0.052, 0.37 + uTime * 0.004 ), 0.0 ).r;
-            v *= mix( 1.0, smoothstep( 0.47, 0.58, leaf ), uMist.w );
+            float leaf = textureLod( tSmoke, vec3( vec2( dot( q, uAcross ), dot( q, uAlong ) ) * 0.052, 0.37 + uTime * ${fine ? '0.001' : '0.004'} ), 0.0 ).r;
+            v *= mix( 1.0, smoothstep( ${fine ? 'uLeaf.x, uLeaf.y' : '0.47, 0.58'}, leaf ), uMist.w );
           }
           float x = dens * size, t = 1.0 / ( 1.0 + x + 0.5 * x * x );
           lit += thru * ( 1.0 - t ) * v;
@@ -264,6 +277,7 @@ export function createPost(renderer, camera, sun, want) {
     }`, { BEAMS: beams, ANSWERS: answers() ? 1 : 0 });
   const airPlain = makeAir(0);
   const airBeams = makeAir(1);
+  const airRays = fine && BUILD.text ? makeAir(0, 1) : null;
 
   const blur = mat('post-blur', { tA: { value: null }, uDir: { value: new THREE.Vector2() }, uWide: { value: 4 } }, /* glsl */`
     varying vec2 vUv; uniform sampler2D tA; uniform vec2 uDir; uniform int uWide;
@@ -289,11 +303,12 @@ export function createPost(renderer, camera, sun, want) {
     uAO: { value: 0 }, uSunC: { value: new THREE.Vector3() }, uHaze: { value: new THREE.Vector3() }, uSunV: { value: new THREE.Vector3(0, 0, -1) },
     uFog: { value: new THREE.Vector2(20, 100) },
     uAir: { value: 0 },
+    ...(fine ? { tShade: { value: fine[0].texture }, uFine: { value: 0 }, uSunless: { value: new THREE.Vector3(0.4, 0.4, 0.4) } } : {}),
   }, /* glsl */`
     varying vec2 vUv;
     ${DEPTH}
     ${SPACES}
-    uniform sampler2D tA; uniform sampler2D tAir;
+    uniform sampler2D tA; uniform sampler2D tAir;${fine ? ' uniform sampler2D tShade; uniform float uFine; uniform vec3 uSunless;' : ''}
     uniform float uAO; uniform float uAir; uniform vec3 uSunC; uniform vec3 uHaze; uniform vec3 uSunV; uniform vec2 uFog;
     void main() {
       float raw = textureLod( tDepth, vUv, 0.0 ).r;
@@ -307,8 +322,8 @@ export function createPost(renderer, camera, sun, want) {
           float k = 1.0 / ( 0.02 + abs( s.a - z ) / z );
           q += s * k; w += k;
         }
-        q /= w;
-        vec3 l = lin( c );
+        q /= w;${fine ? '\n        vec3 own = textureLod( tShade, vUv, 0.0 ).rgb;\n        if ( uFine > 0.5 ) q.r = own.r;' : ''}
+        vec3 l = lin( c );${fine ? '\n        if ( uFine > 0.5 ) l *= mix( vec3( 1.0 ), uSunless, own.g * ( 1.0 - smoothstep( uFog.x, uFog.y, z ) ) );' : ''}
         float solid = raw < 0.99999 ? 1.0 - smoothstep( uFog.x, uFog.y, z ) : 0.0;
         // Light that gets into a corner has come off its sides, and brings their
         // colour. Plain grey there put a bruise in the crook of his arm.
@@ -456,6 +471,7 @@ export function createPost(renderer, camera, sun, want) {
     const hh = Math.max(1, ih >> 1);
     airA.setSize(hw, hh);
     airB.setSize(hw, hh);
+    if (fine) for (const t of fine) t.setSize(iw, ih);
     common.uTexel.value.set(1 / iw, 1 / ih);
   }
 
@@ -509,8 +525,19 @@ export function createPost(renderer, camera, sun, want) {
   const _dir = new THREE.Vector3();
   const _up = new THREE.Vector3(0, 1, 0);
 
+  /** Across into `b` and down again into `a`. The upscaler's memory does most of the smoothing, where there is one. */
+  function smooth(a, b) {
+    blur.uniforms.uWide.value = upscaler ? 2 : 4;
+    blur.uniforms.tA.value = a.texture;
+    blur.uniforms.uDir.value.set(1 / a.width, 0);
+    pass(blur, b);
+    blur.uniforms.tA.value = b.texture;
+    blur.uniforms.uDir.value.set(0, 1 / a.height);
+    pass(blur, a);
+  }
+
   /**
-   * @param {{post:number, taps:number, steps:number}} level  see TIERS in quality.js
+   * @param {{post:number, taps:number, steps:number, studio?:boolean}} level  see TIERS in quality.js
    * @param {object} look   from look.js
    * @param {{time:number, focus:number, blur:number, dread:number, x:number, z:number, env:object, keep:THREE.Vector4[]}} o
    */
@@ -524,20 +551,46 @@ export function createPost(renderer, camera, sun, want) {
     time = o.time;
     const lens = want.lens;
     const air = film.resolve(o.dread, o.x, o.z, o.env);
+    if (o.relit) o.relit.film(film.uniforms, air);
     const lit = sun.shadow.map && sun.shadow.map.depthTexture && look && look.beams > 0;
     const misty = lens && on.air && level.steps > 0 && lit && air.mist > 0;
     const shaded = lens && on.ao && level.taps > 0;
     const auto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
 
-    if (shaded || misty) {
+    const apart = !!fine && shaded && !!level.studio;
+    if (apart) {
+      const rays = airRays && on.rays && sun.castShadow && sun.shadow.map && sun.shadow.map.depthTexture && look && !look.gorge;
+      const m = rays ? airRays : airPlain;
+      m.uniforms.uTaps.value = Math.min(16, level.taps);
+      if (rays) {
+        const u = m.uniforms;
+        const asks = answers() ? 1 : 0;
+        if (m.defines.ANSWERS !== asks) { m.defines.ANSWERS = asks; m.needsUpdate = true; }
+        u.uInvView.value.copy(camera.matrixWorld);
+        u.uShadowM.value.copy(sun.shadow.matrix);
+        u.tShadow.value = sun.shadow.map.depthTexture;
+        u.uSunV.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        // What is left of the light where there is no sun: the sky's share of it, for something that faces up.
+        const c = join.uniforms.uSunless.value;
+        for (let i = 0; i < 3; i++) {
+          const sky = look.sh[0].getComponent(i) * 0.886 + look.sh[1].getComponent(i) * 1.02;
+          const day = (i === 0 ? look.sun.r : i === 1 ? look.sun.g : look.sun.b) * look.sunI * 0.68;
+          c.setComponent(i, Math.max(0.16, Math.min(1, sky / Math.max(1e-3, sky + day))));
+        }
+      }
+      pass(m, fine[0]);
+      smooth(fine[0], fine[1]);
+    }
+    if ((shaded && !apart) || misty) {
       const m = misty ? airBeams : airPlain;
       const u = m.uniforms;
-      u.uTaps.value = shaded ? Math.min(16, level.taps) : 0;
+      u.uTaps.value = shaded && !apart ? Math.min(16, level.taps) : 0;
       if (misty) {
         const asks = answers() ? 1 : 0;
         if (m.defines.ANSWERS !== asks) { m.defines.ANSWERS = asks; m.needsUpdate = true; }
         u.uSteps.value = Math.min(32, level.steps);
+        if (fine) { u.uWalk.value = level.studio ? REACH_STUDIO : REACH; if (o.relit) u.uLeaf.value.fromArray(o.relit.now.leaf); }
         u.uInvView.value.copy(camera.matrixWorld);
         u.uShadowM.value.copy(sun.shadow.matrix);
         u.tShadow.value = sun.shadow.map.depthTexture;
@@ -550,19 +603,13 @@ export function createPost(renderer, camera, sun, want) {
         u.uAlong.value.copy(_dir).cross(u.uAcross.value).normalize();
       }
       pass(m, airA);
-      // The upscaler's memory does most of the smoothing, where there is one.
-      blur.uniforms.uWide.value = upscaler ? 2 : 4;
-      blur.uniforms.tA.value = airA.texture;
-      blur.uniforms.uDir.value.set(1 / airA.width, 0);
-      pass(blur, airB);
-      blur.uniforms.tA.value = airB.texture;
-      blur.uniforms.uDir.value.set(0, 1 / airA.height);
-      pass(blur, airA);
+      smooth(airA, airB);
     }
 
     const j = join.uniforms;
     j.uAO.value = shaded ? 1 : 0;
     j.uAir.value = misty ? 1 : 0;
+    if (fine) j.uFine.value = apart ? 1 : 0;
     j.uSunV.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
     if (look) {
       j.uFog.value.set(look.near, look.far);
@@ -600,6 +647,7 @@ export function createPost(renderer, camera, sun, want) {
       f.tGlow.value = src.texture;
     } else f.tGlow.value = down[0].texture;
     f.uGlow.value = glowing ? 0.13 + (look ? look.night * 0.16 : 0) : 0;
+    if (o.relit) f.uGlow.value *= o.relit.now.glow;
 
     f.tA.value = out;
     f.tZ.value = now.texture;
@@ -624,7 +672,7 @@ export function createPost(renderer, camera, sun, want) {
     airBeams.uniforms.tSmoke.value = smoke();
     // Built for the place they will be drawn: three keeps a program per kind of target.
     renderer.setRenderTarget(airA);
-    const a = renderer.compileAsync(set([airPlain, airBeams, blur, join, first, downM, upM, ...(upscaler ? upscaler.materials : [])]), cam);
+    const a = renderer.compileAsync(set([airPlain, airBeams, ...(airRays ? [airRays] : []), blur, join, first, downM, upM, ...(upscaler ? upscaler.materials : [])]), cam);
     const m = upscaler ? renderer.compileAsync(upscaler.motion.ready(), camera) : null;
     renderer.setRenderTarget(null);
     const b = renderer.compileAsync(set([finish]), cam);
@@ -633,7 +681,7 @@ export function createPost(renderer, camera, sun, want) {
     // three only looks at whether a program was any good the first time it is used.
     // Some of these wait for a dry day or a low sun, and a phone that chokes on one
     // must be found out now and not halfway through a run.
-    const all = [...(findShower() ? [streaks.material] : []), airPlain, airBeams, blur, join, first, downM, upM, finish, ...(upscaler ? upscaler.materials : [])];
+    const all = [...(findShower() ? [streaks.material] : []), airPlain, airBeams, ...(airRays ? [airRays] : []), blur, join, first, downM, upM, finish, ...(upscaler ? upscaler.materials : [])];
     if (upscaler) for (const o of upscaler.motion.ready().children) all.push(o.material);
     for (const q of all) { const p = renderer.properties.get(q).currentProgram; if (p) p.getUniforms(); }
   }
@@ -642,7 +690,7 @@ export function createPost(renderer, camera, sun, want) {
   function sound() {
     const gl = renderer.getContext();
     let ok = true;
-    for (const t of [main, whole[0], whole[1], airA, airB, down[0], ...(upscaler ? upscaler.targets : [])]) {
+    for (const t of [main, whole[0], whole[1], airA, airB, ...(fine || []), down[0], ...(upscaler ? upscaler.targets : [])]) {
       renderer.setRenderTarget(t);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) ok = false;
     }
@@ -651,8 +699,8 @@ export function createPost(renderer, camera, sun, want) {
   }
 
   function dispose() {
-    for (const t of [main, ...whole, airA, airB, ...down, ...up]) t.dispose();
-    for (const m of [airPlain, airBeams, blur, join, first, downM, upM, finish]) m.dispose();
+    for (const t of [main, ...whole, airA, airB, ...(fine || []), ...down, ...up]) t.dispose();
+    for (const m of [airPlain, airBeams, ...(airRays ? [airRays] : []), blur, join, first, downM, upM, finish]) m.dispose();
     if (airBeams.uniforms.tSmoke.value) airBeams.uniforms.tSmoke.value.dispose();
     if (upscaler) upscaler.dispose();
   }

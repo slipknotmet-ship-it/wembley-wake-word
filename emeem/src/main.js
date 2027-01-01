@@ -4,9 +4,12 @@ import { state, resetState, addScore } from './core/state.js';
 import { createBus } from './core/bus.js';
 import { createRenderer } from './engine/renderer.js';
 import { loadAssets } from './engine/assets.js';
-import { TIERS, pickTier, createGovernor } from './engine/quality.js';
+import { TIERS, STUDIO, chip, grade, isComputer, pickTier, createGovernor } from './engine/quality.js';
 import { loadHandModel } from './engine/handAsset.js';
 import { createWorld } from './world/world.js';
+import { FIELD, FIELD_PARS, LIE } from './world/ground.js';
+import { biomeMix, inFallsVoid } from './world/biome.js';
+import { BUILD, WIND_PARS, giveLeaf } from './engine/matter.js';
 import { createPlayer } from './entities/player.js';
 import { createEmeems } from './entities/emeem.js';
 import { createMonster } from './entities/monster.js';
@@ -64,12 +67,17 @@ function showTier(level) {
   const at = document.getElementById('edition');
   if (!at) return;
   at.querySelectorAll('#tier, small').forEach((e) => e.remove());
-  const bars = TIERS.map((_, i) => `<i${i <= level ? ' class="on"' : ''} style="height:${Math.round(100 * (i + 1) / TIERS.length)}%"></i>`).join('');
+  // Four, as most devices can reach; the fifth is there on the computers that have it.
+  const n = Math.max(4, quality.level + 1);
+  const bars = TIERS.slice(0, n).map((_, i) => `<i${i <= level ? ' class="on"' : ''} style="height:${Math.round(100 * (i + 1) / n)}%"></i>`).join('');
   at.insertAdjacentHTML('afterbegin', `<b id="tier"><span class="bars">${bars}</span>${TIERS[level].name} graphics</b>`);
   // It began higher: whoever reads this should know that it was not chosen for them.
   if (level < quality.level) at.insertAdjacentHTML('beforeend', `<small>Turned down from ${TIERS[quality.level].name} to keep it smooth</small>`);
 }
 showTier(quality.level);
+if (quality.level === STUDIO) {
+  try { BUILD.text = await import('./engine/studio/shaders.js'); } catch (e) { console.warn('shaders:', e && e.message); }
+}
 const engine = createRenderer(canvas, quality);
 
 // ------------------------------------------------------------------ loading
@@ -82,7 +90,8 @@ try {
     renderer: engine.renderer,
     maxTexture: TIERS[quality.level].maxTexture,
     maxProp: TIERS[quality.level].maxProp,
-    extra: [loadHandModel(), loadPickupAssets(), loadCarModel(quality.level), loadPeople({ detail: detailFor(quality.level), renderer: engine.renderer })],
+    studio: quality.level === STUDIO,
+    extra: [loadHandModel(), loadPickupAssets(), loadCarModel(grade(quality.level)), loadPeople({ detail: detailFor(grade(quality.level)), renderer: engine.renderer })],
     onProgress: (f) => { if (loaderBar) loaderBar.style.transform = `scaleX(${f.toFixed(3)})`; },
   });
 } catch (e) {
@@ -113,6 +122,20 @@ const ctx = {
 
 ctx.audio = createAudio(ctx);
 ctx.world = createWorld(ctx);
+// And it is lit for a large screen in a room, not for a phone held in the sun.
+if (engine.studio) {
+  try { engine.relight((await import('./engine/studio/light.js')).createLight()); } catch (e) { console.warn('light:', e && e.message); }
+}
+/** At studio there is more on the ground and it goes on for longer, once there is room for it. */
+let strew = () => {};
+if (engine.studio) {
+  try {
+    (await import('./engine/studio/undergrowth.js')).makeRoom(THREE, ctx.world.litter, engine);
+    strew = () => { if (engine.studio) ctx.world.litter.setDetail(engine.level, TIERS[STUDIO].strewn); };
+    strew();
+  } catch (e) { console.warn('undergrowth:', e && e.message); }
+  try { ctx.meadow = (await import('./engine/studio/meadow.js')).createMeadow(ctx, { THREE, FIELD, FIELD_PARS, LIE, WIND_PARS, giveLeaf, biomeMix, inFallsVoid }); } catch (e) { console.warn('meadow:', e && e.message); }
+}
 const player = createPlayer(ctx);
 const emeems = createEmeems(ctx);
 const monster = createMonster(ctx);
@@ -289,6 +312,7 @@ const governor = createGovernor(quality, (level) => {
   showTier(level);
   engine.setTier(level);
   ctx.world.setGrass(TIERS[level].grass);
+  strew();
   ctx.world.refreshProps();
 }, { count: () => engine.scaleSteps, set: (i) => engine.setScaleStep(i), across: (i) => engine.scaleAcross(i) });
 let last = performance.now();
@@ -434,6 +458,17 @@ function frame(now) {
   ctx.audio.update(dt, ctx);
 
   engine.render();
+}
+
+// Two keys for looking at the picture, on computers: F is a counter, G saves what
+// is on screen. What is behind them is only fetched when one of them is pressed.
+if (isComputer()) {
+  let meter = null;
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.code !== 'KeyF' && e.code !== 'KeyG')) return;
+    meter = meter || import('./engine/studio/meter.js').then((m) => m.createMeter(ctx, { quality, governor, names: TIERS.map((t) => t.name), chip: chip() }));
+    meter.then((m) => (e.code === 'KeyF' ? m.toggle() : m.picture())).catch((err) => { meter = null; console.warn('meter:', err && err.message); });
+  });
 }
 
 // Phones take the graphics chip away from pages in the background, and give it

@@ -633,7 +633,7 @@ export function createLitter(ctx, assets, world) {
         }
       }
       if (lake < -1.5) {
-        const tries = TRIES[B];
+        const tries = TRIES[B] * (level.by ? level.by[B] : 1);      // studio: engine/studio/undergrowth.js
         // Asked once for the patch: nearly all of them are nowhere near a street.
         const cars = carKeep(x0 + 2, z0 + 2, 3.2, false);
         // What only a computer has comes after the rest, so the rest lies the same everywhere.
@@ -654,9 +654,9 @@ export function createLitter(ctx, assets, world) {
         rng = dice((px * 668265263) ^ (pz * 374761393) ^ 0x2545f491);
         if (B === 2 && !inFallsVoid(x0 + 2, z0 + 2, 3)) {
           // Marram holds the tops of the dunes, and every clump of it starts another.
-          const many = smooth(0.50, 0.70, lieAt(x0 * 1.7 + 11, z0 * 1.7)) * 16 + (world.sampleGroundY(x0 + 2, z0 + 2) > GY + 0.25 ? 9 : 0);
+          const many = smooth(0.50 - level.dune * 0.14, 0.70 - level.dune * 0.12, lieAt(x0 * 1.7 + 11, z0 * 1.7)) * (16 + level.dune * 16) + (world.sampleGroundY(x0 + 2, z0 + 2) > GY + 0.25 ? 9 : 0);
           const cx = x0 + rng() * PATCH; const cz = z0 + rng() * PATCH;
-          for (let i = 0; i < many; i++) { rank = i / 25; const x = cx + (rng() + rng() - 1) * OVER; const z = cz + (rng() + rng() - 1) * 1.8; if (!inside(x, z) && !(cars && carKeep(x, z, 0.2, false))) marram(x, world.sampleGroundY(x, z), z, between(0.35, 0.95)); }
+          for (let i = 0; i < many; i++) { rank = i / (25 + level.dune * 20); const x = cx + (rng() + rng() - 1) * OVER; const z = cz + (rng() + rng() - 1) * 1.8; if (!inside(x, z) && !(cars && carKeep(x, z, 0.2, false))) marram(x, world.sampleGroundY(x, z), z, between(0.35, 0.95)); }
         }
       }
     }
@@ -686,7 +686,7 @@ export function createLitter(ctx, assets, world) {
   /* ----------------------------------------------- what is drawn just now */
 
   /** One number for how much there is: 0 the smallest phone, 1 a desktop computer. */
-  const level = { share: 1, far: 1, near: 8, reach: 30, shade: true };
+  const level = { share: 1, far: 1, near: 8, reach: 30, shade: true, by: null, dune: 0 };
   function setDetail(tier, detail) {
     const share = [0.22, 0.55, 0.9, 1][tier] * (1 + detail * 0.9);
     if (share > level.share) again = true;    // what is laid already has not got the rest
@@ -883,5 +883,5 @@ export function createLitter(ctx, assets, world) {
     tracks.reset();
   }
 
-  return { group, update, reset, setDetail, swapAt, uniforms, stats, kinds, tracks, materials: [plants, hard, shadeMat, tracks.mesh.material] };
+  return { group, update, reset, setDetail, swapAt, uniforms, stats, kinds, level, tracks, materials: [plants, hard, shadeMat, tracks.mesh.material] };
 }

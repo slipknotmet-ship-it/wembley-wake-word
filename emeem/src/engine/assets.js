@@ -114,7 +114,8 @@ function decodeProps(meta, bin) {
 const LEAFY = new Set(['fern', 'weed', 'shrub', 'bush', 'flower']);
 
 /**
- * @param {{renderer:THREE.WebGLRenderer, maxProp?:number, maxTexture?:number, onProgress?:Function, extra?:Array<Promise>}} o
+ * @param {{renderer:THREE.WebGLRenderer, maxProp?:number, maxTexture?:number, studio?:boolean, onProgress?:Function, extra?:Array<Promise>}} o
+ *   studio - the ground stays sharp into the distance instead of turning to soup
  */
 export async function loadAssets(o) {
   const { renderer } = o;
@@ -127,7 +128,7 @@ export async function loadAssets(o) {
   // The list grows while it is being worked through; the bar only goes forward.
   const tick = () => { done++; shown = Math.max(shown, done / Math.max(1, total)); if (o.onProgress) o.onProgress(shown); };
   const track = (p) => { total++; return p.then((v) => { tick(); return v; }); };
-  const aniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  const aniso = Math.min(o.studio ? 16 : 4, renderer.capabilities.getMaxAnisotropy());
 
   /** A texture that never came becomes a flat stand-in, never a crash. */
   const image = (path, fallback, cap = max) => track(
