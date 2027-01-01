@@ -34,12 +34,12 @@ const COUNT = [0, 90, 250, 300];
 const STUDIO = 520;
 const MOST = STUDIO;
 /**
- * Side of the sheet of ground that repeats, and how far off the last of them is. Metres. Two in five
+ * Side of the sheet of ground that repeats, and how far off the last of them is. Metres. Rather more than half
  * have a smaller sheet, close round you: a leaf twenty metres off is a speck, and it is the ones
  * near you that you know for what they are.
  */
 const SHEET = 32;
-const NEAR = 17;
+const NEAR = 13;
 const FAR = 22;
 
 /* ------------------------------------------------------------ the fourteen */
@@ -69,7 +69,7 @@ const TICKETS = [
   0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 0, 1, 4, 5, 8, 8,
 ];
 /** ...and how many, as a share of the sheet: wood, mountain, beach, street. */
-const SHARE = { [FOREST]: 1, [MOUNTAIN]: 0.10, [CITY]: 0.5 };
+const SHARE = { [FOREST]: 1, [MOUNTAIN]: 0.10, [CITY]: 0.62 };
 const share = (b) => SHARE[b] || 0;
 
 /* ------------------------------------------------------------------- shape */
@@ -112,7 +112,7 @@ void leafAt( float k, vec2 drift, out Leaf f ) {
 	vec4 b = vec4( hash2( q + 101.3 ), hash2( q + 137.1 ), hash2( q + 167.9 ), hash2( q + 199.3 ) );
 	f.luck = vec4( b.w, fract( a.w * 7.7 + b.x ), fract( b.y * 9.1 + a.z ), fract( b.z * 5.3 + a.x ) );
 	// Where it will lie. The sheet repeats, so this is a spot of the world and not of the camera.
-	float sheet = fract( aSeed.w * ${n1(MOST)} * 0.618034 ) < 0.4 ? ${n1(NEAR)} : ${n1(SHEET)};
+	float sheet = fract( aSeed.w * ${n1(MOST)} * 0.618034 ) < 0.55 ? ${n1(NEAR)} : ${n1(SHEET)};
 	vec2 mid = cameraPosition.xz + uSheet.xy * sheet * 0.37;
 	vec2 land = mod( a.xy * sheet - mid, sheet ) - sheet * 0.5;
 	float rim = 2.0 * max( abs( land.x ), abs( land.y ) ) / sheet;
