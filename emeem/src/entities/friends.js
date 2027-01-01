@@ -1083,6 +1083,7 @@ export function createFriends(ctx) {
       // body cannot be told from the full one, and the beach has none to spare.
       const tall = 0.9 * ctx.renderer.domElement.height / (d * halfH);
       w.f.far = tall < (w.f.far ? 142 : 130);
+      w.f.tall = tall;
       // Nothing to draw where nothing can be seen.
       w.f.mesh.visible = !(d > fogFrom + 1);
       w.f.update(dt);

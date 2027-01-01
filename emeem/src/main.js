@@ -13,6 +13,7 @@ import { createMonster } from './entities/monster.js';
 import { createBoats } from './entities/boat.js';
 import { createFalls } from './entities/falls.js';
 import { createFriends } from './entities/friends.js';
+import { detailFor, loadPeople } from './entities/friendsBody.js';
 import { createPickups, loadPickupAssets } from './entities/pickups.js';   // [pickups/hazards]
 import { createHazards } from './entities/hazards.js';   // [pickups/hazards]
 import { createPowerbar } from './ui/powerbar.js';       // [pickups/hazards]
@@ -67,7 +68,7 @@ try {
     renderer: engine.renderer,
     maxTexture: TIERS[quality.level].maxTexture,
     maxProp: TIERS[quality.level].maxProp,
-    extra: [loadHandModel(), loadPickupAssets()],
+    extra: [loadHandModel(), loadPickupAssets(), loadPeople({ detail: detailFor(quality.level), renderer: engine.renderer })],
     onProgress: (f) => { if (loaderBar) loaderBar.style.transform = `scaleX(${f.toFixed(3)})`; },
   });
 } catch (e) {

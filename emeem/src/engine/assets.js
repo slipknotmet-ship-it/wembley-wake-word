@@ -24,7 +24,7 @@ function online() {
 }
 
 /** Four tries over eight seconds: long enough to ride out a tunnel or a change of network. */
-async function retry(fn) {
+export async function retry(fn) {
   let err;
   for (const pause of [0, 500, 2000, 5000]) {
     if (pause) { await wait(pause); await online(); }
@@ -36,7 +36,7 @@ async function retry(fn) {
 /** A connection can also just stop, with no error, for as long as you care to wait. */
 const STALLED = 45000;
 
-function loadImage(url) {
+export function loadImage(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const t = setTimeout(() => { img.onload = img.onerror = null; img.src = ''; reject(new Error(`stalled ${url}`)); }, STALLED);
@@ -47,7 +47,7 @@ function loadImage(url) {
   });
 }
 
-async function load(path, as) {
+export async function load(path, as) {
   const stop = new AbortController();
   const t = setTimeout(() => stop.abort(), STALLED);
   try {
