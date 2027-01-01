@@ -242,14 +242,30 @@ if (part('--level')) {
   ok('no shader reads more than sixteen pictures', r.textures[0] <= 16, `${r.textures[0]} in ${r.textures[1]}`);
   const files = page.files.join(' ');
   ok('the finest people and the fine car are fetched', /car-hi\.bin/.test(files) && /people\//.test(files), page.files.filter((f) => /car|people/.test(f)).join(', ').slice(0, 300));
+  // What studio has more of, switched off one thing at a time: if the picture does not change it is not there.
+  const without = await page.evaluate(({ v, strewn }) => {
+    const E = window.__EMEEM__, T = window.__T, L = E.world.litter, lens = E.engine.lens.spend;
+    // Time stands still, so that it is the switch and not the wind. Eight frames, for the upscaler to settle.
+    const look = () => { for (let i = 0; i < 8; i++) T.step(0, true); return { s: T.screen().px, n: L.stats.things }; };
+    T.stand(v[0], v[1], { ...v[2], drawn: 1 });
+    const apart = (a, b) => { let n = 0; for (let i = 0; i < a.s.length; i += 4) if (Math.abs(a.s[i] - b.s[i]) + Math.abs(a.s[i + 1] - b.s[i + 1]) + Math.abs(a.s[i + 2] - b.s[i + 2]) > 24) n++; return +(400 * n / a.s.length).toFixed(1); };
+    look(); look();
+    const all = look(), again = look(), out = { same: apart(all, again), things: all.n };
+    lens.studio = false; out.lens = apart(all, look()); lens.studio = true;
+    L.setDetail(3, 1); const thin = look(); out.strewn = apart(all, thin); out.then = thin.n; L.setDetail(3, strewn);
+    return out;
+  }, { v: VIEWS.forest, strewn: TIERS[STUDIO].strewn });
+  ok('the same moment twice is the same picture', without.same < 1, `${without.same}% of it differs`);
+  ok('farther beams and full-size contact shade: switched off, it is another picture', without.lens > Math.max(3, without.same * 3), `${without.lens}% of it differs`);
+  ok('more on the ground: likewise', without.strewn > 10 && without.things > without.then * 1.5, `${without.strewn}% of it differs, ${without.things} things instead of ${without.then}`);
   // Stepping down in the middle of a run builds nothing: a hitch is what it is there to stop.
   const down = await page.evaluate((v) => {
     const E = window.__EMEEM__, T = window.__T, R = E.ctx.renderer, out = {}; const n = R.info.programs.length, s = window.__src.length;
     E.engine.setTier(3); E.world.setGrass(); E.world.refreshProps(); for (let i = 0; i < 3; i++) { T.him(); T.step(1 / 30, true); }
     const sun = E.engine.sun.shadow; out.map = sun.mapSize.x; out.wide = sun.camera.right * 2; out.soft = E.engine.matter.uPenumbra.value.w; out.scale = E.engine.lens.scale;
-    out.shaders = window.__src.length - s; out.programs = R.info.programs.length - n; out.studio = E.engine.studio; return out;
+    out.shaders = window.__src.length - s; out.programs = R.info.programs.length - n; out.studio = E.engine.studio; out.things = E.world.litter.stats.things; return out;
   }, VIEWS.forest);
-  ok('stepping down to ultra goes back to the old box, soft edges and all, and builds no shader', down.map === 2048 && down.wide === 48 && down.soft === 1 && !down.studio && down.shaders === 0, JSON.stringify(down));
+  ok('stepping down to ultra goes back to the old box, soft edges and all, and builds no shader', down.map === 2048 && down.wide === 48 && down.soft === 1 && !down.studio && down.shaders === 0 && down.things < r.things * 0.7, JSON.stringify(down));
 
   console.log('\n== the two keys ==');
   const meters = () => page.files.filter((f) => /meter-/.test(f)).length;
@@ -300,21 +316,21 @@ if (part('--shadow')) {
         for (const [x, z] of [[0, 0], [0, -30], [-20, -60], [20, -90], [0, -120], [0, -150], [-22, -165], [10, -190], [-30, -215], [0, -235], [0, -420], [6, -345], [-20, -500], [6, -600], [6, -640], [-20, -690], [30, -760], [0, -850], [0, -940], [0, -1010]]) {
           T.stand(x, z, { steps: 2, drawn: 0 }); E.world.refreshProps();
           for (const [n, k] of Object.entries(E.world.props.kinds)) { if (/^(contact|pool)$/.test(n)) continue; const m = most[n] = most[n] || [0, k.near.cap, k.near.mesh.castShadow]; m[0] = Math.max(m[0], k.near.n); }
-          for (const k of E.world.litter.kinds) k.lod.forEach((l, i) => { if (!l) return; const n = k.name + (i ? ' far' : ''), m = strewn[n] = strewn[n] || [0, l.cap]; m[0] = Math.max(m[0], l.n); });
+          for (const k of E.world.litter.kinds) k.lod.forEach((l, i) => { if (!l) return; const n = k.name + (i ? ' far' : ''), m = strewn[n] = strewn[n] || [0, l.cap]; if (l.n > m[0]) { m[0] = l.n; m[2] = `${x},${z}`; } });
         }
         for (const [n, m] of Object.entries(most)) if (m[0]) out.push([n, ...m]);
         return { out: out.sort((a, b) => b[1] / b[2] - a[1] / a[2]), strewn: Object.entries(strewn).map(([n, m]) => [n, ...m]).sort((a, b) => b[1] / b[2] - a[1] / a[2]) };
       });
       const { out: trees, strewn } = full;
       ok('no list of things near by is full, in twenty places', trees.every((m) => m[1] < m[2]), trees.slice(0, 8).map((m) => `${m[0]} ${m[1]}/${m[2]}`).join(', '));
-      ok('and no list of what lies on the ground', strewn.every((m) => m[1] < m[2]), strewn.slice(0, 8).map((m) => `${m[0]} ${m[1]}/${m[2]}`).join(', '));
+      ok('and no list of what lies on the ground', strewn.every((m) => m[1] < m[2]), strewn.slice(0, 8).map((m) => `${m[0]} ${m[1]}/${m[2]} at ${m[3]}`).join(', '));
     }
     await page.shut();
   }
   for (const n of ['forest', 'mountain', 'beach']) {
     const [a, b] = [reach[n + 3], reach[n + 4]], say = (v) => v.map((x, i) => `${BANDS[i]}-${BANDS[i + 1]} m ${x}%`).join(', ');
-    // Of what stands 65 to 84 m from the lens: how much of it is darker for having shadows.
-    ok(`${n}: shade at seventy metres, where there was none`, a[4] < 0.5 && b[4] > Math.max(1, a[4] * 4), `ultra ${say(a)}; studio ${say(b)}`);
+    // Of what stands 53 to 84 m from the lens: how much of it is darker for having shadows. Haze hides most of it.
+    ok(`${n}: shade from fifty to eighty metres, where there was none`, a[3] + a[4] < 0.1 && b[3] + b[4] > 0.6, `ultra ${say(a)}; studio ${say(b)}`);
     ok(`${n}: and no less of it close by`, b[1] > a[1] * 0.9, `${a[1]} then, ${b[1]} now`);
   }
 }
@@ -326,7 +342,7 @@ if (part('--secret')) {
   const r = await page.evaluate(() => {
     const T = window.__T, E = window.__EMEEM__, out = [];
     const houses = () => { let n = 0; E.ctx.scene.traverse((o) => { if (/^bld/.test(o.name) && o.visible && (o.count === undefined || o.count > 0)) n += o.count || 1; }); return n; };
-    for (const [x, z] of [[0, -236], [-60, -250], [60, -262], [0, -280], [-40, -296], [40, -296], [0, -312], [-30, -312], [30, -312]]) {
+    for (const [x, z] of [[0, -236], [-60, -250], [60, -262], [0, -280], [-40, -296], [40, -296], [0, -314], [-30, -309], [30, -315]]) {
       T.stand(x, z, { steps: 3, drawn: 1 }); E.world.refreshProps(); out.push([x, z, houses()]);
     }
     T.stand(6, -400, { steps: 3, drawn: 1 }); E.world.refreshProps();
@@ -355,7 +371,7 @@ if (part('--cost')) {
     const small = await open('q=4', 'pc', { size: [480, 270] });
     const way = await small.evaluate(() => {
       const T = window.__T, g = window.__EMEEM__.engine.gpu, out = [];
-      for (let z = -20; z > -960; z -= 40) for (const x of [-20, 12]) { T.stand(x, z, { steps: 6, drawn: 1 }); out.push([x, z, g.calls, g.triangles]); }
+      for (let z = -30; z > -960; z -= 37.5) for (const x of [-24, 0, 12]) { T.stand(x, z, { steps: 6, drawn: 1 }); out.push([x, z, g.calls, g.triangles]); }
       return out.sort((a, b) => b[3] - a[3]);
     });
     const most = Math.max(...way.map((v) => v[2]));

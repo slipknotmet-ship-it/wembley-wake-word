@@ -10,7 +10,7 @@
  * Only a page that begins at studio fetches this, and nobody else pays for it. It
  * is handed three.js: if it imported it, every phone would have a file more to fetch.
  */
-const ROOM = { near: 5, far: 4, grassNear: 3, grassFar: 7 };
+const ROOM = { near: 5, far: 4, grassNear: 6, grassFar: 8 };
 const PARTS = { iA: 0, iB: 4, iC: 8 };
 
 /** Before anything is drawn, or the cards it was drawn with are thrown away again. */
