@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs';
 
 const _u = process.argv.indexOf('--url');
 const URL = (_u >= 0 && process.argv[_u + 1]) || 'http://127.0.0.1:4199/';
-/** `--only lake|later|falls` runs one part, so that they can go side by side. */
+/** `--only lake|waves|later|falls` runs one part, so that they can go side by side. */
 const _o = process.argv.indexOf('--only');
 const part = (name) => _o < 0 || process.argv[_o + 1] === name;
 const PINNED = '/opt/pw-browsers/chromium';
@@ -211,6 +211,8 @@ ok('in open water it is IN the water, not on it', inWater.wet === 1 && inWater.d
 ok('and the drop is a real change, not a constant', inWater.drop - onLand.drop > 0.9,
   `${onLand.drop} on land -> ${inWater.drop} in the lake`);
 
+}
+if (part('waves')) {
 /* ------------------------------------------------------------------- wakes
  *
  * There used to be two rings on the water, one round each swimmer, and the player's
@@ -224,8 +226,12 @@ const readWake = (at, him, go) => page.evaluate(async ([at, him, go]) => {
   let draws = 0, rings = 0;
   const real = R.setRenderTarget;
   R.setRenderTarget = function (t, ...rest) { if (t === W.target) draws++; return real.call(this, t, ...rest); };
+  s.player.pos.set(0, 0, at); s.monster.pos.set(7, 0, him);
+  // A few frames for everybody to notice where they are, and then a clean sheet: what
+  // was in the water a moment ago is allowed to fade out, and that is not what is asked.
+  for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
+  W.reset(); draws = 0;
   const t0 = s.time;
-  s.player.pos.set(0, 0, at);
   await new Promise((done) => { const tick = () => {
     s.input.z = go; if (!go) s.player.pos.set(0, 0, at);
     s.monster.pos.set(7, 0, him);
@@ -241,7 +247,6 @@ const readWake = (at, him, go) => page.evaluate(async ([at, him, go]) => {
 const wetNow = await readWake(lakeZ(0) + 12, lakeZ(0) - 14, 1);
 ok('no rings lie on the water any more', wetNow.rings === 0, `${wetNow.rings} found`);
 ok('a swimmer leaves marks in the water', wetNow.on && wetNow.marked > 0.002, `${(wetNow.marked * 100).toFixed(1)}% of the map, ${wetNow.phase}`);
-await page.evaluate(() => window.__EMEEM__.world.wakes.reset());
 // Deep in the forest: from 40 m off, as it was at first, the lake is there to be seen.
 const dryNow = await readWake(-20, -50, 0);
 ok('and with nobody in the lake the map is not even drawn', !dryNow.on && dryNow.draws === 0 && !dryNow.spray, `${dryNow.draws} draws`);
@@ -357,6 +362,8 @@ if (hull.boarded) {
 await page.evaluate(() => { const E = window.__EMEEM__; E.world.wakes.reset(); E.state.player.pos.set(0, 0, window.__L_NEAR__ + 30); E.state.monster.pos.set(0, 0, window.__L_NEAR__ + 70); });
 await mark(); await gameWait(0.4);
 
+}
+if (part('lake')) {
 console.log('\n== the boat ==');
 const boarded = await page.evaluate(() => {
   const E = window.__EMEEM__;

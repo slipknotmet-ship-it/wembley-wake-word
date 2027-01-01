@@ -447,8 +447,10 @@ export function createBoats(ctx) {
       b.vp += ((pitch - b.pitch) * 30 - b.vp * 5.2) * d; b.pitch += b.vp * d;
       b.vr += ((roll - b.roll) * 24 - b.vr * 3.0) * d; b.roll += b.vr * d;
     }
-    // However late she is, the lake never comes in over the side.
-    b.y = Math.max(b.y, y - 0.10);
+    // However late she is, and however she leans, the lake never comes in over the side:
+    // a hand's width of rail stays dry at the bow, the stern and amidships.
+    const nod = Math.sin(b.pitch) * 1.55, tip = Math.sin(b.roll) * 0.52;
+    b.y = Math.max(b.y, _h[1] - nod - 0.46, _h[2] + nod - 0.46, _h[3] - tip - 0.30, _h[4] + tip - 0.30);
     place(b);
   }
   ctx.world.floaters.push((dt) => {
