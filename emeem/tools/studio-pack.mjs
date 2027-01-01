@@ -9,11 +9,11 @@
  *   --files     what is in the folder and how big, for each place. Needs no browser
  *   --phones    levels 0 to 3 ask for nothing of it, and their script does not know it
  *   --swap      all of it arrives, in the right order, a piece in a frame, with no complaint
- *   --blocked   with the folder gone the game is the game without the pack
+ *   --blocked   with the folder gone the game is the game without the pack (--keep PATH: its pictures)
  * Without parts: all of them.
  */
 import { chromium } from 'playwright';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 
 const arg = (n) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : ''; };
 const PARTS = ['--files', '--phones', '--swap', '--blocked'];
@@ -58,9 +58,12 @@ if (part('--phones') || part('--swap') || part('--blocked')) {
     page.on('console', (m) => { if (/error|warning/.test(m.type()) && !/KHR_parallel|GPU stall|ERR_FAILED|404/.test(m.text())) said.push(m.text().slice(0, 300)); });
     if (block) await page.route('**/assets/studio/**', (r) => r.abort());
     await page.addInitScript(() => {
+      // The same throws of the dice and the same clock on every page, or two pages never show the same moment.
+      let seed = 7;
+      Math.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
       let q = [];
       window.requestAnimationFrame = (f) => { q.push(f); return 0; };
-      window.__frame = () => { const r = q; q = []; window.__now = (window.__now || performance.now() + 1e6) + 1000 / 60; for (const f of r) f(window.__now); };
+      window.__frame = () => { const r = q; q = []; window.__now = (window.__now || 1e6) + 1000 / 60; for (const f of r) f(window.__now); };
       // How much is handed to the chip between one frame and the next.
       window.__handed = [0];
       const sub = WebGL2RenderingContext.prototype.texSubImage2D;
@@ -132,21 +135,24 @@ if (part('--phones') || part('--swap') || part('--blocked')) {
     console.log('\n== the folder gone ==');
     const { PNG } = await import('pngjs');
     const shots = [];
-    for (const [query, block] of [['q=2&pack=0', false], ['q=2&pack=1', true]]) {
+    // Twice without the pack: what those two differ by is the page's own doing, and not the pack's.
+    for (const [query, block] of [['q=2&pack=0', false], ['q=2&pack=0', false], ['q=2&pack=1', true]]) {
       const { page } = await open(query, { block });
-      const before = await look(page);
+      await look(page);
       if (block) {
         await page.waitForFunction(() => !!window.__EMEEM__.ctx.assets.pack, null, { timeout: 60000, polling: 100 });
         await page.evaluate(() => Promise.race([window.__EMEEM__.ctx.assets.pack.over, new Promise((d) => setTimeout(d, 60000))]));
         const s = await page.evaluate(() => window.__EMEEM__.ctx.assets.pack.state);
         ok('it gives up, and says what is missing', s.lost.length === 4 && !s.done.length && !s.busy, s.lost.join(' '));
       }
-      shots.push(PNG.sync.read(block ? await look(page) : before).data);
+      const shot = await look(page);
+      if (arg('--keep')) writeFileSync(`${arg('--keep')}${shots.length}.png`, shot);
+      shots.push(PNG.sync.read(shot).data);
       await page.close();
     }
-    let sum = 0, most = 0;
-    for (let i = 0; i < shots[0].length; i++) { const d = Math.abs(shots[0][i] - shots[1][i]); sum += d; most = Math.max(most, d); }
-    ok('and the picture is the one without the pack', sum / shots[0].length < 1.5, `${(sum / shots[0].length).toFixed(2)} of 255 apart on average, ${most} at most`);
+    const apart = (a, b) => { let sum = 0; for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]); return sum / a.length; };
+    const own = apart(shots[0], shots[1]), packs = apart(shots[0], shots[2]);
+    ok('and the picture is the one without the pack', packs < 1.5, `${packs.toFixed(2)} of 255 apart on average, and two pages without the pack ${own.toFixed(2)}`);
   }
   await browser.close();
 }
