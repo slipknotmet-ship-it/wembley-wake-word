@@ -348,11 +348,12 @@ const edges = await page.evaluate(() => {
 });
 ok('the picture reaches all four edges, whatever the size of the screen', edges.length > 3 && edges.every((e) => e[2] === e[3] && e[3] === e[4] && e[5]), JSON.stringify(edges.slice(0, 4)));
 
-// Over the second lake in a canoe and on through the city, with him swimming after you:
-// he used to be 130 m back for a minute, and the card under his face said 99 all along.
+// Over a lake in a canoe and on through the city, with him swimming after you: he used to
+// be 130 m back for a minute, and the card under his face said 99 all along. The third lake,
+// because the second is frozen over in endless mode: how he does on ice is asked in ice.mjs.
 const behind = await page.evaluate(async () => {
   const E = window.__EMEEM__; const S = E.state; const m = S.monster, P = S.player.pos, out = {};
-  const L = E.world.lakeZ0 + 1152, half = E.world.lakeHalfZ;
+  const L = E.world.lakeZ0 + 2 * E.world.lakePeriod, half = E.world.lakeHalfZ;
   for (const lv of [0, 2, 5]) {
     window.T.at(0, -(L - half - 60)); E.monster.reset(); S.level = E.CONFIG.levels[lv]; m.pos.set(2, 0, P.z + 26);
     let most = 0, wet = 0, slow = 0, swam = 0; const dt = 1 / 120;
