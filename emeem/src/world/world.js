@@ -9,7 +9,7 @@ import {
 import { FIELD, createGroundMaterial, setGroundDetail } from './ground.js';
 import { isComputer } from '../engine/quality.js';
 import { createWater } from './water.js';
-import { tickWaves } from './waves.js';
+import { tickWaves, waterHeight } from './waves.js';
 import { createWakes } from './wakes.js';
 import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
@@ -459,6 +459,8 @@ export function createWorld(ctx) {
   const wakes = createWakes(ctx, ctx.engine ? ctx.engine.level : 2);
   water.uniforms.uTrail = wakes.uMap;
   water.uniforms.tTrail.value = wakes.target.texture;
+  // Two megabytes of ripples go to the card now, not when you first see the lake.
+  if (ctx.engine && ctx.engine.renderer) for (const t of [water.uniforms.tRip, water.uniforms.tFoam]) ctx.engine.renderer.initTexture(t.value);
   group.add(waterMesh, wakes.spray);
   /** Whatever floats is asked to, once a frame and in every phase, when the water has moved. */
   const floaters = [];
@@ -1669,6 +1671,8 @@ export function createWorld(ctx) {
     water,
     wakes,
     floaters,
+    /** The water by hand, for the suites: move it on, and ask how high it stands. */
+    tickWaves, waterHeight,
     /** Shared so the boat costs no new material and no new draw call class. */
     barkMaterial,
     stoneMaterial,

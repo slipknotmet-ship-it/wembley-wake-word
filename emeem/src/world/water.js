@@ -122,6 +122,7 @@ export function createWater(assets, sunDir, tier) {
       varying vec4 vS;      // slope x and z, height, how finely it is cut here
       varying vec4 vT;      // the turns of the four long waves
       varying float vE;     // and how strong they are here
+      varying float vG;     // the gust that is passing
       #include <fog_pars_vertex>
       ${FIELD_PARS}
       ${WIND_PARS}
@@ -146,6 +147,7 @@ export function createWater(assets, sunDir, tier) {
         vS = vec4( o.s, o.h, cut );
         vT = o.pA;
         vE = o.E;
+        vG = gustAt( at.xy );
         vec4 mvPosition = viewMatrix * vec4( vW, 1.0 );
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
@@ -153,7 +155,7 @@ export function createWater(assets, sunDir, tier) {
     fragmentShader: /* glsl */`
       varying vec3 vW;
       varying vec4 vS, vT;
-      varying float vE;
+      varying float vE, vG;
       uniform highp sampler2DArray tRip;
       uniform sampler2D tFoam;
       uniform vec3 uRip, uRip2, uSun, uSunC;
@@ -202,7 +204,7 @@ export function createWater(assets, sunDir, tier) {
         float near = lip - 2.0 * q.y;
         float flow = uLake.z * smoothstep( 30.0, 2.0, lip );
         if ( uLake.z > 0.5 ) f = min( near, ${LAKE_HALF_X.toFixed(1)} - abs( q.x ) );
-        float ruffle = gustAt( p );
+        float ruffle = vG;
 
         // ---- the small waves, on the backs of the big ones
         float far = smoothstep( 10.0, 70.0, dist );
@@ -216,7 +218,8 @@ export function createWater(assets, sunDir, tier) {
           // And under your nose smaller ones still, which is where the sun catches.
           float close = 1.0 - smoothstep( 7.0, 20.0, dist );
           if ( close > 0.0 ) {
-            vec2 r3 = rip( vec2( 0.64 * p.x + 0.768 * p.y, - 0.768 * p.x + 0.64 * p.y ) * 0.83, uRip.yxz * vec3( 1.0, 1.0, - 1.0 ) + vec3( 0.0, 0.0, 1.0 ) );
+// (One picture of it, not two blended: nothing this small lasts long enough to be seen to step.)
+            vec2 r3 = ( film( vec3( vec2( 0.64 * p.x + 0.768 * p.y, - 0.768 * p.x + 0.64 * p.y ) * 0.83, uRip.y ) ).xy - 0.5 ) * 8.0;
             r3 = vec2( 0.64 * r3.x - 0.768 * r3.y, 0.768 * r3.x + 0.64 * r3.y ) * chop * close;
             small += r3 * 0.60;
             fine += r3 * 1.5;
@@ -231,14 +234,25 @@ export function createWater(assets, sunDir, tier) {
           vec2 e = abs( t - 0.5 );
           float in_ = smoothstep( 0.5, 0.45, max( e.x, e.y ) );
           if ( in_ > 0.0 ) {
+            // Most of the map is empty water. A small copy of it says where, in one look.
+            vec4 any_ = textureLod( tTrail, t, 3.0 );
+            if ( any_.x + any_.y + any_.z + any_.w > 0.004 ) {
             float one = 1.0 / float( textureSize( tTrail, 0 ).x );
             mark = textureLod( tTrail, t, 0.0 ) * in_;
             vec2 a = textureLod( tTrail, t + vec2( one, 0.0 ), 0.0 ).xy, b = textureLod( tTrail, t + vec2( 0.0, one ), 0.0 ).xy;
-            vec2 c0 = textureLod( tTrail, t - vec2( one, 0.0 ), 0.0 ).xy, d = textureLod( tTrail, t - vec2( 0.0, one ), 0.0 ).xy;
-            wake = ( vec2( a.x - a.y, b.x - b.y ) - vec2( c0.x - c0.y, d.x - d.y ) ) * in_ * ${(LIFT / 2).toFixed(3)} * uTrail.z / one;
+            #ifdef LEAN
+              // Two looks and not four: measured from here, and not from the other side of here.
+              vec2 c0 = mark.xy, d = c0;
+              const float half_ = ${LIFT.toFixed(3)};
+            #else
+              vec2 c0 = textureLod( tTrail, t - vec2( one, 0.0 ), 0.0 ).xy, d = textureLod( tTrail, t - vec2( 0.0, one ), 0.0 ).xy;
+              const float half_ = ${(LIFT / 2).toFixed(3)};
+            #endif
+            wake = ( vec2( a.x - a.y, b.x - b.y ) - vec2( c0.x - c0.y, d.x - d.y ) ) * in_ * half_ * uTrail.z / one;
             wake /= 1.0 + 1.1 * length( wake );
             // Water that has been churned has no small waves of its own: it boils.
             small *= 1.0 + 0.8 * mark.a;
+            }
           }
         }
         vec2 sl = vS.xy + small + wake;
@@ -289,7 +303,7 @@ export function createWater(assets, sunDir, tier) {
         ;
 
         // ---- white water
-        vec2 cap = capAt( vT, vE, 0.09 * ruffle * uWind.z + 0.10 * uWet );
+        vec2 cap = vE > 0.06 ? capAt( vT, vE, 0.09 * ruffle * uWind.z + 0.10 * uWet ) : vec2( 0.0 );
         vec2 fp = p * 0.17 + vec2( uSeaD.w * 0.0129395, 0.0 );
         // A breaking crest has no straight front: it tumbles over itself in lumps.
         float k = cap.x > 0.01 ? cap.x * 0.92 * smoothstep( 0.0, 0.10, cap.y - 0.34 * lace( p * 0.11 ).x ) : 0.0;
@@ -364,7 +378,7 @@ export function createWater(assets, sunDir, tier) {
         a = max( a, foam );
 
         // ---- the far edge has no edge: it goes up into the spray that hangs over the falls
-        if ( uLake.z > 0.5 ) {
+        if ( uLake.z > 0.5 && lip < 39.0 && dist > 12.0 ) {
           float drift = 9.0 * ( noise2( vec2( q.x * 0.10 + uTime * 0.05, uTime * 0.09 ) ) - 0.5 );
           float veil = smoothstep( mix( 16.0, 34.0, far ), 2.0, lip + drift ) * smoothstep( 12.0, 40.0, dist );
           col = mix( col, skyGrade( vec3( 0.70, 0.74, 0.79 ) ), veil * veil * 0.92 );

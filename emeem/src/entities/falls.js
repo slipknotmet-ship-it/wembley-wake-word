@@ -547,6 +547,7 @@ export function createFalls(ctx) {
     /** What is left of the boat, and the wave that brought it. Beside `group` as well. */
     wreck,
     wash: wash.mesh,
+    surf: wash,
     update,
     reset,
     skip,
