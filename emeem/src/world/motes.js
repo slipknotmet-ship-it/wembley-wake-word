@@ -266,6 +266,7 @@ export function createMotes(tier = 2) {
   let next = 0;
   let last = -99;
   let now = 0;
+  let seen = null;           // [learn] the last answer of look.js, for stir()
   function puff(x, y, z, vx, vz, size, wet, r, g, b, much) {
     const i = next;
     next = (next + 1) % PUFFS;
@@ -295,6 +296,8 @@ export function createMotes(tier = 2) {
   return {
     air,
     puffs,
+    /** [learn] The ground opens here. */
+    stir(x, z, size, much) { if (on && seen) kick(x, z, 0, 0, size, much, seen); },
     setTier(level) { geo.instanceCount = COUNT[level] || 0; on = level > 0; },
     /**
      * @param {number} clock seconds, the world's own
@@ -307,6 +310,7 @@ export function createMotes(tier = 2) {
       now += dt;
       puffs.visible = live && now - last < 1.2;
       if (!live) return;
+      seen = L;
       puffs.material.uniforms.uNow.value = now;
       // What a white card lying flat would send back: the same sum the ground does.
       const k = L.sunI * 0.68 / Math.PI;

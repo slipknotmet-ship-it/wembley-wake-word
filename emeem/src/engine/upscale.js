@@ -476,7 +476,7 @@ export function createUpscaler(fx, camera) {
   }
 
   return {
-    addMover, addSwarm: motion.addSwarm, cut, resize, nudge, release, run, tune, motion, uniforms: u, materials: [mat], targets: [...past, motion.target],
+    addMover, addSwarm: motion.addSwarm, addSway: motion.addSway, cut, resize, nudge, release, run, tune, motion, uniforms: u, materials: [mat], targets: [...past, motion.target],
     /** The small picture is this big now. */
     small(iw, ih) { motion.target.setSize(iw, ih); },
     dispose() { motion.dispose(); for (const t of past) t.dispose(); mat.dispose(); },

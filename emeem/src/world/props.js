@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FIELD } from './ground.js';
 import { giveMatter, giveLeaf, grain, WIND_PARS } from '../engine/matter.js';
 import { createBuildings } from './buildings.js';
+import { createTrees } from './trees.js';
 
 /**
  * world/props.js - everything standing in the world, drawn by instancing.
@@ -162,27 +163,6 @@ function buildMaterials(assets) {
       afterMap: mipCoverage(k === 'bush' ? 1024 : 512, k === 'bush' ? 1024 : 512, 0.28),
     });
   }
-  for (const k of ['fir', 'pine']) {
-    M[`bark_${k}`] = patch(lambert({ map: T[`bark_${k}_d`], normalMap: T[`bark_${k}_n`] }), { key: 'bark', ao: 0.36, aoH: 1.3, snow: 0.6, grain: 3.4, grit: 1.3 });
-  }
-  for (const k of ['fir_a', 'fir_c', 'pine_a', 'pine_c']) {
-    M[`tree_${k}`] = patch(lambert({ map: T[`tree_${k}`], alphaTest: 0.34, side: THREE.DoubleSide, alphaToCoverage: true }), {
-      key: 'canopy', leaf: true, vertexPars: WIND_PARS, ao: 0, snow: 0.05,
-      // Whole crowns sway slowly and the tips shiver. A gust leans them over
-      // downwind as it goes by, and every crown it reaches shivers harder.
-      vertex: `#ifdef USE_INSTANCING
-        { float t = position.y * position.y; float ph = instanceMatrix[3].x * 0.31 + instanceMatrix[3].z * 0.17;
-          transformed.x += ( sin( uTime * 0.8 + ph ) * 0.020 + sin( uTime * 2.3 + ph * 3.0 + position.y * 9.0 ) * 0.006 ) * t;
-          transformed.z += cos( uTime * 0.7 + ph * 1.3 ) * 0.014 * t;
-          float g = gustAt( instanceMatrix[3].xz );
-          vec2 lean = vec2( dot( instanceMatrix[0].xz, WIND ) / isc.x, dot( instanceMatrix[2].xz, WIND ) / isc.z );
-          transformed.xz += lean * g * t * ( 0.85 + 0.22 * sin( uTime * 5.0 + ph * 5.0 + position.y * 7.0 ) ); }
-      #endif`,
-      afterMap: `${mipCoverage(2048, 1024, 0.34)}
-        // Deep in the crown it is dark: the light has been through other branches.
-        { float rim = fract( vMapUv.x * 8.0 ); diffuseColor.rgb *= mix( 0.42, 1.12, smoothstep( 0.02, 0.62, rim ) ) * mix( 0.72, 1.10, vMapUv.y ); gThin = smoothstep( 0.15, 0.85, rim ); }`,
-    });
-  }
   M.concrete = patch(lambert({ map: T.concrete_d, normalMap: T.concrete_n, color: 0xc9c6c0 }), { key: 'concrete', grain: 3.1, grit: 1.5, ...triplanar(0.42), ao: 0.45, aoH: 0.8 });
   M.lamp = patch(lambert({ map: T.lamp_d, normalMap: T.lamp_n }), {
     key: 'lamp', ao: 0.5, uniforms: { uNightP: NIGHT },
@@ -190,22 +170,6 @@ function buildMaterials(assets) {
     // The lantern itself: the top of the post, once it is dark enough to need it.
     outgoing: 'outgoingLight += vec3( 3.2, 2.0, 0.95 ) * uNightP * smoothstep( 4.4, 4.7, vPW.y ) * ( 1.0 - smoothstep( 5.6, 5.8, vPW.y ) );',
   });
-  /**
-   * What a crown looks like to the sun. A wood this dense would shade its own
-   * floor completely, which is true and dull, so the shadow is a thinned crown:
-   * light gets through in pools, the way it does an hour before noon.
-   */
-  for (const k of ['fir_a', 'fir_c', 'pine_a', 'pine_c']) {
-    const d = new THREE.MeshDepthMaterial({ map: T[`tree_${k}`], alphaTest: 0.5, side: THREE.DoubleSide });
-    d.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTreeP;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.xz *= 0.66;\nvTreeP = position + vec3( instanceMatrix[3].x, 0.0, instanceMatrix[3].z );');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTreeP;')
-        .replace('#include <map_fragment>', '#include <map_fragment>\nif ( sin( vTreeP.x * 5.1 + vTreeP.y * 19.0 ) + sin( vTreeP.z * 4.3 - vTreeP.y * 27.0 ) > 0.55 ) discard;');
-    };
-    d.customProgramCacheKey = () => 'emeem-crown-depth';
-    M[`depth_${k}`] = d;
-  }
   // Soft dark patches where things meet the ground, beyond the shadow map's reach. Round ones, and
   // square ones for crates and houses: a flat card does not care how tall it is, so a height of
   // 1 + m says that it goes m metres beyond the box that stands on it.
@@ -236,86 +200,6 @@ function buildMaterials(assets) {
 export const NIGHT = { value: 0 };
 
 /* ------------------------------------------------------------ geometry */
-
-/**
- * A crown: eight half-planes round the trunk, each a photograph of the slice of
- * the real tree that lies along it. Turn it any way and real branches cross in
- * front of one another. Sixteen triangles... times three, so it can sway.
- */
-function crownGeometry() {
-  const P = [];
-  const N = [];
-  const U = [];
-  const I = [];
-  const ROWS = 3;
-  for (let k = 0; k < 8; k++) {
-    const a = (k * Math.PI) / 4;
-    const sx = Math.sin(a);
-    const sz = Math.cos(a);
-    const b = P.length / 3;
-    for (let r = 0; r <= ROWS; r++) {
-      const v = r / ROWS;
-      for (let c = 0; c <= 1; c++) {
-        P.push(sx * c, v, sz * c);
-        // Lit as a soft cone, not as eight flat boards.
-        const n = new THREE.Vector3(sx * (0.35 + c * 0.75), 0.35 + v * 0.75, sz * (0.35 + c * 0.75)).normalize();
-        N.push(n.x, n.y, n.z);
-        // Stops well short of the slice's far edge. The next slice in the picture
-        // begins with its trunk, and once the photograph shrinks with distance
-        // that dark bleeds across as a column of dots hanging beside the tree.
-        U.push((k + 0.004 + c * 0.926) / 8, 0.002 + v * 0.996);
-      }
-    }
-    for (let r = 0; r < ROWS; r++) {
-      const i = b + r * 2;
-      I.push(i, i + 1, i + 2, i + 2, i + 1, i + 3);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-  g.setIndex(I);
-  return g;
-}
-
-/** Unit trunk with a root flare. `broken` snaps it off with a ragged crown. */
-function trunkGeometry(sides, broken) {
-  const prof = [[0, 1.34], [0.018, 1.12], [0.05, 0.98], [0.22, 0.86], [0.55, 0.66], [1, 0.30]];
-  const P = [];
-  const U = [];
-  const I = [];
-  prof.forEach(([y, r], j) => {
-    for (let i = 0; i <= sides; i++) {
-      const a = (i / sides) * Math.PI * 2;
-      const lobes = 1 + (j === 0 ? 0.16 : j === 1 ? 0.09 : 0.02) * Math.sin(a * 5 + 1.3) + 0.03 * Math.sin(a * 3 + j);
-      const rr = (broken ? Math.max(r, 0.62) : r) * lobes;
-      const yy = broken && j === prof.length - 1 ? y - 0.10 * (0.5 + 0.5 * Math.sin(a * 4 + 0.7)) - 0.05 * Math.sin(a * 7) : y;
-      P.push(Math.sin(a) * rr, yy, Math.cos(a) * rr);
-      U.push((i / sides) * 2, y * 5);
-    }
-  });
-  for (let j = 0; j < prof.length - 1; j++) {
-    for (let i = 0; i < sides; i++) {
-      const a = j * (sides + 1) + i;
-      const b = a + sides + 1;
-      I.push(a, a + 1, b, b, a + 1, b + 1);
-    }
-  }
-  if (broken) {
-    const c = P.length / 3;
-    P.push(0, 0.86, 0);
-    U.push(0.5, 4.2);
-    const top = (prof.length - 1) * (sides + 1);
-    for (let i = 0; i < sides; i++) I.push(top + i, top + i + 1, c);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-  g.setIndex(I);
-  g.computeVertexNormals();
-  return g;
-}
 
 /** A sand ridge: long, low, steeper on one side, feathering to nothing at the rim. */
 function duneProfile(r, a) {
@@ -446,32 +330,13 @@ export function createProps(ctx, assets, groundMaterial) {
     if (key === 'car') o.lod = 1.5;
     kind(key, p.lods[0], p.lods[1], M[p.tex], o);
   }
-  const crown = crownGeometry();
-  const trunkNear = trunkGeometry(11, false);
-  const trunkFar = trunkGeometry(6, false);
-  const snagNear = trunkGeometry(11, true);
-  const snagFar = trunkGeometry(6, true);
-  for (const k of ['fir_a', 'fir_c', 'pine_a', 'pine_c']) {
-    kind(`tree_${k}`, crown, null, M[`tree_${k}`], { cap: 200, nearCap: 110, lod: 2.1, receive: false });
-    kinds[`tree_${k}`].near.mesh.customDepthMaterial = M[`depth_${k}`];
-  }
-  for (const k of ['fir', 'pine']) {
-    kind(`trunk_${k}`, trunkNear, trunkFar, M[`bark_${k}`], { cap: 260, nearCap: 130, lod: 2.1 });
-    kind(`snag_${k}`, snagNear, snagFar, M[`bark_${k}`], { cap: 120, lod: 1.6 });
-  }
   kind('dune', duneGeometry(), duneGeometry(5, 18), groundMaterial, { cap: 200, nearCap: 80 });
   kind('block', blockGeometry(), null, M.concrete, { cap: 120, lod: 1.6 });
   const buildings = createBuildings({ kinds, tex: assets.tex.city, night: NIGHT, group });
+  const trees = createTrees(assets, group);
   const disc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   kind('contact', disc, null, M.contact, { cap: 700, nearCap: 8, lod: 0, cast: false, receive: false, order: 0.5 });
   kind('pool', disc, null, M.pool, { cap: 120, nearCap: 8, lod: 0, cast: false, receive: false, order: 0.6, max: 80 });
-
-  const CROWNS = {
-    fir_a: { top: 18.845, R: 3.576, y0: 5.088, bark: 'fir' },
-    fir_c: { top: 14.427, R: 3.594, y0: 3.895, bark: 'fir' },
-    pine_a: { top: 20.295, R: 4.528, y0: 5.480, bark: 'pine' },
-    pine_c: { top: 17.450, R: 4.379, y0: 4.712, bark: 'pine' },
-  };
 
   /**
    * Adds one thing to a chunk's list.
@@ -537,6 +402,7 @@ export function createProps(ctx, assets, groundMaterial) {
     for (let i = 0; i < batches.length; i++) batches[i].n = 0;
     const camZ = pz + 5.4;
     buildings.begin(px, pz, view);
+    trees.begin(view, px, pz);
     for (const chunk of chunks) {
       const items = chunk.items;
       for (let i = 0; i < items.length; i++) {
@@ -546,7 +412,7 @@ export function createProps(ctx, assets, groundMaterial) {
         const dx = it.x - px;
         const dz = it.z - pz;
         const d = Math.sqrt(dx * dx + dz * dz);
-        if (d - it.r > k.max || d - it.r > view.far || it.r < d * SPECK) continue;
+        if (d - it.r > (k ? k.max : 130) || d - it.r > view.far || it.r < d * SPECK) continue;
         if (!view.free) {
           // The heading never changes, so "in front" is just -z. A tree twenty
           // metres behind still throws its shadow into the picture.
@@ -554,6 +420,7 @@ export function createProps(ctx, assets, groundMaterial) {
           if (ahead + it.r < -17) continue;
           if (Math.abs(dx) - it.r > 11 + Math.max(0, ahead) * view.tan) continue;
         }
+        if (!k) { trees.see(it, px, pz); continue; }       // trees look after themselves
         // Houses are not batched with the rest: see world/buildings.js.
         if (k.house) { buildings.draw(it, camZ - it.z); continue; }
         if (k === kinds.lamp && d < 46) buildings.halo(it.x, 5.05, it.z);      // damp air round a lit lantern
@@ -580,7 +447,8 @@ export function createProps(ctx, assets, groundMaterial) {
       m.instanceColor.addUpdateRange(0, b.n * 3);
       m.instanceColor.needsUpdate = true;
     }
+    trees.done();
   }
 
-  return { group, kinds, put, fill, footprint, CROWNS, info: G, materials: M, buildings };
+  return { group, kinds, put, fill, footprint, trees, info: G, materials: M, buildings };
 }
