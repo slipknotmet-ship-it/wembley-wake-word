@@ -779,7 +779,7 @@ export function createRenderer(canvasEl, quality) {
     renderer.getDrawingBufferSize(_buf);
     camera.updateMatrixWorld();
     // Before the picture itself: what the water mirrors, and how soft the shadows are.
-    mirror.render(level(), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map);
+    mirror.render(level(), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map, elapsed);
     shade.prepare(level());
     aimSeeThrough(!cinePos && !deathCam && globalState.phase === 'playing', camera, globalState.player.pos, _buf);
     const finishing = post && tier.post > 0;
@@ -806,7 +806,7 @@ export function createRenderer(canvasEl, quality) {
    */
   function warm() {
     render();
-    mirror.render(level(), _buf, look ? look.out : null, false, true);
+    mirror.render(level(), _buf, look ? look.out : null, false, elapsed, true);
     render();
   }
 

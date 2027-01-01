@@ -15,6 +15,7 @@ import { chromium } from 'playwright';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { boatSpot } from '../src/world/biome.js';
 
 const _u = process.argv.indexOf('--url');
 const URL_ = (_u >= 0 && process.argv[_u + 1]) || 'http://127.0.0.1:4199/';
@@ -31,7 +32,7 @@ const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--ignore-gpu-blocklist'],
 });
 const errors = [];
-async function open(q, size = { width: 844, height: 390 }) {
+async function open(q, size = { width: 844, height: 390 }, sabotage = null) {
   const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -39,9 +40,12 @@ async function open(q, size = { width: 844, height: 390 }) {
     if (m.type() === 'error' || (/GL_INVALID|shader|THREE\.WebGL|shadows:/i.test(t) && !/KHR_parallel/.test(t))) errors.push(t.slice(0, 300));
   });
   await page.addInitScript(() => {
+    // A queue, not one slot: a level's first screen asks for a frame of its own.
+    let q = [];
     window.__held = null;
-    window.requestAnimationFrame = (f) => { window.__held = f; return 0; };
+    window.requestAnimationFrame = (f) => { q.push(f); window.__held = (t) => { const r = q; q = []; for (const g of r) g(t); }; return 0; };
   });
+  if (sabotage) await page.addInitScript(sabotage);
   await page.goto(`${URL_}${URL_.includes('?') ? '&' : '?'}q=${q}&post=0`, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 120000, polling: 100 });
   await page.evaluate(() => {
@@ -74,6 +78,12 @@ async function open(q, size = { width: 844, height: 390 }) {
   });
   return page;
 }
+
+/** Where the first canoe lies, and how dark the rain should make the ground. */
+const BOAT = boatSpot(0, 1, {});
+const WET = { stone: 0.51, 'leaf mould': 0.60, asphalt: 0.53, sand: 0.56 };
+/** How rough the lake looks on the smallest phone. It was 4.5 when it had gone flat and 10 before. */
+const CHOP = 7;
 
 /* --------------------------------------------------------------- the pictures */
 console.log('\n== the scans ==');
@@ -140,6 +150,21 @@ ok('it knows a crown overhead from a stone on the ground', shade.hi > 4 && shade
 ok('most of an open beach is under nothing, and costs nothing', shade.none > 0.3, `${(shade.none * 100).toFixed(0)}% clear`);
 ok('the map is still the comparison map everybody else expects', shade.compare);
 
+const cut = await page.evaluate(() => {
+  const E = window.__EMEEM__, T = window.__T, S = E.state, P = E.engine.matter.uPenumbra.value; T.stand(6, -640);
+  S.spawn.x = 0; S.spawn.z = 0; E.startRun(); T.calm(); T.step(1 / 30, true); const first = P.w; T.calm(); T.step(1 / 30, true); return { first, then: P.w };
+});
+ok('a new run far away starts with plain shadows, not with none', cut.first === 0 && cut.then === 1, JSON.stringify(cut));
+const wet = await page.evaluate(() => {
+  const T = window.__T, M = window.__EMEEM__.engine.matter, out = {};
+  // The bottom of the picture either side of the hand: nothing but ground there. A
+  // cloud goes over when it likes, so for this there are none.
+  const ground = () => { M.uMatter.value.y = M.uCloud.value.w = 0; const px = T.shot(); let sum = 0, n = 0; for (let y = 10; y < 130; y++) for (let x = 0; x < 844; x++) { if (x > 330 && x < 510) continue; const i = (y * 844 + x) * 4; sum += px[i] * 0.3 + px[i + 1] * 0.6 + px[i + 2] * 0.1; n++; } return sum / n; };
+  for (const [n, x, z] of [['stone', -22, -165], ['leaf mould', 0, 0], ['asphalt', 6, -345], ['sand', 6, -640]]) { T.stand(x, z); const a = ground(); T.stand(x, z, 'rain'); out[n] = ground() / a; }
+  return out;
+});
+for (const n in wet) ok(`rain makes ${n} dark`, wet[n] < WET[n], `${wet[n].toFixed(2)} of what it is dry`);
+
 /* ------------------------------------------------------------------- the mirror */
 console.log('\n== the mirror ==');
 const where = await page.evaluate(() => {
@@ -160,12 +185,45 @@ ok('the numbers for the picture itself do not include it', same.a.calls === same
 ok('and everything it hides comes back', same.kept);
 const secret = await page.evaluate(() => {
   const E = window.__EMEEM__, T = window.__T; T.stand(4, -314);
-  const R = E.engine.renderer, m = E.engine.mirror; let seen = '';
-  // Whatever is drawn into the mirror here is drawn with these switched on.
-  const was = R.render; R.render = function (s, c) { if (R.getRenderTarget() === m.target) for (const o of s.children) if (o.visible && !o.isLight && o.children.length) seen += ` ${o.name || o.type}`; return was.call(R, s, c); };
-  E.engine.render(); R.render = was; return { on: m.on, seen: seen.trim() };
+  const R = E.engine.renderer, m = E.engine.mirror; const seen = [];
+  // Whatever is drawn into the mirror here is drawn with these switched on. `world`
+  // is only a box of other things, so it is opened.
+  const was = R.render; R.render = function (s, c) { const box = s.getObjectByName('world'); if (R.getRenderTarget() === m.target) for (const o of box.visible ? [...s.children, ...box.children] : s.children) if (o.visible && !o.isLight && o.name !== 'world' && (o.children.length || o.isMesh)) seen.push(o.name || o.type); return was.call(R, s, c); };
+  E.engine.render(); R.render = was; return { on: m.on, seen: seen.join(' ') };
 });
-ok('the first lake never mirrors what lies past the falls', secret.on && !/world|props|emeems|pickups|hazards|friends/.test(secret.seen), secret.seen);
+ok('the first lake never mirrors what lies past the falls', secret.on && secret.seen.split(' ').every((n) => /^(player|monster|boats|falls.*)$/.test(n)), secret.seen);
+const canoe = await page.evaluate((B) => {
+  const E = window.__EMEEM__, T = window.__T, R = E.engine.renderer, m = E.engine.mirror, boats = E.engine.scene.getObjectByName('boats');
+  T.stand(B.x, B.z + 1.2);
+  const look = () => { E.engine.render(); const t = m.target, px = new Uint8Array(t.width * t.height * 4); R.readRenderTargetPixels(t, 0, 0, t.width, t.height, px); return px; };
+  const a = look(); boats.visible = false; const b = look(); boats.visible = true;
+  let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 3] - b[i + 3]) > 18) n++; return n / a.length * 400;
+}, BOAT);
+ok('but it does mirror the canoe', canoe > 0.3, `${canoe.toFixed(2)}% of the mirror is canoe`);
+
+// The points that look for puddles miss a small one now and then. It used to
+// switch the whole reflection off for that frame, a fiftieth of the picture.
+const stroll = await page.evaluate(() => {
+  const E = window.__EMEEM__, T = window.__T, S = E.state, R = E.engine.renderer, M = E.engine.matter, out = [];
+  const real = R.render;
+  for (const hz of [30, 60, 120]) for (const x of [6, -20]) {
+    T.stand(x, -350); let was = M.uMirrorOn.value, flips = 0, jump = 0, steps = 0;
+    R.render = () => {};
+    for (let k = 0; k < 8 * hz && S.phase === 'playing'; k++) {
+      S.player.pos.set(x, 0, S.player.pos.z - 9 / hz); S.player.vel.set(0, 0, 0); T.calm(); T.step(1 / hz, true);
+      const v = M.uMirrorOn.value; if ((v > 0) !== (was > 0)) flips++; jump = Math.max(jump, Math.abs(v - was)); was = v; steps++;
+    }
+    R.render = real; out.push({ hz, x, flips, jump, steps });
+  }
+  // And when it does go, it goes by degrees: straight out of the street, on foot.
+  T.stand(-20, -400); R.render = () => {}; const all = [];
+  for (let k = 0; k < 400 && M.uMirrorOn.value > 0; k++) { S.player.pos.set(-20, 0, S.player.pos.z - 0.4); S.player.vel.set(0, 0, 0); T.calm(); T.step(1 / 30, true); all.push(M.uMirrorOn.value); }
+  R.render = real;
+  let drop = 0; for (let i = 1; i < all.length; i++) drop = Math.max(drop, all[i - 1] - all[i]);
+  return { out, drop, left: all[all.length - 1] };
+});
+ok('it does not blink as you walk down a dry street', stroll.out.every((r) => r.flips === 0 && r.jump < 0.2 && r.steps > 100), stroll.out.map((r) => `${r.hz}fps x${r.x}: ${r.flips}`).join(', '));
+ok('and leaving the street it fades instead of switching off', stroll.left === 0 && stroll.drop > 0 && stroll.drop < 0.2, `largest step ${stroll.drop.toFixed(2)}, down to ${stroll.left}`);
 
 /* ------------------------------------------------------------------- the budget */
 console.log('\n== the budget ==');
@@ -217,8 +275,43 @@ const units = await page.evaluate(() => {
   }
   return { most, who };
 });
+// Exact about one line of pixels, and it doubled the price of all the ground.
+const grad = await page.evaluate(() => { const R = window.__EMEEM__.engine.renderer, gl = R.getContext(); return R.info.programs.filter((p) => gl.getAttachedShaders(p.program).map((s) => gl.getShaderSource(s)).some((s) => /vec3 gLayer/.test(s) && /textureGrad\s*\(/.test(s))).length; });
+ok('the ground does not read its pictures the expensive way', grad === 0, `${grad} shaders do`);
 ok('no shader reads more than sixteen pictures', units.most > 4 && units.most <= 16, `${units.most} in ${units.who}`);
+
+/* ------------------------------------------------------------- rough handling */
+console.log('\n== rough handling ==');
+const rough = await page.evaluate(() => {
+  const E = window.__EMEEM__, T = window.__T, R = E.engine.renderer, M = E.engine.matter, S = E.state, mem = [], odd = [];
+  const P = [[6, -345, 'rain', 'night'], [0, 0, 'clear', 'dusk'], [4, -250, 'clear', 'day'], [6, -640, 'snow', 'day'], [-22, -165, 'fog', 'night']];
+  for (let i = 0; i < 30; i++) {
+    const q = P[i % 5]; S.spawn.x = q[0]; S.spawn.z = q[1]; S.env.weather = q[2]; S.env.time = q[3]; E.startRun(); S.spawn.x = S.spawn.z = 0;
+    for (let k = 0; k < 3; k++) { T.calm(); T.step(1 / 30, true); }
+    if (i % 5 === 4) mem.push([R.info.memory.textures, R.info.memory.geometries, R.info.programs.length].join('/'));
+  }
+  T.stand(6, -345, 'rain');
+  for (const dt of [5, 0, 0.0001, 30, 1 / 120]) { T.calm(); T.step(dt, true); const n = [...M.uWind.value, ...M.uBlockAt.value, ...M.uCloud.value, ...M.uMirror.value.elements, M.uMirrorOn.value]; if (!n.every(Number.isFinite) || M.uMirrorOn.value !== 1) odd.push(dt); }
+  const levels = []; for (const id of ['city-5', 'shore-5', 'peaks-4', 'pines-3', 'night-3']) { E.campaign.start(id); for (let k = 0; k < 4; k++) { T.calm(); T.step(1 / 30, true); } const px = T.shot(); let s = 0; for (let i = 0; i < px.length; i += 4) s += px[i + 1]; levels.push(Math.round(s / px.length * 4)); }
+  return { mem, odd, levels, programs: R.info.programs.length };
+});
+ok('thirty new runs leave nothing behind', rough.mem.slice(1).every((m) => m === rough.mem[1]), [...new Set(rough.mem)].join(' then '));
+ok('a hitch of half a minute breaks nothing', rough.odd.length === 0, rough.odd.join());
+ok('levels by night, in fog and in snow all have a picture', rough.levels.every((l) => l > 6 && l < 245), rough.levels.join(', '));
 await page.close();
+
+// A chip that refuses the mirror or will not be read back must still get a game.
+const poor = await open(2, undefined, () => {
+  const G = WebGL2RenderingContext.prototype;
+  G.checkFramebufferStatus = () => 0;
+  G.readPixels = new Proxy(G.readPixels, { apply(f, me, a) { if (window.__EMEEM__) return Reflect.apply(f, me, a); throw new Error('no read-back'); } });
+}).catch(() => null);
+const plain = !poor ? { mirror: 'the loading card never lifted' } : await poor.evaluate(() => {
+  const E = window.__EMEEM__, T = window.__T; T.stand(6, -345, 'rain'); const px = T.shot(); let s = 0; for (let i = 0; i < px.length; i += 4) s += px[i + 1];
+  return { card: !!document.querySelector('#loader:not(.done), .loader:not(.done)'), mirror: E.engine.mirror.on, soft: E.engine.matter.uPenumbra.value.w, mean: s / px.length * 4 };
+});
+ok('a chip that can do neither still gets its picture', !plain.mirror && plain.soft === 0 && plain.mean > 25 && !plain.card, JSON.stringify(plain));
+if (poor) await poor.close();
 
 const small = await open(0);
 const low = await small.evaluate(() => {
@@ -231,6 +324,13 @@ const low = await small.evaluate(() => {
 });
 ok('a phone that starts at the bottom gets shaders with none of it in them', low.extra === 0 && low.level === 0, `${low.extra} with, level ${low.level}`);
 ok('and a picture, not a black one', low.mean > 25, `average ${low.mean.toFixed(0)} of 255`);
+// Gusts are not built in down here, and the water must not go flat for the want of them.
+const chop = await small.evaluate(() => {
+  const E = window.__EMEEM__, T = window.__T; T.stand(4, -250); const px = T.shot(); let d = 0, n = 0;
+  for (let y = 150; y < 205; y++) for (let x = 40; x < 800; x++) { const i = (y * 844 + x) * 4; d += Math.abs(px[i + 1] - px[i + 844 * 4 + 1]); n++; }
+  return d / n;
+});
+ok('and its lake still has waves on it', chop > CHOP, `${chop.toFixed(2)} from one line to the next`);
 await small.close();
 
 ok('no errors in the console', errors.length === 0, errors.slice(0, 3).join(' | '));

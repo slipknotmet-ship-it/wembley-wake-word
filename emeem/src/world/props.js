@@ -78,7 +78,7 @@ function patch(mat, o = {}) {
         ${o.normalFragment || '#include <normal_fragment_maps>'}
         ${grain('vPW', 'vPN', (o.grain ?? 2.4).toFixed(2), (o.grit ?? 0.9).toFixed(2))}
         // Rain fills in what made a thing rough, and runs off whatever is steep.
-        gRough = mix( gRough, gRough * 0.30 + 0.10, uWet * smoothstep( -0.5, 0.5, normalize( vPN ).y ) );
+        gRough = mix( gRough, gRough * 0.30 + 0.20, uWet * smoothstep( -0.5, 0.5, normalize( vPN ).y ) );
         ${o.snow === 0 ? '' : 'gRough = mix( gRough, 0.6, uSnow * step( 0.6, normalize( vPN ).y ) );'}`);
     }
     if (o.outgoing) frag = frag.replace('#include <opaque_fragment>', `${o.outgoing}\n#include <opaque_fragment>`);

@@ -28,8 +28,12 @@ const LEAVE = /^(sky|ground|water|wake.*|weather|motes|puffs|grass|contact.*|poo
  * All that the FIRST lake may show. Its far side is the lip of the falls, and
  * what lies past that is a secret until you have gone over: the cloud that hides
  * it reaches down to the water, but seen from under the water it does not.
+ * `world` is a box of other things, so it is opened and the same is asked again.
  */
 const FIRST = /^(player|monster|boats|falls.*)$/;
+/** Seconds it goes on after the last puddle was seen, and how fast it comes and goes. */
+const LINGER = 0.7;
+const FADE = 2.6;
 
 /**
  * Where the puddles are. One read of the noise: broad shapes with ragged edges.
@@ -46,8 +50,8 @@ vec2 puddleAt( vec2 p, float open ) {
 `;
 /** The same for the CPU: true where the ground holds water. */
 export const puddleHere = (x, z, open) => noiseAt(x / PUDDLE.size, z / PUDDLE.size, 2) * PUDDLE.broad + noiseAt(x / PUDDLE.size, z / PUDDLE.size, 3) * (1 - PUDDLE.broad) > 1 - open;
-/** Share of a city street under water, dry weather and wet. */
-export const PUDDLES = { dry: 0.20, wet: 0.40 };
+/** Share of the ground under water: a city street dry and wet, and open country in the rain. */
+export const PUDDLES = { dry: 0.20, wet: 0.40, wild: 0.16 };
 
 export function createMirror(renderer, scene, camera) {
   const cam = new THREE.PerspectiveCamera();
@@ -66,9 +70,15 @@ export function createMirror(renderer, scene, camera) {
   const hidden = [];
   const thin = [];
   const secret = [];
-  let list = [];
+  const list = [];
   let age = 0;
   let water = null;
+  let kinds = null;                  // the props the pairs in `thin` were made from
+  let strength = 0;                  // 0 not there, 1 all of it
+  let until = -1;
+  let clock = 0;
+  let dead = false;                  // this chip cannot do it: plain sky from here on
+  const _last = new THREE.Vector3(0, 1e6, 0);
 
   /** What to leave out, looked up now and then: cars and walkers come and go. */
   function scan() {
@@ -80,11 +90,15 @@ export function createMirror(renderer, scene, camera) {
       else if (o.userData && o.userData.noMirror) list.push(o);
     });
     secret.length = 0;
-    for (const o of scene.children) if (!o.isLight && !o.isCamera && !FIRST.test(o.name)) secret.push(o);
+    for (const o of scene.children) {
+      if (o.name === 'world') { for (const c of o.children) if (!FIRST.test(c.name)) secret.push(c); } else if (!o.isLight && !o.isCamera && !FIRST.test(o.name)) secret.push(o);
+    }
     // Near and far versions of one shape share a kind: "log1 near", "log1 far".
-    thin.length = 0;
+    // Those are made once, when the world is.
     const props = scene.getObjectByName('props');
-    if (props) {
+    if (props && props !== kinds) {
+      kinds = props;
+      thin.length = 0;
       const byName = new Map(props.children.map((m) => [m.name, m]));
       for (const m of props.children) {
         const far = m.name.endsWith(' near') && byName.get(m.name.replace(' near', ' far'));
@@ -157,13 +171,27 @@ export function createMirror(renderer, scene, camera) {
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
   }
 
-  /** `force`: draw it even though nothing on screen shows it. For the loading card. */
-  function render(tier, buf, look, cinematic, force = false) {
+  /**
+   * @param {number} now seconds, the camera's own clock: it stands still in a pause
+   * @param {boolean} force draw it even though nothing on screen shows it. For the loading card.
+   */
+  function render(tier, buf, look, cinematic, now, force = false) {
     out.on = false;
     MATTER.uMirrorOn.value = 0;
-    if (tier < 2 || cinematic || !look) return;
+    if (dead || tier < 2 || cinematic || !look) { strength = 0; until = -1; _last.y = 1e6; return; }
     if (age-- <= 0) { scan(); age = 45; }
-    if (camera.position.y < 0.4 || !(force || reflecting(look))) return;
+    // A puddle at the corner of the eye can slip between the points that look for
+    // one. Without a moment's grace every other puddle blinks when it does, and
+    // without the fade the far ones light up all at once. After a cut there is
+    // nothing to fade from.
+    if (reflecting(look)) until = now + LINGER;
+    const want = force || until >= now ? 1 : 0;
+    const cut = force || _last.distanceToSquared(camera.position) > 16;
+    strength = cut ? want : Math.min(1, Math.max(0, strength + Math.sign(want - strength) * Math.max(0, now - clock) * FADE));
+    _last.copy(camera.position);
+    clock = now;
+    if (camera.position.y < 0.4 || strength <= 0) return;
+    const made = target;
     resize(tier, buf);
     aim();
 
@@ -186,13 +214,20 @@ export function createMirror(renderer, scene, camera) {
     MATTER.uMirrored.value = 1;
     try {
       renderer.setRenderTarget(target);
+      if (made !== target) {
+        const gl = renderer.getContext();
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { dead = true; return; }
+      }
       renderer.clear();
       renderer.render(scene, cam);
       const ri = renderer.info.render;
       gpu.calls = ri.calls;
       gpu.triangles = ri.triangles;
       out.on = true;
-      MATTER.uMirrorOn.value = 1;
+      MATTER.uMirrorOn.value = strength;
+    } catch {
+      // The picture itself comes after this. Better one without a reflection.
+      dead = true;
     } finally {
       MATTER.uMatter.value.x = level;
       MATTER.uMatter.value.z = taps;
@@ -205,6 +240,7 @@ export function createMirror(renderer, scene, camera) {
       renderer.shadowMap.autoUpdate = keepAuto;
       renderer.setRenderTarget(keepTarget);
     }
+    if (force) { strength = 0; _last.y = 1e6; }     // it was only a rehearsal
   }
   return out;
 }

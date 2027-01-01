@@ -8,6 +8,7 @@ import * as THREE from 'three';
  */
 const BOX = 22;
 const TALL = 13;
+const WHITE = new THREE.Color(1, 1, 1);
 
 export function createWeather(count = 1100) {
   const geo = new THREE.InstancedBufferGeometry();
@@ -78,7 +79,7 @@ export function createWeather(count = 1100) {
       uniforms.uTime.value = time % 1000;
       uniforms.uSnowing.value = look.snow > 0.5 ? 1 : 0;
       uniforms.uAmount.value = on;
-      uniforms.uCol.value.copy(look.haze).convertLinearToSRGB().lerp(new THREE.Color(1, 1, 1), 0.35);
+      uniforms.uCol.value.copy(look.haze).convertLinearToSRGB().lerp(WHITE, 0.35);
     },
   };
 }

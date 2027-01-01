@@ -167,8 +167,11 @@ export function createLook(skies) {
     out.snow = W.snow;
     out.envI = 0.42 * W.amb * T.amb[1] * mix(1, 0.55, dread);
     // What is left of the sky as something to be mirrored: the same factors the
-    // ambient light has just had, so a wet stone and its shaded side agree.
-    const ref = mix(A.amb, B.amb, w) * W.amb;
+    // ambient light has just had, so a wet stone and its shaded side agree - but
+    // dimmed by the weather as far as the sky you SEE is. The ambient light is
+    // kept up in the rain so you can find your way; a wet road that mirrors a
+    // brighter sky than the one over it looks dusty instead of wet.
+    const ref = mix(A.amb, B.amb, w) * Math.pow(W.tint, 2.2);
     out.skyL.set(ref * T.amb[0] * mix(1, DREAD.amb[0], dread), ref * T.amb[1] * mix(1, DREAD.amb[1], dread), ref * T.amb[2] * mix(1, DREAD.amb[2], dread));
     out.cloud = gorge ? 0 : mix(A.cloud, B.cloud, w) * W.cloud * (1 - 0.7 * T.night);
     out.canopy = gorge ? 0 : mix(A.canopy || 0, B.canopy || 0, w) * (1 - 0.5 * W.wet) * (1 - 0.4 * T.night);
