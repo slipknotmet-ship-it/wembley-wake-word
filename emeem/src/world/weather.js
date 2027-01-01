@@ -21,7 +21,7 @@ import { WIND_DIR, WIND_PARS, gustAt } from '../engine/matter.js';
 /** Side, height, share of them all. The sides divide each other: see `drift`. */
 const LAYERS = [[12, 10, 0.20], [24, 14, 0.46], [72, 24, 0.34]];
 const WRAP = 72;
-/** One in so many seconds the clock starts again, and every drop is then where it was. */
+/** Once in so many seconds the clock starts again, and every drop is then where it was. */
 const ROUND = 900;
 /** How many at each setting. The lowest has fewer than it used to. */
 const MANY = [1000, 1500, 2600, 4200];
@@ -84,6 +84,8 @@ export function createWeather(tier = 2) {
       varying vec3 vQ;
       varying vec2 vA;
       ${WIND_PARS}
+      // The nearest pace that fits a whole number of times into a round of the clock.
+      float whole( float pace ) { return floor( pace * ${(ROUND / Math.PI / 2).toFixed(4)} + 0.5 ) / ${(ROUND / Math.PI / 2).toFixed(4)}; }
       void main() {
         float snow = ( uFlakes - aDrop.w ) * 14.0, rain = ( uRain - 1.0 + aDrop.w ) * 14.0;
         bool flake = snow > rain;
@@ -103,7 +105,7 @@ export function createWeather(tier = 2) {
         if ( flake ) {
           // A flake has no weight to speak of. It rocks on its way down, and every gust
           // that comes across the ground takes it along before the rest of the air.
-          vec2 sway = vec2( sin( uTime * ( 0.8 + luck * 0.9 ) + luck * 40.0 ), cos( uTime * ( 0.6 + aDrop.x ) + aDrop.y * 40.0 ) );
+          vec2 sway = vec2( sin( uTime * whole( 0.8 + luck * 0.9 ) + luck * 40.0 ), cos( uTime * whole( 0.6 + aDrop.x ) + aDrop.y * 40.0 ) );
           w.xz += sway * 0.34 + WIND * gustAt( w.xz ) * ( 0.6 + 1.2 * aDrop.x );
           vel.xz += sway.yx * 0.3;
         }
