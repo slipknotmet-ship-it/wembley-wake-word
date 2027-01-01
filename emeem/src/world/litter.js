@@ -262,14 +262,16 @@ function createShadeMaterial(uniforms) {
       const vec2 CAST = vec2( ${SHADE[0].toFixed(4)}, ${SHADE[1].toFixed(4)} );`)
       .replace('#include <begin_vertex>', /* glsl */`
         float c = cos( iB.z ), n = sin( iB.z );
-        vec2 run = CAST * iB.x;
-        float wide = iA.w * 1.30, grow = length( run ) * 0.35;
+        // What has gone under the snow takes its shade along; a tip that looks out keeps a tip's.
+        float left = buried( iA.xz, iA.w / ( iB.w > 0.99 ? 0.55 : 0.85 ) );
+        vec2 run = CAST * iB.x * left;
+        float wide = iA.w * 1.30 * left, grow = length( run ) * 0.35;
         vec2 q = position.xz;
         vec2 o = vec2( q.x * ( wide + grow ), q.y * ( wide * iB.w + grow ) );
         vec3 transformed = vec3( iA.x + o.x * c - o.y * n, iA.y, iA.z + o.x * n + o.y * c );
         transformed.xz += run * 0.42;
         // A pebble the size of a nut hardly darkens the sand under it.
-        vDark = ( 0.35 + 0.65 * smoothstep( 0.03, 0.16, iA.w ) ) * ( iB.w > 0.99 ? 0.62 : 1.0 ) * shadeLeft( iA.xz, iA.w );
+        vDark = ( 0.35 + 0.65 * smoothstep( 0.03, 0.16, iA.w ) ) * ( iB.w > 0.99 ? 0.62 : 1.0 ) * shadeLeft( iA.xz ) * smoothstep( 0.02, 0.30, left );
         vC = vec3( q, 1.0 - smoothstep( iB.y * 0.72, iB.y * 0.95, distance( uEye, iA.xyz ) ) );`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vC;\nvarying float vDark;\nuniform float uSunny;')
       .replace('#include <opaque_fragment>', /* glsl */`#include <opaque_fragment>

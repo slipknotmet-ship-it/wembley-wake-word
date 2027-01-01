@@ -101,7 +101,7 @@ export function buildCracks() {
 export const ICE_IS = { uIceIs: { value: new THREE.Vector4(1, 1, 1, 1) } };
 const TILE = 15.5;           // metres of ice one tile of cracks covers
 const WIDE = 67;             // and the same tile again as the few great cracks that cross the lake
-const DEEP = 0.50;           // how far down a crack goes at most
+const DEEP = 0.42;           // how far down a crack goes at most
 
 const ICE_PARS = /* glsl */`
 uniform sampler2D tCrack;
@@ -119,11 +119,13 @@ float bubblesAt( vec2 p, float layer, float foot, float some ) {
 	if ( h > some * 0.50 ) return 0.0;
 	float h2 = hash2( c + 5.1 ), h3 = hash2( c + 9.7 + layer );
 	float r = ( 0.045 + 0.22 * pow( fract( h * 31.7 ), 2.0 ) ) * ( 0.45 + 0.75 * h3 );
-	vec2 q = fract( g ) - 0.5 - ( vec2( h2, fract( h2 * 17.3 ) ) - 0.5 ) * ( 0.98 - 2.0 * r );
-	float e = clamp( foot * 3.1 / r, 0.04, 1.0 );
-	float x = length( q ) / r;
-	// A flat pocket shines at its rim, where you look through most of it.
-	return ( 1.0 - smoothstep( 1.0 - e, 1.0 + e, x ) ) * ( 0.34 + 0.66 * smoothstep( 0.35, 0.95, x ) ) * ( 1.0 - 0.6 * e );
+	vec2 q = fract( g ) - 0.5 - ( vec2( h2, fract( h2 * 17.3 ) ) - 0.5 ) * ( 0.94 - 2.2 * r );
+	float e = clamp( foot * 3.1 / r, 0.05, 1.0 ), far = length( q );
+	// No pocket is round: each is pulled out of shape in a way of its own.
+	vec2 u = q / max( far, 1e-4 );
+	float turn = h3 * 40.0, x = far / r * ( 1.0 + 0.17 * ( cos( turn ) * ( u.x * u.x - u.y * u.y ) + sin( turn ) * 2.0 * u.x * u.y ) + 0.11 * sin( turn * 1.7 + 3.0 * u.x + 5.0 * u.y * u.x ) );
+	// Milky right through, and a little brighter at the rim, where you look through most of it.
+	return ( 1.0 - smoothstep( 1.0 - e, 1.0 + e, x ) ) * ( 0.60 + 0.40 * smoothstep( 0.45, 0.95, x ) ) * ( 1.0 - 0.6 * e );
 }
 // A leaf that fell on the water the day before it froze. rgb and how much.
 vec4 leafAt( vec2 p, float foot ) {
@@ -206,10 +208,14 @@ export function createIceMaterial(cracks) {
             vec2 o = - pv.xz / sqrt( 1.716 - dot( pv.xz, pv.xz ) );
             float seen = 1.0 / ( 1.0 + foot * 9.0 );
             // CRACKS. No crack stands quite upright, and each goes as deep as it goes.
-            vec2 go = o + ( st.rg - 0.5 ) * 2.6;
+            vec2 go = o + ( st.rg - 0.5 ) * 1.5;
             float wall = 0.0, top = 0.0;
+            // Not everywhere alike: whole fields of it here, and there ice without a flaw. And
+            // no crack is the same from end to end: it opens and closes, and now and then it is gone.
+            float field = mix( 0.22, 1.0, smoothstep( 0.40, 0.60, textureLod( tNoise, p * 0.021 + 0.43, 0.0 ).b ) );
+            float run = smoothstep( 0.18, 0.72, noise2( p * 0.9 + 31.0 ) * 0.62 + n2 * 0.38 );
             #ifdef LEAN
-              { vec3 k = crackAt( p, ${f(TILE)}, foot ); wall = 0.36 * ( 1.0 - smoothstep( 0.0, 0.055 + foot, k.x ) ) * ( 0.5 + 0.5 * seen ); top = 0.62 * ( 1.0 - smoothstep( 0.004, 0.013 + foot, k.x ) ) * 0.03 / ( 0.03 + foot ); }
+              { vec3 k = crackAt( p, ${f(TILE)}, foot ); wall = 0.26 * ( 1.0 - smoothstep( 0.0, 0.035 + foot, k.x ) ) * ( 0.5 + 0.5 * seen ); top = 0.62 * ( 1.0 - smoothstep( 0.004, 0.013 + foot, k.x ) ) * 0.03 / ( 0.03 + foot ); }
             #else
             int n = uMatter.x > 1.5 ? 7 : 4;
             float each = 1.0 / float( n ), was = 0.0;
@@ -218,17 +224,20 @@ export function createIceMaterial(cracks) {
               float t = ( float( i ) + 0.1 ) * each, d = t * sqrt( t ) * ${f(DEEP)};
               vec3 k = crackAt( p + go * d, ${f(TILE)}, foot );
               // As wide as the step it stands for, so that seven lines make one wall.
-              float w = 0.005 + 0.80 * length( go ) * ( d - was ) + foot * 0.8;
-              float h = ( 1.0 - smoothstep( 0.0, w, k.x ) ) * ( i == 0 ? 1.0 : 0.006 / ( 0.006 + foot * 0.4 ) ) * ( 1.0 - smoothstep( k.z * 0.55, k.z + 0.02, d / ${f(DEEP)} ) );
-              if ( i == 0 ) top = ( 1.0 - smoothstep( 0.004, 0.011 + foot, k.x ) ) * 0.02 / ( 0.02 + foot );
-              wall = max( wall, h * ( i == 0 ? 0.62 * 0.02 / ( 0.02 + foot ) : 0.46 * exp( - d * 4.2 ) * ( 0.55 + 0.75 * noise2( ( p + go * d ) * 2.3 + d * 9.0 ) ) ) );
-              if ( i == 1 && foot < 0.05 ) top = max( top, 0.45 * ( 1.0 - smoothstep( 0.002, 0.007 + foot, k.y ) ) );
+              float w = 0.003 + 0.72 * length( go ) * ( d - was ) + foot * 0.7;
+              float h = ( 1.0 - smoothstep( 0.0, w, k.x ) ) * ( i == 0 ? 1.0 : 0.006 / ( 0.006 + foot * 0.4 ) ) * ( 1.0 - smoothstep( k.z * 0.45, k.z + 0.02, d / ${f(DEEP)} ) );
+              if ( i == 0 ) top = ( 1.0 - smoothstep( 0.002, 0.004 + 0.008 * run + foot, k.x ) ) * 0.016 / ( 0.016 + foot );
+              // A wall of it is torn, not smooth: streaks of white that run down it, and less of them the deeper.
+              wall = max( wall, h * ( i == 0 ? 0.50 * 0.016 / ( 0.016 + foot ) : 0.40 * exp( - d * 7.5 ) * ( 0.25 + 1.15 * noise2( p * 7.0 + go * d * 1.2 ) ) ) );
+              if ( i == 1 && foot < 0.05 ) top = max( top, 0.40 * ( 1.0 - smoothstep( 0.001, 0.005 + foot, k.y ) ) );
               was = d;
             }
             #endif
+            wall *= field * ( 0.25 + 0.75 * run ); top *= field * ( 0.35 + 0.65 * run );
             // The few great ones that run from shore to shore: open once, and frozen again.
             vec3 k = crackAt( p + vec2( 11.0, 4.0 ), ${f(WIDE)}, foot );
-            float ref = 1.0 - smoothstep( 0.035, 0.085 + foot, k.x + ( n2 - 0.5 ) * 0.05 );
+            float gap = 0.015 + 0.085 * smoothstep( 0.25, 0.85, noise2( p * 0.55 + 5.0 ) );
+            float ref = ( 1.0 - smoothstep( gap * 0.55, gap + foot, k.x + ( noise2( p * 5.0 ) - 0.5 ) * 0.045 ) ) * ( 0.35 + 0.65 * noise2( p * 3.2 + 9.0 ) );
             ref *= 0.10 / ( 0.10 + foot ) * step( 0.5, k.z + 0.2 );
             float white = clamp( max( wall, top * 0.95 ) + ref * 0.50, 0.0, 1.0 ) * uIceIs.x;
             #ifndef LEAN
@@ -237,9 +246,9 @@ export function createIceMaterial(cracks) {
               float some = smoothstep( 0.44, 0.74, textureLod( tNoise, p * 0.031 + 0.7, 0.0 ).a );
               float b = 0.0;
               if ( some > 0.0 && uMatter.x > 0.5 ) {
-                b = bubblesAt( p + o * 0.05, 0.0, foot, some ) * 0.80;
-                b = max( b, bubblesAt( p + o * 0.17, 1.0, foot, some ) * 0.55 );
-                if ( uMatter.x > 1.5 ) { b = max( b, bubblesAt( p + o * 0.31, 2.0, foot, some ) * 0.38 ); b = max( b, bubblesAt( p + o * 0.48, 3.0, foot, some ) * 0.24 ); }
+                b = bubblesAt( p + o * 0.03, 0.0, foot, some ) * 0.72;
+                b = max( b, bubblesAt( p + o * 0.09, 1.0, foot, some ) * 0.50 );
+                if ( uMatter.x > 1.5 ) { b = max( b, bubblesAt( p + o * 0.17, 2.0, foot, some ) * 0.34 ); b = max( b, bubblesAt( p + o * 0.28, 3.0, foot, some ) * 0.21 ); }
               }
               white = max( white, b * uIceIs.y * smoothstep( 0.09, 0.04, foot ) );
               vec4 l = leafAt( p + o * 0.09, foot );

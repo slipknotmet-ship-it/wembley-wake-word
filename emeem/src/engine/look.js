@@ -174,6 +174,7 @@ export function createLook(skies) {
     SKY.skySat.value = mix(pa.sat, pb.sat, w) * mix(1, DREAD.sat, dt);
     SKY.skyGamma.value = mix(pa.gamma, pb.gamma, w) * mix(1, DREAD.gamma, dt);
     SKY.skyMix.value = out.w;
+    SKY.skyVeil.value = S.road && !gorge ? 1 : 0;
 
     const ha = skies[sa].horizon;
     const hb = skies[sb].horizon;

@@ -337,7 +337,7 @@ export function createPlantMaterial(assets, uniforms) {
         diffuseColor.rgb *= vTone * mix( 0.34, 1.18, smoothstep( -0.05, 0.55, vUp ) ) * mix( 1.0, 0.72, uWet );
         // Straw lets less through than a green blade does.
         gThin = smoothstep( 0.02, 0.6, vThin ) * 0.9 * clamp( 1.5 - max( vTone.r - vTone.g, 0.0 ) * 4.0 - vTone.r * 0.35, 0.25, 1.0 );
-        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.58, 0.61, 0.65 ), uSnow * ( 0.25 + 0.6 * smoothstep( 0.05, 0.5, vUp ) ) );`)
+        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.58, 0.61, 0.65 ), smoothstep( 0.12, 0.85, uSnow ) * ( 0.25 + 0.6 * smoothstep( 0.05, 0.5, vUp ) ) );`)
       // Lit by the shape's own soft normals, the same from both sides.
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
   };
