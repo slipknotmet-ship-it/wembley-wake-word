@@ -495,6 +495,7 @@ if (!ONLY || ONLY === 'rules') {
       landed = landed || E.hazards.debug().rocks[0].state === 2;
       await new Promise((r) => requestAnimationFrame(r));
     }
+    out.fell = { down: landed, left: E.hazards.debug().rocks.length, score: s.score, phase: s.phase, moved: [s.player.pos.x - at[0], s.player.pos.z - at[1]], said: T.log.map((l) => l.k).join() };
     out.landed = landed && E.hazards.debug().rocks.length === 0;
     out.harmless = s.score === 7 && s.phase === 'dead' && s.player.pos.x === at[0] && s.player.pos.z === at[1] && !T.log.some((l) => l.k === 'hazard');
 
@@ -541,7 +542,7 @@ if (!ONLY || ONLY === 'rules') {
     out.mem1 = mem();
     return out;
   });
-  ok('a boulder in the air when you are caught comes down, and hurts nobody', edge.landed && edge.harmless);
+  ok('a boulder in the air when you are caught comes down, and hurts nobody', edge.landed && edge.harmless, JSON.stringify(edge.fell));
   ok('no hazard under a quest item', edge.items >= 60 && edge.under === 0, `${edge.under} of ${edge.items}`);
   ok('a hazard list set after the start still counts', edge.before > 0 && edge.afterList === 0, `${edge.before} -> ${edge.afterList}`);
   ok('nonsense positions are refused, and a NaN clock runs out', edge.refused && edge.clocks);
