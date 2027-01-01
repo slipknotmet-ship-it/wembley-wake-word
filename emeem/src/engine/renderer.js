@@ -475,6 +475,12 @@ export function createRenderer(canvasEl, quality) {
       pp.y + LOOK_HEIGHT,
       pp.z - CONFIG.camera.lookAhead,
     );
+    // [cars] A driver needs to see further than a runner: back, up, and looking
+    // on down the road. car.js eases the 0..1 in and out.
+    const pull = S.camera.pull || 0;
+    _desiredPos.y += 1.0 * pull;
+    _desiredPos.z += 2.1 * pull;
+    _desiredLook.z -= 3.5 * pull;
 
     // 3a. A cutscene owns the camera outright while it is running.
     if (cinePos && cineLook) {
@@ -552,7 +558,7 @@ export function createRenderer(canvasEl, quality) {
     //    lens as the monster closes stretches the world outward and sells the
     //    "it's right behind you" panic without touching the rig.
     const prox = clamp01((S.monster && S.monster.proximity) || 0);
-    const targetFov = CONFIG.camera.fov + FOV_PROXIMITY_PUSH * prox * prox;
+    const targetFov = CONFIG.camera.fov + FOV_PROXIMITY_PUSH * prox * prox + 5 * pull;   // [cars]
     currentFov = step > 0 ? damp(currentFov, targetFov, FOV_LERP, step) : targetFov;
     if (Math.abs(currentFov - appliedFov) > 0.01) {
       appliedFov = currentFov;
