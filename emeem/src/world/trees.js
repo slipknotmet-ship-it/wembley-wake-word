@@ -629,12 +629,13 @@ export function createTrees(assets, group) {
 
   let camZ = 0;
   const REACH = 2.9;     // the lists are made anew every two and a half metres; until then these are right
-  let castFar = 26;
+  let castFar = 26;      // further out at studio, where the sun's shadows go on for longer: small ones less far
   let hereX = 0;
   function begin(view, px, pz) {
     hereX = px;
     for (let i = 0; i < batches.length; i++) batches[i].n = 0;
     camZ = pz + 5.4;
+    castFar = view.cast || 26;
     const n = view.near * 0.72 + 5;
     bands.near.set(-2, -1, n - 3, n);
     bands.mid.set(n - 3, n, n * 1.9 - 2, n * 1.9 + 3);
@@ -652,7 +653,7 @@ export function createTrees(assets, group) {
     if ((d - REACH) * s < bands.near.w) push(C.near, it.tree);
     if ((d + REACH) * s > bands.mid.x && (d - REACH) * s < bands.mid.w) push(C.mid, it.tree);
     if ((d + REACH) * s > bands.far.x && far.n < far.cap) { far.kind.array[far.n] = it.c; push(far, it.tree); }
-    if (d < castFar) push(C.cast, it.tree);
+    if (d < 26 || d * s < castFar) push(C.cast, it.tree);
   }
   function done() {
     for (let i = 0; i < batches.length; i++) {

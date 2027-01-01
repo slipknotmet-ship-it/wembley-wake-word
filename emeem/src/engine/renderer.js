@@ -877,6 +877,9 @@ export function createRenderer(canvasEl, quality) {
 
   function render() {
     renderer.getDrawingBufferSize(_buf);
+    // A sky may be changed for a sharper one while the game is paused, when nobody asks for the
+    // look of the place again: what hangs there now is what is drawn (studio/pack.js).
+    if (look) { dome.uniforms.skyFA.value = skies[look.out.skyA].front; dome.uniforms.skyFB.value = skies[look.out.skyB].front; }
     camera.updateMatrixWorld();
     // Before the picture itself: what the water mirrors, and how soft the shadows are.
     mirror.render(tier === TIERS[STUDIO] ? STUDIO : level(), _buf, look ? look.out : null, !!cinePos || !sun.shadow.map, elapsed);

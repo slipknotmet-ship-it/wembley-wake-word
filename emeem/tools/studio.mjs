@@ -370,6 +370,7 @@ if (part('--shadow')) {
         for (const [x, z] of [[0, 0], [0, -30], [-20, -60], [20, -90], [0, -120], [0, -150], [-22, -165], [10, -190], [-30, -215], [0, -235], [0, -420], [6, -345], [-20, -500], [6, -600], [6, -640], [-20, -690], [30, -760], [0, -850], [0, -940], [0, -1010]]) {
           T.stand(x, z, { steps: 2, drawn: 0 }); E.world.refreshProps();
           for (const [n, k] of Object.entries(E.world.props.kinds)) { if (/^(contact|pool)$/.test(n)) continue; const m = most[n] = most[n] || [0, k.near.cap, k.near.mesh.castShadow]; m[0] = Math.max(m[0], k.near.n); }
+          for (const b of E.world.props.trees.batches) { const m = most[b.mesh.name || b.name] = most[b.mesh.name || b.name] || [0, b.cap, b.mesh.castShadow]; m[0] = Math.max(m[0], b.n); }
           for (const k of E.world.litter.kinds) k.lod.forEach((l, i) => { if (!l) return; const n = k.name + (i ? ' far' : ''), m = strewn[n] = strewn[n] || [0, l.cap]; if (l.n > m[0]) { m[0] = l.n; m[2] = `${x},${z}`; } });
         }
         for (const [n, m] of Object.entries(most)) if (m[0]) out.push([n, ...m]);
@@ -384,7 +385,7 @@ if (part('--shadow')) {
   for (const n of ['forest', 'mountain', 'beach']) {
     const [a, b] = [reach[n + 3], reach[n + 4]], say = (v) => v.map((x, i) => `${BANDS[i]}-${BANDS[i + 1]} m ${x}%`).join(', ');
     // Of what stands 53 to 84 m from the lens: how much of it is darker for having shadows. Haze hides most of it.
-    ok(`${n}: shade from fifty to eighty metres, where there was none`, a[3] + a[4] < 0.1 && b[3] + b[4] > 0.6, `ultra ${say(a)}; studio ${say(b)}`);
+    ok(`${n}: shade from fifty to eighty metres, where there was next to none`, b[3] + b[4] > 0.6 && b[3] + b[4] > 5 * (a[3] + a[4]), `ultra ${say(a)}; studio ${say(b)}`);
     ok(`${n}: and no less of it close by`, b[1] > a[1] * 0.9, `${a[1]} then, ${b[1]} now`);
   }
 }

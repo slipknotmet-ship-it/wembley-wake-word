@@ -246,20 +246,31 @@ function start({ renderer, tex, skies }) {
   const large = tex.groundD.image.depth === GROUNDS.length && renderer.capabilities.maxTextureSize >= SIZE
     && enlarge(renderer, bench, tex.groundD) && enlarge(renderer, bench, tex.groundN);
 
-  const worker = new Worker(new URL('./unpack.js', import.meta.url), { type: 'module' });
+  // Taken on when there is something for it to do, and another one after it has failed: one
+  // that never arrived says so only once, and whoever asked it later would wait for ever.
   const asked = new Map();
-  worker.onmessage = ({ data }) => {
-    const a = asked.get(data.id);
-    asked.delete(data.id);
-    if (a) { if (data.error) a.no(new Error(data.error)); else a.yes(data); }
-  };
-  worker.onerror = (e) => { for (const a of asked.values()) a.no(new Error(e.message || 'the worker failed')); asked.clear(); };
+  let worker = null;
+  function hire() {
+    const w = new Worker(new URL('./unpack.js', import.meta.url), { type: 'module' });
+    w.onmessage = ({ data }) => {
+      const a = asked.get(data.id);
+      asked.delete(data.id);
+      if (a) { if (data.error) a.no(new Error(data.error)); else a.yes(data); }
+    };
+    w.onerror = (e) => {
+      if (worker === w) worker = null;
+      w.terminate();
+      for (const a of asked.values()) a.no(new Error(e.message || 'the worker failed'));
+      asked.clear();
+    };
+    return w;
+  }
 
   const picture = async (path) => {
     const stamp = STAMPS[path];
     const blob = await retry(() => load(`studio/${path}${stamp ? `?${stamp}` : ''}`, 'blob'));
     now.bytes += blob.size;
-    return new Promise((yes, no) => { asked.set(path, { yes, no }); worker.postMessage({ id: path, blob, tall: path.startsWith('ground/') }); });
+    return new Promise((yes, no) => { asked.set(path, { yes, no }); worker = worker || hire(); worker.postMessage({ id: path, blob, tall: path.startsWith('ground/') }); });
   };
 
   /** Fetched and unpacked, and nothing put up yet. */
@@ -338,6 +349,6 @@ function start({ renderer, tex, skies }) {
     now.busy = '';
   }
 
-  const over = run().catch((e) => console.warn('studio pack:', e && e.message)).then(() => { worker.terminate(); bench.dispose(); });
+  const over = run().catch((e) => console.warn('studio pack:', e && e.message)).then(() => { if (worker) worker.terminate(); bench.dispose(); });
   return { state: now, over, stop() { stopped = true; } };
 }
