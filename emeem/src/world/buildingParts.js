@@ -242,7 +242,10 @@ const cooler = (M, h0, v0, w = 0.62) => {
 function area(M, s0, s1, o, { h = 0.95, name = 'bars', kerb = true } = {}) {
   M.floor = 0;
   if (s1 - s0 < 0.5) return;
-  if (kerb) { M.use(S.ASHLAR, C.STONE); M.box(s0, 0, o - 0.1, s1, 0.16, o + 0.1, M.lod ? 'FT' : 'FLRTK'); }
+  if (kerb) { M.use(S.ASHLAR, C.STONE); M.box(s0, 0, o - 0.1, s1, 0.16, o + 0.1, M.lod ? 'F' : 'FLRK');
+    // Its top lies in the shade of the bars and has their rust washed over it: clean and
+    // in full light it was a row of white teeth between them.
+    const worn = [0.42, 0.5, 0.8, 0]; M.top(s0, o - 0.1, s1, o + 0.1, 0.16, [worn, worn, worn, worn]); }
   const L = s1 - s0, n = Math.max(1, Math.round(L / 1.15));
   if (M.lod === 2) { M.bit(name, s0, 0.16, s1, 0.16 + h, o, { slot: C.IRON }); return; }
   for (let i = 0; i < n; i++) M.bit(name, s0 + (L * i) / n, 0.16, s0 + (L * (i + 1)) / n, 0.16 + h, o, { slot: C.IRON });
