@@ -23,6 +23,7 @@ import { createTouchControls } from './ui/touch.js';
 import { createHUD } from './ui/hud.js';
 import { createSave } from './core/save.js';
 import { createCampaign } from './core/campaign.js';
+import { startFrom } from './core/seasons.js';           // ?start=ice, ?start=snow
 import { createLevelsUI } from './ui/levels.js';
 import { createPause } from './ui/pause.js';
 import { createAudio } from './audio/sfx.js';
@@ -258,7 +259,7 @@ function startRun() {
 }
 // 'start' is always a fresh ENDLESS run; 'restart' is another go at whatever you
 // were just playing, which is also how the campaign starts a level.
-bus.on('start', () => { ctx.campaign.leave(); startRun(); });
+bus.on('start', () => { ctx.campaign.leave(); startFrom(location.search, state.spawn); startRun(); });
 bus.on('restart', startRun);
 
 // --- campaign ---------------------------------------------------------------

@@ -110,9 +110,10 @@ export const state = {
   /**
    * SKY AND WEATHER for this run, read by engine/ and world/ every frame.
    * Same lifetime as `spawn`. `weather`: 'clear' | 'rain' | 'snow' | 'fog',
-   * `time`: 'day' | 'dusk' | 'night'.
+   * `time`: 'day' | 'dusk' | 'night' | 'dawn'. A level names one of each. Endless
+   * says 'seasons', and then both come out of the distance: core/seasons.js.
    */
-  env: { weather: 'clear', time: 'day' },
+  env: { weather: 'seasons', time: 'day' },
 
   /** 'endless' | 'campaign'. Same lifetime as `spawn`. */
   mode: 'endless',

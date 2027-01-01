@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MATTER, buildSkyLight, switches } from './matter.js';
+import { layDown } from './field.js';
 
 /**
  * engine/atmosphere.js
@@ -108,6 +109,7 @@ Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
       const outer = function onBeforeCompile(shader, renderer) {
         Object.assign(shader.uniforms, SKY);
         (mat[INNER] || none).call(mat, shader, renderer);
+        layDown(shader);                // how wet and how white it is, at that very spot
         shader.vertexShader = switches() + shader.vertexShader;
         shader.fragmentShader = switches() + shader.fragmentShader;
       };

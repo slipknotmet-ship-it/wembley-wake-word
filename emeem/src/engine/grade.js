@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { biomeMix } from '../world/biome.js';
+import { HOURS, WEATHERS, newSky, skyOver } from '../core/seasons.js';
 
 /**
  * engine/grade.js - what film each place was shot on, and what is in its air.
@@ -33,13 +34,19 @@ const HOUR = {
   dusk: { sat: 1.06, curve: -0.10, shade: [0.98, 0.98, 1.05], shine: [1.05, 0.99, 0.94], gamma: 0.92 },
   // Night is already dark. Any more contrast and you could not see where to run.
   night: { sat: 0.94, curve: -0.12, shade: [0.94, 0.99, 1.10], shine: [1.0, 1.0, 1.02], gamma: 0.92 },
+  dawn: { sat: 1.03, curve: -0.08, shade: [0.96, 0.98, 1.06], shine: [1.04, 0.99, 0.97], gamma: 0.94 },
 };
 const SKY = {
-  clear: { sat: 1, curve: 0, cool: 0 },
-  rain: { sat: 0.88, curve: 0.04, cool: 0.6 },
-  snow: { sat: 0.90, curve: -0.04, cool: 0.5 },
-  fog: { sat: 0.90, curve: -0.08, cool: 0.2 },
+  clear: { sat: 1, curve: 0, cool: 0, damp: 1 },
+  rain: { sat: 0.88, curve: 0.04, cool: 0.6, damp: 1.25 },
+  snow: { sat: 0.90, curve: -0.04, cool: 0.5, damp: 1.25 },
+  fog: { sat: 0.90, curve: -0.08, cool: 0.2, damp: 1.9 },
 };
+/** The rows in the order of the weights core/seasons.js gives: as in look.js, a sum never jumps. */
+const H4 = HOURS.map((k) => HOUR[k]);
+const S4 = WEATHERS.map((k) => SKY[k]);
+const sum = (rows, w, key) => rows[0][key] * w[0] + rows[1][key] * w[1] + rows[2][key] * w[2] + rows[3][key] * w[3];
+const sum3 = (rows, w, key, i) => rows[0][key][i] * w[0] + rows[1][key][i] * w[1] + rows[2][key][i] * w[2] + rows[3][key][i] * w[3];
 
 /**
  * The air, per place. Mist is thin water hanging low: `mist` is how much of it a
@@ -91,32 +98,36 @@ export function createGrade() {
   };
   const air = { mist: 0, fall: 0.1, bank: 0, leaf: 0, sun: 1 };
   const _m = { a: 0, b: 0, w: 0 };
+  const T = newSky();
 
   function resolve(dread, x, z, env) {
-    const H = HOUR[env && env.time] || HOUR.day;
-    const S = SKY[env && env.weather] || SKY.clear;
+    skyOver(env, x, z - LOOKAHEAD, T);
+    const H = T.hour;
+    const S = T.air;
     biomeMix(x, z - LOOKAHEAD, _m);
     let w = Number.isFinite(_m.w) ? _m.w : 0;
+    if (T.road) { _m.a = T.biomeA; _m.b = T.biomeB; w = T.w; }
     // The gorge under the falls is mountain country whatever stands above it.
     if (env && env.scene === 'falls') { _m.a = _m.b = 1; w = 0; }
     const A = PLACE[_m.a];
     const B = PLACE[_m.b];
+    const cold = sum(S4, S, 'cool');
+    const open = sum(H4, H, 'gamma');
     for (let i = 0; i < 3; i++) {
-      const cool = 1 + S.cool * (i === 2 ? 0.05 : i === 0 ? -0.05 : 0);
+      const cool = 1 + cold * (i === 2 ? 0.05 : i === 0 ? -0.05 : 0);
       uniforms.uLift.value.setComponent(i, mix(A.lift[i], B.lift[i], w));
-      uniforms.uGamma.value.setComponent(i, (mix(A.gamma[i], B.gamma[i], w) * H.gamma - 1) * BOW);
+      uniforms.uGamma.value.setComponent(i, (mix(A.gamma[i], B.gamma[i], w) * open - 1) * BOW);
       uniforms.uGain.value.setComponent(i, mix(A.gain[i], B.gain[i], w));
-      uniforms.uShade.value.setComponent(i, mix(A.shade[i], B.shade[i], w) * H.shade[i] * cool);
+      uniforms.uShade.value.setComponent(i, mix(A.shade[i], B.shade[i], w) * sum3(H4, H, 'shade', i) * cool);
       // As he gets angrier the highlights go to ember and the greens drain out.
-      uniforms.uShine.value.setComponent(i, mix(A.shine[i], B.shine[i], w) * H.shine[i] * cool * mix(1, i === 0 ? 1.05 : i === 1 ? 0.96 : 0.92, dread));
+      uniforms.uShine.value.setComponent(i, mix(A.shine[i], B.shine[i], w) * sum3(H4, H, 'shine', i) * cool * mix(1, i === 0 ? 1.05 : i === 1 ? 0.96 : 0.92, dread));
     }
-    uniforms.uTone.value.x = mix(A.sat, B.sat, w) * H.sat * S.sat * mix(1, 0.92, dread);
-    uniforms.uTone.value.y = Math.max(0, mix(A.curve, B.curve, w) + H.curve + S.curve + 0.08 * dread);
+    uniforms.uTone.value.x = mix(A.sat, B.sat, w) * sum(H4, H, 'sat') * sum(S4, S, 'sat') * mix(1, 0.92, dread);
+    uniforms.uTone.value.y = Math.max(0, mix(A.curve, B.curve, w) + sum(H4, H, 'curve') + sum(S4, S, 'curve') + 0.08 * dread);
 
     const P = AIR[_m.a];
     const Q = AIR[_m.b];
-    const damp = env && env.weather === 'fog' ? 1.9 : env && (env.weather === 'rain' || env.weather === 'snow') ? 1.25 : 1;
-    air.mist = mix(P.mist, Q.mist, w) * damp;
+    air.mist = mix(P.mist, Q.mist, w) * sum(S4, S, 'damp');
     air.fall = mix(P.fall, Q.fall, w);
     air.bank = mix(P.bank, Q.bank, w);
     air.leaf = mix(P.leaf, Q.leaf, w);

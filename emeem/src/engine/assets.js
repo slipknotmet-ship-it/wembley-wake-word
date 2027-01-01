@@ -12,7 +12,7 @@ import { fresh } from './fresh.js';
  * GitHub Pages and from the file system inside the Android wrapper.
  */
 const BASE = 'assets/';
-export const SKY_NAMES = ['forest', 'mountain', 'beach', 'city', 'dusk'];
+export const SKY_NAMES = ['forest', 'mountain', 'beach', 'city', 'dusk', 'grey'];
 // In the order of GROUNDS in world/ground.js. The smallest phones stop after the fifth.
 const GROUND = ['forest', 'mountain', 'beach', 'city', 'moss', 'mud', 'scree', 'shingle', 'setts'];
 const TREES = ['fir_a', 'fir_c', 'pine_a', 'pine_c'];

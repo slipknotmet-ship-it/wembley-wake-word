@@ -442,7 +442,7 @@ function paintSun(L, dir, disc, glare) {
 }
 
 /** How strong the sun stands in each sky. An overcast one only brightens. */
-const SUN_IN = { forest: 0.7, mountain: 1, beach: 1, city: 0.3, dusk: 0.5 };
+const SUN_IN = { forest: 0.7, mountain: 1, beach: 1, city: 0.3, dusk: 0.5, grey: 0.12 };
 
 /**
  * From each sky's own HDR: `env` for the hand, the Protector and the sweets, and
