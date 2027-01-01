@@ -991,16 +991,18 @@ export function createFriends(ctx) {
       }
       // Behind a house for a while is as good as gone, and dearer to ask about.
       if (seen && clock - (b.askedAt || 0) > 0.4) { b.askedAt = clock; b.behind = !scared && b.who.every(gone); }
-      if (seen && !b.behind) { b.unseen = 0; visit.seen = true; } else b.unseen += dt;
+      if (seen && !b.behind) { b.unseen = 0; visit.seen = true; }
+      // Still on your way to them? Then the clock waits: in a street they are behind a corner for
+      // a while, and whoever bumps into a crate there has not changed his mind.
+      else b.unseen = !b.greeted && !scared && b.z < state.player.pos.z && going() === 'on' ? Math.min(b.unseen + dt, 1) : b.unseen + dt;
       const off = Math.hypot(b.x - state.player.pos.x, b.z - state.player.pos.z);
       if (off < 40 && b.unseen === 0 && !scared) b.company += dt;
       // You have gone by, or they have: out of the picture, they are gone. Not while
       // they are still on their way into it, nor just off the side of it, where one
       // step back would have shown them.
-      // (Nor while you are still on your way to them: in a street they are behind a corner for a while.)
       if (!visit.keep && b.age > 1 && b.who.every(gone)) {
         const past = b.z > state.player.pos.z + 3;
-        if (visit.seen ? b.unseen > (past || b.leaving ? 0.6 : scared ? 0.9 : !b.greeted && going() === 'on' ? 9 : 3) && (past || off > 11 || b.leaving) : past || off > 130 || (b.mode === 'enter' && b.age > 20)) { leave(); return; }
+        if (visit.seen ? b.unseen > (past || b.leaving ? 0.6 : scared ? 0.9 : 3) && (past || off > 11 || b.leaving) : past || off > 130 || (b.mode === 'enter' && b.age > 20)) { leave(); return; }
       }
       if (scared) {
         b.calmT = near > 24 ? b.calmT + dt : 0;
