@@ -212,9 +212,9 @@ if (part('canoe')) {
   const r = await page.evaluate((z0) => {
     const T = window.__T, E = window.__EMEEM__, S = E.state, P = S.player, M = S.monster, out = { waits: [], jumps: [] };
     const at = () => { T.stand(60, z0 + 40, 'seasons', 'day', 3); return E.ctx.skates.debug().canoe; };
-    // Pressed against it, and him coming from the other side: he has you, from everywhere.
-    for (const side of [1, -1]) for (const along of [-1.1, 0, 1.1]) {
-      const c = at(), s = Math.sin(c.yaw), k = Math.cos(c.yaw), x = c.x + k * side * 0.95 + s * along, z = c.z - s * side * 0.95 + k * along;
+    // Standing behind it, close or a few steps back, and him coming from the other side: he has you.
+    for (const off of [0.95, 1.4, 2.5, 5]) for (const side of [1, -1]) for (const along of [-1.1, 0, 1.1]) {
+      const c = at(), s = Math.sin(c.yaw), k = Math.cos(c.yaw), x = c.x + k * side * off + s * along, z = c.z - s * side * off + k * along;
       P.pos.set(x, 0, z); P.vel.set(0, 0, 0); T.keys(); M.pos.set(c.x - k * side * 9, M.pos.y, c.z + s * side * 9); M.vel.set(0, 0, 0);
       let t = 0; while (t < 14 && S.phase === 'playing') { T.step(); t += 1 / 30; } out.waits.push(S.phase === 'playing' ? 99 : +t.toFixed(1));
     }
@@ -232,7 +232,7 @@ if (part('canoe')) {
     }
     T.keys(); return out;
   }, LAKE);
-  ok('behind it nobody is safe for good', r.waits.every((t) => t < 12), `caught after ${r.waits.join(', ')} s`);
+  ok('behind it nobody is safe for good', r.waits.every((t) => t < 12), `caught after ${Math.min(...r.waits)} to ${Math.max(...r.waits)} s, ${r.waits.length} places`);
   ok('whoever hops onto it slides off and is not flung', r.over > 20 && Math.max(...r.jumps) < 0.3, `${r.over} of ${r.jumps.length} hops went over it, at most ${Math.max(...r.jumps)} m in a frame more than your speed explains`);
 }
 

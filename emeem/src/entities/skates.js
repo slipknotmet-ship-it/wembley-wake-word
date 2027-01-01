@@ -228,11 +228,9 @@ export function createSkates(ctx, hand) {
     for (const s of spots) if (s.there) s.pair.rotation.set(Math.sin(sway * 1.3 + s.x) * 0.05, 0.25, Math.sin(sway * 1.7 + s.z) * 0.07);
 
     const playing = state.phase === 'playing';
-    if (playing && canoe.visible && !p.car) { 
-      keepOff(p.pos, p.vel, 0.42, dt);
-      // Within his reach of you he climbs it: behind a canoe nobody is safe for good.
-      if (state.monster.distanceToPlayer > 2.3) keepOff(state.monster.pos, state.monster.vel, 0.6, dt);
-    }
+    // He is not kept off it: he strides over whatever is lower than his knee (monster.js), and he
+    // knows nothing of a push from here. It would pin him to one side of it, and you to the other, safe for good.
+    if (playing && canoe.visible && !p.car) keepOff(p.pos, p.vel, 0.42, dt);
     if (playing && !on && lake >= 0 && !p.car && !p.boat) {
       for (const s of spots) {
         if (!s.there || (p.pos.x - s.x) ** 2 + (p.pos.z - s.z) ** 2 > S.reach * S.reach) continue;
