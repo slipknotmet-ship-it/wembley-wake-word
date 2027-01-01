@@ -10,7 +10,7 @@
  * Only a page that begins at studio fetches this, and nobody else pays for it. It
  * is handed three.js: if it imported it, every phone would have a file more to fetch.
  */
-const ROOM = { near: 5, far: 4, grassNear: 6, grassFar: 8 };
+const ROOM = { near: 5, far: 4, grassNear: 6, grassFar: 8, leavesNear: 10 };      // a street in autumn has leaves in every gutter
 /**
  * And some places can take more than others. The forest and the mountain are full
  * already; the beach and the street are mostly bare, and cost a third as much. More
@@ -25,10 +25,10 @@ export function makeRoom(THREE, litter, engine) {
   // Asked each time a patch is laid, so a page that has stepped down lays no more than anybody.
   Object.defineProperties(litter.level, { by: { get: () => (engine.studio ? BY_PLACE : null) }, dune: { get: () => (engine.studio ? 1 : 0) } });
   for (const k of litter.kinds) {
-    const grass = /^grass|^marram/.test(k.name);
+    const grass = /^grass|^marram/.test(k.name), leaves = /^leaves/.test(k.name);
     k.lod.forEach((l, far) => {
       if (!l || !l.g || !l.a) return;
-      const cap = l.cap * (grass ? (far ? ROOM.grassFar : ROOM.grassNear) : far ? ROOM.far : ROOM.near);
+      const cap = l.cap * (grass ? (far ? ROOM.grassFar : ROOM.grassNear) : far ? ROOM.far : leaves ? ROOM.leavesNear : ROOM.near);
       const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * l.buf.stride), l.buf.stride);
       buf.setUsage(THREE.DynamicDrawUsage);
       for (const [name, at] of Object.entries(PARTS)) l.g.setAttribute(name, new THREE.InterleavedBufferAttribute(buf, 4, at));

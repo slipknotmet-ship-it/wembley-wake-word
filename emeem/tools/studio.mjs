@@ -112,12 +112,14 @@ async function open(query, device = 'pc', { size = null, url = URL_, chip = '', 
   page.on('request', (r) => { const u = r.url(); if (/\/assets\//.test(u) && !/\/assets\/index-[^/]*\.(js|css)$/.test(u)) files.push(u.slice(u.indexOf('/assets/') + 8)); });
   await page.addInitScript(({ chip, light }) => {
     // Files arrive in any order, and dice are thrown while they do. So until the game is
-    // held every piece of work begins with the same throw, whatever came before it.
-    let s = 12345, early = true, begun = false;
-    const ended = new MessageChannel(); ended.port1.onmessage = () => { begun = false; };
+    // held every line of it that throws has dice of its own, and it does not matter who
+    // was first. All begin with the same throw: in another build the lines lie elsewhere.
+    let s = 12345, early = true;
+    const roll = (v) => (v * 1664525 + 1013904223) >>> 0, own = new Map();
     Math.random = () => {
-      if (early && !begun) { begun = true; s = 12345; ended.port2.postMessage(0); }
-      s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296;
+      if (!early) { s = roll(s); return s / 4294967296; }
+      const line = new Error().stack.split('\n')[2], v = roll(own.get(line) ?? 12345);
+      own.set(line, v); return v / 4294967296;
     };
     window.__dice = () => { early = false; s = 777; };
     let q = [];
@@ -181,18 +183,22 @@ const VIEWS = {
 async function portrait(name, url) {
   const device = name.replace(/\d/, ''), q = +name.slice(-1);
   const page = await open(`q=${q}`, device, { url });
-  // Some files come after the game has begun, and nothing waits for them: on a busy
-  // machine one picture was taken with and the other without.
+  // Some files come after the game has begun, or when a place is first seen, and nothing
+  // waits for them: on a busy machine one picture was taken with and the other without.
+  // So every place is seen once and the files are waited for, and then the pictures are
+  // taken in one breath. Any waiting between them lets something in.
+  const places = [VIEWS.forest, VIEWS.lake, VIEWS.rain];
+  await page.evaluate((places) => { for (const [x, z, o] of places) window.__T.stand(x, z, { ...o, steps: 20, drawn: 2 }); }, places);
   await page.waitForLoadState('networkidle', { timeout: 90000 }).catch(() => {});
   const r = await page.evaluate(async (places) => {
     const { hazards, pickups } = window.__EMEEM__.ctx; await Promise.all([hazards && hazards.ready, pickups && pickups.ready]);
-    window.__T.stand(...places[0]);
-    const T = window.__T, seen = [];
-    for (const [x, z, o] of places) { T.stand(x, z, { ...o, steps: 20, drawn: 2 }); const s = T.screen(); seen.push(await T.digest(s.px)); }
+    const T = window.__T, seen = [], shots = [];
+    for (const [x, z, o] of places) { T.stand(x, z, { ...o, steps: 20, drawn: 2 }); shots.push(T.screen().px); }
+    for (const px of shots) seen.push(await T.digest(px));
     const shaders = {};
     for (const text of window.__src) { const m = /SHADER_NAME (\S+)/.exec(text); const k = `${await T.digest(text)} ${text.includes('gl_Position') ? 'v' : 'f'} ${m ? m[1] : ''}`; shaders[k] = 1; }
     return { seen, shaders: Object.keys(shaders).sort() };
-  }, [VIEWS.forest, VIEWS.lake, VIEWS.rain]);
+  }, places);
   const files = [...new Set(page.files)].sort();
   await page.shut();
   return { ...r, files };
@@ -307,7 +313,8 @@ if (part('--level')) {
   await page.keyboard.press('KeyG');
   for (let i = 0; i < 100 && saved.length < 2; i++) await page.waitForTimeout(200);
   const png = saved.find((d) => /\.png$/.test(d.suggestedFilename())), txt = saved.find((d) => /\.txt$/.test(d.suggestedFilename()));
-  const bytes = png ? readFileSync(await png.path()) : Buffer.alloc(0), words = txt ? readFileSync(await txt.path(), 'utf8') : '';
+  const read = async (d) => { const all = []; if (d) for await (const b of await d.createReadStream()) all.push(b); return Buffer.concat(all); };
+  const bytes = await read(png), words = (await read(txt)).toString('utf8');
   let drawn = null;
   if (bytes.length) { const { PNG } = (await import('pngjs')).default; try { const im = PNG.sync.read(bytes); let s = 0; for (let i = 0; i < im.data.length; i += 4) s += im.data[i + 1]; drawn = [im.width, im.height, Math.round(s / im.data.length * 4)]; } catch (e) { drawn = [String(e)]; } }
   ok('G saves the picture, and it is not empty', !!drawn && drawn[0] === 960 && drawn[2] > 20, `${png && png.suggestedFilename()} ${JSON.stringify(drawn)}`);
