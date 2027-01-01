@@ -2,7 +2,8 @@ import { seeThrough } from '../engine/see.js';
 import * as THREE from 'three';
 import { SKY, SKY_PARS } from '../engine/atmosphere.js';
 import { FIELD } from './ground.js';
-import { settle, SNOW_ON } from './snow.js';
+import { LYING } from '../engine/field.js';
+import { settle, SNOW_ON, BURY_PARS } from './snow.js';
 import { giveMatter, giveLeaf, grain, WIND_PARS } from '../engine/matter.js';
 import { createTrees } from './trees.js';
 
@@ -69,6 +70,8 @@ function patch(mat, o = {}) {
         diffuseColor.rgb *= mix( 1.0, 0.62, uWet );
         ${o.snow === 0 ? '' : `{
           ${settle('vPW', 'normalize( vPN )', o.snow ?? 0.45, !!o.leaf)}
+          // White ground lights from below what earth would leave black.
+          diffuseColor.rgb *= 1.0 + uSnow * ( 1.1 - 1.1 * normalize( vPN ).y );
           diffuseColor.rgb = mix( diffuseColor.rgb, ${SNOW_ON}, sn );
         }`}`);
     if (o.leaf) {
@@ -199,10 +202,19 @@ ${SKY_PARS}
   }
   // Soft dark patches where things meet the ground, beyond the shadow map's reach.
   M.contact = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, depthWrite: false, opacity: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  // On snow there is less of it: white ground sends the light in from below.
   M.contact.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vC;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvC = position.xz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vC;')
-      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\nfloat cr = 1.0 - smoothstep( 0.35, 1.0, length( vC ) );\ngl_FragColor.a = cr * cr * 0.62;')
+    Object.assign(s.uniforms, LYING);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec2 vC;\nvarying float vDim;\n${BURY_PARS}`)
+      .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
+        vC = position.xz;
+        vec4 mid = vec4( 0.0, 0.0, 0.0, 1.0 );
+        #ifdef USE_INSTANCING
+          mid = instanceMatrix * mid;
+        #endif
+        vDim = 0.62 * shadeLeft( ( modelMatrix * mid ).xz );`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vC;\nvarying float vDim;')
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\nfloat cr = 1.0 - smoothstep( 0.35, 1.0, length( vC ) );\ngl_FragColor.a = cr * cr * vDim;')
       // Fading a shadow into the sky colour would paint a bright disc.
       .replace('#include <fog_fragment>', '#ifdef USE_FOG\ngl_FragColor.a *= 1.0 - smoothstep( fogNear, fogFar, length( vFogDir ) );\n#endif');
   };
@@ -271,6 +283,28 @@ function duneGeometry(R = 9, S = 26) {
   g.setIndex(I);
   g.computeVertexNormals();
   return g;
+}
+
+/**
+ * A fallen log gives way until it lies on the ground. The scans are crooked: laid down
+ * by their thickness, one end touched and the rest hung in the air, which brown earth
+ * hides and snow does not. So every stretch of it is let down to where the ground is.
+ * `fat` is how much thicker than its collider it is drawn: see placeLog in world.js.
+ */
+function settleLog(log, fat) {
+  const N = 24, [L, h, d] = log.size, low = new Float32Array(N + 1).fill(Infinity);
+  const a = log.lods[0].attributes.position, bin = (x) => Math.min(N, Math.max(0, (x / L + 0.5) * N));
+  for (let i = 0; i < a.count; i++) { const k = Math.round(bin(a.getX(i))); low[k] = Math.min(low[k], a.getY(i)); }
+  for (let k = 0; k <= N; k++) if (low[k] === Infinity) low[k] = k ? low[k - 1] : a.getY(0);
+  // It bends, it does not break: what one stretch does the next ones follow.
+  for (let n = 0; n < 6; n++) { const was = low.slice(); for (let k = 0; k <= N; k++) low[k] = (was[Math.max(0, k - 1)] + was[k] * 2 + was[Math.min(N, k + 1)]) / 4; }
+  const floor = -0.92 * ((h + d) / 4) / fat - 0.06 * h;      // and a little way into it
+  for (const g of log.lods) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const u = bin(p.getX(i)), k = Math.min(N - 1, Math.floor(u)); p.setY(i, p.getY(i) + floor - (low[k] + (low[k + 1] - low[k]) * (u - k))); }
+    p.needsUpdate = true;
+    g.computeBoundingSphere(); g.computeBoundingBox();
+  }
 }
 
 /** A building: `bx` by `bz` window bays, four storeys, a cornice and a flat roof. */
@@ -382,6 +416,8 @@ export function createProps(ctx, assets, groundMaterial) {
     kinds[name] = k;
   }
 
+  settleLog(G.log1, 1.06);
+  settleLog(G.log2, 1);
   for (const [key, p] of Object.entries(G)) {
     const o = { cap: 96 };
     if (p.mode === 'rock') { o.cap = 160; }

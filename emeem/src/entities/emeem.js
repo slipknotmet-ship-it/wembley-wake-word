@@ -714,7 +714,7 @@ export function createEmeems(ctx) {
       fog: false,
       toneMapped: false,
     }));
-    for (const m of halo) m.onBeforeCompile = (sh) => softFoot(sh, k.hoverY);
+    for (const m of halo) m.onBeforeCompile = (sh) => softFoot(sh, k.hoverY - k.bobHeight);
 
     art[k.id] = { geo: buildKindGeometry(k), disc, halo };
   }
@@ -826,6 +826,7 @@ export function createEmeems(ctx) {
   let burstsAlive = 0;
   let seeded = false;
   let lastDread = -1;    // forces the first dread write
+  let lastWhite = -1;
 
   // ------------------------------------------------------------------ helpers
 
@@ -1144,13 +1145,16 @@ export function createEmeems(ctx) {
     // The dark makes things harder to find for the same reason anger does.
     const look = ctx.engine && ctx.engine.look;
     const d = Math.min(1, dread + (look ? look.night * 0.45 : 0));
-    if (Math.abs(d - lastDread) < 0.01) return;
-    lastDread = d;
+    // On snow a glow has nothing to shine on that is not white already: it would only
+    // burn a hole in the picture, with the pale sweets lost in it.
+    const white = look ? look.snow * (1 - look.night) : 0;
+    if (Math.abs(d - lastDread) < 0.01 && Math.abs(white - lastWhite) < 0.02) return;
+    lastDread = d; lastWhite = white;
     for (let i = 0; i < KIND_LIST.length; i++) {
       const k = KIND_LIST[i];
       const a = art[k.id];
-      const emissive = k.emissiveBase + k.emissiveGain * d;
-      const halo = k.haloBase + k.haloGain * d;
+      const emissive = (k.emissiveBase + k.emissiveGain * d) * (1 - 0.35 * white);
+      const halo = (k.haloBase + k.haloGain * d) * (1 - 0.72 * white);
       // Remembered so applyFlash can ride ON these rather than fighting them -
       // a flashing kind still has to get brighter as the world darkens.
       a.baseEmissive = emissive;
