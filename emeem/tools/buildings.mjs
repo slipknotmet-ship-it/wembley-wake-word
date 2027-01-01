@@ -338,10 +338,16 @@ const points = await page.evaluate(async (tier) => {
     const at = mesh.at, coming = () => { let n = 0; for (let i = 0; i < mesh.slots; i++) { const k = Math.floor(at[i * 16 + 7]); if (k < 64) n++; } return n; };
     T.stand(0, -345, 'day', 12); const t0 = mesh.made; mesh.made = t0 - 5; const rest = shot(); mesh.made = t0;
     r.rest = { half: coming(), d: diff(rest, shot(), new Uint8Array(rest.length / 4).fill(1)) };
-    let n = 0; for (let k = 0; k < 160 && !n; k++) { E.state.player.pos.z -= 0.25; T.calm(); T.step(); n = coming(); }
-    const now = mesh.made, all = (b) => new Uint8Array(b.length / 4).fill(1), look = (t) => { mesh.made = now - t; const x = shot(); mesh.made = now; return x; };
-    const first = look(0), last = look(1), on = all(first); for (let i = 0; i < on.length; i++) { const j = i * 4; on[i] = Math.abs(first[j] - last[j]) + Math.abs(first[j + 1] - last[j + 1]) + Math.abs(first[j + 2] - last[j + 2]) > 9 ? 1 : 0; }
-    const { mean: whole, of: where } = diff(first, last, on), worst = (fps) => { let was = first, w = 0; for (let t = 1 / fps; t < 0.37; t += 1 / fps) { const x = look(t); w = Math.max(w, diff(was, x, on).mean); was = x; } return +(w / whole * 100).toFixed(0); };
+    // (The first that does may be round a corner: then the next.)
+    const look = (t) => { const now = mesh.made; mesh.made = now - t; const x = shot(); mesh.made = now; return x; };
+    let n = 0, first, on, whole = 0, where = 0, made = -1;
+    for (let k = 0, tries = 0; k < 400 && tries < 12 && where < 100; k++) {
+      E.state.player.pos.z -= 0.25; T.calm(); T.step(); if (mesh.made === made || !(n = coming())) continue;
+      tries++; made = mesh.made; first = look(0); const last = look(1); on = new Uint8Array(first.length / 4);
+      for (let i = 0; i < on.length; i++) { const j = i * 4; on[i] = Math.abs(first[j] - last[j]) + Math.abs(first[j + 1] - last[j + 1]) + Math.abs(first[j + 2] - last[j + 2]) > 9 ? 1 : 0; }
+      ({ mean: whole, of: where } = diff(first, last, on));
+    }
+    const worst = (fps) => { let was = first, w = 0; for (let t = 1 / fps; t < 0.37; t += 1 / fps) { const x = look(t); w = Math.max(w, diff(was, x, on).mean); was = x; } return +(w / whole * 100).toFixed(0); };
     r.turn = { n, whole, where, at30: worst(30), at60: worst(60) };
   }
   // Puddles in the rain: the houses stand in them on their heads.
