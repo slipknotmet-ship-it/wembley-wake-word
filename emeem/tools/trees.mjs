@@ -310,10 +310,10 @@ if (part('cost')) {
   for (const q of [0, 1, 2]) for (const [width, height] of [[844, 390], [1280, 720]]) {
     if (width > 1000 && q !== 2) continue;
     const p = await open(q, { post: 1, width, height });
-    const r = await p.evaluate((P) => P.map(([n, x, z]) => { const T = window.__T; let c = 0, t = 0; for (const w of ['clear', 'rain']) { T.stand(x, z, w, 'day', 20); const m = T.E.engine.mirror; c = Math.max(c, T.E.engine.gpu.calls); t = Math.max(t, T.E.engine.gpu.triangles); void m; } return [n, c, t]; }), PLACES);
+    const r = await p.evaluate((P) => P.map(([n, x, z]) => { const T = window.__T; let c = 0, t = 0, full = 0; for (const w of ['clear', 'rain']) { T.stand(x, z, w, 'day', 20); const m = T.E.engine.mirror; c = Math.max(c, T.E.engine.gpu.calls); t = Math.max(t, T.E.engine.gpu.triangles); void m; for (const b of T.trees.batches) full = Math.max(full, b.n / b.cap); } return [n, c, t, full]; }), [...PLACES, ...(q === 2 && width < 1000 ? MORE : [])]);
     const C = Math.max(...r.map((v) => v[1])), N = Math.max(...r.map((v) => v[2]));
-    ok(`?q=${q} ${width}x${height}: under 320 calls and 400,000 triangles everywhere`, C < 320 && N < 400000, r.map((v) => `${v[0]} ${v[1]}/${Math.round(v[2] / 1000)}k`).join(', '));
-    const full = await p.evaluate(() => { const T = window.__T; let most = 0; for (const b of T.trees.batches) most = Math.max(most, b.n / b.cap); return +most.toFixed(2); });
+    ok(`?q=${q} ${width}x${height}: under 320 calls and 400,000 triangles everywhere`, C < 320 && N < 400000, `at most ${C} and ${Math.round(N / 1000)}k; ` + r.filter((v) => v[0]).map((v) => `${v[0]} ${v[1]}/${Math.round(v[2] / 1000)}k`).join(', '));
+    const full = +Math.max(...r.map((v) => v[3])).toFixed(2);   // wherever that was
     ok(`?q=${q}: no list of trees is full`, full < 1, `the fullest is at ${full}`);
     await p.close();
   }
