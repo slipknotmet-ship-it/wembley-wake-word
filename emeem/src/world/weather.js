@@ -22,6 +22,10 @@ export function createWeather(count = 1100) {
     uSnowing: { value: 0 },
     uAmount: { value: 0 },
     uCol: { value: new THREE.Color(1, 1, 1) },
+    // Set by engine/post.js, which draws the shower last, straight on the screen:
+    // how far away everything is, one over the screen's size, and whether to look.
+    tFar: { value: null },
+    uFar: { value: new THREE.Vector3(1, 1, 0) },
   };
   const m = new THREE.ShaderMaterial({
     name: 'weather',
@@ -57,9 +61,12 @@ export function createWeather(count = 1100) {
     fragmentShader: /* glsl */`
       uniform vec3 uCol;
       uniform float uSnowing;
+      uniform sampler2D tFar;
+      uniform vec3 uFar;
       varying vec2 vQ;
       varying float vA;
       void main() {
+        if ( uFar.z > 0.5 && texture2D( tFar, gl_FragCoord.xy * uFar.xy ).a < 1.0 / gl_FragCoord.w ) discard;
         float a = mix( ( 1.0 - abs( vQ.x ) ) * ( 1.0 - vQ.y * vQ.y ) * 0.34, smoothstep( 1.0, 0.35, length( vQ ) ) * 0.85, uSnowing );
         gl_FragColor = vec4( uCol, a * vA );
       }`,

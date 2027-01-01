@@ -809,7 +809,7 @@ export function createRenderer(canvasEl, quality) {
       post.resize(_buf.x, _buf.y, lens.up ? steps[step] : 1);
       _buf.set(post.width, post.height);          // what is really being drawn on
     }
-    aimSeeThrough(!cinePos && !deathCam && globalState.phase === 'playing', camera, globalState.player.pos, _buf);
+    aimSeeThrough(!cinePos && !deathCam && globalState.phase === 'playing', camera, globalState.player.pos, _buf, !!finishing && lens.up);
     if (finishing) post.begin();
     renderer.render(scene, camera);
     if (finishing) post.end();
@@ -878,6 +878,7 @@ export function createRenderer(canvasEl, quality) {
   // for when you are in it, and the two walkers for when they come by.
   for (const who of ['player', 'monster', 'friends', 'boats']) addMover(null, 0, named(who));
   if (post && post.upscaler) post.upscaler.addSwarm(named('emeems'));
+  if (post) post.over(named('weather'));
 
   /** Back to drawing straight to the screen, for good. Nothing on screen is worth a black one. */
   function dropLens(why) {
