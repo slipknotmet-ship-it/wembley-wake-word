@@ -49,7 +49,7 @@ export const MATTER = {
   tLightB: { value: null },
   uSkyL: { value: new THREE.Vector3(1, 1, 1) },    // what the hour and the weather leave of it
   uMatter: { value: new THREE.Vector4(0, 0, 0, 0) },  // tier, depth of cloud shadow, shadow taps, share of the sun that gets through on average
-  uCloud: { value: new THREE.Vector4(0, 0, 1 / 92, 0) },  // drift x, drift z, size, depth of a wood's shade
+  uCloud: { value: new THREE.Vector4(0, 0, 1 / 310, 0) },  // drift x, drift z, size, depth of a wood's shade
   uWind: { value: new THREE.Vector4(0, 0, 0, 0) },    // drift x, drift z of the gusts, strength, seconds
   uSlant: { value: new THREE.Vector2(0, 0) },      // how far a shadow slides per metre of height
   uPenumbra: { value: new THREE.Vector4(0, 0, 0, 0) },  // see shadows.js
@@ -59,7 +59,7 @@ export const MATTER = {
 
 /** The way the wind blows, everywhere: grass, crowns, dust and leaves agree. */
 export const WIND_DIR = new THREE.Vector2(0.93, 0.36).normalize();
-const CLOUD_SPEED = 4.2;     // metres a second over the ground
+const CLOUD_SPEED = 2.2;     // metres a second over the ground: slower than you walk, or it is a searchlight
 const GUST_SPEED = 7.5;
 const GUST_SIZE = 74;        // metres before the pattern of gusts repeats
 
@@ -197,7 +197,7 @@ float cloudAt( vec3 w ) {
 	if ( ! MATTER_ON ) return uMatter.w;
 	vec2 p = w.xz - uSlant * w.y;
 	float k = 1.0;
-	if ( uMatter.y > 0.01 ) k = 1.0 - uMatter.y * smoothstep( 0.52, 0.72, textureLod( tNoise, p * uCloud.z - uCloud.xy, 0.0 ).b );
+	if ( uMatter.y > 0.01 ) k = 1.0 - uMatter.y * smoothstep( 0.34, 0.84, textureLod( tNoise, p * uCloud.z - uCloud.xy, 0.0 ).b );
 	if ( uCloud.w > 0.01 ) {
 		vec2 c = textureLod( tNoise, p * 0.043 + sin( uWind.w * vec2( 0.31, 0.23 ) ) * 0.004, 0.0 ).ba;
 		k *= 1.0 - uCloud.w * ( 1.0 - smoothstep( 0.40, 0.60, c.x * 0.42 + c.y * 0.58 ) );

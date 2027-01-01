@@ -330,6 +330,24 @@ const turned = await page.evaluate(() => {
 });
 ok('he turns to face what he has caught', turned < 0.2, `${turned.toFixed(2)} radians off`);
 
+// 384 high at 2.6 dots each is 998.4, a canvas of 998, and the picture was put back 997
+// high after his portrait: a black line along the top. Tried at the sizes that did it.
+const edges = await page.evaluate(() => {
+  const E = window.__EMEEM__, R = E.engine.renderer, was = R.getPixelRatio(), W = window.innerWidth, H = window.innerHeight, out = [];
+  window.T.at(0, -60);
+  for (const r of [1.6, 2.35, 2.6, 2.625]) {
+    let n = 0;
+    for (let h = 300; h < 430 && n < 3; h++) {
+      const c = Math.floor(h * r); if (Math.floor((c / r) * r) === c) continue;
+      n++; R.setPixelRatio(r); R.setSize(60, h, false); E.engine.render();
+      const v = R.getViewport({ copy(a) { return [a.z, a.w]; } });
+      out.push([r, h, c, R.domElement.height, Math.floor(v[1] * r), Math.floor(v[0] * r) === R.domElement.width]);
+    }
+  }
+  R.setPixelRatio(was); R.setSize(W, H, false); return out;
+});
+ok('the picture reaches all four edges, whatever the size of the screen', edges.length > 3 && edges.every((e) => e[2] === e[3] && e[3] === e[4] && e[5]), JSON.stringify(edges.slice(0, 4)));
+
 const card = await page.evaluate(() => {
   const el = document.createElement('div'); el.id = 'x'; const before = document.getElementById('loading'); return { gone: !before, script: [...document.scripts].some((s) => !s.src && /Try again|location\.reload/.test(s.textContent)) };
 });
