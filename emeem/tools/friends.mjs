@@ -19,10 +19,10 @@
  * is taken out and a driver put in its place that goes straight for whoever is
  * nearest, at every size and speed it has.
  *
- * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/] [--tall] [--fps 30] [--only live,feet,fright,chase,aside,ground,away,cloth,part,play,tread,cost]
+ * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/] [--tall] [--fps 30] [--only live,feet,fright,chase,aside,ground,away,cloth,looks,part,play,tread,cost]
  */
 import { chromium } from 'playwright';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : ''; };
 const URL = arg('--url') || 'http://127.0.0.1:4199/';
@@ -525,6 +525,71 @@ if (doing('cloth')) {
   for (const [kind, x] of Object.entries(r)) ok(`${kind}: what is underneath stays underneath`, x.most < 0.03 && x.worst < 0.02, `${x.follow} points followed through 56 poses; at worst ${(x.most * 100).toFixed(1)}% of them show (${x.mostPose}), the furthest by ${(x.worst * 1000).toFixed(0)} mm (${x.pose}, ${x.where})`);
 }
 
+// ------------------------------------------------- what gave them away before
+if (doing('looks')) {
+  console.log('\n== people, and not dolls ==');
+  // Nobody can test that a face looks real. But each of these once did not, and every one of them can be measured.
+  const made = JSON.parse(readFileSync(new globalThis.URL('../src/entities/people.json', import.meta.url))), shapes = Object.fromEntries(Object.entries(made).filter(([, m]) => m.shapes).map(([k, m]) => [k, m.shapes]));
+  const r = await page.evaluate(async (shapes) => {
+    const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, P = F.people, V = E.ctx.THREE.Vector3, a = new V(), o = { bytes: 0, phone: 0, missing: '', rim: 0, straight: 0, who: {} };
+    // The sheets, and what they weigh. Of the strips hair is made of: nothing in the outermost pixels, where the next strip on the sheet
+    // would show as a line beside it; and no hair that keeps to the edge all the way down, which is an outline round every lock.
+    for (const kind in P) {
+      for (const f of ['.bin', '.colour.small.webp', '.slope.small.webp', '.colour.webp', '.slope.webp', '.fine.bin']) {
+        const q = await fetch(`assets/people/${kind}${f}`), b = q.ok ? await q.blob() : null; if (!b || /html/.test(b.type)) { o.missing += ` ${kind}${f}`; continue; }
+        o.bytes += b.size; if (/^\.bin|small/.test(f)) o.phone += b.size;
+        if (f !== '.colour.webp') continue;
+        const im = await createImageBitmap(b, { premultiplyAlpha: 'none' }), c = new OffscreenCanvas(180, 1016), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, -1864, -4); const d = g.getImageData(0, 0, 180, 1016).data, at = (x, y) => d[(y * 180 + x) * 4 + 3];
+        for (let lane = 0; lane < 4; lane++) for (const side of [0, 1]) {
+          const x = (k) => lane * 45 + (side ? 44 - k : k), first = new Array(15).fill(0); let rim = 0;
+          for (let y = 0; y < 1016; y++) { rim += at(x(0), y) + at(x(1), y); let k = 0; while (k < 14 && at(x(k), y) <= 128) k++; first[k]++; }
+          o.rim = Math.max(o.rim, rim / 2032); o.straight = Math.max(o.straight, Math.max(...first.slice(0, 14)) / 1016);
+        }
+      }
+    }
+    for (const kind in P) {
+      const f = P[kind], m = f.mesh, g = m.geometry, idx = g.index.array, at = (i) => f.parts[Math.round(g.attributes.aAux.getW(i) * 255)], w = o.who[kind] = { wave: 0, away: 0, fright: 0, teeth: 0, level: [] }, u = m.material.userData.face;
+      const go = (pose, n, each) => { f.place(0, 0, 0); Object.assign(f.m, { lookX: 1, lookY: 1.4, lookZ: 6 }, pose); for (let k = 0; k < n; k++) { f.update(1 / 30); if (each) each(k); } };
+      // How wide the mouth goes: waving at somebody is a smile, and from across the road a smile with the mouth shut.
+      f.far = false; f.tall = 400; go({ wave: 1, look: 1 }, 240, () => { w.wave = Math.max(w.wave, u.y); });
+      f.far = true; f.tall = 100; go({ wave: 1, look: 1 }, 240, () => { w.away = Math.max(w.away, u.y); });
+      go({ fright: 1, look: 1 }, 120, () => { w.fright = Math.max(w.fright, u.y); });
+      // From further off the top teeth are one plain band of six pieces. Thinned out like the rest of him they were two fangs.
+      const mid = { ...g.drawRange }; w.level.push(mid.count / 3); for (let t = mid.start; t < mid.start + mid.count; t += 3) if (at(idx[t]) === 'teethupper') w.teeth++;
+      // Out of breath: hands ON the knees. How far is the nearest bit of trouser from the nearest bit of each hand?
+      f.far = false; f.tall = 150; go({ puff: 1 }, 90); m.updateMatrixWorld(true); m.skeleton.update(); const own = { ...g.drawRange }, X = { handL: [], handR: [], trousers: [] }, done = new Set(); w.level.unshift(own.count / 3);
+      for (let t = own.start; t < own.start + own.count; t++) { const i = idx[t], n = at(i); if (!X[n] || done.has(i)) continue; done.add(i); m.applyBoneTransform(i, a.fromBufferAttribute(g.attributes.position, i)); X[n].push(a.toArray()); }
+      w.knee = ['handL', 'handR'].map((h) => Math.min(...X[h].map((p) => Math.min(...X.trousers.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]))))));
+      // With his eyes shut nobody's pupils look out through the lids. Straight on, is there skin in front of every bit of the iris?
+      // (Of the body you can be near to. Further off an eye is two pixels wide and does not shut at all.)
+      // And hair lies nearly flat beside a parting: how high does it stand there, as a rule, over the skin below it?
+      w.peep = 0; w.iris = 0; w.parting = 0; const P0 = g.attributes.position, P2 = g.attributes.aFace2, size = shapes[kind][2], shut = (i) => [P0.getX(i) + P2.getX(i) * size, P0.getY(i) + P2.getY(i) * size, P0.getZ(i) + P2.getZ(i) * size], open = (i) => [P0.getX(i), P0.getY(i), P0.getZ(i)];
+      const over = (q, tris, u, v, up) => { let top = -9; for (const [a, b, c] of tris) { const d = (b[v] - c[v]) * (a[u] - c[u]) + (c[u] - b[u]) * (a[v] - c[v]); if (Math.abs(d) < 1e-12) continue; const s = ((b[v] - c[v]) * (q[u] - c[u]) + (c[u] - b[u]) * (q[v] - c[v])) / d, t = ((c[v] - a[v]) * (q[u] - c[u]) + (a[u] - c[u]) * (q[v] - c[v])) / d; if (s < 0 || t < 0 || s + t > 1) continue; top = Math.max(top, s * a[up] + t * b[up] + (1 - s - t) * c[up]); } return top; };
+      {
+        const range = own, skin = [], eyes = { eyeL: new Set(), eyeR: new Set() }, hair = new Set(); for (let t = range.start; t < range.start + range.count; t += 3) { const k = at(idx[t]); if (k === 'head') skin.push([idx[t], idx[t + 1], idx[t + 2]]); else if (eyes[k]) for (let j = 0; j < 3; j++) eyes[k].add(idx[t + j]); else if (k === 'hair') for (let j = 0; j < 3; j++) hair.add(idx[t + j]); }
+        const lids = skin.map((t) => t.map(shut)); let brow = 0;
+        for (const k in eyes) { const e = [...eyes[k]].map((i) => ({ i, p: open(i) })); let x = 0, y = 0, far = -9; for (const { p } of e) { x += p[0] / e.length; y += p[1] / e.length; far = Math.max(far, p[2]); } brow = y; for (const { i, p } of e) if (Math.hypot(p[0] - x, p[1] - y) < 0.0070 && p[2] > far - 0.004) { const out = shut(i)[2] - over(shut(i), lids, 0, 1, 2); w.iris++; if (out > 0) { w.peep++; w.by = Math.max(w.by || 0, out); } } }
+        if (kind === 'redhead') { const top = skin.map((t) => t.map(open)), crown = Math.max(...top.flat().map((p) => p[1])), high = []; for (const i of hair) { const p = open(i); if (Math.abs(p[0] - 0.024) > 0.012 || p[1] < brow + 0.07) continue; const h = over(p, top, 0, 2, 1); if (h > crown - 0.012) high.push(p[1] - h); } high.sort((a, b) => a - b); w.parting = high[high.length >> 1] || 0; }
+      }
+      // And at rest his toes are not in line, like a tin soldier's.
+      go({}, 60); w.toes = Math.abs(f.foot[0].z - f.foot[1].z); w.out = Math.min(f.foot[0].h, -f.foot[1].h) > 0 || Math.min(-f.foot[0].h, f.foot[1].h) > 0;
+    }
+    // The dark patch under each shoe is under each shoe, and on the ground.
+    T.fresh(4, 0); T.wait(30); const q = S.player.pos; F.put({ grownup: { x: q.x - 1, z: q.z - 4, stay: 9 }, redhead: { x: q.x, z: q.z - 4, stay: 9 }, kid: { x: q.x + 1, z: q.z - 4, stay: 9 } }); T.wait(40);
+    return o;
+  }, shapes);
+  const all = Object.values(r.who), list = (f) => Object.entries(r.who).map(([k, w]) => `${k} ${f(w)}`).join(', ');
+  ok('under three and a half megabytes for the three of them, and little over one on a phone', !r.missing && r.bytes < 3.5e6 && r.phone < 1.1e6, `${r.bytes} bytes, ${r.phone} of them on a phone${r.missing ? ', missing' + r.missing : ''}`);
+  ok('no outline round their hair', r.rim < 1 && r.straight < 0.36, `${r.rim.toFixed(1)} of 255 in the outermost pixels of a strip, and at most ${(r.straight * 100).toFixed(0)}% of its length ends at the same one`);
+  ok('they wave with a smile, not with a scream', all.every((w) => w.wave < 0.13 && w.away < 0.04 && w.fright < 0.62 && w.fright > 0.3), `mouth open by ${list((w) => `${w.wave.toFixed(2)} (from across the road ${w.away.toFixed(2)}, frightened ${w.fright.toFixed(2)})`)}`);
+  ok('from further off they have teeth and not fangs', all.every((w) => w.teeth === 6), list((w) => `${w.teeth} pieces`));
+  ok('as many triangles as a phone can have, and no more', all.every((w) => w.level[0] <= 6050 && w.level[1] <= 2800), list((w) => w.level.join(' and ')));
+  ok('out of breath, they have their hands on their knees and not over them', all.every((w) => w.knee.every((d) => d < 0.03)), list((w) => w.knee.map((d) => `${(d * 1000).toFixed(0)} mm`).join(' and ')));
+  ok('shut eyes are shut', all.every((w) => w.iris > 8 && !w.peep), list((w) => `${w.peep} of ${w.iris} points of the iris come through the lids${w.peep ? `, by ${(w.by * 1000).toFixed(1)} mm` : ''}`));
+  ok('her hair leaves the parting flat, and nobody sees through her head along it', r.who.redhead.parting > 0 && r.who.redhead.parting < 0.015, `${(r.who.redhead.parting * 1000).toFixed(0)} mm high within a finger's breadth of it`);
+  ok('nobody stands to attention', all.every((w) => w.toes > 0.01 && w.out), list((w) => `one foot ${(w.toes * 100).toFixed(1)} cm ahead`));
+}
+
 if (doing('part')) {
   console.log('\n== no part in the game ==');
   const part = await page.evaluate(() => {
@@ -663,11 +728,13 @@ if (doing('play')) {
   ok('turning the phone, or another shape of window, moves nobody', turned.every((t) => t.ok) && new Set(turned.map((t) => t.aspect.toFixed(1))).size > 1, JSON.stringify(turned.map((t) => ({ ...t, aspect: +t.aspect.toFixed(2) }))));
   const held = await page.evaluate(() => {
     const E = window.__EMEEM__, T = window.__T, R = E.engine.renderer.info, out = [];
-    for (let r = 0; r < 36; r++) { T.fresh(r * 13 - 220, [0, -165, -640, -345][r % 4]); for (let k = 0; k < 8; k++) { T.calm(); T.step(T.dt, k === 7); } if (r >= 23 && r % 4 === 3) out.push([R.memory.geometries, R.memory.textures, R.programs.length]); }
+    // A shape is counted from the first time it is in the picture, and the litter on the ground alone has some dozens: it takes
+    // about fifty places to have seen nearly all of them (193 after eighty-four). One left behind every run would be twelve here.
+    for (let r = 0; r < 60; r++) { T.fresh(r * 13 - 220, [0, -165, -640, -345][r % 4]); for (let k = 0; k < 8; k++) { T.calm(); T.step(T.dt, k === 7); } if (r >= 47 && r % 4 === 3) out.push([R.memory.geometries, R.memory.textures, R.programs.length]); }
     return out;
   });
   const [first, final] = [held[0], held[held.length - 1]];
-  ok('thirty-six runs on, no more is held than after twenty-four', final[0] <= first[0] + 4 && final[1] <= first[1] + 1 && final[2] <= first[2] + 2, held.map((h) => h.join('/')).join('  ') + ' geometries/textures/programs');
+  ok('sixty runs on, no more is held than after forty-eight', final[0] <= first[0] + 4 && final[1] <= first[1] + 1 && final[2] <= first[2] + 2, held.map((h) => h.join('/')).join('  ') + ' geometries/textures/programs');
 }
 
 // ------------------------------------------------------- the dark under a shoe
@@ -711,9 +778,10 @@ if (doing('cost')) {
     const batch = (into, scared) => { for (let b = 0; b < 24; b++) { let ms = 0; for (let k = 0; k < 40; k++) { if (scared) T.safe(1 / 60); else { T.calm(); T.step(1 / 60); } const a = performance.now(); F.update(1 / 60, E.ctx); ms += performance.now() - a; } into.push(ms / 40); } into.sort((a, b) => a - b); };
     // With half a dozen other programs at it even the better quarter is not the
     // walkers' own, so what is too slow is timed again. What really is, stays so.
+    // And each once for nothing first: a browser that has only just opened takes twice as long over anything, whoever wrote it.
     for (o.goes = 1; ; o.goes++) {
-      o.ms.length = o.scared.length = 0; T.fresh(6, 0); T.wait(30); batch(o.ms, false);
-      const f = F.info().folk[0]; S.monster.pos.x = f.x + 12; S.monster.pos.z = f.z; T.hunt(7, 1.5, true); batch(o.scared, true); T.tame();
+      o.ms.length = o.scared.length = 0; T.fresh(6, 0); T.wait(30); if (o.goes === 1) batch([], false); batch(o.ms, false);
+      const f = F.info().folk[0]; S.monster.pos.x = f.x + 12; S.monster.pos.z = f.z; T.hunt(7, 1.5, true); if (o.goes === 1) batch([], true); batch(o.scared, true); T.tame();
       if (o.goes === 4 || (o.ms[6] < 0.15 && o.scared[6] < 0.15)) break;
     }
     return o;
