@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { giveLeaf, giveMatter, grain } from '../engine/matter.js';
+import { MATTER, giveLeaf, giveMatter, grain } from '../engine/matter.js';
 import { createScanMaterial } from '../world/props.js';
 import { FIELD } from '../world/ground.js';
 import { load, loadImage, retry } from '../engine/assets.js';
@@ -25,6 +25,8 @@ import { load, loadImage, retry } from '../engine/assets.js';
  * came with the game stands in its place (`old`).
  */
 
+/** Toward the sun, as tools/gorge/ had it when it worked out the shadows. */
+const SUN = [-0.5612, 0.6815, -0.4710];
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 /** The stones a hand's breadth away: three of its own, and moss and gravel, which the forest has already. */
 const TILES = ['gorge/rock_a', 'gorge/rock_b', 'gorge/rock_c', 'ground/moss', 'ground/scree'];
@@ -37,16 +39,32 @@ const PARS = /* glsl */`
 varying vec3 vPW; varying vec3 vQ; varying vec3 vPN;
 uniform float uTime; uniform float uWet; uniform float uSnow;
 uniform mediump sampler2DArray tStone;
-vec3 gBounce = vec3( 0.0 ); vec3 gN; vec4 gAt; float gDamp;
+vec3 gBounce = vec3( 0.0 ); float gGlint = 0.0; vec3 gN; vec4 gAt; float gDamp;
 // One look at a tile from the side that faces it most, and from a second side where two meet.
 vec3 stoneAt( float layer, vec3 p, vec3 n, float size, inout vec3 tip ) {
 	vec3 w = pow( abs( n ), vec3( 9.0 ) ); w /= w.x + w.y + w.z; p *= size;
 	vec3 dx = dFdx( p ), dy = dFdy( p ); vec3 s = vec3( 0.0 );
+#ifdef texture
+	float fine = exp2( uMip ); dx *= fine; dy *= fine;		// a small picture that will be put together out of many
+#endif
 	w = max( w - 0.12, 0.0 ); w /= w.x + w.y + w.z;
 	if ( w.x > 0.0 ) { vec3 a = textureGrad( tStone, vec3( p.zy, layer ), dx.zy, dy.zy ).rgb; s += a * w.x; tip += vec3( 0.0, a.g - 0.5, a.r - 0.5 ) * w.x; }
 	if ( w.y > 0.0 ) { vec3 a = textureGrad( tStone, vec3( p.xz, layer ), dx.xz, dy.xz ).rgb; s += a * w.y; tip += vec3( a.r - 0.5, 0.0, a.g - 0.5 ) * w.y; }
 	if ( w.z > 0.0 ) { vec3 a = textureGrad( tStone, vec3( p.xy, layer ), dx.xy, dy.xy ).rgb; s += a * w.z; tip += vec3( a.r - 0.5, a.g - 0.5, 0.0 ) * w.z; }
 	return s;
+}
+/* The fall is the brightest thing down there after the sky, and it is fifteen metres wide: whatever is turned to it
+   from nearby gets more from it than from the strip of blue overhead. */
+float white( vec3 n ) {
+	vec3 d = vec3( clamp( vQ.x, -6.0, 6.0 ), vQ.y + 5.0, -1.5 ) - vQ; float q = dot( d, d );
+	return 1.3 + 2.6 * max( 0.0, 0.25 + 0.75 * dot( n, d ) * inversesqrt( q + 0.01 ) ) / ( 1.0 + q * 0.012 );
+}
+/* And anything wet has it for a mirror: a tall bright window, broken up by the grain of the stone. */
+float window( vec3 n, float rough ) {
+	vec3 v = normalize( vPW - cameraPosition ), r = reflect( v, n ); if ( r.z < 0.02 ) return 0.0;
+	float t = ( -1.5 - vQ.z ) / r.z; vec3 h = vQ + r * t; float soft = 1.0 + rough * t * 1.5;
+	float in1 = smoothstep( 7.5 + soft, 7.5 - soft, abs( h.x ) ) * smoothstep( 1.0 + soft, -soft, h.y ) * step( 0.0, t );
+	return in1 * ( 0.045 + 0.95 * pow( 1.0 - max( 0.0, - dot( v, n ) ), 5.0 ) ) / ( 1.0 + rough * 3.0 );
 }
 `;
 
@@ -59,13 +77,18 @@ const MAP = /* glsl */`
 		float away = length( vPW - cameraPosition );
 		vec3 tip = vec3( 0.0 ); vec3 g = normalize( vPN );
 		float broad = texture2D( tNoise, vQ.xy * 0.021 + vQ.z * 0.017 ).b, ragged = texture2D( tNoise, ( vQ.xy + vQ.zz ) * 0.11 ).a;
-		float moss = smoothstep( 0.28, 0.72, ww.g + ( ragged - 0.5 ) * 0.5 ), loose = smoothstep( 0.35, 0.7, ww.b + ( ragged - 0.5 ) * 0.4 );
-		float kind = smoothstep( 0.44, 0.56, broad + ( ragged - 0.5 ) * 0.25 );
+		float moss = smoothstep( 0.28, 0.72, ww.g + ( ragged - 0.5 ) * 0.5 ), loose = smoothstep( 0.55, 0.85, ww.b + ( ragged - 0.5 ) * 0.25 );
+		// The black rock is one kind, and the pale has two of its own.
+		float black = smoothstep( 0.12, 0.3, ww.b ) * ( 1.0 - loose );
 		vec3 s = vec3( 0.0 ); vec3 t;
 		float bare = 1.0 - max( moss, loose );
+		// One kind of stone twice over: its cracks ten metres long everywhere, and the same a hand's breadth long for what is near.
+		float close = 1.0 - smoothstep( 14.0, 30.0, away );
 		if ( bare > 0.02 ) {
-			if ( kind < 0.98 ) { t = vec3( 0.0 ); s += stoneAt( 0.0, vQ, g, 0.30, t ) * ( 1.0 - kind ) * bare; tip += t * ( 1.0 - kind ) * bare * 2.2; }
-			if ( kind > 0.02 ) { t = vec3( 0.0 ); s += stoneAt( 1.0, vQ, g, 0.36, t ) * kind * bare; tip += t * kind * bare * 2.0; }
+			float layer = black > 0.5 ? 1.0 : broad + ( ragged - 0.5 ) * 0.3 > 0.52 ? 2.0 : 0.0;
+			t = vec3( 0.0 ); vec3 big = stoneAt( layer, vQ.yzx, g.yzx, 0.115, t ); tip += t.zxy * bare * 3.2;
+			if ( close > 0.02 ) { t = vec3( 0.0 ); vec3 f = stoneAt( layer, vQ, g, 0.37, t ); big *= mix( 1.0, f.b * 2.0, close ); tip += t * close * bare * 2.6; }
+			s += big * bare;
 		}
 		if ( loose > 0.02 ) { t = vec3( 0.0 ); float k = loose * ( 1.0 - moss ); s += stoneAt( 4.0, vQ, g, 0.42, t ) * k; tip += t * k * 2.0; }
 		if ( moss > 0.02 ) { t = vec3( 0.0 ); s += stoneAt( 3.0, vQ, g, 0.55, t ) * moss; tip += t * moss * 2.0; }
@@ -77,7 +100,7 @@ const MAP = /* glsl */`
 		diffuseColor.rgb = wd.rgb * mix( 1.0, l, mix( 0.85, 0.6, gDamp ) ) * mix( 1.0, 0.62, gDamp );
 		gN = normalize( gN + tip * mix( 1.0, 0.55, gDamp ) );
 		gRough = clamp( mix( 0.92 - 0.22 * l + 0.1 * moss, 0.13 + 0.16 * l, gDamp * ( 1.0 - 0.8 * moss ) ), 0.06, 1.0 );
-		gOcc = max( 0.03, wl.g * wl.g ) * mix( 0.45, 1.0, wn.b ); gShine = 1.0 + gDamp * 0.6;
+		gOcc = ( wl.g * wl.g * 0.72 + wl.g * 0.42 + 0.03 ) * mix( 0.4, 1.0, wn.b ) * white( gN ); gShine = 1.0 + gDamp * 0.9; gGlint = MATTER_ON ? window( gN, gRough ) * gDamp : 0.0;
 		gSun = wl.r; gBounce = diffuseColor.rgb * wl.b * wl.b * 0.5 * vec3( 1.0, 0.86, 0.66 );
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.45, 0.8, gN.y ) * smoothstep( 0.1, 0.4, wl.g ) );
 	}
@@ -96,7 +119,9 @@ const LOOSE = /* glsl */`
 		float kind = smoothstep( 0.42, 0.58, fract( vLit.a * 7.3 ) + ( ragged - 0.5 ) * 0.2 );
 		vec3 s = vec3( 0.0 );
 		if ( moss < 0.98 ) {
-			t = vec3( 0.0 ); s = stoneAt( kind > 0.5 ? 1.0 : 0.0, vQ, g, 0.37, t ) * ( 1.0 - moss ); tip = t * ( 1.0 - moss ) * 2.2;
+			float layer = kind > 0.5 ? 1.0 : 0.0;
+			t = vec3( 0.0 ); s = stoneAt( layer, vQ, g, 0.41, t ) * ( 1.0 - moss ); tip = t * ( 1.0 - moss ) * 2.6;
+			if ( MATTER_ON ) { t = vec3( 0.0 ); vec3 f = stoneAt( layer, vQ.zxy, g.zxy, 0.15, t ); s *= f.b * 2.0; tip += t.yzx * ( 1.0 - moss ) * 2.6; }
 		}
 		if ( moss > 0.02 ) { t = vec3( 0.0 ); s += stoneAt( 3.0, vQ, g, 0.6, t ) * moss; tip += t * moss * 2.0; }
 		float near = MATTER_ON ? 1.0 - smoothstep( 8.0, 18.0, away ) : 0.0;
@@ -109,7 +134,7 @@ const LOOSE = /* glsl */`
 		diffuseColor.rgb = c * mix( 1.0, l, 0.85 ) * mix( 1.0, 0.45, gDamp );
 		gN = normalize( g + tip * mix( 1.0, 0.6, gDamp ) );
 		gRough = clamp( mix( 0.92 - 0.22 * l + 0.1 * moss, 0.11 + 0.16 * l, gDamp * ( 1.0 - 0.8 * moss ) ), 0.06, 1.0 );
-		gOcc = max( 0.03, vLit.g * vLit.g ); gShine = 1.0 + gDamp * 0.6;
+		gOcc = ( vLit.g * vLit.g * 0.72 + vLit.g * 0.42 + 0.03 ) * white( gN ); gShine = 1.0 + gDamp * 0.9; gGlint = MATTER_ON ? window( gN, gRough ) * gDamp : 0.0;
 		gSun = vLit.r; gBounce = diffuseColor.rgb * vLit.b * vLit.b * 0.5 * vec3( 1.0, 0.86, 0.66 );
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.45, 0.8, gN.y ) );
 	}
@@ -130,7 +155,7 @@ function createStone(tex, loose, DROP) {
       .replace('#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>\n${loose ? '' : 'uniform sampler2D tWallD; uniform sampler2D tWallN; uniform sampler2D tWallW; uniform sampler2D tWallL;'}\n${PARS}`)
       .replace('#include <map_fragment>', loose ? LOOSE.replace(/POOL/g, DROP.toFixed(1)) : MAP)
       .replace('#include <normal_fragment_maps>', `normal = normalize( ( viewMatrix * vec4( gN, 0.0 ) ).xyz );\n${grain('vPW', 'gN', '2.4', '0.9')}`)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\nreflectedLight.directDiffuse += gBounce * directionalLights[ 0 ].color;\n#endif'))
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\nreflectedLight.directDiffuse += gBounce * directionalLights[ 0 ].color;\n#endif\nreflectedLight.indirectSpecular += ambientLightColor * gGlint * 1.3;'))
       .replace('vec3 irradiance = dotNL * directLight.color;', 'vec3 irradiance = dotNL * directLight.color * gSun;');
   };
   m.customProgramCacheKey = () => (loose ? 'emeem-gorge-loose' : 'emeem-gorge');
@@ -144,12 +169,73 @@ function createGreen(assets, tex) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aLit; varying vec3 vLit;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = aLit;');
     s.fragmentShader = giveLeaf(s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vLit;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vLit.b;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vLit.b * vec3( 0.80, 0.72, 0.62 );')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;')
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vLit.r; reflectedLight.indirectDiffuse *= vLit.g * vLit.g;'));
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vLit.r; reflectedLight.indirectDiffuse *= vLit.g * 0.9 + 0.2;'));
   };
   m.customProgramCacheKey = () => 'emeem-gorge-green';
   return m;
+}
+
+/** Water that finds its own way down beside the fall, and drips: threads that come apart where the rock falls back. */
+function createRun() {
+  const m = new THREE.MeshLambertMaterial({
+    color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    // Where frames are added up, this says that what was here a frame ago is not the same water: see world/water.js.
+    ...(THREE.ShaderChunk.common.includes('mipRead') ? { blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor } : {}),
+  });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, FIELD, { tNoise: MATTER.tNoise });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aRun; attribute vec3 aLit; varying vec4 vRun; varying vec3 vLit;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRun = aRun; vLit = aLit;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vRun; varying vec3 vLit; uniform float uTime;')
+      .replace('#include <map_fragment>', /* glsl */`
+	{
+		// across, metres down, which one it is, and whether it drips
+		float t = uTime * 0.55, x = vRun.x, d = vRun.y, k = vRun.z * 7.31, a;
+		if ( vRun.w > 0.5 ) {
+			float hang = fract( d * 0.085 - t * 0.9 + k ), two = fract( d * 0.085 - t * 0.9 + k * 1.7 + 0.43 );
+			a = ( smoothstep( 0.05, 0.0, hang ) + smoothstep( 0.03, 0.0, two ) ) * ( 1.0 - x * x ) * 0.8;
+		} else {
+			// A few threads that wander, part and meet, each only there where it catches the light.
+			float w1 = ( texture2D( tNoise, vec2( k, d * 0.045 ) ).a - 0.5 ) * 1.5, w2 = ( texture2D( tNoise, vec2( k + 0.4, d * 0.07 ) ).a - 0.5 ) * 1.9;
+			float n = texture2D( tNoise, vec2( x * 0.22 + k, d * 0.06 - t * 0.19 ) ).a, f = texture2D( tNoise, vec2( x * 0.9 + k, d * 0.13 - t * 0.47 ) ).a;
+			float one = smoothstep( 0.30, 0.0, abs( x - w1 ) ), two = smoothstep( 0.16, 0.0, abs( x - w2 ) );
+			a = ( one * smoothstep( 0.36, 0.72, n ) + two * smoothstep( 0.42, 0.74, f ) * 0.8 ) * ( 0.35 + 0.9 * f );
+			a = min( a, 1.0 ) * smoothstep( 1.0, 0.75, abs( x ) ) * smoothstep( 0.0, 1.6, d ) * 0.62;
+		}
+		if ( a < 0.03 ) discard;
+		diffuseColor = vec4( vec3( 0.66, 0.72, 0.74 ), a );
+	}`)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vLit.x * 1.3; reflectedLight.indirectDiffuse *= 0.25 + 1.2 * vLit.y;');
+  };
+  m.customProgramCacheKey = () => 'emeem-gorge-run';
+  return m;
+}
+
+/** Sun between two trees, on the mist that hangs in there. It lies along the beam and turns its broad side to whoever looks. */
+function createBeam() {
+  return new THREE.ShaderMaterial({
+    name: 'gorge-beam', transparent: true, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    uniforms: { uSun: { value: new THREE.Color(0, 0, 0) }, uTime: FIELD.uTime, tNoise: MATTER.tNoise },
+    vertexShader: /* glsl */`
+      attribute vec3 aFoot; attribute vec4 aBeam; varying vec3 vB; varying float vNear;
+      const vec3 S = vec3( ${SUN.map((v) => v.toFixed(4)).join(', ')} );
+      void main() {
+        vec3 w = ( modelMatrix * vec4( aFoot + S * ( position.y * aBeam.x ), 1.0 ) ).xyz; vec3 to = cameraPosition - w;
+        w += normalize( cross( S, to ) ) * position.x * aBeam.y * ( 0.75 + 0.25 * position.y ); vNear = length( to );
+        vB = vec3( position.x, position.y, aBeam.z ); gl_Position = projectionMatrix * viewMatrix * vec4( w, 1.0 );
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec3 vB; varying float vNear; uniform vec3 uSun; uniform float uTime; uniform sampler2D tNoise;
+      void main() {
+        float n = texture2D( tNoise, vec2( vB.x * 0.10 + vB.z, vB.z * 3.0 ) ).a, drift = texture2D( tNoise, vec2( vB.x * 0.05 + vB.z + uTime * 0.004, vB.y * 0.35 - uTime * 0.006 ) ).a;
+        float a = pow( max( 0.0, 1.0 - vB.x * vB.x ), 1.6 ) * ( 0.35 + 1.1 * n ) * ( 0.3 + 1.2 * drift );
+        a *= smoothstep( 0.0, 0.22, vB.y ) * ( 1.0 - smoothstep( 0.55, 1.0, vB.y ) ) * smoothstep( 4.0, 14.0, vNear );
+        gl_FragColor = vec4( uSun * a, 1.0 );
+      }`,
+  });
 }
 
 /* -------------------------------------------------------------- fetching */
@@ -206,18 +292,20 @@ export function createGorge(ctx, { DROP, old }) {
       const imgs = await Promise.all((own ? [''] : ['_nor', '_diff']).map((s) => retry(() => loadImage(`assets/${names[i]}${s}.webp`))));
       const at = i * size * size * 4;
       for (let k = 0; k < imgs.length; k++) {
-        // In strips: reading a picture back is the one thing here that cannot be done elsewhere.
+        // Opened and made the right size elsewhere, then read back in strips, which is the one thing that has to be done here.
+        let img = imgs[k];
+        try { img = await createImageBitmap(img, { colorSpaceConversion: 'none', premultiplyAlpha: 'none', resizeWidth: size, resizeHeight: size, resizeQuality: 'medium' }); } catch { /* as it is, then */ }
         for (let y = 0; y < size; y += 256) {
           await step(`${names[i]} ${y}`, () => {
             x.globalCompositeOperation = 'copy';
-            const sy = imgs[k].height * y / size;
-            x.drawImage(imgs[k], 0, sy, imgs[k].width, imgs[k].height * 256 / size, 0, 0, size, 256);
+            x.drawImage(img, 0, img.height * y / size, img.width, img.height * 256 / size, 0, 0, size, 256);
             const d = x.getImageData(0, 0, size, 256).data;
             const to = at + y * size * 4;
             if (!k) data.set(d, to);
             else for (let q = 0; q < d.length; q += 4) data[to + q + 2] = Math.min(255, (d[q] * 0.3 + d[q + 1] * 0.6 + d[q + 2] * 0.1) * 1.3);
           });
         }
+        if (img.close) img.close();
       }
     }
     const t = new THREE.DataArrayTexture(data, size, size, names.length);
@@ -225,16 +313,24 @@ export function createGorge(ctx, { DROP, old }) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.magFilter = THREE.LinearFilter;
     t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.generateMipmaps = true;
     t.anisotropy = Math.min(level() > 1 ? 4 : 1, renderer().capabilities.getMaxAnisotropy());
-    t.needsUpdate = true;
-    await step('tiles', () => renderer().initTexture(t));
+    t.generateMipmaps = true;
+    // One of them at a time. Nothing else about it may change in between: three takes it for another picture then, and starts afresh.
+    for (let i = 0; i < names.length; i++) {
+      t.addLayerUpdate(i);
+      t.needsUpdate = true;
+      await step('tiles', () => renderer().initTexture(t));
+    }
     t.source.data.data = null;
     return t;
   }
 
   /* ---------------------------------------------------------- building */
   const parts = [];
+  /** What is rock, for the water to find its way round. */
+  const rocks = [];
+  const _p = new THREE.Vector3();
+  let beam = null;
 
   async function build() {
     log.began = performance.now();
@@ -255,7 +351,9 @@ export function createGorge(ctx, { DROP, old }) {
       for (let i = 0; i < r[2]; i++) for (let q = 0; q < 3; q++) P[i * 3 + q] = p[i * 4 + q] * k + head.box.at[q];
       return P;
     };
-    const small = level() < 1 ? 1024 : 2048;
+    // The smallest phones get half the faces, a third of the ferns, and no beams.
+    const lean = level() < 1;
+    const small = lean ? 1024 : 2048;
     const [tWallD, tWallN, tWallW, tWallL] = [await picture('gorge/wall_d', true, small), await picture('gorge/wall_n', false, small), await picture('gorge/wall_w', false, small / 2), await picture('gorge/wall_l', false, small / 2)];
     const tStone = await tiles(level() < 1 ? 256 : level() < 2 ? 512 : 1024, level() < 1 ? FEWER : TILES);
     const stone = createStone({ tWallD, tWallN, tWallW, tWallL, tStone }, false, DROP);
@@ -279,22 +377,56 @@ export function createGorge(ctx, { DROP, old }) {
       }
       return { uv, out };
     });
-    const index = await step('faces', () => new Uint32Array(open(W.i, true)));
-    const whole = new THREE.BufferGeometry();
-    whole.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    whole.setAttribute('aAt', new THREE.BufferAttribute(at.uv, 2));
-    whole.setAttribute('aOut', new THREE.BufferAttribute(at.out, 2));
-    whole.setIndex(new THREE.BufferAttribute(index, 1));
-    await step('facing', () => whole.computeVertexNormals());
-    await step('bounds', () => whole.computeBoundingSphere());
-    const wall = new THREE.Mesh(whole, stone);
-    wall.name = 'gorge-wall';
-    parts.push(wall);
+    /* Which way it faces at each point, a stretch at a time, and the faces sorted into six pieces of wall: near the pool the lens sees two. */
+    const index = await step('faces', () => new Uint32Array(open(lean ? W.few : W.i, true)));
+    const facing = new Float32Array(pos.length);
+    const PIECES = 6;
+    const which = new Uint8Array(index.length / 3);
+    const size = new Uint32Array(PIECES);
+    for (let from = 0; from < index.length; from += 36000) {
+      await step('facing', () => {
+        for (let i = from; i < Math.min(index.length, from + 36000); i += 3) {
+          const a = index[i] * 3;
+          const b = index[i + 1] * 3;
+          const c = index[i + 2] * 3;
+          const ux = pos[b] - pos[a]; const uy = pos[b + 1] - pos[a + 1]; const uz = pos[b + 2] - pos[a + 2];
+          const vx = pos[c] - pos[a]; const vy = pos[c + 1] - pos[a + 1]; const vz = pos[c + 2] - pos[a + 2];
+          const nx = uy * vz - uz * vy; const ny = uz * vx - ux * vz; const nz = ux * vy - uy * vx;
+          for (const q of [a, b, c]) { facing[q] += nx; facing[q + 1] += ny; facing[q + 2] += nz; }
+          size[which[i / 3] = Math.min(PIECES - 1, Math.floor(at.uv[index[i] * 2] * PIECES))] += 3;
+        }
+      });
+    }
+    await step('pieces', () => {
+      const n8 = new Int8Array(pos.length / 3 * 4);
+      for (let i = 0, k = 0; i < pos.length; i += 3, k += 4) { const l = 127 / (Math.hypot(facing[i], facing[i + 1], facing[i + 2]) || 1); n8[k] = facing[i] * l; n8[k + 1] = facing[i + 1] * l; n8[k + 2] = facing[i + 2] * l; }
+      const shared = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(n8, 4, true), aAt: new THREE.BufferAttribute(at.uv, 2), aOut: new THREE.BufferAttribute(at.out, 2) };
+      const list = Array.from(size, (n) => new Uint32Array(n));
+      const fill = new Uint32Array(PIECES);
+      const box = Array.from(size, () => new THREE.Box3());
+      for (let i = 0; i < index.length; i += 3) {
+        const k = which[i / 3];
+        for (let q = 0; q < 3; q++) { const v = index[i + q]; list[k][fill[k]++] = v; box[k].expandByPoint(_p.fromArray(pos, v * 3)); }
+      }
+      list.forEach((ix, k) => {
+        if (!ix.length) return;
+        const g = new THREE.BufferGeometry();
+        for (const name of Object.keys(shared)) g.setAttribute(name, shared[name]);
+        g.setIndex(new THREE.BufferAttribute(ix, 1));
+        g.boundingBox = box[k];
+        g.boundingSphere = box[k].getBoundingSphere(new THREE.Sphere());
+        const wall = new THREE.Mesh(g, stone);
+        wall.name = 'gorge-wall';
+        rocks.push(wall);
+        parts.push(wall);
+      });
+    });
 
     /* what has come down */
     const shapes = await step('stones', () => head.shapes.map((h) => {
-      if (h.prop) return ['full', 'few'].map((_, k) => { const g = props.info[h.prop].lods[k]; return { p: g.attributes.position.array, n: g.attributes.normal.array, i: g.index.array, by: h.by }; });
-      return [h.full, h.few].map((f) => ({ p: new Int16Array(open(f.p)), n: new Int8Array(open(f.n)), i: new Uint32Array(open(f.i, true)), by: 1 / 4000, four: true }));
+      const less = lean && new Uint32Array(open(h.less, true));
+      if (h.prop) return ['full', 'few'].map((_, k) => { const g = props.info[h.prop].lods[k]; return { p: g.attributes.position.array, n: g.attributes.normal.array, i: (!k && less) || g.index.array, by: h.by }; });
+      return [h.full, h.few].map((f, k) => ({ p: new Int16Array(open(f.p)), n: new Int8Array(open(f.n)), i: (!k && less) || new Uint32Array(open(f.i, true)), by: 1 / 4000, four: true }));
     }));
     const light = new Uint8Array(open(head.stoneLight));
     const total = head.stoneLight[2];
@@ -341,13 +473,15 @@ export function createGorge(ctx, { DROP, old }) {
     heap.setIndex(new THREE.BufferAttribute(I, 1));
     const stones = new THREE.Mesh(heap, createStone({ tStone }, true, DROP));
     stones.name = 'gorge-stones';
+    await step('bounds', () => heap.computeBoundingSphere());
+    rocks.push(stones);
     parts.push(stones);
 
     /* what has got a hold */
     await step('green', () => {
       const mats = {};
       head.kinds.forEach((kind, k) => {
-        const list = head.green.filter((t) => t[0] === k);
+        const list = head.green.filter((t, i) => t[0] === k && (!lean || i % 3 === 0));
         const info = props.info[kind];
         if (!list.length || !info) return;
         const g = info.lods[Math.min(1, info.lods.length - 1)].clone();
@@ -366,9 +500,10 @@ export function createGorge(ctx, { DROP, old }) {
     await step('trees', () => {
       const rim = [];
       head.trees.forEach((t, i) => {
-        const [x, y, z, H, yaw, lean, pine, sun, sky] = t;
+        if (lean && i % 5 === 4) return;
+        const [x, y, z, H, yaw, tilt, pine, sun, sky] = t;
         const k = 0.5 + 0.3 * sun + 0.25 * sky;
-        props.trees.put(rim, { x, y, z, yaw, H, wide: H * 0.058, foot: 0.026 * H, base: H * (pine ? 0.42 : 0.16), crown: pine ? 'pine_a' : i % 2 ? 'fir_a' : 'fir_b', trunk: i % 2, bend: 0.5 + lean * 2, bendDir: i, tint: [k, k, k], pine: !!pine });
+        props.trees.put(rim, { x, y, z, yaw, H, wide: H * (H < 7 ? 0.105 : 0.058), foot: 0.026 * H, base: H * (pine ? 0.42 : 0.16), crown: pine ? 'pine_a' : H < 7 ? (i % 2 ? 'fir_y' : 'fir_z') : i % 2 ? 'fir_a' : 'fir_b', trunk: i % 2, bend: 0.5 + tilt * 2, bendDir: i, tint: [k, k, k], pine: !!pine });
       });
       const stand = new THREE.Group();
       props.trees.stand(rim, stand);
@@ -377,13 +512,73 @@ export function createGorge(ctx, { DROP, old }) {
     });
     await step('log', () => {
       for (const t of head.logs) {
-        const mesh = new THREE.Mesh(props.info[t.k].lods[0], createScanMaterial(assets, t.k, 0.35 + 0.4 * t.lit[0]));
+        const mesh = new THREE.Mesh(props.info[t.k].lods[lean || t.k !== 'log1' ? 1 : 0], createScanMaterial(assets, t.k, (0.3 + 0.35 * t.lit[0] + 0.3 * t.lit[1]) * (t.k === 'roots' ? 0.8 : 1)));
         mesh.position.set(t.x, t.y, t.z);
         mesh.rotation.set(t.tip, t.yaw, 0, 'YXZ');
         mesh.scale.setScalar(t.r);
         mesh.name = 'gorge-log';
         parts.push(mesh);
       }
+    });
+    await step('streams', () => {
+      const R = head.runs;
+      const raw = new Uint16Array(open(R.p));
+      const k = head.box.size / 16383;
+      const P = [];
+      const A = [];
+      const L = [];
+      const N = [];
+      const I = [];
+      let m = 0;
+      R.list.forEach(([n, w, nx, nz, drip], one) => {
+        if (lean && one % 2) { m += n; return; }
+        let down = 0;
+        for (let i = 0; i < n; i++, m++) {
+          const p = [0, 1, 2].map((q) => raw[m * 8 + q] * k + head.box.at[q]);
+          if (i) down += Math.hypot(...[0, 1, 2].map((q) => p[q] - (raw[(m - 1) * 8 + q] * k + head.box.at[q])));
+          const wide = w * (drip ? 1 : 0.5 + Math.min(1, down * 0.08));
+          for (const side of [-1, 1]) {
+            P.push(p[0] + nz * side * wide, p[1], p[2] - nx * side * wide);
+            A.push(side, down, one, drip);
+            N.push(nx, 0.25, nz);
+            L.push(raw[m * 8 + 4] / 65535, raw[m * 8 + 5] / 65535, 0);
+          }
+          if (i) { const v = P.length / 3; I.push(v - 4, v - 2, v - 3, v - 3, v - 2, v - 1); }
+        }
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+      g.setAttribute('aRun', new THREE.Float32BufferAttribute(A, 4));
+      g.setAttribute('aLit', new THREE.Float32BufferAttribute(L, 3));
+      g.setIndex(I);
+      const mesh = new THREE.Mesh(g, createRun());
+      mesh.name = 'gorge-runs';
+      mesh.renderOrder = 1;
+      parts.push(mesh);
+      if (lean || !head.shafts.length) return;
+      const shape = new THREE.PlaneGeometry(2, 1, 1, 4).translate(0, 0.5, 0);
+      const b = new THREE.InstancedBufferGeometry();
+      b.setIndex(shape.index);
+      b.setAttribute('position', shape.attributes.position);
+      b.instanceCount = head.shafts.length;
+      const foot = new Float32Array(head.shafts.length * 3);
+      const how = new Float32Array(head.shafts.length * 4);
+      head.shafts.forEach(([x, y, z, down, r], i) => {
+        // From where it ends on the rock to well above the trees it comes between.
+        const long = down + Math.max(4, -y / SUN[1]);
+        foot.set([x - SUN[0] * down, y - SUN[1] * down, z - SUN[2] * down], i * 3);
+        how.set([long, r, (i * 0.618) % 1, 0], i * 4);
+      });
+      b.setAttribute('aFoot', new THREE.InstancedBufferAttribute(foot, 3));
+      b.setAttribute('aBeam', new THREE.InstancedBufferAttribute(how, 4));
+      beam = new THREE.Mesh(b, createBeam());
+      beam.name = 'gorge-beams';
+      beam.frustumCulled = false;
+      beam.renderOrder = 7;
+      // As bright as the sun is today, and as there is mist for it to fall on.
+      beam.onBeforeRender = () => { const { sun } = ctx.engine; beam.material.uniforms.uSun.value.copy(sun.color).multiplyScalar(sun.intensity * 0.035); };
+      parts.push(beam);
     });
   }
 
@@ -399,7 +594,7 @@ export function createGorge(ctx, { DROP, old }) {
     const apart = (fn) => { const was = gl.getRenderTarget(); gl.setRenderTarget(tiny); try { return fn(); } finally { gl.setRenderTarget(was); } };
     for (const p of parts) {
       const list = [];
-      p.traverse((x) => { if (x.isMesh) list.push(x); });
+      p.traverse((x) => { if (x.isMesh && x !== beam) list.push(x); });
       for (const x of list) {
         const d = new THREE.Mesh(x.geometry, plain);
         d.frustumCulled = false;
@@ -442,5 +637,5 @@ export function createGorge(ctx, { DROP, old }) {
     });
   }
 
-  return { group, wake, log, get ready() { return log.ready; } };
+  return { group, wake, log, rocks: () => (log.ready ? rocks : null), get ready() { return log.ready; } };
 }

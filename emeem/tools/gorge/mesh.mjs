@@ -55,7 +55,9 @@ export async function thin(G, S, targets) {
   return got.map(({ J, err }) => {
     const [remap, unique] = MeshoptEncoder.reorderMesh(J, true, true); const P1 = new Float32Array(unique * 3); const UV = new Uint16Array(unique * 2); 
     for (let a = 0; a < n; a++) { const b = remap[a]; if (b === 0xffffffff) continue; P1[b * 3] = P[a * 3]; P1[b * 3 + 1] = P[a * 3 + 1]; P1[b * 3 + 2] = P[a * 3 + 2]; const i = a % W; const j = (a - i) / W; UV[b * 2] = i; UV[b * 2 + 1] = j; }
-    return { P: P1, UV, I: J, err };
+    // Fewer faces on the same points, for the smallest phones.
+    const [less] = MeshoptSimplifier.simplifyWithAttributes(J, P1, 3, new Float32Array(Array.from(UV, (v, k) => v * (k % 2 ? 0.055 * 1024 / H : G.ds) / ext)), 2, [0.12, 0.12], null, Math.round(J.length * 0.4 / 3) * 3, 1, ["Prune"]);
+    return { P: P1, UV, I: J, less, err };
   });
 }
 
@@ -79,6 +81,8 @@ export function picture(w, h, px, file, quality, work, grey = false) {
 }
 
 /** A stone with fewer faces, twice: `{P, N, I, few:{P, N, I}}`. Which way it faces is kept from before. */
+/** Fewer faces on the points that are there already. */
+export const fewer = (P, I, share) => MeshoptSimplifier.simplify(new Uint32Array(I), P, 3, Math.round(I.length / 3 * share) * 3, 1, ['Prune'])[0];
 export async function thinShape(M, tris, less) {
   await MeshoptSimplifier.ready; await MeshoptEncoder.ready;
   // Scans come cut open along the seams of their pictures. Stitched up again, they thin evenly.

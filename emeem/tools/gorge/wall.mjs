@@ -15,7 +15,7 @@ export const BOTTOM = -DROP - 3;
 
 /** How high the edge stands, `s` metres along. Never a line you could draw with a ruler. */
 export function rim(s, x) {
-  const lip = smooth(8.1, 7.3, Math.abs(x));
+  const lip = smooth(12.0, 7.6, Math.abs(x));
   let y = mix(6.5, 2.2, smooth(24, 45, s));
   y = mix(y, 2.8, smooth(68, 77, s)); y = mix(y, 7.0, smooth(88, 100, s));
   y -= 7.5 * smooth(4.5, 0.6, Math.abs(s - 85 - 0.6 * Math.sin(s * 2)));                // where the gully starts
@@ -152,8 +152,11 @@ function rubble(u, v, size, k) {
  * @param {number} W  points along
  * @param {number} H  points down, the plateau included
  */
-export function makeWall(work, W = 2048, H = 1024) {
+export function makeWall(work, W = 2048, H = 1024, even = null) {
   const LEN = S1 - S0; const ds = LEN / (W - 1); const n = W * H; const CAP = Math.round(H / 16);
+  // Where along the wall every point is. `even` has it from a first go, so that the side of a buttress gets its share of columns too.
+  const At = new Float32Array(n); for (let a = 0; a < n; a++) At[a] = even ? even[a] : (a % W) * ds;
+  const along = (src, s) => { const q = clamp(s / ds, 0, W - 1.001); const k = Math.floor(q); return mix(src[k], src[k + 1], q - k); };
   const line = { x: new Float32Array(W), z: new Float32Array(W), nx: new Float32Array(W), nz: new Float32Array(W), top: new Float32Array(W) };
   for (let i = 0; i < W; i++) {
     const q = Math.min(LINE.n - 2, (S0 + i * ds) / LINE.step); const k = Math.floor(q); const t = q - k;
@@ -167,22 +170,26 @@ export function makeWall(work, W = 2048, H = 1024) {
   for (let i = 0; i < W; i++) { const dy = (line.top[i] - BOTTOM) / (K - 1); for (let k = 0; k < K; k++) { const a = k * W + i; fd[a] = Math.hypot(dy, fo[Math.min(K - 1, k + 1) * W + i] - fo[a]); } }
   // Neighbours share their rows out alike, or a shelf would begin with everything below it sliding sideways.
   const sm = soften(W, K, fd, Math.round(1.1 / ds), 3);
-  const Y = new Float32Array(n); const Ob = new Float32Array(n); const loose = new Float32Array(n);
+  const Yu = new Float32Array(n); const Y = new Float32Array(n); const Ob = new Float32Array(n); const loose = new Float32Array(n);
   for (let i = 0; i < W; i++) {
     let sum = 0; for (let k = 0; k < K - 1; k++) sum += sm[k * W + i];
     let k = 0; let got = 0;
     for (let j = CAP; j < H; j++) {
       const want = sum * (j - CAP) / (H - 1 - CAP); while (k < K - 2 && got + sm[k * W + i] < want) { got += sm[k * W + i]; k++; }
-      const t = clamp((want - got) / sm[k * W + i]); const a = j * W + i; const q = k * W + i;
-      Y[a] = mix(line.top[i], BOTTOM, (k + t) / (K - 1)); Ob[a] = mix(fo[q], fo[q + W], t); loose[a] = mix(fs[q], fs[q + W], t);
+      Yu[j * W + i] = (k + clamp((want - got) / sm[k * W + i])) / (K - 1);
     }
+  }
+  for (let j = CAP; j < H; j++) for (let i = 0; i < W; i++) {
+    const a = j * W + i; const c = clamp(At[a] / ds, 0, W - 1.001); const ci = Math.floor(c); const ct = c - ci; const v = mix(Yu[j * W + ci], Yu[j * W + ci + 1], ct);
+    const k = Math.min(K - 2, Math.floor(v * (K - 1))); const t = v * (K - 1) - k; const q = k * W + ci; const g = (F) => mix(mix(F[q], F[q + 1], ct), mix(F[q + W], F[q + W + 1], ct), t);
+    Y[a] = mix(mix(line.top[ci], line.top[ci + 1], ct), BOTTOM, v); Ob[a] = g(fo); loose[a] = g(fs);
   }
   /* which way the forms face: along the wall, out of it, up */
   const ns = new Float32Array(n); const no = new Float32Array(n); const ny = new Float32Array(n);
   for (let j = CAP; j < H; j++) for (let i = 0; i < W; i++) {
     const a = j * W + i; const l = i ? a - 1 : a; const r = i < W - 1 ? a + 1 : a; const u = j > CAP ? a - W : a; const d = j < H - 1 ? a + W : a;
-    const s1 = (r - l) * ds; const o1 = Ob[r] - Ob[l]; const y1 = Y[r] - Y[l]; const o2 = Ob[u] - Ob[d]; const y2 = Y[u] - Y[d];
-    let a1 = -(o1 * y2 - y1 * o2); let a2 = s1 * y2; let a3 = -s1 * o2; const m = Math.hypot(a1, a2, a3) || 1; ns[a] = a1 / m; no[a] = a2 / m; ny[a] = a3 / m;
+    const s1 = At[r] - At[l]; const o1 = Ob[r] - Ob[l]; const y1 = Y[r] - Y[l]; const s2 = At[u] - At[d]; const o2 = Ob[u] - Ob[d]; const y2 = Y[u] - Y[d];
+    const a1 = y1 * o2 - o1 * y2; const a2 = s1 * y2 - y1 * s2; const a3 = o1 * s2 - s1 * o2; const m = Math.hypot(a1, a2, a3) || 1; ns[a] = a1 / m; no[a] = a2 / m; ny[a] = a3 / m;
   }
   const r1 = Math.round(0.8 / ds); const Ns = soften(W, H, ns, r1); const No = soften(W, H, no, r1); const Ny = soften(W, H, ny, r1);
   for (let a = CAP * W; a < n; a++) { Ns[a] *= 0.6; No[a] = No[a] * 0.9 + 0.25; const m = Math.hypot(Ns[a], No[a], Ny[a]) || 1; Ns[a] /= m; No[a] /= m; Ny[a] /= m; }
@@ -192,10 +199,10 @@ export function makeWall(work, W = 2048, H = 1024) {
   for (const [name, x0, x1, y0, y1, sAt, yAt, big, turn, flip, deep, push] of PLACES) {
     const S = got[name] || (got[name] = ready(load(work, name), name.startsWith('rock_face') ? 1.5 : 4.0));
     const hw = (x1 - x0) / 2; const hh = (y1 - y0) / 2; const c = Math.cos(turn); const sn = Math.sin(turn);
-    const R = Math.hypot(hw, hh); const i0 = Math.max(0, Math.floor((sAt - R * big - 3) / ds)); const i1 = Math.min(W - 1, Math.ceil((sAt + R * big + 3) / ds));
+    const R = Math.hypot(hw, hh); const reachS = R * big + 3;
     let oRef = 0; { const i = clamp(Math.round(sAt / ds), 0, W - 1); let m = 1e9; for (let j = CAP; j < H; j++) if (Math.abs(Y[j * W + i] - yAt) < m) { m = Math.abs(Y[j * W + i] - yAt); oRef = Ob[j * W + i]; } }
-    for (let j = CAP; j < H; j++) for (let i = i0; i <= i1; i++) {
-      const a = j * W + i; const dx = i * ds - sAt; const dy = yAt - Y[a]; const dz = Ob[a] - oRef;
+    for (let j = CAP; j < H; j++) for (let i = 0; i < W; i++) {
+      const a = j * W + i; const dx = At[a] - sAt; if (Math.abs(dx) > reachS) continue; const dy = yAt - Y[a]; const dz = Ob[a] - oRef;
       if (Math.abs(dy) > R * big + 3) continue;
       const f = Math.max(0, No[a]) ** 3; const t = Math.abs(Ny[a]) ** 3; const e = Math.abs(Ns[a]) ** 3; const all = f + t + e;
       for (let way = 0; way < 3; way++) {
@@ -209,7 +216,7 @@ export function makeWall(work, W = 2048, H = 1024) {
         const tx = fx - ix; const ty = fy - iy; const g = (P, m, z, q) => mix(mix(P[k * m + q], P[(k + 1) * m + q], tx), mix(P[(k + S.w) * m + q], P[(k + S.w + 1) * m + q], tx), ty) * z;
         const r = g(S.r, 1, big * deep, 0);
         // Whichever is further out, near enough; and nobody insists at his own edge.
-        const w = share * share * smooth(0, 2.6, edge) * Math.exp(1.5 * (r * 0.6 + push + (noise(i * ds * 0.5, Y[a] * 0.5, 90) - 0.5) * 1.6));
+        const w = share * share * smooth(0, 2.6, edge) * Math.exp(1.5 * (r * 0.6 + push + (noise(At[a] * 0.5, Y[a] * 0.5, 90) - 0.5) * 1.6));
         num[a] += w * r; den[a] += w; for (let q = 0; q < 3; q++) C[a * 3 + q] += w * g(S.lin, 3, 1 / S.avg[q], q);
       }
     }
@@ -218,7 +225,7 @@ export function makeWall(work, W = 2048, H = 1024) {
   const D = new Float32Array(n);
   for (let j = CAP; j < H; j++) for (let i = 0; i < W; i++) {
     const a = j * W + i; const top = Math.abs(Ny[a]) > 0.72 ? 1 : 0; const side = !top && Math.abs(Ns[a]) > 0.75 ? 1 : 0;
-    const s = side ? i * ds * 0.3 + Ob[a] : i * ds; const y = top ? Y[a] * 0.3 - Ob[a] : Y[a];
+    const s = side ? At[a] * 0.3 + Ob[a] : At[a]; const y = top ? Y[a] * 0.3 - Ob[a] : Y[a];
     const cover = smooth(0.0, 0.25, den[a]); let o = den[a] > 0 ? num[a] / den[a] * cover : 0;
     if (den[a] > 1e-6) for (let q = 0; q < 3; q++) C[a * 3 + q] = mix(1, C[a * 3 + q] / den[a], cover); else C[a * 3] = C[a * 3 + 1] = C[a * 3 + 2] = 1;
     let cut = 0;
@@ -231,29 +238,40 @@ export function makeWall(work, W = 2048, H = 1024) {
       const share = mix(1.1, 0.32, cover) * (1 - 0.5 * top);
       o += face * share; const crack = smooth(0.16, 0.0, e) * (0.4 + 0.6 * hash(col, row, k + 8)); o -= crack * 0.22 * share; cut = Math.max(cut, crack * share * 0.5);
     }
-    const buried = smooth(0.25, 1.6, loose[a] + (noise(i * ds * 0.8, Y[a] * 0.8, 98) - 0.5) * 0.9);
-    if (buried > 0) { const u = i * ds; const v = Y[a] * 1.1; const h = rubble(u, v, 1.5, 500) * 0.8 + rubble(u, v, 0.55, 510) * 0.8; o = mix(o, h, buried); const t = 0.8 + 0.35 * noise(u * 1.3, v * 1.3, 520); for (let q = 0; q < 3; q++) C[a * 3 + q] = mix(C[a * 3 + q], t, buried); }
+    const buried = smooth(0.25, 1.6, loose[a] + (noise(At[a] * 0.8, Y[a] * 0.8, 98) - 0.5) * 0.9);
+    if (buried > 0) { const u = At[a]; const v = Y[a] * 1.1; const h = rubble(u, v, 1.5, 500) * 0.8 + rubble(u, v, 0.55, 510) * 0.8; o = mix(o, h, buried); const t = 0.8 + 0.35 * noise(u * 1.3, v * 1.3, 520); for (let q = 0; q < 3; q++) C[a * 3 + q] = mix(C[a * 3 + q], t, buried); }
     D[a] = o; loose[a] = buried; const dark = 1 - cut * 0.45; for (let q = 0; q < 3; q++) C[a * 3 + q] *= dark;
   }
   /* out it goes. What sticks out of the edge is held level with it, so that no piece flies. */
   const X = new Float32Array(n); const Z = new Float32Array(n); const O = new Float32Array(n);
   for (let j = CAP; j < H; j++) for (let i = 0; i < W; i++) {
-    const a = j * W + i; const near = mix(0.34, 1, smooth(7.4, 10.5, Math.abs(line.x[i]))); const top = smooth(0, 1.2, line.top[i] - Y[a]); const k = D[a] * near * mix(1, 0.55, smooth(0.45, 0.85, Math.abs(Ny[a])));
+    const a = j * W + i; const lx = along(line.x, At[a]); const lz = along(line.z, At[a]); const nx = along(line.nx, At[a]); const nz = along(line.nz, At[a]);
+    const near = mix(0.34, 1, smooth(7.4, 10.5, Math.abs(lx))); const top = smooth(0, 1.2, along(line.top, At[a]) - Y[a]); const k = D[a] * near * mix(1, 0.55, smooth(0.45, 0.85, Math.abs(Ny[a])));
     O[a] = Ob[a] + No[a] * k + (1 - Math.abs(No[a])) * 0; Y[a] += Ny[a] * k * top; const al = Ns[a] * k;
-    X[a] = line.x[i] + line.nx[i] * O[a] + line.nz[i] * al; Z[a] = line.z[i] + line.nz[i] * O[a] - line.nx[i] * al;
+    X[a] = lx + nx * O[a] + nz * al; Z[a] = lz + nz * O[a] - nx * al;
   }
   /* the plateau: back from the edge and up, with soil on it */
   for (let j = 0; j < CAP; j++) {
     const b = Math.pow((CAP - j) / CAP, 1.5) * 13;
     for (let i = 0; i < W; i++) {
-      const a = j * W + i; const e = CAP * W + i; const s = i * ds; const river = smooth(9.0, 7.6, Math.abs(line.x[i]));
+      const a = j * W + i; const e = CAP * W + i; const s = At[e]; At[a] = s; const nx = along(line.nx, s); const nz = along(line.nz, s); const river = smooth(11.5, 7.8, Math.abs(along(line.x, s)));
       const back = b + (fbm(s * 0.5, b * 0.5, 120) - 0.5) * 1.1 * smooth(0, 1.5, b);
-      O[a] = O[e] - back; X[a] = X[e] - line.nx[i] * back; Z[a] = Z[e] - line.nz[i] * back;
+      O[a] = O[e] - back; X[a] = X[e] - nx * back; Z[a] = Z[e] - nz * back;
       Y[a] = Y[e] + (1 - river) * (b * 0.30 + (fbm(s * 0.45 + 40, b * 0.45, 130) - 0.5) * 1.9 * smooth(0, 2, b) - 0.35 * smooth(0, 0.6, b)) - river * b * 0.02;
       C[a * 3] = C[a * 3 + 1] = C[a * 3 + 2] = 1; loose[a] = 1;
     }
   }
-  return { W, H, LEN, ds, line, X, Y, Z, O, D, C, loose, CAP };
+  return { W, H, LEN, ds, line, At, X, Y, Z, O, D, C, loose, CAP };
+}
+/** From a first go: where along the wall every point should be, so that all of them lie about as far apart. */
+export function evenOut(G, W, H) {
+  const w = G.W; const h = G.H; const E = new Float32Array(w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w - 1; i++) { const a = j * w + i; E[a] = clamp(Math.hypot(G.X[a + 1] - G.X[a], G.Y[a + 1] - G.Y[a], G.Z[a + 1] - G.Z[a]) / G.ds, 0.6, 3.2); }
+  const S = soften(w, h, E, Math.round(0.4 / G.ds), Math.round(3.0 / 0.055 * h / 1024)); const U = new Float32Array(w * h);
+  for (let j = 0; j < h; j++) { const q = j * w; let sum = 0; for (let i = 0; i < w - 1; i++) sum += S[q + i]; let k = 0; let got = 0; for (let i = 0; i < w; i++) { const want = sum * i / (w - 1); while (k < w - 2 && got + S[q + k] < want) { got += S[q + k]; k++; } U[q + i] = (k + clamp((want - got) / S[q + k])) * G.ds; } }
+  const V = soften(w, h, U, 4, 12); const out = new Float32Array(W * H);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = Math.min(w - 1.001, i / (W - 1) * (w - 1)); const y = Math.min(h - 1.001, j / (H - 1) * (h - 1)); const a = Math.floor(y) * w + Math.floor(x); const fx = x % 1; const fy = y % 1; out[j * W + i] = mix(mix(V[a], V[a + 1], fx), mix(V[a + w], V[a + w + 1], fx), fy); }
+  return out;
 }
 
 /** A box average, over the edge of the picture as at the edge. */

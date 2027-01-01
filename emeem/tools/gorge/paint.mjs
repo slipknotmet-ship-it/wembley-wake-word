@@ -24,7 +24,7 @@ export function paint(G, F, light) {
   const shift = (src) => { next.fill(0); for (let i = 0; i < W; i++) next[i] = src[i]; return next.slice(); };
   for (let j = CAP; j < H; j++) {
     for (let i = 0; i < W; i++) {
-      const a = j * W + i; const s = i * ds; const y = Y[a]; const ny = F.N[a * 3 + 1];
+      const a = j * W + i; const s = G.At[a]; const y = Y[a]; const ny = F.N[a * 3 + 1];
       // A bed that lets water through, here and there: from under a ledge, where it drips.
       const under = j > CAP + 4 ? clamp(O[a - W * 3] - O[a] - 0.10, 0, 1) : 0;
       run[i] = Math.min(1, run[i] * 0.9968 + under * 0.9 * smooth(0.55, 0.72, fbm(s * 0.45, y * 0.12, 610)));
@@ -37,14 +37,19 @@ export function paint(G, F, light) {
     }
     // It wanders, and now and then two of them meet.
     if (j % 3 === 0) {
-      const push = (src) => { const r = shift(src); r.fill(0); for (let i = 0; i < W; i++) { const d = (noise(i * ds * 0.9, Y[j * W + i] * 0.35, 650) - 0.5) * 2.2; const q = i - d; const k = clamp(Math.floor(q), 0, W - 2); r[i] = mix(src[k], src[k + 1], clamp(q - k)); } return r; };
+      const push = (src) => { const r = shift(src); r.fill(0); for (let i = 0; i < W; i++) { const d = (noise(G.At[j * W + i] * 0.9, Y[j * W + i] * 0.35, 650) - 0.5) * 2.2; const q = i - d; const k = clamp(Math.floor(q), 0, W - 2); r[i] = mix(src[k], src[k + 1], clamp(q - k)); } return r; };
       run = push(run); iron = push(iron); chalk = push(chalk);
     }
   }
-  const rgb = new Float32Array(n * 3); const moss = new Float32Array(n);
+  const rgb = new Float32Array(n * 3); const moss = new Float32Array(n); const kind = new Float32Array(n);
+  /* three kinds of stone. A sill of black rock pushed in between the beds long ago, which stands in blocks; and above it and
+     here and there a bed with iron in it. They end where they like. */
+  const sill = (s, y) => { const at = -11.5 + (s - 58) * 0.055 + (fbm(s * 0.06, 1.3, 720) - 0.5) * 9; const half = 2.4 + (fbm(s * 0.09, 7.1, 721) - 0.35) * 5; const rag = (fbm(s * 0.9, y * 0.9, 722) - 0.5) * 1.6; return smooth(-0.25, 0.25, half - Math.abs(y - at) + rag) * smooth(0.36, 0.44, fbm(s * 0.035, 5.5, 723)); };
+  const sill2 = (s, y) => { const at = -33 - (s - 58) * 0.05 + (fbm(s * 0.07, 3.3, 730) - 0.5) * 8; return smooth(-0.25, 0.25, 2.2 + (fbm(s * 0.1, 2.1, 731) - 0.4) * 6 - Math.abs(y - at) + (fbm(s * 0.9, y * 0.9, 732) - 0.5) * 1.6) * smooth(0.40, 0.48, fbm(s * 0.04, 9.5, 733)); };
+  const redbed = (s, y) => { const at = -5.0 - (s - 58) * 0.03 + (fbm(s * 0.05, 8.3, 740) - 0.5) * 8; return smooth(-0.3, 0.3, 1.0 + (fbm(s * 0.12, 4.1, 741) - 0.4) * 3 - Math.abs(y - at) + (fbm(s * 0.8, y * 0.8, 742) - 0.5) * 1.4); };
   const Lw = light.w; const lit = (i, j, c) => light.L[((j >> 1) * Lw + (i >> 1)) * 3 + c];
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-    const a = j * W + i; const s = i * ds; const y = Y[a]; const x = F.X[a]; const z = F.Z[a]; const ny = F.N[a * 3 + 1]; const hl = hollow[a];
+    const a = j * W + i; const s = G.At[a]; const y = Y[a]; const x = F.X[a]; const z = F.Z[a]; const ny = F.N[a * 3 + 1]; const hl = hollow[a];
     const fall = Math.exp(-Math.max(0, Math.hypot(Math.max(0, Math.abs(x) - 6.5), Math.max(0, -z - 1.5) * 0.8)) / 3.6) * smooth(1, -3, y);
     const low = smooth(-DROP + 2.6 + (fbm(s * 0.5, 2, 660) - 0.5) * 2.4, -DROP + 0.6, y);
     const damp = clamp(wet[a] * 0.9 + fall * 1.15 + low + 0.28 * smooth(-10, -40, y) + 0.25 * (1 - hl));
@@ -55,6 +60,8 @@ export function paint(G, F, light) {
     const age = fbm(s * 0.16, y * 0.13, 690);
     const col = [0, 1, 2].map((q) => STONE[q] * mix(l, c0[q], 0.80) ** 0.92 * (1 + tone * 0.40) * mix(0.86, 1.22, age));
     col[0] *= 1 + warm * 0.16; col[2] *= 1 - warm * 0.20;
+    const bk = Math.max(sill(s, y), sill2(s, y)); const rd = redbed(s, y) * (1 - bk); kind[a] = bk;
+    col[0] = mix(mix(col[0], col[0] * 1.22, rd), 0.075 * (0.35 + 0.75 * l), bk * 0.88); col[1] = mix(mix(col[1], col[1] * 0.84, rd), 0.073 * (0.35 + 0.75 * l), bk * 0.88); col[2] = mix(mix(col[2], col[2] * 0.62, rd), 0.070 * (0.35 + 0.75 * l), bk * 0.88);
     /* rust and lime, before whatever grows */
     const ru = rust[a] * 0.75 * (1 - 0.4 * w); col[0] = mix(col[0], 0.235 * (0.5 + 0.5 * l), ru); col[1] = mix(col[1], 0.108 * (0.5 + 0.5 * l), ru); col[2] = mix(col[2], 0.042 * (0.5 + 0.5 * l), ru);
     const li = lime[a] * 0.55 * (1 - low); for (let q = 0; q < 3; q++) col[q] = mix(col[q], [0.42, 0.40, 0.35][q], li);
@@ -74,5 +81,5 @@ export function paint(G, F, light) {
     const g = loose[a] * (1 - m) * (j < CAP ? 0.9 : 0.5); const gc = j < CAP ? [0.085, 0.062, 0.038] : [0.155, 0.142, 0.122]; for (let q = 0; q < 3; q++) col[q] = mix(col[q], gc[q], g);
     const k = mix(0.50, 1.06, hl); for (let q = 0; q < 3; q++) rgb[a * 3 + q] = col[q] * k;
   }
-  return { rgb, wet, moss, hollow };
+  return { rgb, wet, moss, hollow, kind };
 }
