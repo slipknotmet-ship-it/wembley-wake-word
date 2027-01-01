@@ -9,8 +9,8 @@ const stamps = Object.fromEntries(readdirSync(HOME, { recursive: true, withFileT
   return [path, createHash('md5').update(readFileSync(new URL(path, HOME))).digest('hex').slice(0, 8)];
 }).sort());
 
-/** The number people see. It goes up with every update that goes live. */
-const UPDATE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version.split('.')[0];
+/** The number people see: 3 for version 3.0.0, 3.1 for 3.1.0. It goes up with everything that goes live. */
+const UPDATE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version.replace(/(\.0)+$/, '');
 
 /**
  * A browser holds on to index.html for ten minutes after an update, and whoever
