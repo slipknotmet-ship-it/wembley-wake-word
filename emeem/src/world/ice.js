@@ -209,7 +209,7 @@ export function createIceMaterial(cracks) {
             vec2 go = o + ( st.rg - 0.5 ) * 2.6;
             float wall = 0.0, top = 0.0;
             #ifdef LEAN
-              { vec3 k = crackAt( p, ${f(TILE)}, foot ); wall = 0.8 * ( 1.0 - smoothstep( 0.0, 0.035 + foot, k.x ) ); top = wall * seen; }
+              { vec3 k = crackAt( p, ${f(TILE)}, foot ); wall = 0.36 * ( 1.0 - smoothstep( 0.0, 0.055 + foot, k.x ) ) * ( 0.5 + 0.5 * seen ); top = 0.62 * ( 1.0 - smoothstep( 0.004, 0.013 + foot, k.x ) ) * 0.03 / ( 0.03 + foot ); }
             #else
             int n = uMatter.x > 1.5 ? 7 : 4;
             float each = 1.0 / float( n ), was = 0.0;

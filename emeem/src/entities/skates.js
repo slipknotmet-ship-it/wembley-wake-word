@@ -136,7 +136,7 @@ export function createSkates(ctx, hand) {
   let offHold = false;
   group.add(off);
 
-  // --- the canoe nobody pulled out. It is part of the view and in nobody's way.
+  // --- the canoe nobody pulled out, standing in the ice at the edge. See keepOff().
   const canoe = new THREE.Mesh(wood.hull, wood.material);
   canoe.castShadow = canoe.receiveShadow = true;
   canoe.visible = false;
@@ -154,6 +154,7 @@ export function createSkates(ctx, hand) {
   let told = false;          // the one line, once
   let sway = 0;
   let dust = 0;
+  let bite = 0;              // how hard the blades cut, eased: a scrape begins as a line
 
   function lay(n) {
     lake = n;
@@ -263,12 +264,13 @@ export function createSkates(ctx, hand) {
     const v = Math.hypot(p.vel.x, p.vel.z);
     const hardTurn = Math.max(Math.abs(p.edge), p.stop);
     dust -= dt * (v * 0.9 + 2);
+    bite += (hardTurn - bite) * (1 - Math.exp(-7 * dt));
     for (let k = 0; k < 2; k++) {
       const f = hand && hand.feet ? hand.feet[k] : null;
       if (!cutting || f.position.y > 0.012) { cuts.up(k); continue; }
       _v.copy(f.position).applyEuler(hand.group.rotation).add(hand.group.position);
       const x = _v.x, z = _v.z;
-      cuts.to(k, x, z, 0.006 + 0.022 * hardTurn * hardTurn + 0.05 * p.stop, 0.42 + 0.5 * hardTurn);
+      cuts.to(k, x, z, 0.006 + 0.022 * bite * bite + 0.05 * p.stop * bite, 0.42 + 0.42 * bite);
       if (hardTurn > 0.45 && v > 3 && dust <= 0 && ctx.world.puff) {
         // Out to the side the turn throws it, low, and gone in a second.
         const side = p.stop > 0.3 ? 0 : -Math.sign(p.edge);
