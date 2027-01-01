@@ -65,12 +65,13 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
   const wide = POOL.x1 - POOL.x0, deep = POOL.z1 - POOL.z0;
   const basin = {
     tSwell: { value: tSwell }, tRun: { value: tRun }, tFoam: { value: maps.tex.foam }, tNoise: MATTER.tNoise, tRock: { value: null },
+    tGorge: { value: null }, uGorge: { value: new THREE.Matrix4() }, uSeen: { value: 0 },
     uPool: { value: new THREE.Vector4(POOL.x0, POOL.z0, 1 / wide, 1 / deep) },
   };
 
   const fall = createCurtain();
   const pool = createPool();
-  const spray = createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, maps, basin, fell, fallZ: path(1) });
+  const spray = createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, maps, basin });
   group.add(pool, fall, ...spray.meshes);
 
   /* ------------------------------------------------------------------- the fall */
@@ -124,9 +125,9 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           vFall = aFall; vBed = aBed; vN = normal;
           float tau = uT - aFall.y;
           // It comes in gulps, and a gulp stands out from the rest of it all the way down.
-          float a = textureLod( tFall, vec2( aFall.x / 14.0, tau * 0.42 ), 5.0 ).a, b = textureLod( tFall, vec2( aFall.x / 5.3, tau * 1.25 ), 5.0 ).a;
+          float a = textureLod( tFall, vec2( aFall.x / 14.0, tau * 0.42 ), 6.0 ).a, b = textureLod( tFall, vec2( aFall.x / 5.3, tau * 1.25 ), 5.5 ).a;
           float much = smoothstep( 0.5, 14.0, aFall.z );
-          vec3 p = position + normal * ( ( a - 0.42 ) * 3.4 + ( b - 0.42 ) * 1.3 ) * much;
+          vec3 p = position + normal * ( ( a - 0.42 ) * 3.6 + ( b - 0.42 ) * 0.9 ) * much;
           p.y += ( aFall.z <= 0.01 ? ( a - 0.4 ) * 0.5 : 0.0 );
           vP = p;
           vec4 w = modelMatrix * vec4( p, 1.0 ); vE = w.xyz - cameraPosition;
@@ -153,6 +154,13 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           vec4 g1 = rd( vec2( ( x + slip.x * 0.1 ) / 1.9 + 0.17, ( uT - vFall.y * 0.985 ) * 2.9 ) ), g2 = rd( vec2( ( x + slip.x * 0.9 ) / 1.5 + 0.51, ( uT - vFall.y * 1.06 ) * 3.7 ) );
           a.r = clamp( a.r * 0.62 + g1.r * 0.55 - 0.05, 0.0, 1.0 ); a.yz = a.yz * 0.55 + g1.yz * 0.45;
           b.r = clamp( b.r * 0.62 + g2.r * 0.55 - 0.05, 0.0, 1.0 ); b.yz = b.yz * 0.55 + g2.yz * 0.45;
+          // Lower down the air has had its way with them: no more threads, only clots and rags, close together.
+          float rag = smoothstep( 9.0, 30.0, d ); vec4 g3 = rd( vec2( ( x + slip.x * 0.2 ) / 3.3 + 0.71, ( uT - vFall.y * 0.99 ) * 8.3 ) );
+          vec4 g4 = rd( vec2( ( x + slip.x * 1.1 ) / 2.7 + 0.23, ( uT - vFall.y * 1.08 ) * 6.1 ) );
+          a.r = mix( a.r, a.r * 0.24 + g3.r * 0.80, rag ); a.yz = mix( a.yz, a.yz * 0.3 + g3.yz * 0.7, rag ); a.a = mix( a.a, g3.a, rag );
+          b.r = mix( b.r, b.r * 0.24 + g4.r * 0.80, rag ); b.yz = mix( b.yz, g4.yz, rag * 0.8 ); b.a = mix( b.a, g4.a, rag );
+          c.r = mix( c.r, c.r * 0.35 + g4.a * 0.75, rag );
+          gulp = mix( gulp, g4.a * 0.6 + g3.a * 0.4, rag * 0.8 ); big = mix( big, 0.44, rag * 0.6 );
           // How much there is of it here: what came over the edge, in gulps, and less and less toward the sides.
           float side = 1.0 - abs( vBed.y );
           float much = 0.66 + 0.40 * vBed.x + ( big - 0.42 ) * 1.5 + ( gulp - 0.42 ) * 0.9 + 0.30 * smoothstep( 14.0, 40.0, d );
@@ -252,6 +260,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
       fragmentShader: /* glsl */`
         varying vec3 vP; varying vec3 vE;
         uniform sampler2D tSwell; uniform sampler2D tRun; uniform sampler2D tFoam; uniform sampler2D tFall; uniform sampler2D tNoise; uniform sampler2D tRock; uniform vec4 uPool;
+        uniform sampler2D tGorge; uniform mat4 uGorge; uniform float uSeen;
         #include <fog_pars_fragment>
         ${WET_LIGHT}
         ${ADRIFT}
@@ -270,7 +279,13 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
           // Spray in the way of it.
           rock = mix( rock, uShadeC * 0.72, back * 0.5 * exp( - up * 6.0 ) );
           float rim = smoothstep( 0.98, 1.10, up + ( n - 0.5 ) * 0.14 );
-          return rim > 0.001 ? mix( rock, skyAt( normalize( r ), 2.5 ), rim ) : rock;
+          if ( rim > 0.001 ) rock = mix( rock, skyAt( normalize( r ), 2.5 ), rim );
+          // That is the gist of it, and all the smallest phones get. Everybody else has the portrait.
+          if ( uSeen > 0.0 ) {
+            vec4 c = uGorge * vec4( p + r * min( t, 70.0 ), 1.0 ); vec2 uv = c.xy / max( c.w, 0.01 ), o = smoothstep( vec2( 0.0 ), vec2( 0.12 ), uv ) * smoothstep( vec2( 0.0 ), vec2( 0.12 ), 1.0 - uv );
+            rock = mix( rock, texture2D( tGorge, uv, 0.8 ).rgb, uSeen * step( 0.01, c.w ) * o.x * o.y );
+          }
+          return rock;
         }
         void main() {
           vec2 at = ( vP.xz - uPool.xy ) * uPool.zw;
@@ -359,6 +374,36 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     tSwell.needsUpdate = tRun.needsUpdate = true;
   }
 
+  /* ------------------------------------------------------- the gorge, as the water sees it */
+  // One picture of it, taken from the middle of the pool while the camera is still looking at the
+  // lip. Nothing in it moves but the fall, and no wave down here lies still long enough to tell.
+  const portrait = lean ? null : new THREE.WebGLRenderTarget(384, 384, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const eye = new THREE.PerspectiveCamera(128, 1, 0.4, 400);
+  let waited = -1;
+  if (portrait) { portrait.isXRRenderTarget = true; basin.tGorge.value = portrait.texture; }      // finished colours, as mirror.js has them
+  function look() {
+    const scene = ctx.engine.scene, set = group.parent, off = [pool, ...spray.loose];
+    for (const o of scene.children) if (o.visible && !o.isLight && o.name !== 'sky' && o !== root(set)) off.push(o);
+    const was = off.map((o) => o.visible), target = renderer.getRenderTarget(), shadows = renderer.shadowMap.autoUpdate, lift = set.getWorldPosition(new THREE.Vector3());
+    off.forEach((o) => { o.visible = false; });
+    eye.position.set(1, -DROP + 1.0, -13).add(lift);
+    eye.lookAt(lift.x + 3.5, lift.y - DROP + 10, lift.z + 1);
+    eye.updateMatrixWorld();
+    renderer.shadowMap.autoUpdate = false;
+    try {
+      renderer.setRenderTarget(portrait);
+      renderer.clear();
+      renderer.render(scene, eye);
+      basin.uGorge.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse).multiply(new THREE.Matrix4().makeTranslation(lift.x, lift.y, lift.z));
+      basin.uSeen.value = 1;
+    } catch { basin.uSeen.value = 0; } finally {
+      renderer.setRenderTarget(target);
+      renderer.shadowMap.autoUpdate = shadows;
+      off.forEach((o, i) => { o.visible = was[i]; });
+    }
+  }
+  const root = (o) => { while (o.parent && !o.parent.isScene) o = o.parent; return o; };
+
   /* ------------------------------------------------------- made ready in the forest */
   const _m = new THREE.Matrix4(), _one = new THREE.Matrix4(), _v = new THREE.Vector3();
   /** Every triangle of rock that comes anywhere near the water, in the set's own space. */
@@ -407,13 +452,13 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
       return !work && !later;
     },
     /** The shot begins. Whatever is left is done now. */
-    begin() { while (work) if (work.next().done) { work = null; ready = true; } },
+    begin() { while (work) if (work.next().done) { work = null; ready = true; } waited = 0; basin.uSeen.value = 0; },
     /** On by `dt` of the water's own seconds. */
     run(dt) {
       if (dt <= 0) return;
       for (let left = Math.min(dt, 0.08); left > 1e-5;) { const s = Math.min(left, 1 / 30); flow.step(s); left -= s; }
       tell();
-      spray.run(dt);
+      if (portrait && waited >= 0 && (waited += dt) > 0.5) { waited = -1; look(); }
     },
     light(L) {
       // What is not in the sun has only the sky over the gorge, and that is the blue end of whatever the

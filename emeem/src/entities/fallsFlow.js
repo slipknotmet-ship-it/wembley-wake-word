@@ -26,7 +26,7 @@
 export const POOL = { x0: -23, x1: 23, z0: -27, z1: 4 };
 const G = 9.81;
 /** Cubic metres a second for each metre of depth: about two metres a second just outside the boil. */
-const WELL = 58;
+const WELL = 74;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -262,7 +262,7 @@ export function createFlow({ dx, half, reach, seed = 1 }) {
   const U_ = (x, z) => mix4(U, mx + 1, mz, (x - POOL.x0) / D, (z - POOL.z0) / D - 0.5);
   const W_ = (x, z) => mix4(W, mx, mz + 1, (x - POOL.x0) / D - 0.5, (z - POOL.z0) / D);
   function froth(dt) {
-    const fade = Math.exp(-dt / 4.0), fade2 = Math.exp(-dt / 9), k1 = dt / dx, i2 = 1 / (2 * dx);
+    const fade = Math.exp(-dt / 6.5), fade2 = Math.exp(-dt / 11), k1 = dt / dx, i2 = 1 / (2 * dx);
     for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
       const k = at(i, j);
       if (c2[k] === 0) { foam2[k] = 0; air2[k] = 0; vx[k] = vz[k] = 0; continue; }
