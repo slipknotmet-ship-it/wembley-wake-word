@@ -395,6 +395,11 @@ if (doing('ground')) {
       for (let k = 0; k < 500; k++) { if (n % 2) T.onward(); T.calm(); T.step(); for (const f of F.info().folk) for (const s of H.debug().spots) if (Math.hypot(f.x - s.x, f.z - s.z) < s.r) o.trod = `${f.kind} in ${s.kind} while ${f.mode}`; }
       T.halt();
     }
+    // And where a run begins with the lake at your feet, so that there is hardly
+    // room behind you to put anybody: nobody starts in the brambles.
+    o.began = 0; for (let n = 0; n < 160; n++) { T.fresh((n * 13) % 60 - 30, -254 + (n % 3) * 4); T.calm(); T.step(); for (const f of F.info().folk) for (const s of H.debug().spots) if (Math.hypot(f.x - s.x, f.z - s.z) < s.r) o.began++; }
+    // Running on for a long way, the ground ahead is laid while they walk on it.
+    for (let n = 0; n < 8; n++) { T.fresh(n * 29 - 100, [-640, -345, 0, -640][n % 4]); for (let k = 0; k < 500; k++) { T.onward(); T.calm(); T.step(); for (const f of F.info().folk) for (const s of H.debug().spots) if (Math.hypot(f.x - s.x, f.z - s.z) < s.r) o.trod = `${f.kind} in ${s.kind} while ${f.mode}, ${T.away(f).toFixed(0)} m off`; } T.halt(); }
     // Rocks, ten times as often as they really come, on somebody who stands right
     // beside them for as long as they are there.
     S.hazards.enabled = new Set(['rocks']); C.rocks.every = [0.2, 0.3];
@@ -411,7 +416,7 @@ if (doing('ground')) {
     T.fresh(0, 0); T.wait(60); const f = F.info().folk[1]; o.small = F.near(f.x + 0.5, f.z, 0.8) && !F.near(f.x + 60, f.z + 60, 0.8);
     return o;
   });
-  ok('they walk round the brambles, the mud, the quicksand and the steam', care.laid > 10 && !care.trod, `${care.laid} patches about, ${care.trod || 'none trodden in'}`);
+  ok('they walk round the brambles, the mud, the quicksand and the steam', care.laid > 10 && !care.trod && !care.began, `${care.laid} patches about, ${care.trod || 'none trodden in'}, ${care.began} starts in one`);
   ok('no rock ever comes down near them', care.rocks > 0 && care.close > 1.9, `closest ${care.close.toFixed(1)} m, up to ${care.rocks} rocks at once`);
   ok('friends.near() knows where they are', care.small);
 }
@@ -533,9 +538,10 @@ if (doing('play')) {
       E.world.queryAABB({ x: P.x - 26, y: 0.3, z: P.z - 30 }, { x: P.x + 26, y: 1.4, z: P.z + 8 }, q);
       const c = q.find((b) => { const w = Math.min(b.max.x - b.min.x, b.max.z - b.min.z); return w > 1.6 && w < 4; }); if (!c) continue;
       const x = (c.min.x + c.max.x) / 2 + 0.2, z = (c.min.z + c.max.z) / 2; o.tries++;
-      F.put({ grownup: { x, z, stay: 60 } }); M.pos.x = x + 9; M.pos.z = z + 9; T.hunt(5, 1, false); let a = F.info().folk[0], t = 0;
-      for (; t < 4; t += T.dt) { T.safe(); const b = F.info().folk[0]; o.most = Math.max(o.most, Math.hypot(b.x - a.x, b.z - a.z) / T.dt); a = b; if (!T.inSomething(a) && t > 1) break; }
-      if (!T.inSomething(a)) o.out++; T.tame();
+      F.put({ grownup: { x, z, stay: 60 } }); M.pos.x = x + 9; M.pos.z = z + 9; T.hunt(5, 1, false); let a = F.info().folk[0], t = 0, off = false;
+      // (Somewhere else altogether, once he is out of the picture, is not a jump.)
+      for (; t < 6; t += T.dt) { T.safe(); const b = F.info().folk[0], far = Math.hypot(b.x - a.x, b.z - a.z); if (far > 6) { off = true; break; } o.most = Math.max(o.most, far / T.dt); a = b; if (!T.inSomething(a) && t > 1) break; }
+      if (off || !T.inSomething(a)) o.out++; T.tame();
     }
     return o;
   });
