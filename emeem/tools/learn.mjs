@@ -18,6 +18,8 @@ import { existsSync } from 'node:fs';
 const arg = (name) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : ''; };
 const URL = arg('--url') || 'http://127.0.0.1:4199/', Q = arg('--q') || '1';
 const ONLY = arg('--only') ? arg('--only').split(',') : null;
+/** `--size 1280x720` is for the cost alone: what is measured in the picture is measured on a phone. */
+const [WIDE, HIGH] = (arg('--size') || '844x390').split('x').map(Number);
 /** `thirteen` draws the whole picture many times over and takes minutes here, so it is asked for by name. */
 const doing = (name) => (ONLY ? ONLY.includes(name) : name !== 'thirteen');
 const PINNED = '/opt/pw-browsers/chromium';
@@ -31,7 +33,7 @@ const browser = await chromium.launch({
   ...(existsSync(PINNED) ? { executablePath: PINNED } : {}),
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--ignore-gpu-blocklist'],
 });
-const page = await browser.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+const page = await browser.newPage({ viewport: { width: WIDE, height: HIGH }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
 const errors = [], asked = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
@@ -259,10 +261,11 @@ if (doing('break')) {
   console.log('== time for a break ==');
   const r = await T(() => {
     const E = __EMEEM__, L = E.learn, o = {}; __T.at('numbers', 3); L.start('numbers', 'forest'); __T.until(() => L.stage === 'play'); L.core.data.played = 20 * 60 + 1; const q = L.view.q; __T.step(60); o.mid = L.stage === 'play' && L.view.q === q;
-    const p = __T.play(); o.end = p.stage; o.sleep = __T.until(() => L.stage === 'sleep', 200); o.time = E.state.env.time; o.card = __T.until(() => L.stage === 'card', 400); __T.step(40); o.down = 0; E.monster.group.traverse((b) => { if (b.isBone && b.name === 'hips') o.down = Math.abs(b.parent.rotation.z); }); return o;
+    const p = __T.play(); o.end = p.stage; o.sleep = __T.until(() => L.stage === 'sleep', 200); o.time = E.state.env.time; o.card = __T.until(() => L.stage === 'card', 400); __T.step(40); __T.step(1, true); o.calls = E.engine.gpu.calls; o.tris = E.engine.gpu.triangles; o.down = 0; E.monster.group.traverse((b) => { if (b.isBone && b.name === 'hips') o.down = Math.abs(b.parent.rotation.z); }); return o;
   });
   ok('the round is finished first', r.mid && r.end === 'cheer');
   ok('then he lies down and it is evening', r.sleep && r.card && r.time === 'dusk' && r.down > 1.2);
+  ok('with him in front of you it is still inside the budget', r.calls < 320 && r.tris < 400000, `${r.calls} draws, ${r.tris} triangles`);
   const txt = (await page.innerText('.emln-rest')).replace(/\s+/g, ' ');
   ok('the card is kind, and asks something for the dinner table', /Break time!/.test(txt) && /Ask at dinner/.test(txt) && !/tomorrow|come back|streak|lose|only \d/i.test(txt), txt);
   await page.click('.emln-rest >> text=One more round');
