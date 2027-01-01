@@ -7,6 +7,7 @@ import { createRipples, RIPPLE_TIME } from './ripples.js';
 import { CUT, RUN, SEA, SHORE, SURFACE, WAVE_PARS } from './waves.js';
 import { LIFT } from './wakes.js';
 import { FOAM_PARS, SHADE_PARS, shadeUniforms } from './foam.js';
+import { MIST } from './brim.js';
 
 /**
  * world/water.js - the lake surface: what the waves of waves.js look like.
@@ -30,8 +31,6 @@ import { FOAM_PARS, SHADE_PARS, shadeUniforms } from './foam.js';
 
 /** How far up the sand a wave may run, metres. The surface is drawn that much past its edge. */
 export const RUNUP = 3.2;
-/** The colour of the mist over the edge of the falls. entities/fallsClouds.js sets it, for it is the foot of that cloud. */
-export const MIST = { value: new THREE.Vector3(0.70, 0.74, 0.79) };
 /** columns, rows, first step, share of a metre it grows by each metre, by quality tier */
 const FANS = [
   { cols: 38, rows: 32, step: 0.42, grow: 0.118 },

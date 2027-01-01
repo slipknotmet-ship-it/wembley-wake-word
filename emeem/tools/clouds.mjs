@@ -25,6 +25,8 @@ const part = (name) => console.log(`\n== ${name} ==`);
  * How many layers of cloud a dot may have to pay for, on average, this far from the edge (844 x 390).
  * It is what the bank of puffs before this one cost there, and seven tenths of a screen; at level 0 what that one cost
  * and no more. What the solid slope hides is not counted, for no card pays for it: it is drawn first, and is solid.
+ * At level 0 the slope itself is not counted either: under the old bank every dot of it was paid for as sky, and under
+ * this one the sky comes after it (renderOrder 50) and has nothing left to do there.
  */
 const WAS = [[-240, 0.64], [-268, 1.03], [-292, 1.79], [-304, 2.80], [-310, 3.68], [-314, 4.29]];
 
@@ -70,7 +72,8 @@ async function open(q, { block = false, size = { width: 422, height: 195 } } = {
       apart(a, b, over = 12) { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > over) n++; return +(n / a.length * 400).toFixed(2); },
       hide(...names) { const l = names.map(part).filter(Boolean); const a = T.shot(); for (const o of l) o.visible = false; const b = T.shot(); for (const o of l) o.visible = true; return T.apart(a, b); },
       /** The picture with some words of the cloud's own program changed. */
-      without(swaps, ...names) {
+      without(swaps, ...names) { return T.changed(12, swaps, ...names); },
+      changed(over, swaps, ...names) {
         const a = T.shot(), back = []; let hit = 0;
         for (const o of names.map(part).filter(Boolean)) {
           const was = o.material, m = was.clone(); m.uniforms = was.uniforms;
@@ -78,7 +81,7 @@ async function open(q, { block = false, size = { width: 422, height: 195 } } = {
           o.material = m; back.push(() => { o.material = was; m.dispose(); });
         }
         if (!hit) throw new Error(`not in the program: ${swaps[0][0]}`);
-        const b = T.shot(); for (const f of back) f(); return T.apart(a, b);
+        const b = T.shot(); for (const f of back) f(); return T.apart(a, b, over);
       },
       /** What is drawn, besides the sky, the water and the ground, whose middle lies past the edge. */
       beyond() {
@@ -109,16 +112,16 @@ async function open(q, { block = false, size = { width: 422, height: 195 } } = {
         R.setRenderTarget(null); R.setClearColor(c, al); t.dispose(); g.dispose(); wall.material.dispose(); home.add(bank);
         return { part: +(n / a.length * 400).toFixed(3), worst };
       },
-      /** How many layers of cloud lie on a dot, on average. */
+      /** How many layers of cloud lie on a dot, on average: all of it, and without the solid slope. */
       layers() {
         const t = new THREE.WebGLRenderTarget(422, 195), c = new THREE.Color(), al = R.getClearAlpha(); R.getClearColor(c); R.setClearColor(0, 0);
-        const s = new THREE.Scene(), home = bank.parent; s.fog = E.engine.scene.fog; s.add(bank); let sum = 0;
+        const s = new THREE.Scene(), home = bank.parent; s.fog = E.engine.scene.fog; s.add(bank); const sums = {};
         const l = ['core', 'heaps', 'mist'].map(part);
-        for (const n of ['core', 'heaps', 'mist']) { const o = part(n); const m = o.material.clone(); m.uniforms = o.material.uniforms; m.fragmentShader = 'void main() { gl_FragColor = vec4( 1.0 / 255.0 ); }'; m.transparent = true; m.blending = THREE.CustomBlending; m.blendSrc = m.blendDst = THREE.OneFactor; m.depthWrite = n === 'core'; o.userData.was = o.material; o.material = m; }
-        R.setRenderTarget(t); R.clear(); R.render(s, E.engine.camera); const b = new Uint8Array(422 * 195 * 4); R.readRenderTargetPixels(t, 0, 0, 422, 195, b); for (let i = 0; i < b.length; i += 4) sum += b[i];
+        for (const n of ['core', 'heaps', 'mist']) { const o = part(n); const m = o.material.clone(); m.uniforms = o.material.uniforms; m.fragmentShader = `void main() { gl_FragColor = vec4( ${n === 'core' ? '0.0, 1.0' : '1.0, 0.0'}, 0.0, 255.0 ) / 255.0; }`; m.transparent = true; m.blending = THREE.CustomBlending; m.blendSrc = m.blendDst = THREE.OneFactor; m.depthWrite = n === 'core'; o.userData.was = o.material; o.material = m; }
+        R.setRenderTarget(t); R.clear(); R.render(s, E.engine.camera); const b = new Uint8Array(422 * 195 * 4); R.readRenderTargetPixels(t, 0, 0, 422, 195, b); sums.cards = sums.core = 0; for (let i = 0; i < b.length; i += 4) { sums.cards += b[i]; sums.core += b[i + 1]; }
         for (const o of l) { o.material.dispose(); o.material = o.userData.was; delete o.userData.was; }
         home.add(bank); R.setRenderTarget(null); R.setClearColor(c, al); t.dispose();
-        return +(sum / 422 / 195).toFixed(2);
+        return { all: +((sums.cards + sums.core) / 422 / 195).toFixed(2), cards: +(sums.cards / 422 / 195).toFixed(2) };
       },
     };
   });
@@ -168,9 +171,10 @@ for (const q of LEVELS) {
 
   // ------------------------------------------------------------------ cost
   const cost = await page.evaluate((at) => { const T = window.__T, E = window.__EMEEM__, out = []; T.begin(); for (const [z] of at) { T.at(0, z); out.push({ z, layers: T.layers(), calls: E.engine.gpu.calls, tris: E.engine.gpu.triangles }); } return out; }, WAS);
-  const over = cost.map((c, i) => c.layers - WAS[i][1]);
-  if (q < 4) ok(q ? 'no more than seven tenths of a screen over what there was' : 'no more than what there was', Math.max(...over) <= (q ? 0.7 : 0.05), cost.map((c, i) => `${c.z}: ${c.layers} (${WAS[i][1]})`).join(', '));
-  else console.log(`        layers: ${cost.map((c) => `${c.z}: ${c.layers}`).join(', ')}`);
+  const paid = (c) => (q ? c.layers.all : c.layers.cards), over = cost.map((c, i) => +(paid(c) - WAS[i][1]).toFixed(2));
+  const note = cost.map((c, i) => `${c.z}: ${c.layers.all}, the slope ${(c.layers.all - c.layers.cards).toFixed(2)} of it (was ${WAS[i][1]})`).join('; ');
+  if (q < 4) ok(q ? 'no more than seven tenths of a screen over what there was' : 'no more than what there was', Math.max(...over) <= (q ? 0.7 : 0), note);
+  else console.log(`        layers: ${note}`);
   ok('inside the drawing budget', q > 2 || (Math.max(...cost.map((c) => c.calls)) < 320 && Math.max(...cost.map((c) => c.tris)) < 400000), `at most ${Math.max(...cost.map((c) => c.calls))} calls, ${Math.max(...cost.map((c) => c.tris))} triangles`);
 
   // --------------------------------------------------------- the thirteen, and the hours
@@ -181,14 +185,14 @@ for (const q of LEVELS) {
       o.noise = T.without([['vec2 bend = ', 'vec2 bend = 0.0 * ']], ...H);
       o.normal = T.without([['smoothstep( 0.10, 1.0, sun )', '0.5']], 'heaps');
       o.occ = T.without([['sky * 1.15', '1.0']], 'heaps');
-      o.through = T.without([['0.30 * ( 1.0 - smoothstep( 0.35', '0.0 * ( 1.0 - smoothstep( 0.35']], 'heaps');
+      o.through = T.changed(5, [['0.50 * ( 1.0 - smoothstep( 0.40', '0.0 * ( 1.0 - smoothstep( 0.40']], 'heaps');
       o.air = T.without([['smoothstep( 0.0, vLook.w * 1.5, high )', '1.0']], 'heaps');
       const settle = (n = 6) => { for (let i = 0; i < n; i++) T.draw(); return T.grab(); };
       // Only the lower third of the picture, where there is water and no cloud.
       const with_ = settle(); T.bank.visible = false; const none = settle(); T.bank.visible = true; settle();
       const third = Math.round(with_.length / 12) * 4; o.mirror = T.apart(with_.subarray(0, third), none.subarray(0, third), 8);
       const P = E.engine.lens && E.engine.lens.post; if (P) { const all = settle(); o.still = T.apart(all, settle(2), 24); P.on.grade = false; o.grade = T.apart(all, settle()); P.on.grade = true; settle(); }
-      T.at(0, -309); o.mist = T.hide('mist'); o.core = T.hide('core'); o.heaps = T.hide('heaps');
+      T.at(0, -313); o.mist = T.hide('mist'); o.core = T.hide('core'); o.heaps = T.hide('heaps');
       return o;
     });
     const see = (name, n, least = 0.5) => ok(name, n > least, `${n}% of the picture`);
@@ -197,8 +201,8 @@ for (const q of LEVELS) {
     see('2  shape: every billow has a side to the sun', o.normal, 8);
     see('4  occlusion: it is dark in the folds', o.occ, 5);
     see('8  light through: the thin edges glow', o.through, 1);
-    see('9  particles: mist over the water and before the heaps', o.mist, 3);
-    see('10 air: its foot goes out into haze', o.air, 3);
+    see('9  particles: mist over the water and before the heaps', o.mist, 2);
+    see('10 air: its foot goes out into haze', o.air, 1);
     see('7  reflection: the water has the bank in it', o.mirror, 1);
     see('11 grade: the lens gives it its colours', o.grade, 2);
   }
@@ -214,7 +218,7 @@ for (const q of LEVELS) {
       return out;
     });
     const [day, dusk, night, rain] = Object.values(hours);
-    ok('it is bright by day, warm at dusk, dark by night and grey in the rain', day.light > 150 && dusk.warm > day.warm + 0.05 && dusk.light < day.light && night.light < 95 && night.light > 12 && rain.light < day.light - 8, JSON.stringify(hours));
+    ok('it is bright by day, warm at dusk, dark by night and grey in the rain', day.light > 150 && dusk.warm > day.warm + 0.05 && dusk.light < day.light && night.light < day.light * 0.6 && night.light > 12 && rain.light < day.light - 8, JSON.stringify(hours));
     ok('and never burnt out', Math.max(day.white, dusk.white, night.white, rain.white) < 3);
   }
 

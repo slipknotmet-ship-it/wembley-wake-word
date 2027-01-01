@@ -33,6 +33,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { createFallsSet } from './fallsSet.js';
 import { createCloudBank } from './fallsClouds.js';
+import { VEILED } from '../world/brim.js';
 import { BUILD } from '../engine/matter.js';
 import { createSurf } from '../world/surf.js';
 import { createWreck } from './wreck.js';
@@ -460,6 +461,7 @@ export function createFalls(ctx) {
   function update(dt, c) {
     const s = (c && c.state) || state;
     placeBank(s);
+    VEILED.value = bankGroup.visible ? 1 : 0;
     if (bankGroup.visible) bank.run(dt, s.player.pos, ctx.engine.look);
     if (mode !== 'off') {
       // Real water does not know it is in slow motion, but this water is.

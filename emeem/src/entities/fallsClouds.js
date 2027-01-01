@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { SKY } from '../engine/atmosphere.js';
 import { MATTER, WIND_DIR } from '../engine/matter.js';
-import { lakeCentreZ, LAKE_HALF_Z } from '../world/biome.js';
-import { MIST as FOOT } from '../world/water.js';
+import { MIST as FOOT, LIP as EDGE } from '../world/brim.js';
 
 /**
  * entities/fallsClouds.js - what you see instead of what is next.
@@ -42,14 +41,11 @@ const ROUND = 800;
 /** How far to either side there is mist: further off it is too thin to be seen. */
 const REACH = 64;
 
-const LIP = /* glsl */`
-// Where the water ends at that x: fallsLipZ() in world/biome.js.
-float lipAt( float x ) { return ${(lakeCentreZ(0) - LAKE_HALF_Z).toFixed(1)} - sin( x / 19.0 ) * 4.0 - sin( x / 7.0 + 1.7 ) * 2.0; }
-// How high the solid slope stands, so many metres past the edge. What stands on it fades into it.
+const LIP = /* glsl */`${EDGE}// How high the solid slope stands, so many metres past the edge. What stands on it fades into it.
 // It has no corner anywhere, for a corner has shade in it, and gets steeper all the way, so that from no eye is there
-// a crest with more of it behind: that was a line across the cloud. Behind the last heap it goes straight up, for as
+// a crest with more of it behind: that was a line across the cloud. Behind the last heap it bends up, for as
 // far as anybody could look between two.
-float coreAt( float d ) { float e = max( d, 0.0 ), u = e * e / ( e + 3.0 ), w = max( d - 55.0, 0.0 ); return 0.34 + min( d, 0.0 ) * 0.24 + u * ( 0.22 + u * 0.002 ) + w * w * 0.25; }
+float coreAt( float d ) { float e = max( d, 0.0 ), u = e * e / ( e + 3.0 ), w = max( d - 56.0, 0.0 ); return 0.34 + min( d, 0.0 ) * 0.24 + u * ( 0.22 + u * 0.002 ) + w * w * 0.06; }
 `;
 
 /**
@@ -123,7 +119,7 @@ void main() {
 	vec4 o = vec4( 0.5 );
 	if ( vKeep.y > 0.05 ) { o = textureLod( tNoise, at * 11.0 + n.rg * 0.3 - vec2( uWay.x * 0.02, 0.03 ) * uT, 2.0 ); bend += vKeep.y * ( o.rg - 0.5 ) * 0.24; }
 	vec2 rim = smoothstep( 0.0, 0.10, min( vUv, 1.0 - vUv ) );
-	vec2 q = vUv + bend * rim.x * rim.y * mix( 1.1 / vKeep.z, 0.05, mist );
+	vec2 q = vUv + bend * rim.x * rim.y * mix( 0.9 / vKeep.z + 0.018, 0.05, mist );
 	// Close to, a cloud has no outline any more.
 	vec4 c = pieceAt( q, vKeep.y * mix( 1.6, 1.0, mist ) );
 	float high = vP.y - max( coreAt( lipAt( vP.x ) - vP.z ), 0.20 );
@@ -149,7 +145,7 @@ void main() {
 		float shaded = mix( 0.48, 1.0, smoothstep( 0.02, 0.50, vUv.y + ( n.b - 0.5 ) * 0.5 ) ) * ( 0.76 + 0.24 * smoothstep( 0.2, 0.5, fract( seed * 17.0 ) ) );
 		col = cloudLit( sky * 1.15, smoothstep( 0.10, 1.0, sun ) * shaded );
 		// Thin at the edge, where the light comes round and through.
-		col += ( uLit - col ) * 0.30 * ( 1.0 - smoothstep( 0.35, 0.95, c.a ) );
+		col += ( uLit - col ) * 0.50 * ( 1.0 - smoothstep( 0.40, 1.0, c.a ) );
 		col = mix( footAt( vP.y ), col, 0.35 + 0.65 * smoothstep( 0.0, vLook.w * 1.5, high ) );
 	} else col = mix( footAt( vP.y ), uLit, 0.35 + 0.65 * smoothstep( 0.1, 0.8, c.a ) );
 	gl_FragColor = vec4( col, a );
@@ -278,10 +274,11 @@ export function createCloudBank(renderer, { page, lean }) {
       list.push({ at: [-x1 + (i + 0.5 + (rnd() - 0.5) * 0.5) * pitch, -d, base - 1 - rnd() * 0.06 * h, rnd()], look: [w, h, rnd() < 0.5 ? 1 : 0, k], box: k, more: [gone, foot, 0, 0] });
     }
   };
-  row(44, 54, 50, 88, lean ? 40 : 30, [0, 1, 2], [0.62, 1.10], 0, 7);
-  row(26, 40, 30, 60, lean ? 32 : 28, [0, 1, 2, 3], [0.60, 1.10], 0, 5);
-  row(10, 19, 20, 44, lean ? 22 : 18.5, [3, 4, 0, 2], [0.60, 1.05], 0, 4);
-  row(0.8, 4.5, 9, 24, lean ? 14 : 10, [3, 4, 0], [0.55, 1.1], 0, 2.4);
+  // No denser on a small phone than the bank before this one was to draw.
+  row(44, 54, 50, 88, lean ? 50 : 30, [0, 1, 2], [0.62, 1.10], 0, 7);
+  row(26, 40, 30, 60, lean ? 44 : 28, [0, 1, 2, 3], [0.60, 1.10], 0, 5);
+  row(10, 19, 20, 44, lean ? 25 : 18.5, [3, 4, 0, 2], [0.60, 1.05], 0, 4);
+  row(0.8, 4.5, 9, 24, lean ? 15 : 10, [3, 4, 0], [0.55, 1.1], 0, 2.4);
   // far to near, or the soft edges would be laid over what they are in front of
   list.sort((a, b) => a.at[1] - b.at[1]);
   const mist = [];
@@ -323,7 +320,9 @@ export function createCloudBank(renderer, { page, lean }) {
   const veils = mesh('falls-cloud-mist', 7, many(mist), soft);
   veils.userData.noMirror = true;
 
-  const P = [], I = [], STEPS = [-2.2, -1, -0.2, 0.3, 0.9, 1.6, 2.5, 3.6, 5, 7, 9.5, 13, 17, 23, 30, 38, 47, 55, 57, 59, 61, 63, 65], N = lean ? 140 : 210;      // the edge winds, and what stands on the slope has to know where it is
+  // Rows of it, so many metres past the edge, and columns close enough to follow the edge as it winds: what stands on
+  // the slope reckons with its true height.
+  const P = [], I = [], N = lean ? 140 : 210, STEPS = [-2.2, -1, -0.2, 0.3, 0.9, 1.6, 2.5, 3.6, 5, 7, 9.5, 13, 17, 23, 30, 38, 47, 56, 59, 62, 66, 71, 77, 84];
   for (const d of STEPS) for (let i = 0; i <= N; i++) P.push((i / N - 0.5) * (ROUND + 40), d, 0);
   for (let j = 0; j + 1 < STEPS.length; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + N + 1; I.push(a, a + 1, b, a + 1, b + 1, b); }
   const slope = new THREE.BufferGeometry();
