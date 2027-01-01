@@ -79,7 +79,7 @@ class Painter:
             d = np.stack([(way * g['Tu'][k]).sum(1), (way * g['Tv'][k]).sum(1)], 1); p = p + unit(d) * step; gone = gone + step * g['size'][k]
         return np.minimum(out[m], 1)
 
-    TONE = {'grownup': hexc(0xb08765), 'redhead': hexc(0xb08067), 'kid': hexc(0xbe8b6e)}
+    TONE = {'grownup': hexc(0xb68d6b), 'redhead': hexc(0xb7876d), 'kid': hexc(0xbe8b6e)}
     FILE = {'grownup': 'middleage_caucasian_male/textures/middleage_lightskinned_male_diffuse.png', 'redhead': 'young_caucasian_female/textures/young_lightskinned_female_diffuse2.png', 'kid': 'young_caucasian_male/textures/young_lightskinned_male_diffuse.png'}
 
     def do_head(self, g, p):
