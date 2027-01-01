@@ -161,13 +161,13 @@ console.log('\n== the boundary is a fade, not a step ==');
 // that wander. Instead: what fraction of the way from forest to mountain is each
 // sample, taking each biome's colour from two samples well inside it?
 const zb = geom.lead + geom.band;
-const sampleLane = async (z, x) => {
-  await page.evaluate(([d, x]) => {
+const sampleGround = async (z) => {
+  await page.evaluate((d) => {
     const E = window.__EMEEM__;
-    E.state.player.pos.set(x, 0, -d);
-    E.state.monster.pos.set(x + 40, 0, -d + 60);
+    E.state.player.pos.set(window.__LANE__, 0, -d);
+    E.state.monster.pos.set(window.__LANE__ + 40, 0, -d + 60);
     E.state.dread = 0;
-  }, [z, x]);
+  }, z);
   await mark(); await gameWait(0.9);
   await isolateGround(true);
   await page.evaluate(() => { document.getElementById('ui-root').style.visibility = 'hidden'; });
@@ -181,13 +181,17 @@ const mean = (list) => [0, 1, 2].map((c) => list.reduce((t, v) => t + v[c], 0) /
 // apart in colour than the two biomes are. One lane reads whichever drift it is
 // standing on, so every sample is the average of four lanes side by side.
 const LANES = [-36, -12, 12, 36];
-const sampleGround = async (z) => { const all = []; for (const x of LANES) all.push(await sampleLane(z, x)); return mean(all); };
-const from = mean([await sampleGround(zb - 48), await sampleGround(zb - 32)]);
-const to = mean([await sampleGround(zb + 32), await sampleGround(zb + 48)]);
+const sampleAcross = async (z) => {
+  const all = [];
+  for (const x of LANES) { await page.evaluate((v) => { window.__LANE__ = v; }, x); all.push(await sampleGround(z)); }
+  return mean(all);
+};
+const from = mean([await sampleAcross(zb - 48), await sampleAcross(zb - 32)]);
+const to = mean([await sampleAcross(zb + 32), await sampleAcross(zb + 48)]);
 const total = dist(from, to);
 const crossing = [];
 for (const d of [-20, -12, -6, 0, 6, 12, 20]) {
-  const c = await sampleGround(zb + d);
+  const c = await sampleAcross(zb + d);
   crossing.push([0, 1, 2].reduce((t, i) => t + (c[i] - from[i]) * (to[i] - from[i]), 0) / (total * total));
 }
 console.log('  part way across: ' + crossing.map((v) => v.toFixed(2)).join('  '));
