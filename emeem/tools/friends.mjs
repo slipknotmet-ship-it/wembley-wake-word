@@ -335,7 +335,7 @@ if (doing('chase')) {
   ok('the kid is never left on his own', sum.alone <= sum.scared * 0.03 && sum.kid < 20, `a grown-up within 9 m for ${(100 - (100 * sum.alone) / sum.scared).toFixed(1)}% of the time he is running, never more than ${sum.kid.toFixed(0)} m off`);
 
   const after = await page.evaluate(() => {
-    const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, M = S.monster, o = { put: 0, bolted: 0, gone: 0, clearIn: 0, puffed: 0, back: 0, waved: 0, tries: 0, hops: 0, near: 0 };
+    const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, M = S.monster, o = { put: 0, bolted: 0, gone: 0, clearIn: 0, puffed: 0, back: 0, waved: 0, tries: 0, seen: 0, hops: 0, near: 0 };
     // Put down right beside one of them, as the game may when it brings it back.
     for (let r = 0; r < 8; r++) {
       T.fresh(r * 11 - 38, [0, -165, -640, -345][r % 4]); T.wait(50 + r * 9);
@@ -353,15 +353,15 @@ if (doing('chase')) {
     // Then it goes away, and they get their breath back.
     for (let r = 0; r < 4; r++) {
       T.fresh(r * 9 - 14, [0, -165, -640, -345][r]); T.wait(60); const f = F.info().folk[r % 3]; M.pos.x = f.x + 9; M.pos.z = f.z - 9; T.hunt(5, 1.2, true); for (let k = 0; k < 60; k++) T.safe(); T.tame();
-      const who = F.info().folk.map((q) => q.mode === 'flee' || q.mode === 'startle'), t0 = S.time, puff = [0, 0, 0], calm = [0, 0, 0], waves = F.info().folk.map((q) => q.waves), waved = [0, 0, 0], seen = [0, 0, 0];
-      while (S.time - t0 < 45) { T.calm(); T.step(); F.info().folk.forEach((q, k) => { if (q.mode === 'puff') puff[k] = 1; if (q.mode === 'calm' && !calm[k]) calm[k] = S.time - t0; if (q.framed && q.mode === 'calm') seen[k] += T.dt; if (q.waves > waves[k]) waved[k] = 1; if (q.waves < waves[k]) waves[k] = 0; }); }
-      who.forEach((ran, k) => { if (!ran) return; o.tries++; o.puffed += puff[k]; o.back += calm[k] > 0 && calm[k] < 12 ? 1 : 0; o.waved += waved[k] || seen[k] < 14 ? 1 : 0; });
+      const who = F.info().folk.map((q) => q.mode === 'flee' || q.mode === 'startle'), t0 = S.time, puff = [0, 0, 0], calm = [0, 0, 0], waves = F.info().folk.map((q) => q.waves), waved = [0, 0, 0], seen = [0, 0, 0], off = [0, 0, 0]; let was = F.info().folk;
+      while (S.time - t0 < 45) { T.calm(); T.step(); F.info().folk.forEach((q, k) => { if (q.mode === 'puff') puff[k] = 1; if (q.mode === 'calm' && !calm[k]) calm[k] = S.time - t0; if (was[k].mode === 'flee' && q.mode === 'calm' && !q.framed) off[k] = 1; if (q.framed && q.mode === 'calm') seen[k] += T.dt; if (q.waves > waves[k]) waved[k] = 1; if (q.waves < waves[k]) waves[k] = 0; }); was = F.info().folk; }
+      who.forEach((ran, k) => { if (!ran) return; o.tries++; if (!off[k] || puff[k]) o.seen++; o.puffed += puff[k]; o.back += calm[k] > 0 && calm[k] < 12 ? 1 : 0; o.waved += waved[k] || seen[k] < 14 ? 1 : 0; });
     }
     return o;
   });
   ok('put down right beside them, it finds they can run; nobody vanishes', after.bolted === after.put && after.gone === 0 && after.clearIn < 4 && after.near === 0, `${after.bolted} of ${after.put} bolted, all out of reach within ${after.clearIn.toFixed(1)} s, ${after.gone} vanished`);
   // Somebody out of the picture is spared the puffing, and a tall one has more out of it.
-  ok('once it has gone they stop, puff, and are themselves again', after.tries >= 6 && after.puffed >= after.tries * (TALL ? 0.5 : 0.7) && after.back === after.tries && after.waved >= after.tries * 0.8, `of ${after.tries}: ${after.puffed} puffed, ${after.back} calm within 12 s, ${after.waved} waving again within 45, if they were in the picture`);
+  ok('once it has gone they stop, puff, and are themselves again', after.tries >= 6 && after.seen >= 3 && after.puffed >= after.seen * (TALL ? 0.5 : 0.7) && after.back === after.tries && after.waved >= after.tries * 0.8, `of ${after.tries}: ${after.puffed} puffed of the ${after.seen} who stopped in the picture, ${after.back} calm within 12 s, ${after.waved} waving again within 45, if they were in the picture`);
 }
 
 // ----------------------------------------------------------- out of your way

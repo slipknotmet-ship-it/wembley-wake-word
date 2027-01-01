@@ -113,7 +113,7 @@ export function createFriends(ctx) {
   let yonder = patch();
   /** A party: one to three of them who are doing something together. */
   const band = (n) => ({
-    n, who: [], mode: 'go', t: 0, until: 8, thinkIn: 0, age: 0, tries: 0, greeted: false,
+    n, who: [], mode: 'go', t: 0, until: 8, thinkIn: 0, age: 0, tries: 0, out: 1, greeted: false,
     x: 0, z: 0, unseen: 0, calmT: 0, scared: false, company: 0, leaving: false,
     patch: patch(),
   });
@@ -771,17 +771,19 @@ export function createFriends(ctx) {
     if (b.mode === 'go') {
       let there = true;
       for (const w of b.who) if (Math.hypot(w.gx - w.m.x, w.gz - w.m.z) > 0.45 && w.slow < 2.2) there = false;
-      if (there) { b.mode = 'stay'; b.t = 0; b.until = b.leaving ? 1 : rand(7, 13); }
+      if (there) { b.mode = 'stay'; b.t = 0; b.until = b.leaving ? 1 : rand(7, 13); if (b.leaving) away_(b); }
       return;
     }
     // Standing about. Whoever stays with them has them for a while; then they are off.
     if (b.company > COMPANY && !visit.keep && off < 40 && b.t > 1 && !b.who.some((w) => w.waveT > 0)) { if (!b.leaving) b.tries = 0; b.leaving = true; away_(b); return; }
     if (b.t > b.until && off < 22 && going() === 'still' && !choose(b)) b.until = b.t + 1;
   }
-  /** Out of the picture at a walk, by the nearer side of it; and by the other if that did not work. */
+  /** Out of the picture at a walk, by the nearer side of it, and further each time
+   *  that was not far enough. By the other side only when there is no way out here. */
   function away_(b) {
-    const q = (b.x > eye.x ? 1 : -1) * (b.tries++ % 3 === 2 ? -1 : 1), d = Math.max(1, depthOf(b.x, b.z)), x = eye.x + q * (d * halfW + OFFSTAGE(q, halfW) + 2);
-    for (let i = 0; i < b.who.length; i++) { const w = b.who[i]; aim(w, x + q * i * 0.9, w.m.z + (b.tries > 1 ? rand(-6, 3) : rand(-1.5, 0.5))); w.act = ''; w.waveIn = Math.max(w.waveIn, 3); }
+    if (b.tries === 0) b.out = b.x > eye.x ? 1 : -1; else if (b.tries % 5 === 0) b.out = -b.out;
+    const q = b.out, d = Math.max(1, depthOf(b.x, b.z)), x = eye.x + q * (d * halfW + OFFSTAGE(q, halfW) + 4 + 2 * (b.tries % 5)), z = b.tries++ ? rand(-5, 5) : 0;
+    for (let i = 0; i < b.who.length; i++) { const w = b.who[i]; aim(w, x + q * i * 0.9, w.m.z + z); w.act = ''; w.waveIn = Math.max(w.waveIn, 3); }
     b.mode = 'go'; b.t = 0;
   }
 
