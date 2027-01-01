@@ -136,6 +136,10 @@ def disc(a, cx, cy, inner, outer):
 
 # ------------------------------------------------------------- what is painted over
 PAINT = {
+    'beach': [
+        # dust in the camera: dark spots that stand still in the blue
+        (heal, 1611, 134, 24, 24, 1645, 134), (heal, 1020, 840, 27, 27, 1060, 840),
+    ],
     'mountain': [
         # the sun in the lens: three coloured spots on the wood. And a red pole for the snow plough
         (heal, 2580, 942, 20, 20, 2610, 938), (heal, 2609, 982, 17, 18, 2640, 978), (heal, 1927, 1019, 10, 60, 1941, 1019),

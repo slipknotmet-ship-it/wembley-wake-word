@@ -225,6 +225,16 @@ def beach(tile):
     sand, in its real size, is put into the colour, the height and the slopes.
     """
     out = maps('aerial_beach_01', N)
+    # Ridges a metre from each other are cut by the wind. These are a hand apart, and sand that
+    # fine runs: no sharp edge stays. And here and there somebody has been, and it is half flat.
+    soft = .74 + .26 * clouds(N, 9, 31)[..., None]
+    light = (out[..., :3] @ GREY)[..., None]
+    calm = blur(light, 2.6 * K) / light
+    out[..., :3] *= calm * (blur(light, 60 * K) / blur(light, 2.6 * K)) ** (1 - .78 * soft)
+    out[..., 3:5] = blur(out[..., 3:5], 2.6 * K) * soft
+    out[..., 5] = blur(out[..., 5:6], 2.6 * K)[..., 0] ** soft[..., 0]
+    h = blur(out[..., 7:8], 2.6 * K)
+    out[..., 7:8] = blur(h, 60 * K) * (1 - soft) + h * soft
     # Sand that lies in waves itself is turned by halves only: waves across waves look like cloth.
     a = quilt(maps('sand_03', round(METRES['sand_03'] / tile * N)), N, 4, 11, .5, .5, .3, (0, 2))
     light = a[..., :3] @ GREY
@@ -333,12 +343,14 @@ def bake(name):
                 hi = m
         return m
     shade = lambda e: np.clip(blur(sunlit(h * px * e, 90 * K), .5), 0, 1)
-    ex = nearest(lambda e: shade(e).mean(), ex * .25, ex * 1.4, sun0.mean(), 5)
+    # Except for sand: as many shadows as the phones' has, and its soft ridges would stand like walls.
+    ex = nearest(lambda e: shade(e).mean(), ex * .25, ex * (.8 if name == 'beach' else 1.4), sun0.mean(), 5)
     s = shade(ex)
-    p = nearest(lambda e: (s ** e).mean(), .5, 2.0, sun0.mean(), 12)
+    p = nearest(lambda e: (s ** e).mean(), .5, 1.2 if name == 'beach' else 2.0, sun0.mean(), 12)
     s = s ** p
     q = nearest(lambda e: shone(c, nx * e, ny * e, s), .7, 1.3, want, 12)
     nx, ny = nx * q, ny * q
+    c *= np.clip(want / shone(c, nx, ny, s), .94, 1.06)    # and what is still missing, if anything, in the colour
     a8 = lambda v: np.clip(np.round(v * 255), 0, 255).astype(np.uint8)
     np.savez(f'{O}/{name}.npz', c=a8(srgb(np.clip(c, 0, 1))), n=np.dstack([a8(nx * .5 + .5), a8(ny * .5 + .5), a8(np.clip(rough, .12, 1))]), h=a8(.5 + .5 * (.5 + (h - .5) * relief / DEEP.get(name, relief))), s=a8(.4 + .6 * s))
     l = c @ GREY
