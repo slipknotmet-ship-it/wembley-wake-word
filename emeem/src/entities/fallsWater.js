@@ -52,8 +52,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
   const maps = createFallsMaps(renderer, { lean });
   maps.first();
   const fell = fallen();
-  // The smallest phones draw the same water with half the looking: see LEAN in the shaders.
-  const few = lean ? { LEAN: 1 } : {};
+  // The smallest phones draw the same water with half the looking: LEAN in the shaders, which matter.js has said already.
   const sharp = THREE.ShaderChunk.common.includes('mipRead');
   const light = { uT, uLight, uSunC: { value: new THREE.Vector3(1, 1, 1) }, uShadeC: { value: new THREE.Vector3(0.7, 0.75, 0.8) }, uSunD: { value: ctx.engine.sunDir.clone().normalize() } };
   // In the gorge the light comes from behind the camera (renderer.js turns it round).
@@ -73,7 +72,7 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
 
   const fall = createCurtain();
   const pool = createPool();
-  const spray = createSpray({ DROP, FALL_HALF, lean, few, sharp, light, uMist, fog, maps, basin });
+  const spray = createSpray({ DROP, FALL_HALF, lean, sharp, light, uMist, fog, maps, basin });
   group.add(pool, fall, ...spray.meshes);
 
   /* ------------------------------------------------------------------- the fall */
@@ -118,7 +117,6 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     g.setIndex(I);
     const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
       name: 'falls-water',
-      defines: { ...few },
       uniforms: { ...fog(), ...SKY, ...light, tFall: { value: maps.tex.fall } },
       vertexShader: /* glsl */`
         attribute vec4 aFall; attribute vec2 aBed; uniform sampler2D tFall; uniform float uT;
@@ -247,7 +245,6 @@ export function createFallsWater(ctx, { DROP, FALL_HALF, uT, uLight, uMist, rock
     g.setIndex(new THREE.BufferAttribute(I, 1));
     const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
       name: 'falls-pool',
-      defines: { ...few },
       uniforms: { ...fog(), ...SKY, ...light, ...basin, tFall: { value: maps.tex.fall } },
       vertexShader: /* glsl */`
         uniform sampler2D tSwell; uniform sampler2D tRun; uniform sampler2D tFoam; uniform vec4 uPool; uniform float uT;
