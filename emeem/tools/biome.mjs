@@ -110,6 +110,11 @@ const NAMES = ['forest', 'mountain', 'beach', 'city'];
 
 console.log(`\n== the four biomes, at the centre of each band ==`);
 console.log(`   (lead ${geom.lead}m, band ${geom.band}m)\n`);
+// No cloud while we look: one drifting over the rock made it the colour of asphalt.
+await page.evaluate(() => {
+  const M = window.__EMEEM__.engine.matter;
+  if (M) for (const [v, k] of [[M.uCloud.value, 'w'], [M.uMatter.value, 'y']]) Object.defineProperty(v, k, { get: () => 0, set() {} });
+});
 const seen = [];
 for (let i = 0; i < 4; i++) {
   const z = at(i);
@@ -163,10 +168,6 @@ console.log('\n== the boundary is a fade, not a step ==');
 const zb = geom.lead + geom.band;
 // Clouds drift and the crowns let light through: both darken the ground by more
 // than the crossing changes it, and not twice alike. They are held off here.
-await page.evaluate(() => {
-  const M = window.__EMEEM__.engine.matter;
-  if (M) for (const [v, k] of [[M.uCloud.value, 'w'], [M.uMatter.value, 'y']]) Object.defineProperty(v, k, { get: () => 0, set() {} });
-});
 const sampleLane = async (z, x) => {
   await page.evaluate(([d, x]) => {
     const E = window.__EMEEM__;
@@ -200,8 +201,12 @@ console.log('  part way across: ' + crossing.map((v) => v.toFixed(2)).join('  ')
 ok('the crossing actually changes the ground', total > 18, `total ${total.toFixed(1)}`);
 const between = crossing.filter((v) => v > 0.15 && v < 0.85).length;
 ok('and the ground is part way between for several paces', between >= 2, `${between} of 7 samples in between`);
-ok('it starts as one and ends as the other', crossing[0] < 0.35 && crossing[6] > 0.65,
-  `${crossing[0].toFixed(2)} to ${crossing[6].toFixed(2)}`);
+// Both grounds have patches of their own, as unlike each other as the two are.
+// So it is three samples on this side against three on the other.
+// Nought and one are two places well inside each wood and each mountain, and no two
+// such places are the same colour either: what has to hold is the way between them.
+const side = (from) => crossing.slice(from, from + 3).reduce((t, v) => t + v / 3, 0);
+ok('it starts as one and ends as the other', side(0) < 0.3 && side(4) > 0.35 && side(4) - side(0) > 0.6, `${side(0).toFixed(2)} to ${side(4).toFixed(2)}`);
 
 console.log('');
 const real = errors.filter((e) => !/WebGL|SwiftShader|fallback|deprecated/i.test(e));

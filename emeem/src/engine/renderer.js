@@ -751,8 +751,9 @@ export function createRenderer(canvasEl, quality) {
     // themselves. Passing device pixels here scales the rectangle twice, which
     // renders the inset at several times its size in the wrong corner and
     // leaves the main view drawn into a fraction of the canvas.
-    const w = renderer.domElement.width / renderer.getPixelRatio();
-    const h = renderer.domElement.height / renderer.getPixelRatio();
+    // Asked for, not worked out from the canvas: a screen of 998.4 pixels is a canvas
+    // of 998, and 998 divided and multiplied again was 997 and a black line on top.
+    const { x: w, y: h } = renderer.getSize(_screen);
     const px = Math.round(portraitRect.x);
     // The rect is authored top-left like the DOM; WebGL's origin is bottom-left.
     const py = Math.round(h - portraitRect.y - portraitRect.h);
@@ -849,6 +850,7 @@ export function createRenderer(canvasEl, quality) {
    * ~47,500 triangles. Snapshot it here, the one point where it is still true.
    */
   const _buf = new THREE.Vector2();
+  const _screen = new THREE.Vector2();
   const gpu = { calls: 0, triangles: 0, points: 0, lines: 0 };
 
   function render() {

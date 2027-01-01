@@ -58,8 +58,17 @@ if (!hasWebGL2()) {
 // ---------------------------------------------------------------- bootstrap
 const bus = createBus();
 const quality = pickTier();
-// Behind the number of the update, so that whoever wonders can read us both.
-document.getElementById('edition')?.append(` · ${TIERS[quality.level].name} graphics`);
+/** On the start screen, by the number of the update: how good a picture this device gets. */
+function showTier(level) {
+  const at = document.getElementById('edition');
+  if (!at) return;
+  at.querySelectorAll('#tier, small').forEach((e) => e.remove());
+  const bars = TIERS.map((_, i) => `<i${i <= level ? ' class="on"' : ''} style="height:${Math.round(100 * (i + 1) / TIERS.length)}%"></i>`).join('');
+  at.insertAdjacentHTML('afterbegin', `<b id="tier"><span class="bars">${bars}</span>${TIERS[level].name} graphics</b>`);
+  // It began higher: whoever reads this should know that it was not chosen for them.
+  if (level < quality.level) at.insertAdjacentHTML('beforeend', `<small>Turned down from ${TIERS[quality.level].name} to keep it smooth</small>`);
+}
+showTier(quality.level);
 const engine = createRenderer(canvas, quality);
 
 // ------------------------------------------------------------------ loading
@@ -272,6 +281,7 @@ state.best = ctx.save.data.best;
 
 // --------------------------------------------------------------- main loop
 const governor = createGovernor(quality, (level) => {
+  showTier(level);
   engine.setTier(level);
   ctx.world.setGrass(TIERS[level].grass);
   ctx.world.refreshProps();

@@ -49,7 +49,7 @@ async function open(query, { game = false, before } = {}) {
 console.log('\n== the newest one ==');
 let p = await open('?q=0');
 ok('the newest page stays where it is', pages === 1 && p.url() === `${URL_}?q=0`, p.url());
-ok('and says which update it is', (await p.textContent('#edition')) === `Update ${mine.update} · low graphics`, await p.textContent('#edition'));
+ok('and says which update it is', (await p.textContent('#edition')) === `Update ${mine.update}`, await p.textContent('#edition'));
 await p.close();
 
 says = JSON.stringify({ build: 'newer', update: 99 });
@@ -76,6 +76,7 @@ const wrong = files.filter((f) => { const [name, stamp] = f.split('?'); return s
 ok('every picture, model and number is asked for with the stamp of what is in it', files.length > 30 && !wrong.length, `${files.length} files${wrong.length ? `, not: ${wrong.slice(0, 5).join(', ')}` : ''}`);
 ok('and none of them twice', new Set(files).size === files.length, files.filter((f, i) => files.indexOf(f) !== i).slice(0, 5).join(', '));
 ok('the number is on the start card', await p.evaluate(() => { const e = document.getElementById('edition'), b = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && b.left >= 0 && b.bottom <= innerHeight; }));
+ok('with how good a picture this device gets behind it', (await p.textContent('#tier')) === 'low graphics' && (await p.locator('#tier .on').count()) === 1, `${await p.textContent('#tier')}, ${await p.locator('#tier .on').count()} of ${await p.locator('#tier i').count()} bars`);
 ok('no errors', !errors.length, errors.slice(0, 2).join('; '));
 await browser.close(); server.close();
 console.log(bad ? `\n${bad} failed` : '\nall passed');

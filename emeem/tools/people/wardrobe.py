@@ -17,26 +17,26 @@ LAYER = {'SKIN': 0, 'QUILT': 1, 'WEAVE': 2, 'CABLE': 3, 'RIB': 4, 'TWILL': 5, 'H
 
 #        where on the sheet: x, y, width, height
 BOX = {'cloth': (2, 2, 1020, 1020), 'head': (1026, 2, 538, 1020), 'hand': (1568, 4, 288, 280), 'neck': (1568, 290, 288, 120), 'mouth': (1568, 414, 120, 92), 'teeth': (1692, 414, 80, 42),
-       'lash': (1776, 414, 82, 80), 'iris': (1692, 462, 80, 80), 'shoe': (1568, 548, 288, 300), 'extra': (1568, 854, 288, 166), 'hair': (1864, 4, 180, 1016)}
+       'lash': (1776, 414, 82, 80), 'tongue': (1778, 498, 76, 44), 'iris': (1692, 462, 80, 80), 'shoe': (1568, 548, 288, 300), 'extra': (1568, 854, 288, 166), 'hair': (1864, 4, 180, 1016)}
 
 WHO = {
     'grownup': dict(sex='male', years=40, height=1.80, muscle=0.56, weight=0.56, eye=(0.34, 0.24, 0.14),
         face=[('head/head-oval', .35), ('head/head-rectangular', .25), ('forehead/forehead-scale-vert-less', .2), ('nose/nose-scale-vert-incr', .15), ('nose/nose-hump-morehump', .28), ('nose/nose-width2-min', .15), ('nose/nose-point-down', .1),
               ('chin/chin-width-max', .2), ('chin/chin-prominent-more', .15), ('cheek/*cheek-bones-out', .25), ('cheek/*cheek-volume-deflate', .15), ('eyes/*eye-bag-in', .1), ('eyes/*eye-height2-min', .15), ('mouth/mouth-upperlip-volume-deflate', .2), ('mouth/mouth-angles-up', .40), ('mouth/mouth-scale-horiz-incr', .2), ('eyebrows/eyebrows-trans-vert-less', .15),
-              ('neck/neck-scale-horiz-more', .15), ('ears/*ear-wing-out', .1),
+              ('neck/neck-scale-horiz-more', .15), ('ears/*ear-wing-out', .1), ('mouth/mouth-laugh-lines-in', .25), ('armslegs/*hand-fingers-distance-decr', .7),
               ('asym/asym-brown-1-l', .25), ('asym/asym-eye-3-r', .2), ('asym/asym-jaw-2-l', .25), ('asym/asym-cheek-1-r', .2)]),
-    'redhead': dict(sex='female', years=31, height=1.68, muscle=0.40, weight=0.45, eye=(0.30, 0.39, 0.37),
-        face=[('head/head-oval', .75), ('nose/nose-scale-vert-decr', .2), ('nose/nose-point-up', .22), ('nose/nose-width2-min', .2), ('nose/nose-scale-horiz-decr', .15), ('cheek/*cheek-bones-out', .2), ('cheek/*cheek-volume-inflate', .15), ('chin/chin-width-min', .40), ('chin/chin-height-min', .2),
-              ('eyes/*eye-size-big', .32), ('eyes/*eye-corner2-up', .15), ('mouth/mouth-upperlip-volume-inflate', .3), ('mouth/mouth-lowerlip-volume-inflate', .3), ('mouth/mouth-scale-horiz-incr', .15), ('mouth/mouth-angles-up', .40), ('eyebrows/eyebrows-angle-up', .1),
+    'redhead': dict(sex='female', years=36, height=1.68, muscle=0.40, weight=0.45, eye=(0.30, 0.39, 0.37),
+        face=[('head/head-oval', .75), ('nose/nose-scale-vert-decr', .2), ('nose/nose-point-up', .22), ('nose/nose-width2-min', .2), ('nose/nose-scale-horiz-decr', .15), ('cheek/*cheek-bones-out', .25), ('cheek/*cheek-volume-deflate', .22), ('chin/chin-width-min', .45), ('chin/chin-height-min', .1), ('mouth/mouth-laugh-lines-in', .2), ('armslegs/*hand-fingers-distance-decr', .7),
+              ('eyes/*eye-size-big', .22), ('eyes/*eye-corner2-up', .15), ('mouth/mouth-upperlip-volume-inflate', .12), ('mouth/mouth-lowerlip-volume-inflate', .15), ('mouth/mouth-scale-horiz-incr', .15), ('mouth/mouth-angles-up', .40), ('eyebrows/eyebrows-angle-up', .1),
               ('asym/asym-brown-2-r', .2), ('asym/asym-eye-5-l', .15), ('asym/asym-jaw-1-r', .2), ('asym/asym-cheek-2-l', .2)]),
-    'kid': dict(sex='male', years=7.6, height=1.22, muscle=0.34, weight=0.36, eye=(0.30, 0.20, 0.11),
-        face=[('head/head-oval', .2), ('nose/nose-point-up', .2), ('ears/*ear-wing-out', .22), ('mouth/mouth-scale-horiz-incr', .12), ('mouth/mouth-angles-up', .35), ('eyes/*eye-size-big', .18), ('forehead/forehead-scale-vert-more', .25), ('neck/neck-scale-horiz-less', .1),
+    'kid': dict(sex='male', years=7.0, height=1.22, muscle=0.34, weight=0.36, eye=(0.30, 0.20, 0.11),
+        face=[('head/head-round', .25), ('nose/nose-point-up', .3), ('nose/nose-scale-vert-decr', .2), ('nose/nose-scale-depth-decr', .25), ('cheek/*cheek-volume-inflate', .25), ('chin/chin-height-min', .25), ('chin/chin-width-min', .2), ('ears/*ear-wing-out', .22), ('mouth/mouth-scale-horiz-decr', .05), ('mouth/mouth-angles-up', .35), ('eyes/*eye-size-big', .52), ('eyes/*eye-height2-max', .15), ('armslegs/*hand-fingers-distance-decr', .7), ('forehead/forehead-scale-vert-more', .25), ('neck/neck-scale-horiz-less', .1),
               ('asym/asym-brown-1-r', .25), ('asym/asym-eye-2-l', .15), ('asym/asym-jaw-3-l', .2)]),
 }
 
 SHAPES = {
     # A smile is mostly cheeks: they lift, and the eyes narrow over them.
-    'smile': [('mouth-corner-puller', .85), ('mouth-open', .10), ('mouth-elevation', .25), ('mouth-retraction', .18), ('eye-*-slit', .30), ('nose-*-dilatation', .25), ('eyebrows-*-extern-up', .12)],
+    'smile': [('mouth-corner-puller', .85), ('mouth-elevation', .25), ('mouth-retraction', .18), ('eye-*-slit', .30), ('nose-*-dilatation', .25), ('eyebrows-*-extern-up', .12)],
     'open': [('mouth-open', 1.0), ('mouth-depression', .1)],
     'blink': [('eye-*-closure', 1.0)],
     'fear': [('eyebrows-*-up', .65), ('eyebrows-*-inner-up', .6), ('eye-*-opened-up', .50), ('mouth-retraction', .45), ('mouth-depression-retraction', .35)],
@@ -69,6 +69,12 @@ def piece(P, W, quads, uvq, k):
 
 def cut(P, W, quads, uvq, keep_face):
     q, u = quads[keep_face], uvq[keep_face]; used = np.unique(q[q >= 0]); new = np.full(len(P) + 1, -1); new[used] = np.arange(len(used)); return P[used], W[used], new[q], u, used
+
+
+def coarse(p, shape, rows, cols):
+    """A strap again, through only some of its points, facing the way it did."""
+    i = np.arange(shape[0] * shape[1]).reshape(shape)[list(rows)][:, list(cols)]; t = tris_of(np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 4)); a, b, c = (p.P[t[:, k]] for k in range(3))
+    return t if (np.cross(b - a, c - a) * p.N[t[:, 0]]).sum() > 0 else t[:, ::-1]
 
 
 def refine(P, W, quads, uvq, uv, n):
@@ -180,7 +186,7 @@ class Dresser:
             f = np.exp(-((P - e - [0, -0.03, 0]) ** 2 / np.array([0.055, 0.06, 0.055]) ** 2).sum(1)); ear = np.exp(-((np.abs(P[:, 0]) - 0.078) / 0.018) ** 2) * 0.5; back = ss(0.03, -0.02, P[:, 2] - J['head'][2]); return 0.5 + 5 * f + ear - 0.35 * back
         self.face = self.flesh('head', head & seen, BOX['head'], bounds=(lo, hi), warp=warp, count=(4600, 1900, 900, 210), importance=face)
         self.face.eye = e
-        k = self.flesh('mouth', mouth, BOX['mouth'], count=(260, 70, 20, 0)); k.rough = 0.35; k.layer = LAYER['MOUTH']
+        k = self.flesh('mouth', mouth, BOX['mouth'], count=(260, 70, 30, 0)); k.rough = 0.95; k.layer = LAYER['MOUTH']      # wet, but there is no sky in there for it to shine with
         # The rim behind the lids, or a narrow gap shows beside the eyeball.
         near = np.zeros(13380, bool); near[np.unique(self.bq[head])] = True; r1 = sock & near[self.bq].any(1)
         self.flesh('lids', r1, (1692, 546 - 84, 1, 1), count=(120, 60, 0, 0))
@@ -214,25 +220,39 @@ class Dresser:
                     a, b, c_, d = i * M + j, i * M + (j + 1) % M, (i + 1) * M + (j + 1) % M, (i + 1) * M + j; q.append([a, d, c_, b] if i else [j, d, c_, -1])
             q = np.array(q); tr = q[:, 3] < 0; q[tr, 0] = 0
             W1 = np.zeros((n * M, len(BONES))); W1[:, B['eye' + s]] = 1; Q = np.array(rows)
-            p = self.add('eye' + s, Q, W1, q, q, np.array(uvr), LAYER['EYE'], rough=0.06, flesh=0.0, count=(300, 110, 40, 0), N=unit(Q - c)); p.iris = ir / 1.62 * 0.5; p.centre = c; p.r = r
+            # An eye draws back into the head a little as the lids come down over it, and here it has to: a lid is made of flat pieces and the eye bulges,
+            # so half way through a blink the pupil looked out through the skin.
+            back = np.zeros((4, len(Q), 3)); back[2, :, 2] = -r * .17
+            p = self.add('eye' + s, Q, W1, q, q, np.array(uvr), LAYER['EYE'], rough=0.06, flesh=0.0, count=(300, 110, 40, 0), N=unit(Q - c), morph=back); p.iris = ir / 1.62 * 0.5; p.centre = c; p.r = r
 
     def lashes(self):
         px = self.lib.proxy('eyelashes', 'Eyelashes01'); P, W = self.h.fit(px, self.h.size); m = self.moved(px)
         # The top ones only. The bottom ones are finer than a pixel of the sheet, and come out as a row of dots.
         q = px['quads']; dy = m[2][q].mean(1)[:, 1]; top = dy < dy.min() * .35; px = {**px, 'quads': q[top], 'uvq': px['uvq'][top]}
-        p = self.add('lashes', P + np.array([0, 0, 0.0004]), self.h.ours(W), px['quads'], px['uvq'], into(px['uv'], BOX['lash'], bounds=(np.zeros(2), np.ones(2))), LAYER['HAIR'], rough=0.6, morph=m, count=(368, 90, 0, 0), two=True); p.px = px
+        p = self.add('lashes', P + np.array([0, 0, 0.0004]), self.h.ours(W), px['quads'], px['uvq'], into(px['uv'], BOX['lash'], bounds=(np.array([0, .4]), np.array([.75, 1]))), LAYER['HAIR'], rough=0.6, morph=m, count=(368, 90, 0, 0), two=True); p.px = px
 
     def teeth(self):
-        """Two rows, as the arcs they are. The lower one goes with the jaw."""
+        """
+        Two rows, as the arcs they are, and a tongue. The lower ones go with the jaw, and
+        they go further than the jaw does: an open mouth shows the edge of the TOP teeth,
+        a tongue, and hardly any of the bottom ones. A slab of bottom teeth is a skull.
+        """
         px = self.lib.proxy('teeth', 'Teeth_Base'); P, W = self.h.fit(px, self.h.size); x, y, w, h = BOX['teeth']; c = group(px['quads'], px['n']); ids, cnt = np.unique(c, return_counts=True); gum = ids[np.argmax(cnt)]; T = P[c != gum]; mv = self.moved(px)[:, c != gum]
-        mid = (T[:, 1].max() + T[:, 1].min()) / 2; down = mv[1][:, 1] < mv[1][:, 1].min() * 0.5
+        sz = np.ptp(T[:, 0]) / .062; down = mv[1][:, 1] < mv[1][:, 1].min() * 0.5
         for k, (sel, nm) in enumerate(((~down, 'upper'), (down, 'lower'))):
             S = T[sel]; half = np.abs(S[:, 0]).max(); u = np.linspace(-1, 1, 11); rows = []; back = S[:, 2].min()
             for a in u:
-                X = half * np.sin(a * 1.35) / np.sin(1.35); near = np.abs(np.abs(S[:, 0]) - abs(X)) < half * 0.16; z = S[near][:, 2].max() if near.any() else back; hi, lo = S[:, 1].max() + (.0025 if nm == 'upper' else 0), S[:, 1].min() + (.0025 if nm == 'upper' else 0); r = [[X, hi, z - 0.0012], [X, (hi + lo) / 2, z], [X, lo, z - 0.0014]]; rows.append([[X, hi + .007, z - .0035]] + r if nm == 'upper' else r + [[X, lo - .006, z - .0045]])   # and the gum they stand in
-            G = np.array(rows); W1 = np.zeros((44, len(BONES))); W1[:, B['head']] = 1; m = np.zeros((4, 44, 3)); m[:] = mv[:, sel].mean(1)[:, None]
-            if nm == 'upper': m[:] = 0
+                X = half * np.sin(a * 1.35) / np.sin(1.35); near = np.abs(np.abs(S[:, 0]) - abs(X)) < half * 0.16; z = S[near][:, 2].max() if near.any() else back; dy = (.0005 if nm == 'upper' else -.0060) * sz; hi, lo = S[:, 1].max() + dy, S[:, 1].min() + dy; r = [[X, hi, z - 0.0012], [X, (hi + lo) / 2, z], [X, lo, z - 0.0014]]; rows.append([[X, hi + .007, z - .0035]] + r + [[X, lo + .0045 * sz, z + .0052 * sz], [X, lo - .0026 * sz, z + .0052 * sz]] if nm == 'upper' else r + [[X, lo - .006, z - .0045]])   # and the gum they stand in
+            G = np.array(rows); n = G.shape[0] * G.shape[1]; W1 = np.zeros((n, len(BONES))); W1[:, B['head']] = 1; m = np.zeros((4, n, 3)); m[:] = mv[:, sel].mean(1)[:, None]
+            if nm == 'upper': m[:] = 0; m[1, :, 1] = m[3, :, 1] = -.0016 * sz; m[0, :, 1] = -.0012 * sz
+            else: m[1, :, 1] -= .0085 * sz; low = (half, hi, G[5, 0, 2], m[:, 0])
             p = self.strap('teeth' + nm, G, (x, y + k * (h // 2 + 1), w, h // 2 - 1), LAYER['MOUTH'], Wo=W1, rough=0.25, morph=m, count=(60, 26, 0, 0))
+            # Thinned out like the rest of him these come down to two fangs behind a zigzag of lip and lining. So from further off they are a plain band instead, a little lower and in front of all that.
+            if nm == 'upper':
+                v = np.cumsum(np.r_[0, np.linalg.norm(np.diff(G[:, :4], axis=1), axis=2).mean(0)]); U = p.uv.reshape(11, 6, 2); U[:, :4, 1] = y + (h // 2 - 1) * v / v[-1]; U[:, 4:, 1] = U[:, 2:4, 1]
+                p.levels = [p.T[(p.T % 6 < 4).all(1)]] * 2 + [coarse(p, (11, 6), (2, 4, 6, 8), (4, 5)), np.zeros((0, 3), int)]
+        half, top, z, m = low; G = np.array([[[half * .66 * a * (1 - .25 * (b == 0)), top + (-.0035 + .0050 * np.sin(b * 1.9) - .0035 * a * a) * sz, z - (.005 + .034 * b) * sz] for b in (0, .2, .5, 1)] for a in (-1, -.6, 0, .6, 1)])
+        W1 = np.zeros((20, len(BONES))); W1[:, B['head']] = 1; M = np.zeros((4, 20, 3)); M[:] = m[:, None] * np.tile([1, 1, .8, .5], 5)[None, :, None]; self.strap('tongue', G, BOX['tongue'], LAYER['MOUTH'], Wo=W1, rough=.3, morph=M, count=(24, 12, 0, 0))
 
     def shoes(self, name, count=(900, 260, 120, 40)):
         px = self.lib.proxy('clothes', name); P, W = self.h.fit(px, self.h.size); Wo = self.h.ours(W); low = P[:, 1].min()
