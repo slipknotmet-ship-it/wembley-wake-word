@@ -106,6 +106,8 @@ export function roomFor(place, kind, x, z, r) {
   if (place === FOREST) {
     const left = 2 * BIOME_BAND - w.on;                       // to the first scree
     const park = smooth(18, 50, w.park);
+    // The path out of the park stays free to its end and a little beyond: it may not lead up to a trunk.
+    if (w.park < 68 && Math.abs(x - pathX(x, w.park)) < 2.3 + r) return 0;
     if (kind === 'tree') return park * (0.16 + 0.84 * smooth(0, 34, left));
     return park * (0.45 + 0.55 * smooth(0, 30, left));
   }

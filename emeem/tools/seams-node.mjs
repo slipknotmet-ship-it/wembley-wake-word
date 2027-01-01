@@ -120,6 +120,7 @@ console.log('\nWHAT MAY STAND WHERE');
     if (house && (w.town < FRONT + 6 || w.park > -5 || wetAt(x, z, road) > 0)) bad.house++;
     if (wetAt(x, z, road) > 0 && (roomFor(p, 'tree', x, z, 2) > 0) && !shoreNear(x, z, 2, road)) bad.tree++;
     if (p === BEACH && roomFor(p, 'tree', x, z, 2) > 0 && beachIndex(z) % 3) bad.sand++;
+    if (p === FOREST && w.park < 66 && Math.abs(x - pathX(x, w.park)) < 3 && ['tree', 'rock', 'fallen'].some((k) => roomFor(p, k, x, z, 1) > 0)) bad.path = (bad.path || 0) + 1;
     // Away from the borders it is the map everybody else has.
     const old = biomeAt(x, z, m);
     if (old !== p && Math.abs(w.on) > 2 && Math.abs(w.on - 192) > 2 && Math.abs(w.on + 96) > 2 && !(w.on > PARK_AT - 1 && w.on < 98) && w.town === w.on) bad.far++;
@@ -129,10 +130,11 @@ console.log('\nWHAT MAY STAND WHERE');
   }
   ok('no house among trees, none on the sand and none on the promenade', bad.house === 0);
   ok('no tree in the sea', bad.tree === 0);
+  ok('nothing stands on the path through the park, nor where it ends', !bad.path);
   ok('no fir in the sand of a sea', bad.sand === 0);
   ok('the things of two places never stand mixed up', bad.mixed === 0);
   ok('all four places are as long as they were', bad.far === 0, count.map((c) => Math.round((100 * c) / count.reduce((a, b) => a + b))).join('/') + ' %');
-  const thin = (on) => roomFor(FOREST, 'tree', 0, bandWarp(0) - 40 - 288 - 384 * 2 - on, 2);
+  const thin = (on) => roomFor(FOREST, 'tree', GATES / 2, bandWarp(GATES / 2) - 40 - 288 - 384 * 2 - on, 2);   // between two paths
   ok('the wood gets thin before the first rocks', thin(140) > 0.95 && thin(186) < 0.35 && thin(92) < 0.1, `${[92, 110, 125, 140, 155, 170, 186].map((v) => thin(v).toFixed(2)).join(' ')}`);
 }
 
