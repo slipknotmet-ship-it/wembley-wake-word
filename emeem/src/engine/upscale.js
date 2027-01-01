@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SKY } from './atmosphere.js';
 import { createMotion } from './motion.js';
-import { SEE, KNEE } from './see.js';
+import { SEE } from './see.js';
 
 /**
  * engine/upscale.js - a big sharp picture out of a small cheap one.
@@ -65,6 +65,15 @@ float mipRead( samplerCubeShadow s, vec4 p ) { return texture( s, p ); }
 #undef texture2D
 #define texture2D mipRead
 #define texture mipRead
+#endif
+`;
+
+// A leaf cut out by coverage leaves a broken number in alpha at its rim, meant for
+// a multisampled picture. The small one is not, and keeps word of its own there:
+// see.js marks what opens up. So a leaf is either there or it is not.
+THREE.ShaderChunk.alphatest_fragment += /* glsl */`
+#ifdef ALPHA_TO_COVERAGE
+  if ( uMip != 0.0 ) diffuseColor.a = 1.0;
 #endif
 `;
 
@@ -179,11 +188,13 @@ export function createUpscaler(fx, camera) {
     // for less the farther it landed, and how far from its neighbours a
     // remembered colour may stray, at rest and on the move. On somebody who moves
     // by themselves it is kept on a shorter lead still.
-    uTune: { value: new THREE.Vector4(1.2, 0.8, 1.9, 1.1) },
+    uTune: { value: new THREE.Vector4(1.2, 0.8, 1.9, 1.1) }, uLead: { value: 0.8 },
     // Frames a pixel may remember: standing still, moving across the picture,
     // on something followed point by point, and on something followed as a lump.
-    uLead: { value: 0.8 }, uSee: SEE, uKnee: KNEE, uGlass: { value: 6 },
     uLong: { value: 20 }, uShort: { value: 4 }, uBody: { value: 2.5 }, uQuick: { value: 2 },
+    // Where things open up so that the hand can be seen, and frames remembered there.
+    // Few: he and the street go different ways, and a long memory of both is of neither.
+    uSee: SEE, tMark: { value: fx.main.texture }, uGlass: { value: 2 },
     // What is left of that memory where something else stood in front a frame
     // ago, and where the remembered colour had to be pulled back.
     uHide: { value: 0.15 }, uClip: { value: 0.45 },
@@ -199,7 +210,7 @@ export function createUpscaler(fx, camera) {
     varying vec2 vUv;
     uniform sampler2D tNow; uniform sampler2D tWas; uniform sampler2D tPast;
     uniform vec4 uIn; uniform vec4 uOut; uniform vec4 uJit; uniform vec4 uProj; uniform vec4 uUp; uniform vec4 uTune; uniform vec2 uPick; uniform vec2 uHue;
-    uniform float uLong; uniform float uShort; uniform float uBody; uniform vec4 uSee; uniform float uKnee; uniform float uGlass; uniform float uLead; uniform float uQuick; uniform float uHide; uniform float uClip;
+    uniform float uLong; uniform float uShort; uniform float uBody; uniform vec4 uSee; uniform sampler2D tMark; uniform float uGlass; uniform float uLead; uniform float uQuick; uniform float uHide; uniform float uClip;
     uniform mat4 uBack; uniform float uFresh; uniform float uHadZ;
     uniform int uCount; uniform vec4 uMover[ ${MOVERS} ]; uniform mat4 uMoved[ ${MOVERS} ]; uniform float uFloor[ ${MOVERS} ]; uniform sampler2D tMove;
 
@@ -271,30 +282,36 @@ export function createUpscaler(fx, camera) {
       // Full of holes so that the hand shows through it (see.js)? How full is known,
       // so what is near and what is behind are each averaged by themselves and laid
       // over one another by that much: glass, where there were dots. It moves the
-      // way the thing behind it does, which is the thing you are trying to see.
+      // way the thing behind it does, which is the thing you are trying to see,
+      // once there is more of that than of him.
       float gone = uSee.w <= 0.0 ? 0.0 : ( 1.0 - smoothstep( 0.45, 1.0, distance( q, uSee.xy ) / uSee.w ) ) * ( 1.0 - smoothstep( uSee.z - 1.5, uSee.z - 0.7, z ) );
-      // Grass and sweets are never opened up, and stay below the knee.
-      if ( gone > 0.0 ) gone *= step( uKnee, dot( uUp, vec4( vec3( ( ( vUv + dz * uIn.zw ) * 2.0 - 1.0 ) * uProj.xy, - 1.0 ) * z, 1.0 ) ) );
+      // A tree or a canoe is never opened up, and says so.
+      if ( gone > 0.0 && texelFetch( tMark, clamp( who, ivec2( 0 ), top ), 0 ).a > 0.85 ) gone = 0.0;
       bool glass = false;
       if ( gone > 0.01 ) {
         vec4 front = vec4( 0.0 ), back = vec4( 0.0 );
-        float most = 0.0, edge = z * 1.15;
+        float most = 0.0, edge = z * 1.15, much = 0.0;
         for ( int y = - 1; y <= 1; y ++ ) for ( int x = - 1; x <= 1; x ++ ) {
-          vec4 s = texelFetch( tNow, clamp( at + ivec2( x, y ), ivec2( 0 ), top ), 0 );
+          ivec2 i = clamp( at + ivec2( x, y ), ivec2( 0 ), top );
+          vec4 s = texelFetch( tNow, i, 0 );
           vec2 d = d0 + vec2( x, y );
           float a = max( 0.0, 1.0 - dot( d, d ) * uTune.x * 0.5 ) + 0.01;
           a *= a;
-          if ( s.a < edge ) front += vec4( ycc( s.rgb ), 1.0 ) * a;
+          // By the mark as well: the street at his heels is as near as he is.
+          if ( s.a < edge && texelFetch( tMark, i, 0 ).a < 0.85 ) { front += vec4( ycc( s.rgb ), 1.0 ) * a; much += 1.0 / 9.0; }
           else {
             back += vec4( ycc( s.rgb ), 1.0 ) * a;
-            if ( a > most ) { most = a; z = s.a; dz = d; who = at + ivec2( x, y ); }
+            if ( gone > 0.5 && a > most ) { most = a; z = s.a; dz = d; who = at + ivec2( x, y ); }
           }
         }
         glass = back.a > 0.0;
         if ( glass ) {
           // Far less of him here than the holes leave? Then this is his outline.
+          // Counted evenly, since the pattern puts the right number of holes in
+          // every nine: weighed, one hole in the middle looks like an edge.
           float cov = front.a / ( front.a + back.a );
-          wide = tight = mean = mix( front.rgb / max( front.a, 1e-5 ), back.rgb / back.a, mix( gone, 1.0 - cov, smoothstep( 0.1, 0.4, 1.0 - gone - cov ) ) );
+          wide = tight = mean = mix( front.rgb / max( front.a, 1e-5 ), back.rgb / back.a, mix( gone, 1.0 - cov, smoothstep( 0.15, 0.4, 1.0 - gone - much ) ) );
+          near += 1.0;   // nine pixels of it, not one
         } else near *= 1.0 - 0.6 * min( gone * 5.0, 1.0 );
       }
 
@@ -338,13 +355,13 @@ export function createUpscaler(fx, camera) {
       sure = gone > 0.01 ? min( sure, uGlass ) : min( sure, quick ? uQuick : mix( body ? uLong * 0.5 : uLong, body ? uBody : uShort, smoothstep( 0.1, 2.0, speed ) ) );
       // Where the holes are few, most pixels have none in reach. They take the word
       // of the ones that do.
-      dev += 0.3 * gone * ( 1.0 - gone );
+      dev += 0.3 * max( gone, 0.5 * smoothstep( 0.0, 0.15, gone ) ) * ( 1.0 - gone );
       vec3 box = dev * mix( uTune.z, body ? uLead : uTune.w, smoothstep( 0.05, 0.8, speed ) );
       vec3 o = ycc( then.rgb );
       // Sweets bob and spin, dozens at a time, and only the nearest are followed.
       // But they are the brightest colours in the world, and a red stripe remembered
       // where a white one is now is not something a leaf or a stone ever does.
-      if ( ! glass ) sure *= 1.0 - uHue.x * smoothstep( uHue.y, uHue.y * 3.0, length( o.yz - wide.yz ) );
+      if ( gone < 0.01 ) sure *= 1.0 - uHue.x * smoothstep( uHue.y, uHue.y * 3.0, length( o.yz - wide.yz ) );
       o -= mean;
       vec3 k = abs( o ) / box;
       float far = max( k.x, max( k.y, k.z ) );

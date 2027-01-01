@@ -8,7 +8,7 @@
  * and handed its clock by this file, so every frame measured is a real one.
  *
  * Usage: node tools/lens.mjs [--url http://127.0.0.1:4199/] [--all] [--cost]
- *   --all   judges the rebuilt picture in all four places, not only the forest
+ *   --all   judges the rebuilt picture in all four places, not only forest and city
  *   --cost  only prints what each level costs a phone, and needs no browser
  */
 import { chromium } from 'playwright';
@@ -38,13 +38,14 @@ function cost(level, cssW, cssH, dpr) {
   const T = TIERS[level];
   const size = (d, k = 1) => Math.round(Math.round(cssW * Math.min(dpr, d)) * k) * Math.round(Math.round(cssH * Math.min(dpr, d)) * k) / 1e6;
   const before = size([1.0, 1.25, 1.6, 2.0][level]);
-  if (T.post < 2) return { before, shown: size(T.dpr), drawn: size(T.dpr), lens: 0 };
+  if (T.post < 2) return { before, shown: size(T.dpr), drawn: size(T.dpr), lens: 0, up: size(T.up.dpr, T.up.phone[0]) };
   const shown = size(T.up.dpr);
   const drawn = size(T.up.dpr, T.up.phone[0]);
   const lens = (drawn / 4) * (5 + T.taps[0] + T.steps[0] * 3)   // contact and air: which way it faces, taps; smoke, shadow and leaves a step
     + (drawn / 4) * 10                                  // smoothed across and down
     + drawn * 6                                         // put together
-    + shown * 16                                        // rebuilt: nine neighbours, five of the past, two depths
+    + shown * 16                                        // rebuilt: nine neighbours, five of the past, its depth, and who moved
+    + drawn * 0.5                                       // who moves, and how far: a read for each pixel of the hand, him and the sweets
     + (shown / 16) * (4 + 5 + 9) * 1.33                 // glare
     + shown * 6;                                        // finish: sharpen, glare, grade
   return { before, shown, drawn, lens };
@@ -62,25 +63,43 @@ if (process.argv.includes('--cost')) process.exit(fails.length ? 1 : 0);
 
 /* ------------------------------------------------------------- the stopwatch */
 console.log('\n--- the stopwatch ---');
+const PX = (l, s, kind = 'phone', dpr = 3) => 780 * Math.min(dpr, TIERS[l].up.dpr) * TIERS[l].up[kind][s];
 /** Plays a made-up phone to the governor: `ms(level, step)` is how long its frames take. */
-function phone(start, ms, frames = 6000) {
+function phone(start, ms, frames = 9000) {
   const said = [];
   let level = start;
   let step = 0;
   const g = createGovernor({ level: start, pinned: false }, (l) => { level = l; step = 0; said.push('level ' + l); },
-    { count: () => TIERS[level].up.phone.length, set: (i) => { step = i; said.push('step ' + i); } });
+    { count: () => TIERS[level].up.phone.length, set: (i) => { step = i; said.push('step ' + i); }, across: (i) => PX(level, i) });
   for (let i = 0; i < frames; i++) g.sample(ms(level, step));
-  return { level, step, said };
+  return { level, step, said, ms: ms(level, step) };
 }
 {
   const fast = phone(3, () => 16.7);
   ok('A fast phone is left alone', fast.said.length === 0, fast.said.join(', '));
-  const pixels = phone(3, (l, s) => 34 * (TIERS[l].up.phone[s] / TIERS[3].up.phone[0]) ** 2 * (l < 3 ? 0.7 : 1));
+  let tick = 0;
+  const pixels = phone(3, (l, s) => (32 + (tick++ % 5) * 2) * (TIERS[l].up.phone[s] / TIERS[3].up.phone[0]) ** 2 * (l < 3 ? 0.7 : 1));
   ok('Too many pixels costs resolution first, and only that if it is enough', pixels.said[0] === 'step 1' && pixels.level === 3, pixels.said.join(', '));
   const slow = phone(3, (l, s) => 20 + l * 14 - s);
   ok('A slow phone ends up a level or more down', slow.level < 3, slow.said.join(', '));
   const locked = phone(3, () => 33.4);
   ok('A phone locked at 30 frames gets its picture back', locked.level === 3 && locked.step === 0, locked.said.join(', '));
+  // Phones that take as long as the work does: the world by the pixel, the lens
+  // by the read, and a few milliseconds nothing can take away. Uneven, as real
+  // ones are. They were once helped a little and then sent back to the top.
+  const work = (l, s) => { const c = cost(l, 780, 360, 3), T = TIERS[l], k = (T.up.phone[s] / T.up.phone[0]) ** 2; return (c.up || c.drawn) * k * 70 * (0.64 + 0.12 * l) + (c.up || c.drawn) * k * 8 + 17 * (780 * 360 * T.up.dpr ** 2) / 1e6 + 6 * (780 * 360 * T.up.dpr ** 2) / 1e6; };
+  for (const start of [3, 2]) for (const first of [36, 60, 90, 130]) {
+    let seed = 9;
+    const r = phone(start, (l, s) => { seed = (seed * 16807) % 2147483647; return Math.max(16.7, (4 + (first - 4) * work(l, s) / work(start, 0)) * (0.85 + 0.3 * seed / 2147483647)); });
+    ok(`Frames of ${first} ms at ${TIERS[start].name}: relief, and for good`, r.ms < Math.max(30, first * 0.5) && !(r.level === start && r.step === 0), `${r.ms.toFixed(0)} ms by ${r.said.join(', ')}`);
+  }
+  let heavier = '';
+  for (const [kind, dpr] of [['phone', 3], ['phone', 2], ['pc', 2], ['pc', 1]]) {
+    let l = 3, s = 0, was = Infinity;
+    const g = createGovernor({ level: 3, pinned: false }, (x) => { l = x; s = 0; }, { count: () => TIERS[l].up[kind].length, set: (i) => { s = i; }, across: (i) => PX(l, i, kind, dpr) });
+    for (let i = 0; i < 9000; i++) { const now = PX(l, s, kind, dpr); if (now > was * 1.01) heavier += ` ${kind} at ${dpr}: level ${l} step ${s}`; was = now; g.sample(70 + (i % 7) * 4); }
+  }
+  ok('Every step down really draws less', !heavier, heavier);
 }
 
 /* ------------------------------------------------------------------ the game */
@@ -116,6 +135,14 @@ async function open(query, before) {
       /** Only the last few frames are drawn, and the picture remembers no more than those. */
       run(n, drawn = 0) { for (let i = 0; i < n; i++) { T.calm(); T.step(1 / 60, i >= n - drawn); } },
       grab() { const w = R.domElement.width, h = R.domElement.height, b = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b); return { w, h, b }; },
+      /** Which pixels are this body's, a pixel wider all round. */
+      only(name, best) {
+        const o = E.engine.scene.getObjectByName(name), sh = R.shadowMap; o.visible = false; sh.autoUpdate = false; const bare = T.best(); o.visible = true; sh.autoUpdate = true;
+        const { w, h } = best, a = new Uint8Array(w * h), m = new Uint8Array(w * h);
+        for (let i = 0; i < a.length; i++) a[i] = Math.abs(best.b[i * 4] - bare.b[i * 4]) + Math.abs(best.b[i * 4 + 1] - bare.b[i * 4 + 1]) + Math.abs(best.b[i * 4 + 2] - bare.b[i * 4 + 2]) > 12 ? 1 : 0;
+        for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; m[i] = a[i] | a[i - 1] | a[i + 1] | a[i - w] | a[i + w]; }
+        return m;
+      },
       /** The same frame, sixteen samples a pixel, straight from the scene. */
       best(k = 4) {
         const w = R.domElement.width, h = R.domElement.height;
@@ -130,10 +157,10 @@ async function open(query, before) {
         return { w, h, b: o };
       },
       /** Decibels of likeness, and how much too bright the worst pixel in a thousand is. */
-      like(a, r, box) {
+      like(a, r, box, mask) {
         const { w, h } = a, [x0, y0, x1, y1] = box || [2, 2, w - 2, h - 2], over = [];
         let e = 0, n = 0;
-        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4, d = (a.b[i] - r.b[i]) * 0.299 + (a.b[i + 1] - r.b[i + 1]) * 0.587 + (a.b[i + 2] - r.b[i + 2]) * 0.114; e += d * d; n++; over.push(d); }
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { if (mask && !mask[y * w + x]) continue; const i = (y * w + x) * 4, d = (a.b[i] - r.b[i]) * 0.299 + (a.b[i + 1] - r.b[i + 1]) * 0.587 + (a.b[i + 2] - r.b[i + 2]) * 0.114; e += d * d; n++; over.push(d); }
         over.sort((p, q) => p - q);
         return { db: 10 * Math.log10(65025 / (e / n)), over: over[Math.floor(n * 0.999)] };
       },
@@ -180,7 +207,7 @@ console.log('\n--- rebuilt, against the best it could be ---');
 const sweets = { n: 0, up: 0, plain: 0 };
 const places = { forest: [0, 0], mountain: [0, -165], city: [0, -350], beach: [0, -640] };
 for (const [name, at] of Object.entries(places)) {
-  if (name !== 'forest' && !process.argv.includes('--all')) continue;
+  if (name !== 'forest' && name !== 'city' && !process.argv.includes('--all')) continue;
   for (const mode of ['running', 'standing']) {
     const r = await page.evaluate(([at, mode]) => {
       const E = window.__EMEEM__, S = E.state, P = E.engine.lens.post, T = window.__T;
@@ -193,18 +220,20 @@ for (const [name, at] of Object.entries(places)) {
       const speed = Math.hypot(S.player.vel.x, S.player.vel.z);
       const up = T.grab();
       P.on.stretch = true; P.on.sharpen = false; T.draw(); const plain = T.grab();
-      const best = T.best();
+      const best = T.best(), mine = T.only('player', best);
       Object.assign(P.on, { ao: true, air: true, glow: true, grade: true, film: true, stretch: false, sharpen: true });
       E.engine.setPortraitRect = rect; T.key('KeyW', false);
       const c = new E.ctx.THREE.Vector3(S.player.pos.x, S.player.pos.y + 0.7, S.player.pos.z).project(E.engine.camera);
       const x = ((c.x * 0.5 + 0.5) * up.w) | 0, y = ((c.y * 0.5 + 0.5) * up.h) | 0;
       const hand = [x - 60, y - 45, x + 60, y + 55];
       const round = T.sweets(up.w, up.h).map((b) => [T.like(up, best, b).db, T.like(plain, best, b).db]);
-      return { round, speed, up: T.like(up, best), plain: T.like(plain, best), handUp: T.like(up, best, hand), handPlain: T.like(plain, best, hand) };
+      return { round, speed, up: T.like(up, best), plain: T.like(plain, best), handUp: T.like(up, best, hand), handPlain: T.like(plain, best, hand), skinUp: T.like(up, best, null, mine), skinPlain: T.like(plain, best, null, mine) };
     }, [at, mode]);
     for (const [a, b] of r.round) { sweets.n++; sweets.up += 10 ** (-a / 10); sweets.plain += 10 ** (-b / 10); }
     ok(`${name}, ${mode}: closer to the truth than stretching`, r.up.db > r.plain.db + 0.3, `${r.up.db.toFixed(2)} dB against ${r.plain.db.toFixed(2)}, at ${r.speed.toFixed(1)} m/s`);
     ok(`${name}, ${mode}: no bright trail behind the hand`, r.handUp.over < r.handPlain.over + 6 && r.up.over <= r.plain.over, `brightest error ${r.handUp.over.toFixed(0)} against ${r.handPlain.over.toFixed(0)} round the hand, ${r.up.over.toFixed(0)} against ${r.plain.over.toFixed(0)} overall`);
+    // Not in the forest, where half of what is on the hand is the grass in front of it.
+    if (name !== 'forest') ok(`${name}, ${mode}: the hand itself is about as true as a stretched one`, r.skinUp.db > r.skinPlain.db - 1, `${r.skinUp.db.toFixed(2)} dB against ${r.skinPlain.db.toFixed(2)}`);
   }
 }
 
@@ -225,6 +254,92 @@ const seen = await page.evaluate(() => {
 ok('Standing still, the picture holds still', seen.still < 2.0, `${seen.still.toFixed(2)} of 255 between frames, grain and grass included`);
 for (const [k, name] of [['ao', 'Contact shade'], ['air', 'Misty light'], ['grade', 'The grade']]) ok(`${name} changes the forest`, seen[k] > seen.still + 1, `${seen[k].toFixed(1)} of 255`);
 ok('And nothing has gone black', seen.black < 0.1, `${(seen.black * 100).toFixed(1)}%`);
+
+console.log('\n--- who moves, and what is in the way ---');
+const moves = await page.evaluate(() => {
+  const E = window.__EMEEM__, S = E.state, En = E.engine, P = En.lens.post, U = P.upscaler, T = window.__T, THREE = E.ctx.THREE, R = En.renderer;
+  const out = {};
+  const half = (t) => { const a = new Uint16Array(t.width * t.height * 4); R.readRenderTargetPixels(t, 0, 0, t.width, t.height, a); R.setRenderTarget(null); return a; };
+  const num = THREE.DataUtils.fromHalfFloat;
+  // He stands alone in front of the lens and is moved by hand: what is written
+  // down for him must be that, and not what some walker's bones are doing.
+  T.fresh(0, -640); T.run(4);
+  const him = En.scene.getObjectByName('monster');
+  const put = () => { S.monster.pos.set(S.player.pos.x + 2, S.monster.pos.y, S.player.pos.z - 5); S.monster.vel.set(0, 0, 0); };
+  for (let i = 0; i < 4; i++) { put(); T.step(1 / 60, i > 1); }
+  T.draw();
+  const at = () => him.getWorldPosition(new THREE.Vector3()).setY(1.6).project(En.camera);
+  const a = at(); him.position.x += 0.12; him.updateMatrixWorld(true); T.draw(); const b = at();
+  const m = half(U.motion.target), W = U.motion.target.width, H = U.motion.target.height;
+  const cx = ((b.x * 0.5 + 0.5) * W) | 0, cy = ((b.y * 0.5 + 0.5) * H) | 0, xs = [];
+  for (let y = cy - 20; y < cy + 20; y++) for (let x = cx - 12; x < cx + 12; x++) { const i = (y * W + x) * 4; if (num(m[i + 3]) > 0.5) xs.push(num(m[i]) * W); }
+  xs.sort((p, q) => p - q);
+  out.him = { seen: xs.length, moved: xs[xs.length >> 1], truth: (a.x - b.x) * 0.5 * W };
+  // He is between the lens and the hand, and opens up. Dots: pixels far from all eight round them.
+  const dots = (g, x0, y0, x1, y1) => {
+    let n = 0; const l = (i) => g.b[i] * 0.299 + g.b[i + 1] * 0.587 + g.b[i + 2] * 0.114;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * g.w + x) * 4, v = l(i); let lo = 255, hi = 0; for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) if (j || k) { const q = l(i + (j * g.w + k) * 4); if (q < lo) lo = q; if (q > hi) hi = q; } if (v > hi + 9 || v < lo - 9) n++; }
+    return n;
+  };
+  const close = () => {
+    for (let i = 0; i < 12; i++) { S.monster.pos.set(S.player.pos.x + 0.4, S.monster.pos.y, S.player.pos.z + 3.2); T.step(1 / 60, i > 2); }
+    const g = T.grab(), c = new THREE.Vector3(S.player.pos.x, S.player.pos.y + 0.6, S.player.pos.z).project(En.camera), x = ((c.x * 0.5 + 0.5) * g.w) | 0, y = ((c.y * 0.5 + 0.5) * g.h) | 0;
+    return dots(g, x - 60, Math.max(1, y - 120), x + 60, y + 45);   // down to his shorts
+  };
+  S.player.invuln = 99;
+  T.fresh(0, -640); S.player.invuln = 99; T.run(20); out.glass = close();
+  const see = U.uniforms.uSee; U.uniforms.uSee = { value: new THREE.Vector4() }; U.materials[0].needsUpdate = true;
+  T.fresh(0, -640); S.player.invuln = 99; T.run(20); out.plain = close();
+  U.uniforms.uSee = see; U.materials[0].needsUpdate = true;
+  // A canoe is not one of the things that open: it must come out the same whether
+  // or not the upscaler looks out for them. If it could not tell, `fooled` says by how much.
+  T.fresh(0, -240); T.run(2);
+  const c = E.boats.debug().boats[0]; S.player.pos.set(c.x, 0, c.z + 0.3); T.calm(); T.run(20); out.aboard = !!S.player.boat;
+  const settle = () => { for (let i = 0; i < 12; i++) T.draw(); return T.grab(); };
+  const apart = (p, q) => { const v = new THREE.Vector3(S.player.pos.x, S.player.pos.y + 0.4, S.player.pos.z).project(En.camera), x = ((v.x * 0.5 + 0.5) * p.w) | 0, y = ((v.y * 0.5 + 0.5) * p.h) | 0; let d = 0, n = 0; for (let j = y - 50; j < y + 30; j++) for (let k = x - 40; k < x + 40; k++) { const i = (j * p.w + k) * 4 + 1; d += Math.abs(p.b[i] - q.b[i]); n++; } return d / n; };
+  Object.assign(P.on, { film: false });
+  const real = settle(), mark = U.uniforms.tMark.value;
+  U.uniforms.tMark.value = new THREE.DataTexture(new Uint8Array(4), 1, 1); U.uniforms.tMark.value.needsUpdate = true;
+  const all = settle();
+  U.uniforms.tMark.value = mark; U.uniforms.uSee = { value: new THREE.Vector4() }; U.materials[0].needsUpdate = true;
+  const none = settle();
+  U.uniforms.uSee = see; U.materials[0].needsUpdate = true;
+  out.canoe = apart(real, none); out.fooled = apart(all, none);
+  // Rain, which no two frames agree about.
+  T.fresh(0, -350); S.env.weather = 'rain'; T.run(80); T.run(8, 8);
+  const wet = T.grab(), fall = En.scene.getObjectByName('weather'); out.raining = fall.visible;
+  fall.visible = false; T.draw(); const dry = T.grab(); fall.visible = true; P.on.film = true;
+  let n = 0; for (let i = 0; i < wet.b.length; i += 4) if (wet.b[i + 1] > dry.b[i + 1] + 8) n++;
+  out.streaks = n; out.hidden = fall.visible; S.env.weather = 'clear';
+  // His portrait, inside its round corners.
+  T.fresh(0, -640); T.run(30, 2);
+  const hole = document.querySelector('.emhud-porthole').getBoundingClientRect(), g = T.grab();
+  const px = (x, y) => { const i = ((g.h - 1 - Math.round(y)) * g.w + Math.round(x)) * 4; return g.b[i] + g.b[i + 1] + g.b[i + 2]; };
+  out.corner = px(hole.left + 1, hole.top + 1); out.top = px(hole.left + hole.width / 2, hole.top + 2);
+  return out;
+});
+ok('He is followed by where he is himself', moves.him.seen > 300 && moves.him.moved / moves.him.truth > 0.97 && moves.him.moved / moves.him.truth < 1.15, `${moves.him.moved?.toFixed(2)} pixels, and ${moves.him.truth.toFixed(2)} for the middle of him, whose front is nearer; over ${moves.him.seen} pixels`);
+ok('Standing in the way he is glass, not dots', moves.glass < moves.plain * 0.4, `${moves.glass} specks round the hand, ${moves.plain} without`);
+ok('A canoe is solid, and is left that way', moves.aboard && moves.canoe < 1 && moves.fooled > moves.canoe * 2, `${moves.canoe.toFixed(2)} of 255 apart, ${moves.fooled.toFixed(2)} if everything were taken for him`);
+ok('The rain can be seen', moves.raining && moves.streaks > 250, `${moves.streaks} pixels of it`);
+ok('His portrait has round corners', moves.corner > moves.top + 60, `${moves.corner} outside the curve, ${moves.top} inside the frame`);
+
+console.log('\n--- a long evening ---');
+const long = await page.evaluate(() => {
+  const E = window.__EMEEM__, En = E.engine, R = En.renderer, T = window.__T, gl = R.getContext(), at = [0, -165, -350, -640];
+  const count = () => R.info.memory.textures + R.info.memory.geometries;
+  const ours = () => R.info.programs.filter((p) => /^(post|motion|portrait|weather)/.test(p.name)).length;
+  const out = { black: 0 };
+  for (let i = 0; i < 4; i++) { T.fresh(0, at[i]); T.run(6, 2); }
+  out.had = count(); out.built = ours();
+  for (let i = 0; i < 12; i++) { T.fresh(0, at[i % 4]); E.state.env.time = ['day', 'dusk', 'night'][i % 3]; E.state.env.weather = ['clear', 'rain', 'snow', 'fog'][(i >> 1) % 4]; T.run(6, 2); }
+  for (const dt of [1 / 30, 1 / 120, 0.5, 3, 0]) { T.fresh(0, -350); T.key('KeyW', true); for (let i = 0; i < 12; i++) { T.calm(); T.step(dt, i > 8); } T.key('KeyW', false); out.black = Math.max(out.black, T.black(T.grab())); }
+  out.has = count(); out.builds = ours(); out.gl = gl.getError();
+  return out;
+});
+ok('Twelve more runs keep nothing', long.has <= long.had + 6, `${long.had} textures and shapes, then ${long.has}`);
+ok('No lens shader is built while you play', long.builds === long.built, `${long.built}, then ${long.builds}`);
+ok('Slow frames, quick ones and long stalls all draw', long.black < 0.2 && long.gl === 0, `${(long.black * 100).toFixed(1)}% black, error ${long.gl}`);
 
 console.log('\n--- cuts, steps and levels ---');
 const cuts = await page.evaluate(() => {
@@ -268,6 +383,19 @@ const look = () => { const E = window.__EMEEM__, L = E.engine.lens; __T.fresh(0,
   const p = await open('q=2', () => { const g = WebGL2RenderingContext.prototype, was = g.shaderSource; g.shaderSource = function (s, t) { was.call(this, s, /post-upscale/.test(t) ? t + '\nthis is not a shader' : t); }; });
   const r = await p.page.evaluate(look);
   ok('A shader that will not build: straight to the screen', !r.on && r.black < 0.2, JSON.stringify(r));
+  await p.page.close();
+}
+{
+  // And one of the small ones, which is not even used until somebody moves.
+  const p = await open('q=2', () => { const g = WebGL2RenderingContext.prototype, was = g.shaderSource; g.shaderSource = function (s, t) { was.call(this, s, /SHADER_NAME motion/.test(t) ? t + '\nthis is not a shader' : t); }; });
+  const r = await p.page.evaluate(look);
+  ok('Nor one that says who moves: straight to the screen', !r.on && r.black < 0.2, JSON.stringify(r));
+  await p.page.close();
+}
+for (const q of ['q=0&up=1', 'q=1&post=1', 'q=2&post=0&up=1']) {
+  const p = await open(q);
+  const r = await p.page.evaluate(look);
+  ok(`?${q} draws`, r.on && r.black < 0.2 && p.errors.length === 0, JSON.stringify(r) + p.errors.slice(0, 1));
   await p.page.close();
 }
 {

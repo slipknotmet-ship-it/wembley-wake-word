@@ -959,6 +959,8 @@ export function createRenderer(canvasEl, quality) {
     addMover, warm,
     /** Steps of resolution inside this level, for the governor. 1 when there is only one. */
     get scaleSteps() { return post && lens.up ? steps.length : 1; },
+    /** How many pixels across the world is drawn at one of those steps. */
+    scaleAcross: (i) => renderer.domElement.width * (post && lens.up ? steps[i] : 1),
     setScaleStep: (i) => { step = Math.max(0, Math.min(steps.length - 1, i | 0)); },
     /** For the suites and the comparison pictures. */
     lens: {
