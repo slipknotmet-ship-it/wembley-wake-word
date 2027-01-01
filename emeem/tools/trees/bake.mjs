@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openScan } from './scan.mjs';
 import { canvas, draw, shrink, srgb } from './draw.mjs';
-import { axisOf, straighten, unroll, soft, branches } from './wood.mjs';
+import { axisOf, straighten, unroll, soft, branches, sticks } from './wood.mjs';
 import { thicket, part, share, bough, line } from './crown.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -47,9 +47,9 @@ const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t
  */
 const LIST = [
   { key: 'fir_a', scan: 'fir_tree_01', node: 'fir_tree_01_a_LOD0', kin: 'fir', boughs: 3, px: 21 },
-  { key: 'fir_b', scan: 'fir_tree_01', node: 'fir_tree_01_b_LOD0', kin: 'fir', boughs: 3, px: 22 },
+  { key: 'fir_b', scan: 'fir_tree_01', node: 'fir_tree_01_b_LOD0', kin: 'fir', boughs: 2, px: 22 },
   { key: 'fir_c', scan: 'fir_tree_01', node: 'fir_tree_01_c_LOD0', kin: 'fir', boughs: 1, px: 21 },
-  { key: 'pine_a', scan: 'pine_tree_01', node: 'pine_tree_01_a_LOD0', kin: 'pine', boughs: 3, px: 20 },
+  { key: 'pine_a', scan: 'pine_tree_01', node: 'pine_tree_01_a_LOD0', kin: 'pine', boughs: 2, px: 20 },
   { key: 'pine_b', scan: 'pine_tree_01', node: 'pine_tree_01_b_LOD0', kin: 'pine', boughs: 2, px: 21 },
   { key: 'pine_c', scan: 'pine_tree_01', node: 'pine_tree_01_c_LOD0', kin: 'pine', boughs: 1, px: 20 },
   { key: 'fir_y', scan: 'fir_sapling_medium', node: 'fir_sapling_medium_a_LOD0', kin: 'fir', boughs: 2, px: 27, young: true },
@@ -57,8 +57,8 @@ const LIST = [
   { key: 'pine_y', scan: 'pine_sapling_medium', node: 'pine_sapling_medium_a_LOD0', kin: 'pine', boughs: 1, px: 25, young: true },
 ];
 /** What the camera saw is not what a wood in the mist looks like: a little darker, a little less yellow. */
-const TONE = { fir: [0.62, 0.64, 0.72], pine: [0.74, 0.80, 0.82], wood: [0.9, 0.86, 0.82] };
-const LEAF_PX = 120;
+const TONE = { fir: [0.74, 0.78, 0.80], pine: [0.86, 0.94, 0.92], wood: [0.9, 0.86, 0.82] };
+const LEAF_PX = 160;
 
 /* ------------------------------------------------------------- pictures */
 
@@ -134,7 +134,7 @@ class Mesh {
 /* ---------------------------------------------------------------- go */
 
 const META = { leaf: {}, trees: {}, trunks: {} };
-const SHADE = (sky) => clamp(0.13 + 1.02 * sky ** 0.9, 0, 1);
+const SHADE = (sky, over) => clamp((0.09 + 1.06 * sky ** 0.9) * (0.40 + 0.66 * over), 0, 1);
 
 const trees = [];
 const boughs = [];
@@ -218,12 +218,12 @@ for (const T of LIST) {
       const m = 0.35 + wd * 0.9;
       let ox = fx + lx * m; let oy = nn[1] + ly * m; let oz = fz + lz * m; const l = Math.hypot(ox, oy, oz) || 1; ox /= l; oy /= l; oz /= l;
       q.nor[i * 3] = ox; q.nor[i * 3 + 1] = oy; q.nor[i * 3 + 2] = oz;
-      q.shade[i] = SHADE(sky); q.thin[i] = (1 - wd) * Math.exp(-0.16 * Math.max(0, q.deep[i] - 1)) * smooth(0.1, 0.7, sky);
+      q.shade[i] = SHADE(sky, air.over(X, ry, Z)); q.thin[i] = (1 - wd) * Math.exp(-0.16 * Math.max(0, q.deep[i] - 1)) * smooth(0.1, 0.7, sky);
     }
     views.push(q);
   }
   say('  far pictures', w, h);
-  trees.push({ T, w, h, views, half, tall, low, top, base, R, mine: mine.map((e) => e.b), air, dead: dead && branches(dead).list });
+  trees.push({ T, w, h, views, half, tall, low, top, base, R, mine: mine.map((e) => e.b), air, dead: dead && sticks(dead) });
 }
 
 /* ------------------------------------------------------- far pictures */
@@ -257,7 +257,7 @@ for (const T of LIST) {
 if (arg('only') === 'far') process.exit(0);
 
 /* ------------------------------------------------------------- boughs */
-const LW = 1024;
+const LW = 2048;
 {
   const rects = [];
   for (const b of boughs) for (const n of ['top', 'side', 'tip']) rects.push(Object.assign(b[n], { b, n }));
@@ -314,8 +314,9 @@ function wear(mesh, t, b, e, rich) {
   const H = e.top.H;
   const roll = (rnd() - 0.5) * 0.24;
   const place = (s, u, v) => { const f = L.frame(s * k); const c = Math.cos(roll); const d = Math.sin(roll); const a = (u * c - v * d) * side * mir; const g = (u * d + v * c) * side; return [0, 1, 2].map((i) => f.p[i] + f.side[i] * a + f.up[i] * g); };
-  const light = (p) => { const r = Math.hypot(p[0], p[2]); const o = 0.10; return SHADE(t.air.sky(p[0] * (1 + o / (r + 0.1)), p[1] + 0.08, p[2] * (1 + o / (r + 0.1)))); };
-  const point = (p, r, x, y, s) => mesh.add(p, t.air.faces(p[0], p[1], p[2]), (r.x + clamp(x, 0, r.w)) / LW, (r.y + clamp(y, 0, r.h)) / H, light(p), clamp(s / e.len, 0, 1));
+  const light = (p) => { const r = Math.hypot(p[0], p[2]); const o = 0.10; const x = p[0] * (1 + o / (r + 0.1)); const z = p[2] * (1 + o / (r + 0.1)); return SHADE(t.air.sky(x, p[1] + 0.08, z), t.air.over(x, p[1] + 0.05, z)); };
+  // A bough is light at its tip and along its back, and dark at the root and underneath.
+  const point = (p, r, x, y, s, k = 0.66 + 0.5 * clamp(s / e.len, 0, 1)) => mesh.add(p, t.air.faces(p[0], p[1], p[2]), (r.x + clamp(x, 0, r.w)) / LW, (r.y + clamp(y, 0, r.h)) / H, light(p) * k, clamp(s / e.len, 0, 1));
   // From above: bent along the wood, and hanging to either side as its own twigs do.
   {
     const rows = (rich > 1 ? [0.02, 0.3, 0.56, 0.8, 1] : rich ? [0.02, 0.5, 1] : [0.1, 1]).map((f) => S[0] + (S[1] - S[0]) * f);
@@ -328,14 +329,14 @@ function wear(mesh, t, b, e, rich) {
   {
     const rows = (rich > 1 ? [0.04, 0.5, 1] : [0.1, 1]).map((f) => S[0] + (S[1] - S[0]) * f);
     const r = e.side; const E = reach(r, LEAF_PX, S[0], rows, 0);
-    const ids = rows.map((s, i) => E[i].map((y) => point(place(s, 0, V[1] - y), r, (s - S[0]) * LEAF_PX, y * LEAF_PX, s)));
+    const ids = rows.map((s, i) => E[i].map((y, c) => point(place(s, 0, V[1] - y), r, (s - S[0]) * LEAF_PX, y * LEAF_PX, s, c ? 0.55 : 1.12)));
     for (let i = 0; i + 1 < ids.length; i++) { mesh.tri(ids[i][0], ids[i][1], ids[i + 1][0]); mesh.tri(ids[i + 1][0], ids[i][1], ids[i + 1][1]); }
   }
   // And from its tip, for whoever it points at.
   if (b.len > 1.1 || rich > 1) {
     const r = e.tip; const s = e.len * (0.66 + rnd() * 0.12);
     const E = reach(r, LEAF_PX, U[0], [U[0], U[0] + (U[1] - U[0]) * 0.5, U[1]], 0);
-    const ids = [U[0], U[0] + (U[1] - U[0]) * 0.5, U[1]].map((u, i) => E[i].map((y) => point(place(s, u, V[1] - y), r, (u - U[0]) * LEAF_PX, y * LEAF_PX, s)));
+    const ids = [U[0], U[0] + (U[1] - U[0]) * 0.5, U[1]].map((u, i) => E[i].map((y, c) => point(place(s, u, V[1] - y), r, (u - U[0]) * LEAF_PX, y * LEAF_PX, s, c ? 0.58 : 1.15)));
     for (let i = 0; i < 2; i++) { mesh.tri(ids[i][0], ids[i][1], ids[i + 1][0]); mesh.tri(ids[i + 1][0], ids[i][1], ids[i + 1][1]); }
   }
 }
@@ -381,11 +382,12 @@ for (const t of trees) {
     const wide = soft(lum, w, h, 24, 14); const broad = soft(lum, w, h, 180, 120);
     const rs = soft(R.r, w, h, 40, 20);
     let mean = 0; for (let i = 0; i < w * h; i++) mean += lum[i] / (w * h);
-    const H = new Float32Array(w * h); for (let i = 0; i < w * h; i++) H[i] = (lum[i] - wide[i]) * 0.045 + (R.r[i] - rs[i]) * 1.2;
+    const H = new Float32Array(w * h); for (let i = 0; i < w * h; i++) H[i] = (lum[i] - wide[i]) * 0.085 + (R.r[i] - rs[i]) * 1.6;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x; const o = ((n * h + y) * w + x) * 4;
       // Half of the slow light and dark of the photograph is weather on the day it was taken.
-      const even = clamp((mean / broad[i]) ** 0.5, 0.75, 1.5);
+      // And what lies deep between two flakes is darker than a camera with a flash ever saw it.
+      const even = clamp((mean / broad[i]) ** 0.5, 0.75, 1.5) * clamp((lum[i] / wide[i]) ** 0.55, 0.6, 1.3);
       for (let c = 0; c < 3; c++) D[o + c] = srgb(R.rgb[i * 3 + c] * even * even);
       const dx = (H[y * w + ((x + 1) % w)] - H[y * w + ((x + w - 1) % w)]) * (w / 0.8) * 0.5; const dy = (H[Math.max(0, y - 1) * w + x] - H[Math.min(h - 1, y + 1) * w + x]) * (h / tall) * 0.5;
       const l = Math.hypot(dx, dy, 1);
@@ -411,12 +413,12 @@ for (const t of trees) {
       for (let j = 0; j + 1 < rows.length; j++) for (let s = 0; s < sides; s++) { const a = ids[j][s]; const b2 = ids[j][s + 1]; const c = ids[j + 1][s]; const d = ids[j + 1][s + 1]; m.tri(a, b2, c); m.tri(c, b2, d); }
       if (broken) { const c = m.add([0, 1.86, 0], [0, 1, 0], 0.5, n, 0.7); const last = ids[ids.length - 1]; for (let s = 0; s < sides; s++) m.tri(last[s], last[s + 1], c); }
       // Dead branches: the scan's own, each a thin three-sided thing with a bend in it.
-      const t = trees[n]; const dead = t.dead.filter((b) => b.len > 0.16).sort((a, b) => b.len - a.len).slice(0, twigs);
+      const t = trees[n]; const dead = t.dead.filter((b) => b.len > 0.3).filter((_, i, a) => i % Math.max(1, Math.round(a.length / Math.max(1, twigs))) === 0).slice(0, twigs);
       for (const b of dead) {
-        const at = (k) => b.c[Math.round(k * (b.c.length - 1))]; const pts = [at(0), at(0.45), at(1)];
-        const y = (q) => 0.72 + (q[1] / t.top) * (broken ? 1.5 : 1.25);
+        const pts = b.p;
+        const y = (q) => 0.60 + (q[1] / t.top) * (broken ? 1.9 : 1.7);
         if (y(pts[0]) > (broken ? 1.8 : 1.75)) continue;
-        const grow = 3.6; const thick = [0.075, 0.05, 0.016]; let was = null;
+        const grow = 3.2; const thick = [0.085, 0.055, 0.018]; let was = null;
         pts.forEach((q, i) => {
           const c = [q[0] * grow, y(q), q[2] * grow]; const turn = Math.atan2(c[0], c[2]);
           const now = [0, 1, 2].map((s) => { const a = (s / 3) * Math.PI * 2; const d = [Math.cos(turn) * Math.cos(a), Math.sin(a), -Math.sin(turn) * Math.cos(a)]; return m.add([c[0] + d[0] * thick[i], c[1] + d[1] * thick[i] * 0.02, c[2] + d[2] * thick[i]], d, 0.3 + s * 0.02, n, 0.75, 0); });

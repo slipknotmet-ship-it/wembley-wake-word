@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FIELD } from './ground.js';
-import { giveMatter, giveLeaf, grain, WIND_PARS, BUILD } from '../engine/matter.js';
+import { giveMatter, giveLeaf, grain, WIND_PARS, BUILD, MATTER } from '../engine/matter.js';
 
 /**
  * world/trees.js - the wood.
@@ -66,7 +66,12 @@ bool level() {
  */
 const DITHER = /* glsl */`
   #if ! defined( ALPHA_TO_COVERAGE ) || defined( texture )
-  { float di = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+  #ifdef texture
+    vec2 dq = gl_FragCoord.xy + 5.588238 * floor( mod( uTime * 60.0 + 23.0, 64.0 ) );   // a different few each frame
+  #else
+    vec2 dq = gl_FragCoord.xy;
+  #endif
+  { float di = fract( 52.9829189 * fract( dot( dq, vec2( 0.06711056, 0.00583715 ) ) ) );
     if ( di >= vLevel.x || di < vLevel.y ) discard; }
   #endif
 `;
@@ -90,12 +95,20 @@ const FRINGE = (cut) => /* glsl */`
   #ifdef ALPHA_TO_COVERAGE
     #ifdef texture
       { float fn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * floor( mod( uTime * 60.0, 64.0 ) ), vec2( 0.06711056, 0.00583715 ) ) ) );
-        if ( diffuseColor.a < ${(cut - 0.2).toFixed(2)} + 0.4 * fn ) discard; diffuseColor.a = 1.0; }
+        if ( diffuseColor.a < mix( 0.10, ${cut.toFixed(2)}, fn ) ) discard; diffuseColor.a = 1.0; }
     #else
-      diffuseColor.a = clamp( ( diffuseColor.a - ${(cut - 0.24).toFixed(2)} ) * 1.9, 0.0, 1.0 ) * vLevel.x * ( 1.0 - vLevel.y );
+      diffuseColor.a = clamp( ( diffuseColor.a - 0.06 ) * ${(1.04 / cut).toFixed(2)}, 0.0, 1.0 ) * vLevel.x * ( 1.0 - vLevel.y );
       if ( diffuseColor.a < 0.1 ) discard;
     #endif
   #endif
+`;
+/**
+ * The shade of a wood is the shade UNDER the crowns. Up where the needles are the sun gets in, more
+ * and more toward the top, and through them: that is the glow you see when you look its way.
+ */
+const SUN_UP = /* glsl */`#include <lights_pars_begin>
+varying float vUp;
+float crownSun( vec3 w ) { return mix( cloudAt( w ), 1.0, 0.30 + 0.60 * smoothstep( 0.0, 0.55, vUp ) ); }
 `;
 const WEATHER = /* glsl */`
   diffuseColor.rgb *= mix( 1.0, 0.62, uWet );
@@ -117,55 +130,58 @@ vec3 crownAt( vec3 p, float thin ) {
 }
 `;
 
+/** The scans were lit by a lamp. Needles under a sky are duller than that, and less green. */
+const LEAF = new THREE.Color().setRGB(1.06, 0.93, 1.04);
+
 function crownMaterial(tex, crown, eye, band) {
   const lean = BUILD.lean;
-  const m = new THREE.MeshLambertMaterial({ map: tex.leavesD, normalMap: lean ? null : tex.leavesN, alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true });
+  const m = new THREE.MeshLambertMaterial({ map: tex.leavesD, normalMap: lean ? null : tex.leavesN, color: LEAF, alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true });
   const own = { ...FIELD, uCrown: { value: crown }, uEye: eye, uBand: { value: band }, uTexels: { value: texels(tex.leavesD) } };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${POSE}${LEVELS}${CROWN}varying float vSky;`)
+      .replace('#include <common>', `#include <common>\n${POSE}${LEVELS}${CROWN}varying float vSky; varying float vUp;`)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = turned( normal );')
       .replace('#include <begin_vertex>', /* glsl */`
         vec3 transformed = crownAt( position, 1.0 );
-        vPW = transformed; vPN = objectNormal; vTint = iTint; vSky = leaf.x;
+        vPW = transformed; vPN = objectNormal; vTint = iTint; vSky = leaf.x; vUp = ( position.y - uCrown.x ) / ( uCrown.y - uCrown.x );
         if ( ! level() ) transformed = vec3( 0.0, -1e4, 0.0 );`);
     s.fragmentShader = giveLeaf(s.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}varying vec2 vLevel; varying float vSky; uniform vec2 uTexels;`)
       .replace('#include <map_fragment>', /* glsl */`#include <map_fragment>
-        ${COVER('0.14')}
+        ${COVER('0.03')}
         ${DITHER}
         diffuseColor.rgb *= vTint.rgb * vSky;
         ${WEATHER}`)
-      .replace('#include <alphatest_fragment>', FRINGE(0.42))
+      .replace('#include <alphatest_fragment>', FRINGE(0.86))
       .replace('#include <normal_fragment_begin>', /* glsl */`
         vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;
-        gThin = vSky;`)
+        gThin = smoothstep( 0.05, 0.7, vSky );`)
       .replace('#include <normal_fragment_maps>', /* glsl */`
         #ifdef USE_NORMALMAP_TANGENTSPACE
         { vec4 q = texture2D( normalMap, vNormalMapUv );
           mat3 tb = getTangentFrame( - vViewPosition, normal, vNormalMapUv );
           normal = normalize( tb * vec3( ( q.xy * 2.0 - 1.0 ) * 0.75, 0.75 ) );
-          gThin = q.b * smoothstep( 0.1, 0.75, vSky ); }
-        #endif`));
+          gThin = q.b * smoothstep( 0.03, 0.55, vSky ); }
+        #endif`)
+      .replace('#include <lights_pars_begin>', SUN_UP)
+      .replace('#include <lights_fragment_begin>', '#define cloudAt crownSun\n#include <lights_fragment_begin>\n#undef cloudAt'));
   };
   m.customProgramCacheKey = () => 'emeem-tree-crown';
   return m;
 }
 
 /**
- * What a crown looks like to the sun: a little narrower than it is, with gaps in
- * it. A wood this dense shades its own floor completely, which is true and dull.
+ * What a crown looks like to the sun: its largest boughs, needles and all, moved by
+ * the same wind. What they throw on the ground and on the next trunk is their own shape.
  */
 function shadeMaterial(tex, crown) {
   const d = new THREE.MeshDepthMaterial({ map: tex.leavesD, alphaTest: 0.42, side: THREE.DoubleSide });
   const own = { ...FIELD, uCrown: { value: crown } };
   d.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own);
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${POSE}${CROWN}varying vec3 vTreeP;`)
-      .replace('#include <begin_vertex>', 'vec3 transformed = crownAt( position, 0.78 ); vTreeP = transformed;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTreeP;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\nif ( sin( vTreeP.x * 1.7 + vTreeP.y * 1.1 ) + sin( vTreeP.z * 1.5 - vTreeP.y * 1.4 ) > 0.35 ) discard;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${POSE}${CROWN}`)
+      .replace('#include <begin_vertex>', 'vec3 transformed = crownAt( position, 0.92 );');
   };
   d.customProgramCacheKey = () => 'emeem-tree-shade';
   return d;
@@ -196,6 +212,24 @@ function trunkMaterial(tex) {
           barkAt = vec2( vMapUv.x, ( vMapUv.y + 1.0 - clamp( bu, 0.01, 0.99 ) ) * 0.5 ); }
         #define vNormalMapUv barkAt
         diffuseColor *= texture2D( map, barkAt );
+        float gFurrow = 0.5, gFurrowX = 0.0, gFurrowY = 0.0;
+        if ( MATTER_ON ) {
+          // Bark splits as the trunk grows: long plates, half a metre high, with dark cracks between them. Too big
+          // for the photograph, which shows one and a half metres of a thinner tree, and never the same twice.
+          float fd = length( vPW - cameraPosition );
+          if ( fd < 34.0 ) {
+            vec2 fq = vec2( vMapUv.x, vLook.z * 0.085 + vTint.g * 7.0 );
+            float fl = max( 2.4, log2( fd * 0.9 ) );
+            gFurrow = textureLod( tNoise, fq, fl ).r;
+            float soft = 1.0 - smoothstep( 20.0, 34.0, fd );
+            gFurrowX = ( textureLod( tNoise, fq + vec2( 0.016, 0.0 ), fl ).r - gFurrow ) * soft;
+            gFurrowY = ( textureLod( tNoise, fq + vec2( 0.0, 0.016 ), fl ).r - gFurrow ) * soft;
+            diffuseColor.rgb *= mix( 1.0, mix( 0.42, 1.22, smoothstep( 0.34, 0.60, gFurrow ) ), soft );
+          }
+          // Lichen, on the side the weather comes from.
+          float li = textureLod( tNoise, vec2( vMapUv.x * 1.0 + 0.3, vLook.z * 0.05 + vTint.g * 3.0 ), 3.5 ).g;
+          diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.155, 0.185, 0.115 ), smoothstep( 0.52, 0.68, li ) * 0.55 * smoothstep( -0.4, 0.6, vPN.x * 0.8 - vPN.z * 0.3 ) * ( 1.0 - vTint.a * 0.6 ) );
+        }
         { float l = dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) );
           // A pine sheds its grey bark further up, and is the colour of a fox underneath.
           vec3 fox = l * vec3( 2.1, 1.12, 0.62 ) + vec3( 0.035, 0.012, 0.0 );
@@ -209,8 +243,15 @@ function trunkMaterial(tex) {
         diffuseColor.rgb *= mix( 1.0, 0.62, uWet );
         diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.5, 0.85, normalize( vPN ).y ) );`))
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        ${grain('vPW', 'vPN', '3.4', '0.9')}
-        gRough = mix( gRough, gRough * 0.30 + 0.20, uWet * 0.6 );`);
+        diffuseColor.rgb *= mix( 0.45, 1.15, gOcc );
+        if ( MATTER_ON ) {
+          vec3 ar = normalize( cross( vec3( 0.0, 1.0, 0.0 ), vPN ) + 1e-4 );
+          normal = normalize( normal - ( viewMatrix * vec4( ar * gFurrowX * 5.5 + vec3( 0.0, gFurrowY * 2.2, 0.0 ), 0.0 ) ).xyz );
+          gRough = clamp( gRough + ( 0.5 - gFurrow ) * 0.5, 0.25, 1.0 );
+        }
+        ${grain('vPW', 'vPN', '3.4', '1.3')}
+        // Rain runs down the plates and leaves the cracks dry; moss only gets darker.
+        gRough = mix( gRough, gRough * 0.28 + 0.14, uWet * smoothstep( 0.35, 0.65, gFurrow + 0.1 ) );`);
   };
   m.customProgramCacheKey = () => 'emeem-tree-trunk';
   return m;
@@ -218,7 +259,7 @@ function trunkMaterial(tex) {
 
 /** The far card: one crown, turned to face you, showing the two views nearest to the one you have. */
 function farMaterial(tex, views, eye, band) {
-  const m = new THREE.MeshLambertMaterial({ map: tex.farD, normalMap: BUILD.lean ? null : tex.farN, alphaTest: 0.34, side: THREE.DoubleSide, alphaToCoverage: true });
+  const m = new THREE.MeshLambertMaterial({ map: tex.farD, normalMap: BUILD.lean ? null : tex.farN, color: LEAF, alphaTest: 0.34, side: THREE.DoubleSide, alphaToCoverage: true });
   const own = { ...FIELD, uView: { value: views.at }, uShape: { value: views.shape }, uWide: { value: views.wide }, uEye: eye, uBand: { value: band }, uTexels: { value: texels(tex.farD) } };
   const n = views.at.length / 4;
   m.onBeforeCompile = (s) => {
@@ -228,7 +269,7 @@ function farMaterial(tex, views, eye, band) {
         ${POSE}${LEVELS}
         attribute float iKind;
         uniform vec4 uView[ ${n * 2} ]; uniform vec4 uShape[ ${n} ]; uniform float uWide[ ${n * 5} ];
-        varying vec2 vOther; varying float vTurn; varying vec3 vRight; varying vec3 vTo;`)
+        varying float vUp; varying vec2 vOther; varying float vTurn; varying vec3 vRight; varying vec3 vTo;`)
       .replace('#include <beginnormal_vertex>', /* glsl */`
         int ik = int( iKind + 0.5 );
         vec2 to = normalize( cameraPosition.xz - iAt.xz + vec2( 1e-4, 0.0 ) );
@@ -237,7 +278,7 @@ function farMaterial(tex, views, eye, band) {
         vec4 shape = uShape[ ik ];                   // half its width, how tall the picture is, its lower edge, its lowest leaf
         int row = int( position.y * 4.0 + 0.5 );
         float wide = uWide[ ik * 5 + row ] * position.x;
-        float up = position.y * shape.y + shape.z;
+        float up = position.y * shape.y + shape.z; vUp = position.y;
         float h = iSize.w + ( up - shape.w ) / ( shape.z + shape.y - shape.w ) * ( iSize.x - iSize.w );
         vec3 right = vec3( to.y, 0.0, - to.x );
         vec3 transformed = iAt.xyz + right * wide * shape.x * iSize.y + vec3( to.x, 0.0, to.y ) * iSize.z * 1.6;   // in front of its own trunk
@@ -260,11 +301,11 @@ function farMaterial(tex, views, eye, band) {
         vec4 fa = texture2D( map, vMapUv ), fb = texture2D( map, vOther );
         fa.a *= 1.0 - vTurn; fb.a *= vTurn;
         diffuseColor = vec4( ( fa.rgb * fa.a + fb.rgb * fb.a ) / max( fa.a + fb.a, 1e-3 ), fa.a + fb.a );
-        ${COVER('0.16')}
+        ${COVER('0.05')}
         ${DITHER}
         diffuseColor.rgb *= vTint.rgb;
         ${WEATHER}`)
-      .replace('#include <alphatest_fragment>', FRINGE(0.38))
+      .replace('#include <alphatest_fragment>', FRINGE(0.80))
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal; gThin = 0.5;')
       .replace('#include <normal_fragment_maps>', /* glsl */`
         #ifdef USE_NORMALMAP_TANGENTSPACE
@@ -272,13 +313,76 @@ function farMaterial(tex, views, eye, band) {
           vec2 e = q.xy * 2.0 - 1.0;
           normal = normalize( vRight * e.x + ( viewMatrix * vec4( 0.0, e.y, 0.0, 0.0 ) ).xyz + vTo * sqrt( max( 0.05, 1.0 - dot( e, e ) ) ) );
           gThin = q.z; }
-        #endif`));
+        #endif`)
+      .replace('#include <lights_pars_begin>', SUN_UP)
+      .replace('#include <lights_fragment_begin>', '#define cloudAt crownSun\n#include <lights_fragment_begin>\n#undef cloudAt'));
   };
   m.customProgramCacheKey = () => 'emeem-tree-far';
   return m;
 }
 
 const texels = (t) => { const d = t && t.image; return new THREE.Vector2((d && d.width) || 1024, (d && d.height) || 1024); };
+
+/**
+ * A few dry needles in the air. Where each of them is follows from the time alone, so nothing is
+ * worked out here while you play. Brown, and lit like everything else: nothing that could be taken
+ * for a light.
+ */
+function needles(n, group) {
+  const g = new THREE.InstancedBufferGeometry();
+  const q = new THREE.PlaneGeometry(0.075, 0.011);
+  for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, q.attributes[k]);
+  g.setIndex(q.index);
+  const at = new THREE.InstancedBufferAttribute(new Float32Array(n * 4).fill(-50), 4);
+  g.setAttribute('iDrop', at);
+  g.instanceCount = n;
+  const m = new THREE.MeshLambertMaterial({ color: 0x8a6a3a, side: THREE.DoubleSide });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, FIELD);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>\nattribute vec4 iDrop; uniform float uTime;\n${WIND_PARS}`)
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );')
+      .replace('#include <begin_vertex>', /* glsl */`
+        float round = uTime / 13.0 + iDrop.w, t = fract( round ) * 13.0, no = floor( round ) + iDrop.w * 31.0;
+        vec2 away = fract( sin( no * vec2( 12.99, 78.23 ) ) * 437.58 ) - 0.5;      // not twice from the same twig
+        float y = iDrop.y - t * 0.85;
+        vec3 mid = vec3( iDrop.x + away.x * 1.6, max( y, 0.03 ), iDrop.z + away.y * 1.6 );
+        float fly = smoothstep( 0.0, 0.6, y );
+        mid.xz += ( vec2( sin( t * 2.1 + no ), cos( t * 1.7 + no ) ) * 0.22 + WIND * gustAt( iDrop.xz ) * t * 0.5 ) ;
+        float sp = ( t * 3.3 + no ) * fly, ti = sin( t * 2.6 + no ) * 1.1 * fly;
+        vec3 ax = vec3( cos( sp ) * cos( ti ), sin( ti ), sin( sp ) * cos( ti ) ), sd = vec3( - sin( sp ), 0.35 * fly, cos( sp ) );
+        vec3 transformed = mid + ( ax * position.x + sd * position.y ) * step( - 1.6, y );`);
+    s.fragmentShader = giveLeaf(s.fragmentShader);
+  };
+  m.customProgramCacheKey = () => 'emeem-needles';
+  const mesh = new THREE.Mesh(g, m);
+  mesh.name = 'needles'; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.visible = false;
+  group.add(mesh);
+  return { mesh, at };
+}
+
+/**
+ * For the upscaler: how far each needle came across the picture since the last frame. The same bend
+ * worked out twice, for now and for then, so that a crown the wind has hold of stays sharp.
+ */
+const THEN = (POSE.slice(POSE.indexOf('/** Where the middle')) + CROWN.slice(CROWN.indexOf('vec3 crownAt')) + WIND_PARS.slice(WIND_PARS.indexOf('float gustAt')))
+  .replace(/uTime/g, 'uTimeThen').replace(/uWind/g, 'uWindThen').replace(/\b(sway|crownAt|gustAt|turned)\b/g, '$1Then');
+function swayMaterial(crown, { fragment, ...common }, past) {
+  const f = THEN.indexOf('float gustAtThen');
+  return new THREE.ShaderMaterial({
+    name: 'motion of crowns', side: THREE.DoubleSide, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending,
+    uniforms: { ...FIELD, ...common, ...past, uCrown: { value: crown } },
+    vertexShader: /* glsl */`
+      uniform mat4 uNow; uniform mat4 uThen; uniform vec2 uShift; uniform float uTimeThen; uniform vec4 uWindThen;
+      varying vec3 vNow; varying vec3 vThen;
+      ${POSE}${CROWN}${THEN.slice(f)}${THEN.slice(0, f)}
+      void main() {
+        vec4 p = uNow * vec4( crownAt( position, 1.0 ), 1.0 ), q = uThen * vec4( crownAtThen( position, 1.0 ), 1.0 );
+        vNow = p.xyw; vThen = q.xyw; p.xy += uShift * p.w; gl_Position = p;
+      }`,
+    fragmentShader: fragment,
+  });
+}
 
 /* -------------------------------------------------- what stands where */
 
@@ -485,10 +589,41 @@ export function createTrees(assets, group) {
     }
   }
 
+  /* Needles. Now and then one lets go of a bough overhead and turns down to the ground. */
+  const FALL = BUILD.lean || !names.length ? 0 : 30;
+  const drops = FALL ? needles(FALL, group) : null;
+  const from = new Array(FALL).fill(null);
+  /** Each needle keeps its tree for as long as that is near: a falling thing may not change places. */
+  function shed(px, pz) {
+    const a = drops.at.array;
+    let k = 0;
+    for (let i = 0; i < FALL; i++) {
+      const t = from[i];
+      if (t && Math.hypot(t[0] - px, t[2] - pz) < 24 && t[2] < pz + 6) continue;
+      from[i] = null;
+      for (let tries = 0; tries < crowns.length && !from[i]; tries++) {
+        const b = crowns[(k + i * 5) % crowns.length].near; k++;
+        if (!b.n) continue;
+        const j = (i * 7) % b.n * STRIDE;
+        const v = b.buf.array;
+        if (v[j + 4] < SMALL) continue;
+        from[i] = [v[j], v[j + 1], v[j + 2]];
+        const th = i * 2.399963;
+        const r = (0.35 + 0.65 * ((i * 0.618034) % 1)) * 2.7 * v[j + 5];
+        a[i * 4] = v[j] + Math.cos(th) * r; a[i * 4 + 1] = v[j + 7] + 0.3 + ((i * 0.37) % 1) * 2.2; a[i * 4 + 2] = v[j + 2] + Math.sin(th) * r; a[i * 4 + 3] = (i * 0.618034) % 1;
+      }
+      if (!from[i]) a[i * 4 + 1] = -50;
+      drops.at.needsUpdate = true;
+    }
+    drops.mesh.visible = true;
+  }
+
   let camZ = 0;
   const REACH = 2.9;     // the lists are made anew every two and a half metres; until then these are right
   let castFar = 26;
+  let hereX = 0;
   function begin(view, px, pz) {
+    hereX = px;
     for (let i = 0; i < batches.length; i++) batches[i].n = 0;
     camZ = pz + 5.4;
     const n = view.near * 0.72 + 5;
@@ -521,6 +656,7 @@ export function createTrees(assets, group) {
       b.buf.needsUpdate = true;
       if (b.kind) { b.kind.clearUpdateRanges(); b.kind.addUpdateRange(0, b.n); b.kind.needsUpdate = true; }
     }
+    if (drops) shed(hereX, camZ - 5.4);
   }
   /** Every frame: where the camera stands, for the change from one level to the next. */
   function at(x, z) { eye.value.set(x, z + 5.4); }
@@ -542,6 +678,13 @@ export function createTrees(assets, group) {
     for (const { b } of mine) { b.g.instanceCount = b.n; b.mesh.visible = b.n > 0; b.buf.setUsage(THREE.StaticDrawUsage); }
     return mine.map((e) => e.b.mesh);
   }
+
+  /** Doubles of the near crowns for motion.js, and a word when it has drawn them. */
+  const past = { uTimeThen: { value: 0 }, uWindThen: { value: new THREE.Vector4() } };
+  group.userData.sway = {
+    make: (common) => crowns.map((c, i) => ({ of: c.near.mesh, twin: new THREE.Mesh(c.near.g, swayMaterial(shapes[i].at, common, past)) })),
+    drawn() { past.uTimeThen.value = FIELD.uTime.value; past.uWindThen.value.copy(MATTER.uWind.value); },
+  };
 
   return { put, young, begin, see, done, at, stand, names, bands, batches, crowns, far, logs, info: J ? J.trees : {} };
 }

@@ -215,7 +215,7 @@ export async function loadAssets(o) {
     put('groundD', groundArray('diff', true)),
     put('groundN', groundArray('nor', false)),
     // [trees] Each picture comes in two sizes, and a phone only asks for the one it can hold.
-    put('leavesD', texture(`tree/leaves_d${small}.webp`, { srgb: true, flipY: false, cap: 4096, fallback: NO_LEAF })),
+    put('leavesD', texture(`tree/leaves_d${less}.webp`, { srgb: true, flipY: false, cap: 4096, fallback: NO_LEAF })),
     put('leavesN', texture(`tree/leaves_n${less}.webp`, { flipY: false, cap: 4096, fallback: [128, 128, 160, 1] })),
     put('farD', texture(`tree/far_d${less}.webp`, { srgb: true, flipY: false, cap: 4096, fallback: NO_LEAF })),
     put('farN', texture(`tree/far_n${less}.webp`, { flipY: false, cap: 4096, fallback: [128, 150, 160, 1] })),

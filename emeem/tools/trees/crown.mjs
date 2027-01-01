@@ -39,6 +39,7 @@ export function thicket(list, share) {
     for (const [dx, dy, dz] of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) { const B = new Float32Array(A.length); for (let y = 0, i = 0; y < n[1]; y++) for (let z = 0; z < n[2]; z++) for (let x = 0; x < n[0]; x++, i++) B[i] = A[i] * 0.5 + (at(A, x - dx, y - dy, z - dz) + at(A, x + dx, y + dy, z + dz)) * 0.25; A = B; }
     return A;
   };
+  const close = D;
   D = smear(D);
   const broad = smear(smear(smear(smear(D))));
   // How much sky each box sees: 42 ways to look, most of them up.
@@ -74,6 +75,8 @@ export function thicket(list, share) {
   const broadest = smear(smear(smear(smear(broad))));
   return {
     sky: (x, y, z) => read(sky, x, y, z),
+    /** And what is straight above it, close by: the next bough up. That is what makes layers of a crown. */
+    over(x, y, z) { let t = 0; for (let k = 1; k <= 4; k++) t += read(close, x, y + 0.08 + k * 0.17, z); return Math.exp(-t * 0.17 * 0.55); },
     /** Which way the crown faces here: where it thins out, and away from the trunk, and a little up. */
     faces(x, y, z, out = [0, 0, 0]) {
       const e = CELL;

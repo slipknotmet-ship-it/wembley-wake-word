@@ -131,3 +131,19 @@ export function branches(p) {
   return { list, id, stem };
 }
 export { srgb };
+
+/** Dead twigs, each as three points: where it leaves the trunk, its middle and its end. */
+export function sticks(p) {
+  const { id, count } = pieces(p.pos, p.idx);
+  const V = Array.from({ length: count }, () => []);
+  for (let i = 0; i < id.length; i++) V[id[i]].push([p.pos[i * 3], p.pos[i * 3 + 1], p.pos[i * 3 + 2]]);
+  const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return V.filter((v) => v.length > 8).map((v) => {
+    const from = v.reduce((a, b) => (Math.hypot(b[0], b[2]) < Math.hypot(a[0], a[2]) ? b : a));
+    const to = v.reduce((a, b) => (far(b, from) > far(a, from) ? b : a));
+    const len = far(from, to);
+    const mid = v.filter((q) => Math.abs(far(q, from) / len - 0.5) < 0.16);
+    const m = mid.length ? [0, 1, 2].map((c) => mid.reduce((s, q) => s + q[c] / mid.length, 0)) : [0, 1, 2].map((c) => (from[c] + to[c]) / 2);
+    return { len, p: [from, m, to] };
+  });
+}
