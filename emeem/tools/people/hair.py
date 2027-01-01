@@ -74,11 +74,11 @@ def ribbons(L, O, s, length, width, segs, lanes, box, rng, taper=(0.55, 1.0, 0.3
     return np.array(P), np.array(N), np.array(Q), np.array(UV), np.array(S), np.array(K)
 
 
-def strands(w, h, rng, dense, tips, fine=1.0, shade=0.0, gather=0.0, ragged=0.13):
+def strands(w, h, rng, dense, tips, fine=1.0, shade=0.0, gather=0.0, ragged=0.13, late=0.13):
     """One lane of the sheet: hundreds of fine strands, each a little lighter or darker, running out unevenly at the tip. Returns tone and cover."""
     tone = np.zeros((h, w), np.float32); cover = np.zeros((h, w), np.float32); Y = np.arange(h) / h; X = np.arange(w)
     for i in range(dense):
         c = rng.normal(0.5, 0.20) if i % 3 else rng.random(); c = np.clip(c, 0.12, 0.88); end = np.clip(rng.normal(tips, ragged), 0.35, 1.02); amp = rng.normal(0, 0.05); ph = rng.random() * 6.28; fr = rng.uniform(0.4, 1.4)
-        x = np.clip(c + amp * np.sin(Y * 6.28 * fr + ph) * ss(0, .3, Y) + (c - 0.5) * (0.22 * (0.5 - Y) - gather * Y ** 1.5), .05, .95) * w; r = rng.uniform(0.55, 1.15) * fine; t = np.clip(rng.normal(0.5 + shade, 0.14), 0.05, 1); on = rng.uniform(0, 0.13); a = ss(end, end - 0.10, Y) * ss(on - .03, on + .01, Y)     # nor do they all start in one line, or every strip would show where it begins
+        x = np.clip(c + amp * np.sin(Y * 6.28 * fr + ph) * ss(0, .3, Y) + (c - 0.5) * (0.22 * (0.5 - Y) - gather * Y ** 1.5), .05, .95) * w; r = rng.uniform(0.55, 1.15) * fine; t = np.clip(rng.normal(0.5 + shade, 0.14), 0.05, 1); on = rng.uniform(0, late); a = ss(end, end - 0.10, Y) * ss(on - .2 * late, on + .08 * late, Y)     # nor do they all start in one line, or every strip would show where it begins
         d = np.clip(1.25 - np.abs(X[None] + 0.5 - x[:, None]) / r, 0, 1) * a[:, None]; tone = tone * (1 - d) + t * d; cover = np.maximum(cover, d)
     return tone, cover

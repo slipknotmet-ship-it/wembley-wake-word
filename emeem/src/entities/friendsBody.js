@@ -58,13 +58,14 @@ function unpack(buf, n, face, ext, stuff) {
 
 /**
  * Which way every strand runs, which is all that hair is lit by. Hair never
- * smiles, so the room its points have for expressions is where it goes.
+ * smiles, so the room its points have for expressions is where it goes. (Lashes do
+ * move, with the lid they grow on: they count as hair AND as flesh.)
  */
 function comb(a, lists) {
   const P = a.position, T = new Float32Array(a.n * 3);
   for (const l of lists) for (let t = 0; t < l.length; t += 3) {
     const i = l[t], j = l[t + 1], k = l[t + 2];
-    if (a.surf[i * 4] !== LAYER.HAIR) continue;
+    if (a.surf[i * 4] !== LAYER.HAIR || a.surf[i * 4 + 3]) continue;
     const u1 = a.uv[j * 2] - a.uv[i * 2], u2 = a.uv[k * 2] - a.uv[i * 2], d = u1 * (a.uv[k * 2 + 1] - a.uv[i * 2 + 1]) - u2 * (a.uv[j * 2 + 1] - a.uv[i * 2 + 1]);
     for (let c = 0; c < 3; c++) {
       const v = ((P[k * 3 + c] - P[i * 3 + c]) * u1 - (P[j * 3 + c] - P[i * 3 + c]) * u2) * Math.sign(d);

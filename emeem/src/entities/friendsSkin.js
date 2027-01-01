@@ -202,7 +202,7 @@ objectNormal.xy += uFace.x * vec2( aFace0.w, aFace1.w ) + uFace.y * vec2( aFace2
 `;
 const VERT_BODY = /* glsl */`
 #include <begin_vertex>
-bool hair = floor( aSurf.x * 255.0 + 0.5 ) == ${LAYER.HAIR}.0;
+bool hair = floor( aSurf.x * 255.0 + 0.5 ) == ${LAYER.HAIR}.0 && aSurf.w < 0.5;      // lashes are both, and move with the lid
 vStrand = vec3( 0.0 );
 #ifdef USE_SKINNING
 	if ( hair ) vStrand = normalMatrix * ( skinMatrix * vec4( aFace0.xyz, 0.0 ) ).xyz;
@@ -276,7 +276,7 @@ void RE_Direct_Walker( const in IncidentLight directLight, const in vec3 geometr
 		float uneven = ( gRelief.b - 0.5 ) * 0.44;
 		float a = dot( normalize( gStrand + geometryNormal * ( uneven - 0.07 ) ), H ), b = dot( normalize( gStrand + geometryNormal * ( uneven + 0.17 ) ), H );
 		float there = saturate( nl * 1.4 + 0.30 ) * mix( 0.35, 1.0, vAux.x );
-		reflectedLight.directSpecular += light * there * ( vec3( 0.026, 0.022, 0.019 ) * pow( max( 0.0, 1.0 - a * a ), 70.0 )
+		reflectedLight.directSpecular += light * there * ( vec3( 0.019, 0.016, 0.013 ) * pow( max( 0.0, 1.0 - a * a ), 70.0 )
 			+ 0.32 * pow( max( 0.0, 1.0 - b * b ), 14.0 ) * material.diffuseContribution );
 		// Held up against the sun it is lit from behind and through.
 		reflectedLight.directDiffuse += light * material.diffuseContribution * 0.16 * pow( saturate( - dot( geometryViewDir, L ) ), 4.0 );

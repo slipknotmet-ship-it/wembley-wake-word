@@ -110,7 +110,7 @@ def shade(D):
         Q.append(p.P); N.append(p.N); at.append((p, 'ao'))
         if p.fine: Q.append(p.fine[0]); N.append(p.fine[2]); at.append((p, 'fine_ao'))
     a = occlusion(np.concatenate(Q), np.concatenate(N), cloud, dirs=88, cell=.0052, bias=.0075); o = 0
-    for (p, k), q in zip(at, Q): v = a[o:o + len(q)]; o += len(q); v = v if p.layer not in (LAYER['HAIR'], LAYER['MOUTH']) else .42 + .58 * v if p.layer == LAYER['HAIR'] else np.maximum(v, .74 if p.name.startswith('teeth') else .55); setattr(p, k, np.clip(v * 1.08, 0, 1))
+    for (p, k), q in zip(at, Q): v = a[o:o + len(q)]; o += len(q); v = .28 + .72 * v if p.name == 'head' else v if p.layer not in (LAYER['HAIR'], LAYER['MOUTH']) else .42 + .58 * v if p.layer == LAYER['HAIR'] else np.maximum(v, .74 if p.name.startswith('teeth') else .55); setattr(p, k, np.clip(v * 1.08, 0, 1))
 
 
 def build(D, kind):
@@ -134,6 +134,8 @@ def build(D, kind):
 
 
 def shared(p, D):
+    """Points that something else meets at, which have to stay where they are or it gapes."""
+    if p.name == 'cap': w = weld(p.P); return np.bincount(w)[w] > 1          # where the two ends of the crown are sewn together
     if not p.flesh or p.name not in ('head', 'neck', 'mouth', 'lids'): return None
     mine = np.zeros(13380, bool)
     for o in D.parts:
@@ -198,7 +200,7 @@ def main():
         for k, m in enumerate((0, 1)): d = weldn(normals(P + V[8][:, m], T), w) - weldn(base, w); V[9][:, k * 2:k * 2 + 2] = d[:, :2]
         V, L, cnt = order(V, L); n1, n = cnt[0] + cnt[1], len(V[0]); ext = float(np.abs(V[0] - [0, low, 0]).max() * 1.001); V[0] = V[0] - [0, low, 0]; mext = np.abs(V[8]).max((0, 2)) * 1.001
         idx = lambda t: t.astype('<u2').tobytes() + b'\0' * (t.size * 2 % 4); head = pack(V, 0, n1, ext, mext, cnt[0]); lv = [idx(L[k]) for k in (1, 2, 3)]; open(os.path.join(o.out, kind + '.bin'), 'wb').write(head + b''.join(lv)); open(os.path.join(o.out, kind + '.fine.bin'), 'wb').write(pack(V, n1, n, ext, mext, cnt[2]) + idx(L[0]))
-        meta[kind] = {**figures(D, low), 'parts': ' '.join(p.name for p in D.parts), 'stuff': [[int(p.layer), round(p.rough * 255), round(p.relief * 200), round(p.flesh * 255)] for p in D.parts], 'points': n1, 'face': cnt[0], 'finePoints': n - n1, 'fineFace': cnt[2], 'triangles': [len(x) for x in L], 'ext': ext, 'shapes': [float(x) for x in mext], 'iris': [round(x, 6) for x in ((BOX['iris'][0] + BOX['iris'][2] / 2) / W, (BOX['iris'][1] + BOX['iris'][3] / 2) / H, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][2] / W, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][3] / H)]}
+        meta[kind] = {**figures(D, low), 'parts': ' '.join(p.name for p in D.parts), 'stuff': [[int(p.layer), round(p.rough * 255), round(p.relief * 200), 255 if p.name == 'lashes' else round(p.flesh * 255)] for p in D.parts], 'points': n1, 'face': cnt[0], 'finePoints': n - n1, 'fineFace': cnt[2], 'triangles': [len(x) for x in L], 'ext': ext, 'shapes': [float(x) for x in mext], 'iris': [round(x, 6) for x in ((BOX['iris'][0] + BOX['iris'][2] / 2) / W, (BOX['iris'][1] + BOX['iris'][3] / 2) / H, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][2] / W, [p for p in D.parts if p.name == 'eyeL'][0].iris * BOX['iris'][3] / H)]}
         say('points', cnt, 'triangles', [len(x) for x in L], {f: os.path.getsize(os.path.join(o.out, f)) // 1024 for f in sorted(os.listdir(o.out)) if f.startswith(kind)}, 'kB'); json.dump(meta, open(mj, 'w'), separators=(',', ':'))
 
 

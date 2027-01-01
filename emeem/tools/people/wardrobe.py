@@ -218,6 +218,8 @@ class Dresser:
 
     def lashes(self):
         px = self.lib.proxy('eyelashes', 'Eyelashes01'); P, W = self.h.fit(px, self.h.size); m = self.moved(px)
+        # The top ones only. The bottom ones are finer than a pixel of the sheet, and come out as a row of dots.
+        q = px['quads']; dy = m[2][q].mean(1)[:, 1]; top = dy < dy.min() * .35; px = {**px, 'quads': q[top], 'uvq': px['uvq'][top]}
         p = self.add('lashes', P + np.array([0, 0, 0.0004]), self.h.ours(W), px['quads'], px['uvq'], into(px['uv'], BOX['lash'], bounds=(np.zeros(2), np.ones(2))), LAYER['HAIR'], rough=0.6, morph=m, count=(368, 90, 0, 0), two=True); p.px = px
 
     def teeth(self):
