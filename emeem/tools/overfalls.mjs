@@ -102,7 +102,7 @@ ok('you wake up on a beach', a.biome === 'beach' && a.worldBack, `${a.biome}, at
 ok('with the city at the end of it', a.city > 50 && a.city < 110, `${a.city} m ahead`);
 ok('on the sand, not in it', Math.abs(a.at.y - a.ground) < 0.01, `${a.at.y.toFixed(2)} on ${a.ground.toFixed(2)}`);
 ok('what is left of the boat is there', a.wreck.pieces >= 6 && a.wreck.solid, `${a.wreck.pieces} pieces`);
-ok('the walkers are about before you are up, and the Protector is not near', a.folk && a.him > 25, `he is ${a.him.toFixed(0)} m off`);
+ok('nobody is standing there when you come round, and the Protector is not near', !a.folk && a.him > 25, `he is ${a.him.toFixed(0)} m off`);
 // The frame that ends it is the first one of play, and counts.
 ok('the clock and the score stand still till you are', a.stood[0] - a.still[0] < 0.04 && a.still[1] === a.stood[1], `${(a.stood[0] - a.still[0]).toFixed(3)} s`);
 ok('then the run goes on', a.phase === 'playing' && a.grounded && !a.cine && !a.pose && a.veil === 0, JSON.stringify({ phase: a.phase, cine: a.cine, pose: !!a.pose, veil: a.veil }));

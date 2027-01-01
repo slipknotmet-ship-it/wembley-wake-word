@@ -7,6 +7,10 @@
  * simulation in it, but the only ones drawn are the ones something is measured
  * in. All times below are GAME time.
  *
+ * You meet them now and then: in the wood, before the beach and in the city. Only
+ * the part called `live` waits for that. Everywhere else they are called, and told
+ * to stay, because what is looked at there is what they do and not when.
+ *
  * The two promises that matter most are checked the hard way. Nobody comes or
  * goes in the picture: after every single frame, whoever has moved further than
  * legs can carry him is asked whether any of him - feet, head, hands, shadow -
@@ -15,10 +19,10 @@
  * is taken out and a driver put in its place that goes straight for whoever is
  * nearest, at every size and speed it has.
  *
- * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/] [--tall] [--fps 30] [--only live,feet,fright,chase,aside,ground,away,cloth,part,play,tread,cost]
+ * Usage: node tools/friends.mjs [--url http://127.0.0.1:4199/] [--tall] [--fps 30] [--only live,feet,fright,chase,aside,ground,away,cloth,looks,part,play,tread,cost]
  */
 import { chromium } from 'playwright';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : ''; };
 const URL = arg('--url') || 'http://127.0.0.1:4199/';
@@ -62,9 +66,9 @@ await page.evaluate((DT) => {
     draw, dt: DT,
     key(code, down) { window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code, bubbles: true })); },
     /** A fresh run somewhere, standing still, with the Protector kept well away. */
-    fresh(x, z) { T.tame(); S.spawn.x = x; S.spawn.z = z; E.startRun(); S.spawn.x = S.spawn.z = 0; T.halt(); T.calm(); },
+    fresh(x, z, alone) { T.tame(); S.spawn.x = x; S.spawn.z = z; E.startRun(); S.spawn.x = S.spawn.z = 0; T.halt(); T.calm(); if (!alone) F.call(true); },
     calm() { M.pos.set(S.player.pos.x, M.pos.y, S.player.pos.z + 60); M.vel.set(0, 0, 0); },
-    wait(n) { for (let k = 0; k < n / 30 / DT; k++) { T.calm(); T.step(); } },
+    wait(n) { for (let k = 0; k < 240 / 30 / DT && E.state.phase === 'playing' && !F.info().on; k++) { T.calm(); T.step(); } for (let k = 0; k < n / 30 / DT; k++) { T.calm(); T.step(); } },
     /** Runs the way a player does: hops what can be hopped (the beach is all
      *  dunes, and they are there to be jumped), steps round what cannot. */
     stuck: 0,
@@ -144,79 +148,73 @@ await page.evaluate((DT) => {
 
 const PLACES = [['forest', 0], ['mountain', -165], ['beach', -640], ['city', -345]];
 
-// ----------------------------------------------------------------- always here
+// ------------------------------------------------------------------ now and then
 if (doing('live')) {
-  console.log('\n== they live here ==');
-  const all = { pops: [], gaps: [], what: [], frames: 0, off: 0, hit: 0, wet: 0, clutter: '' };
-  for (const [how, runs, secs] of [['still', 2, 45], ['on', 4, 32], ['stop and go', 1, 40], ['across', 1, 30], ['back', 1, 24]]) {
-    for (const [name, z] of PLACES) {
-      const r = await page.evaluate(({ z, how, runs, secs, tall }) => {
-        const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T;
-        const o = { n: 0, on: 0, near: 0, first: [], pops: [], gaps: [], waves: [0, 0, 0], off: 0, hit: 0, wet: 0, clutter: '', what: [], frames: 0 };
-        for (let r = 0; r < runs; r++) {
-          T.fresh([-14, 17, 3, -20][r % 4], z + (how === 'on' && z === -345 ? 10 : 0));
-          let first = null, was = null, showed = null; const up = [0, 0, 0], deep = [0, 0, 0], last = [null, null, null], t0 = S.time;
-          while (S.time - t0 < secs && S.phase === 'playing') {
-            if (how === 'on') T.onward(); else if (how === 'across') T.onward(r % 2 ? 'KeyA' : 'KeyD'); else if (how === 'back') T.onward('KeyS'); else if (how === 'stop and go') { if (((S.time / 7) | 0) % 2) T.halt(); else T.onward(); }
-            T.calm(); T.step();
-            if (S.phase !== 'playing') break;
-            const i = F.info(), show = i.folk.map((f) => f.drawn && T.shows(f)), dry = !(E.world.waterAt(S.player.pos.x, S.player.pos.z) > 0) && !S.player.boat;
-            let best = 99; o.frames++;
-            i.folk.forEach((f, k) => {
-              if (was) {
-                const jump = Math.hypot(f.x - was[k].x, f.z - was[k].z) > 1, blink = was[k].drawn !== f.drawn;
-                if ((jump || blink) && (showed[k] || show[k])) o.pops.push(`${f.kind} ${how} at ${S.time.toFixed(1)} s, ${showed[k] ? 'from' : 'to'} the picture`);
-              }
-              if (f.drawn && T.seen(f.x, f.y + 1.2, f.z)) best = Math.min(best, T.away(f));
-              // (Far behind somebody out on the lake the very ground is put away.)
-              if (T.away(f) < 70 && T.inSomething(f)) { o.hit++; if (o.what.length < 3) o.what.push(`${f.kind} ${f.mode} ${how} run ${r} at ${S.time.toFixed(1)} s (${f.x.toFixed(1)}, ${f.z.toFixed(1)}) ${f.v.toFixed(1)} m/s`); }
-              if (E.world.waterAt(f.x, f.z) > 0 || E.world.inFallsVoid(f.x, f.z, 0)) o.wet++;
-              // A long way off a rock may have been put down on him this moment, and
-              // he takes a step or two to be out of it: he does not jump.
-              if (show[k] && o.frames % 9 === 0) { const c = T.inClutter(f); deep[k] = c ? deep[k] + 9 * T.dt : 0; if (c && (T.away(f) < 40 || deep[k] > 1.5)) o.clutter += ` ${f.kind} in ${c} ${T.away(f).toFixed(0)} m off`; }
-              if (f.waving > 0.5 && !up[k]) { up[k] = 1; o.waves[k]++; if (last[k] !== null) o.gaps.push(S.time - last[k]); last[k] = S.time; } else if (f.waving < 0.2) up[k] = 0;
-              // Out of the picture for a while: that gap is not one between two waves.
-              if (!f.framed) last[k] = null;
-            });
-            if (!i.on) o.off++;
-            was = i.folk; showed = show;
-            if (!dry) continue;
-            o.n++; if (best < (tall ? 45 : 25)) { o.on++; if (first === null) first = S.time - t0; } if (best < 14) o.near++;
-          }
-          o.first.push(first === null ? 99 : first); T.halt();
-        }
-        return o;
-      }, { z, how, runs, secs, tall: TALL });
-      all.pops.push(...r.pops.map((p) => name + ': ' + p)); all.what.push(...r.what); all.off += r.off; all.hit += r.hit; all.wet += r.wet; all.frames += r.frames; if (r.clutter) all.clutter += ` ${name}:${r.clutter}`;
-      if (how === 'still') all.gaps.push(...r.gaps);
-      const on = r.on / r.n, near = r.near / r.n, far = TALL ? 45 : 25;
-      const say = `somebody within ${far} m in ${(on * 100).toFixed(0)}% of ${(r.n / FPS).toFixed(0)} s on dry land, within 14 m in ${(near * 100).toFixed(0)}%`;
-      if (how === 'still') {
-        ok(`${name}, standing still: somebody in the picture more than 70% of the time, and soon`, on > 0.7 && r.first.every((t) => t < 6), `${say}, first after ${r.first.map((t) => t.toFixed(1)).join(', ')} s`);
-        ok(`${name}: all three of them wave`, r.waves.every((n) => n >= 3), `${r.waves.join(', ')} times in ${secs * runs} s`);
-      // In a tall window there is hardly any picture to either side of the way
-      // ahead, and nobody can keep up with a runner in that: a third, there.
-      } else if (how === 'on') ok(`${name}, running: somebody in the picture more than ${TALL ? 'a third' : 'half'} of the time`, on > (TALL ? 0.33 : 0.5), say);
-      else console.log(`        ${name}, ${how}: ${say}`);
-    }
+  console.log('\n== you meet them now and then ==');
+  const all = { pops: [], what: [], frames: 0, hit: 0, wet: 0, clutter: '', top: 0 };
+  // The whole road, run from the beginning: through the wood, over the falls, up
+  // the beach and into the city. And then somebody who is going nowhere, or the
+  // wrong way, in each of the places.
+  const jobs = [0, 1, 2].map((r) => ['road', 'the whole road', 0, r, 125]);
+  for (const [name, z] of PLACES) for (const [how, secs] of [['still', 150], ['stop and go', 60], ['across', 30], ['back', 24]]) jobs.push([how, name, z, jobs.length, secs]);
+  for (const [how, name, z, run, secs] of jobs) {
+    const r = await page.evaluate(({ how, z, run, secs }) => {
+      const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, sky = S.env.weather;
+      const o = { frames: 0, pops: [], what: [], hit: 0, wet: 0, clutter: '', top: 0, who: '', met: [], showing: 0, t: 0, falls: 0 };
+      S.env.weather = ['clear', 'rain', 'fog'][run % 3]; T.fresh(how === 'road' ? 0 : [-14, 17, 3, -20][run % 4], z, true);
+      let was = null, showed = null, deep = [0, 0, 0], hop = [-9, -9, -9], m = null, t = 0;
+      for (; t < secs; t += T.dt) {
+        if (how === 'road') T.onward(); else if (how === 'across') T.onward(run % 2 ? 'KeyA' : 'KeyD'); else if (how === 'back') T.onward('KeyS'); else if (how === 'stop and go') { if (((t / 7) | 0) % 2) T.halt(); else T.onward(); }
+        T.calm(); T.step(); if (S.phase === 'dead' || S.phase === 'won') break;
+        if (S.phase === 'falling') o.falls = 1;
+        const i = F.info(), show = i.folk.map((f) => f.drawn && T.shows(f)); o.frames++;
+        if (i.on && !m) o.met.push(m = { at: t, you: S.player.pos.z, they: i.folk[0].z, near: 99, first: null, waves: [0, 0, 0], secs: 0, place: E.world.biomeNameAt(i.folk[0].x, i.folk[0].z), down: S.player.pos.z - i.folk[0].z });
+        if (!i.on && m) { m.gone = t; m = null; }
+        let sight = false;
+        i.folk.forEach((f, k) => {
+          if (was) { const jump = Math.hypot(f.x - was[k].x, f.z - was[k].z) > 1, blink = was[k].drawn !== f.drawn; if ((jump || blink) && (showed[k] || show[k])) o.pops.push(`${f.kind} ${how} at ${t.toFixed(1)} s, ${showed[k] ? 'from' : 'to'} the picture`); }
+          if (!i.on) return;
+          m.near = Math.min(m.near, T.away(f)); m.waves[k] = f.waves; if (f.mode === 'aside') hop[k] = t; if (t - hop[k] > 1 && f.v > o.top) { o.top = f.v; o.who = `the ${f.kind}, ${f.mode}, ${i.bands[0].mode}, ${how} at ${t.toFixed(1)} s, ${T.away(f).toFixed(0)} m off, ${(t - hop[k]).toFixed(1)} s after a hop, Protector ${f.near.toFixed(0)} m`; }
+          if (T.away(f) < 40 && T.seen(f.x, f.y + 1.2, f.z)) { sight = true; if (m.first === null) m.first = t; }
+          // (Far behind somebody out on the lake the very ground is put away.)
+          if (T.away(f) < 70 && T.inSomething(f)) { o.hit++; if (o.what.length < 3) o.what.push(`${f.kind} ${f.mode} ${how} at ${t.toFixed(1)} s (${f.x.toFixed(1)}, ${f.z.toFixed(1)}) ${f.v.toFixed(1)} m/s`); }
+          if (E.world.waterAt(f.x, f.z) > 0 || E.world.inFallsVoid(f.x, f.z, 0)) o.wet++;
+          // A long way off a rock may have been put down on him this moment, and
+          // he takes a step or two to be out of it: he does not jump.
+          if (show[k] && o.frames % 9 === 0) { const c = T.inClutter(f); deep[k] = c ? deep[k] + 9 * T.dt : 0; if (c && (T.away(f) < 40 || deep[k] > 1.5)) o.clutter += ` ${f.kind} in ${c} ${T.away(f).toFixed(0)} m off`; }
+        });
+        if (sight) { o.showing++; m.secs += T.dt; }
+        was = i.folk; showed = show;
+      }
+      T.halt(); S.env.weather = sky; o.t = t; return o;
+    }, { how, z, run, secs });
+    all.pops.push(...r.pops.map((p) => name + ': ' + p)); all.what.push(...r.what); all.hit += r.hit; all.wet += r.wet; all.frames += r.frames; if (r.top > all.top) { all.top = r.top; all.who = `${name}: ${r.who}`; } if (r.clutter) all.clutter += ` ${name}:${r.clutter}`;
+    const share = r.showing / r.frames, tell = r.met.map((m) => `${m.place} after ${m.at.toFixed(0)} s, ${m.down.toFixed(0)} m ahead, in sight for ${m.secs.toFixed(0)} s, ${m.near.toFixed(0)} m off, waves ${m.waves.join('/')}`).join('; '), say = `${r.met.length} times in ${r.t.toFixed(0)} s (${tell}), in sight ${(share * 100).toFixed(0)}% of the time`;
+    if (how === 'road') {
+      // The last may have only just been put down when the time is up.
+      const real = r.met.filter((m) => m.first !== null);
+      ok(`running the whole road (${['clear', 'rain', 'fog'][run % 3]}): in the wood, before the beach and in the city, and nowhere else`, r.falls === 1 && real.length === 3 && real[0].you > -60 && real[1].they < -185 && real[1].they > -235 && real[2].they < -720 && real[2].they > -800 && r.met.length <= 4, say);
+      ok('and then they wave, all of them or all but one, and stay behind', real.every((m) => m.waves.filter((n) => n > 0).length >= 2 && m.near < 12 && m.secs > 2 && m.secs < 20), say);
+      ok('nobody is near you in the first five seconds, and most of the time there is nobody', r.met.every((m) => m.first === null || m.first > 5) && share < 0.4, say);
+    } else if (how === 'still') {
+      const gaps = r.met.slice(1).map((m, k) => m.at - r.met[k].gone);
+      ok(`${name}, going nowhere: they come by, wave, and go again`, r.met.length >= 1 && r.met.length <= 2 && r.met.some((m) => m.waves.every((n) => n > 0)) && r.met[0].gone < 110 && gaps.every((g) => g > 55) && share < 0.6, say);
+    } else console.log(`        ${name}, ${how}: ${say}`);
   }
   ok('nobody is ever put down in the picture, or taken out of it', all.pops.length === 0, all.pops.length ? all.pops.slice(0, 4).join('; ') : `${all.frames} frames looked at`);
-  ok('they are there in every frame of play', all.off === 0, `${all.off} frames without`);
+  ok('with nothing to be afraid of they walk, and never run', all.top < 2.6, `${all.top.toFixed(1)} m/s at the most (${all.who})`);
   ok('clear of everything solid, of the bushes and of the water', all.hit === 0 && all.wet === 0 && !all.clutter, `${all.hit} frames in something${all.what.length ? ` (${all.what.slice(0, 3).join('; ')})` : ''}, ${all.wet} in the wet,${all.clutter || ' nobody in a rock or a bush'}`);
-  const g = all.gaps.sort((a, b) => a - b), at = (q) => g[Math.min(g.length - 1, (q * g.length) | 0)];
-  ok('while you are about each of them waves every 6 to 14 seconds or so', g.length > 12 && at(0.1) > 5 && at(0.5) > 6 && at(0.5) < 14 && at(0.9) < 19, `${g.length} gaps: a tenth under ${at(0.1).toFixed(1)}, half under ${at(0.5).toFixed(1)}, nine tenths under ${at(0.9).toFixed(1)} s`);
 }
 
 // ------------------------------------------------------------------------ feet
 if (doing('feet')) {
   console.log('\n== on their own two feet ==');
-  for (const [name, z] of PLACES) for (const running of [false, true]) {
-    const r = await page.evaluate(({ z, running }) => {
+  for (const [name, z] of PLACES) {
+    const r = await page.evaluate(({ z }) => {
       const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, v = new E.ctx.THREE.Vector3(), who = Object.values(F.people), o = { drift: 0, floor: 0, high: 0, climbed: 0, sandFloor: 0, sandHigh: 0, steps: 0 };
-      for (let r = 0; r < 2; r++) {
-        T.fresh(r * 14 - 6, z); const planted = [null, null, null, null, null, null]; let was = F.info().folk;
+      for (let r = 0; r < 4; r++) {
+        T.fresh(r * 14 - 20, z); T.wait(1); const planted = [null, null, null, null, null, null]; let was = F.info().folk;
         for (let k = 0; k < 420; k++) {
-          if (running) T.onward();
           T.calm(); T.step(); const i = F.info();
           // The ball of the foot as DRAWN, from the skeleton, for as long as it is
           // down. (While the heel is landing it is still on its way to the floor.)
@@ -243,8 +241,8 @@ if (doing('feet')) {
         T.halt();
       }
       return o;
-    }, { z, running });
-    const how = `${name}, ${running ? 'running along with you' : 'about the place'}`;
+    }, { z });
+    const how = `${name}, about the place`;
     ok(`${how}: planted feet stay planted`, r.steps > 300 && r.drift < 0.05 && r.floor > -0.025 && r.high < 0.035, `the ball of the foot moves at most ${(r.drift * 1000).toFixed(0)} mm while it is down (${r.who}), ${(-r.floor * 1000).toFixed(0)} mm below to ${(r.high * 1000).toFixed(0)} mm above the floor`);
     if (r.climbed > 0.05) ok(`${how}: over the dunes and not through them`, r.sandFloor > -0.09 && r.sandHigh < 0.10, `up to ${r.climbed.toFixed(2)} m, shoes at most ${(-r.sandFloor * 100).toFixed(0)} cm into the sand and ${(r.sandHigh * 100).toFixed(0)} cm off it`);
   }
@@ -307,7 +305,7 @@ if (doing('chase')) {
     const r = await page.evaluate(({ spots }) => {
       const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, M = S.monster, L = E.CONFIG.levels, o = { n: 0, ran: 0, worst: 99, at: '', hit: 0, wet: 0, kid: 0, alone: 0, scared: 0, top: 0 };
       for (let r = 0; r < 14; r++) {
-        const [x, z] = spots[r % 3]; T.fresh(x + (r * 7) % 13, z); T.wait(40 + (r * 37) % 160);
+        const [x, z] = spots[r % 3]; T.fresh(x + (r * 7) % 13, z); T.wait(40 + (r * 37) % 160); if (!F.info().on) continue;      // no room for them there
         // Every size it has with the speed that goes with it, and the worst one often.
         const lv = r % 2 ? L[L.length - 1] : L[(r / 2) % L.length], i = F.info(), who = i.folk[r % 3], d = r % 5 === 4 ? 11.5 + 1.3 * lv.scale : 17; let a = r * 2.399;
         for (let k = 0; k < 40 && !i.folk.every((f) => Math.hypot(f.x - who.x - Math.sin(a) * d, f.z - who.z - Math.cos(a) * d) > d - 0.1); k++) a += 0.4;
@@ -332,12 +330,12 @@ if (doing('chase')) {
     if (r.worst < sum.worst) { sum.worst = r.worst; sum.at = `${name}, ${r.at}`; } sum.kid = Math.max(sum.kid, r.kid); sum.top = Math.max(sum.top, r.top);
   }
   ok('driven straight at them, its hands never come within a metre of anybody', sum.n >= 40 && sum.worst > 1, `${sum.n} chases of ten seconds, nearest ${sum.worst.toFixed(2)} m: ${sum.at}`);
-  ok('they run for it, no faster than people in a cartoon do', sum.ran >= sum.n - 2 && sum.top < 11.5, `${sum.ran} of ${sum.n}, up to ${sum.top.toFixed(1)} m/s`);
+  ok('they run for it, no faster than people in a cartoon do', sum.ran >= sum.n - 2 && sum.n >= 44 && sum.top < 11.5, `${sum.ran} of ${sum.n}, up to ${sum.top.toFixed(1)} m/s`);
   ok('and not into anything, nor into the lake', sum.hit === 0 && sum.wet === 0, `${sum.hit} frames in something, ${sum.wet} in the wet`);
   ok('the kid is never left on his own', sum.alone <= sum.scared * 0.03 && sum.kid < 20, `a grown-up within 9 m for ${(100 - (100 * sum.alone) / sum.scared).toFixed(1)}% of the time he is running, never more than ${sum.kid.toFixed(0)} m off`);
 
   const after = await page.evaluate(() => {
-    const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, M = S.monster, o = { put: 0, bolted: 0, gone: 0, clearIn: 0, puffed: 0, back: 0, waved: 0, tries: 0, hops: 0, near: 0 };
+    const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, M = S.monster, o = { put: 0, bolted: 0, gone: 0, clearIn: 0, puffed: 0, back: 0, waved: 0, tries: 0, seen: 0, hops: 0, near: 0 };
     // Put down right beside one of them, as the game may when it brings it back.
     for (let r = 0; r < 8; r++) {
       T.fresh(r * 11 - 38, [0, -165, -640, -345][r % 4]); T.wait(50 + r * 9);
@@ -355,15 +353,15 @@ if (doing('chase')) {
     // Then it goes away, and they get their breath back.
     for (let r = 0; r < 4; r++) {
       T.fresh(r * 9 - 14, [0, -165, -640, -345][r]); T.wait(60); const f = F.info().folk[r % 3]; M.pos.x = f.x + 9; M.pos.z = f.z - 9; T.hunt(5, 1.2, true); for (let k = 0; k < 60; k++) T.safe(); T.tame();
-      const who = F.info().folk.map((q) => q.mode === 'flee' || q.mode === 'startle'), t0 = S.time, puff = [0, 0, 0], calm = [0, 0, 0], waves = F.info().folk.map((q) => q.waves), waved = [0, 0, 0];
-      while (S.time - t0 < 45) { T.calm(); T.step(); F.info().folk.forEach((q, k) => { if (q.mode === 'puff') puff[k] = 1; if (q.mode === 'calm' && !calm[k]) calm[k] = S.time - t0; if (q.waves > waves[k]) waved[k] = 1; if (q.waves < waves[k]) waves[k] = 0; }); }
-      who.forEach((ran, k) => { if (!ran) return; o.tries++; o.puffed += puff[k]; o.back += calm[k] > 0 && calm[k] < 12 ? 1 : 0; o.waved += waved[k]; });
+      const who = F.info().folk.map((q) => q.mode === 'flee' || q.mode === 'startle'), t0 = S.time, puff = [0, 0, 0], calm = [0, 0, 0], waves = F.info().folk.map((q) => q.waves), waved = [0, 0, 0], seen = [0, 0, 0], off = [0, 0, 0]; let was = F.info().folk;
+      while (S.time - t0 < 45) { T.calm(); T.step(); F.info().folk.forEach((q, k) => { if (q.mode === 'puff') puff[k] = 1; if (q.mode === 'calm' && !calm[k]) calm[k] = S.time - t0; if (was[k].mode === 'flee' && q.mode === 'calm' && !q.framed) off[k] = 1; if (q.framed && q.mode === 'calm') seen[k] += T.dt; if (q.waves > waves[k]) waved[k] = 1; if (q.waves < waves[k]) waves[k] = 0; }); was = F.info().folk; }
+      who.forEach((ran, k) => { if (!ran) return; o.tries++; if (!off[k] || puff[k]) o.seen++; o.puffed += puff[k]; o.back += calm[k] > 0 && calm[k] < 12 ? 1 : 0; o.waved += waved[k] || seen[k] < 14 ? 1 : 0; });
     }
     return o;
   });
   ok('put down right beside them, it finds they can run; nobody vanishes', after.bolted === after.put && after.gone === 0 && after.clearIn < 4 && after.near === 0, `${after.bolted} of ${after.put} bolted, all out of reach within ${after.clearIn.toFixed(1)} s, ${after.gone} vanished`);
   // Somebody out of the picture is spared the puffing, and a tall one has more out of it.
-  ok('once it has gone they stop, puff, and are themselves again', after.tries >= 6 && after.puffed >= after.tries * (TALL ? 0.5 : 0.7) && after.back === after.tries && after.waved >= after.tries * 0.8, `of ${after.tries}: ${after.puffed} puffed, ${after.back} calm within 12 s, ${after.waved} waving again within 45`);
+  ok('once it has gone they stop, puff, and are themselves again', after.tries >= 6 && after.seen >= 3 && after.puffed >= after.seen * (TALL ? 0.5 : 0.7) && after.back === after.tries && after.waved >= after.tries * 0.8, `of ${after.tries}: ${after.puffed} puffed of the ${after.seen} who stopped in the picture, ${after.back} calm within 12 s, ${after.waved} waving again within 45, if they were in the picture`);
 }
 
 // ----------------------------------------------------------- out of your way
@@ -451,20 +449,19 @@ if (doing('away')) {
     // Caught in the middle of everything.
     T.fresh(7, 0); T.wait(60); o.up = F.info().on; E.bus.emit('caught'); T.step();
     o.dead = gone() && S.phase === 'dead' && E.engine.isDeathCamera(); for (let k = 0; k < 120; k++) T.step(); o.deadStays = gone();
-    // And a new run starts them afresh: somebody in view at once, nobody still scared.
-    o.fresh = 0; o.soon = [];
+    // And a new run starts afresh: nobody about, and when they come nobody still scared.
+    o.fresh = 0; o.alone = 0;
     for (let r = 0; r < 8; r++) {
       T.fresh(r * 7 - 20, [0, -165, -640, -345][r % 4]); T.wait(20); const f = F.info().folk[0]; S.monster.pos.x = f.x + 6; S.monster.pos.z = f.z; T.hunt(6, 1.5, false); for (let k = 0; k < 25; k++) T.safe(); T.tame();
-      T.fresh(r * 7 - 16, [0, -165, -640, -345][r % 4]); let t = 0, clean = true;
-      for (; t < 8; t += T.dt) { T.calm(); T.step(); const i = F.info(); if (t < 0.2 && i.folk.some((q) => q.mode !== 'calm')) clean = false; if (i.folk.some((q) => T.away(q) < 30 && T.seen(q.x, q.y + 1.2, q.z))) break; }
-      if (clean) o.fresh++; o.soon.push(t);
+      T.fresh(r * 7 - 16, [0, -165, -640, -345][r % 4], true); let close = 99; for (let k = 0; k < 60; k++) { T.calm(); T.step(); if (F.info().on) for (const q of F.info().folk) close = Math.min(close, T.away(q)); }
+      if (close > 50) o.alone++; F.call(true); T.wait(1); if (F.info().on && F.info().folk.every((q) => q.mode === 'calm')) o.fresh++;
     }
     return o;
   });
   ok('nobody stands on the far side before you have been over the falls', away.over === 0, `${away.over} of them`);
   ok('gone when the fall begins, and for all of it', away.about && away.fell === 'falling' && away.fall && away.stays, JSON.stringify({ aboutJustBefore: away.about, phase: away.fell, gone: away.fall, stays: away.stays }));
   ok('gone in the same frame as the death camera, and for all of it', away.up && away.dead && away.deadStays);
-  ok('a new run starts them afresh, with somebody soon in view', away.fresh === 8 && away.soon.every((t) => t < 7), `after ${away.soon.map((t) => t.toFixed(1)).join(', ')} s`);
+  ok('a new run starts with nobody near, and when they come nobody is still afraid', away.fresh === 8 && away.alone === 8, `${away.alone} and ${away.fresh} of 8`);
 }
 
 // ------------------------------------------------------------ no part in play
@@ -528,6 +525,71 @@ if (doing('cloth')) {
   for (const [kind, x] of Object.entries(r)) ok(`${kind}: what is underneath stays underneath`, x.most < 0.03 && x.worst < 0.02, `${x.follow} points followed through 56 poses; at worst ${(x.most * 100).toFixed(1)}% of them show (${x.mostPose}), the furthest by ${(x.worst * 1000).toFixed(0)} mm (${x.pose}, ${x.where})`);
 }
 
+// ------------------------------------------------- what gave them away before
+if (doing('looks')) {
+  console.log('\n== people, and not dolls ==');
+  // Nobody can test that a face looks real. But each of these once did not, and every one of them can be measured.
+  const made = JSON.parse(readFileSync(new globalThis.URL('../src/entities/people.json', import.meta.url))), shapes = Object.fromEntries(Object.entries(made).filter(([, m]) => m.shapes).map(([k, m]) => [k, m.shapes]));
+  const r = await page.evaluate(async (shapes) => {
+    const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, P = F.people, V = E.ctx.THREE.Vector3, a = new V(), o = { bytes: 0, phone: 0, missing: '', rim: 0, straight: 0, who: {} };
+    // The sheets, and what they weigh. Of the strips hair is made of: nothing in the outermost pixels, where the next strip on the sheet
+    // would show as a line beside it; and no hair that keeps to the edge all the way down, which is an outline round every lock.
+    for (const kind in P) {
+      for (const f of ['.bin', '.colour.small.webp', '.slope.small.webp', '.colour.webp', '.slope.webp', '.fine.bin']) {
+        const q = await fetch(`assets/people/${kind}${f}`), b = q.ok ? await q.blob() : null; if (!b || /html/.test(b.type)) { o.missing += ` ${kind}${f}`; continue; }
+        o.bytes += b.size; if (/^\.bin|small/.test(f)) o.phone += b.size;
+        if (f !== '.colour.webp') continue;
+        const im = await createImageBitmap(b, { premultiplyAlpha: 'none' }), c = new OffscreenCanvas(180, 1016), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, -1864, -4); const d = g.getImageData(0, 0, 180, 1016).data, at = (x, y) => d[(y * 180 + x) * 4 + 3];
+        for (let lane = 0; lane < 4; lane++) for (const side of [0, 1]) {
+          const x = (k) => lane * 45 + (side ? 44 - k : k), first = new Array(15).fill(0); let rim = 0;
+          for (let y = 0; y < 1016; y++) { rim += at(x(0), y) + at(x(1), y); let k = 0; while (k < 14 && at(x(k), y) <= 128) k++; first[k]++; }
+          o.rim = Math.max(o.rim, rim / 2032); o.straight = Math.max(o.straight, Math.max(...first.slice(0, 14)) / 1016);
+        }
+      }
+    }
+    for (const kind in P) {
+      const f = P[kind], m = f.mesh, g = m.geometry, idx = g.index.array, at = (i) => f.parts[Math.round(g.attributes.aAux.getW(i) * 255)], w = o.who[kind] = { wave: 0, away: 0, fright: 0, teeth: 0, level: [] }, u = m.material.userData.face;
+      const go = (pose, n, each) => { f.place(0, 0, 0); Object.assign(f.m, { lookX: 1, lookY: 1.4, lookZ: 6 }, pose); for (let k = 0; k < n; k++) { f.update(1 / 30); if (each) each(k); } };
+      // How wide the mouth goes: waving at somebody is a smile, and from across the road a smile with the mouth shut.
+      f.far = false; f.tall = 400; go({ wave: 1, look: 1 }, 240, () => { w.wave = Math.max(w.wave, u.y); });
+      f.far = true; f.tall = 100; go({ wave: 1, look: 1 }, 240, () => { w.away = Math.max(w.away, u.y); });
+      go({ fright: 1, look: 1 }, 120, () => { w.fright = Math.max(w.fright, u.y); });
+      // From further off the top teeth are one plain band of six pieces. Thinned out like the rest of him they were two fangs.
+      const mid = { ...g.drawRange }; w.level.push(mid.count / 3); for (let t = mid.start; t < mid.start + mid.count; t += 3) if (at(idx[t]) === 'teethupper') w.teeth++;
+      // Out of breath: hands ON the knees. How far is the nearest bit of trouser from the nearest bit of each hand?
+      f.far = false; f.tall = 150; go({ puff: 1 }, 90); m.updateMatrixWorld(true); m.skeleton.update(); const own = { ...g.drawRange }, X = { handL: [], handR: [], trousers: [] }, done = new Set(); w.level.unshift(own.count / 3);
+      for (let t = own.start; t < own.start + own.count; t++) { const i = idx[t], n = at(i); if (!X[n] || done.has(i)) continue; done.add(i); m.applyBoneTransform(i, a.fromBufferAttribute(g.attributes.position, i)); X[n].push(a.toArray()); }
+      w.knee = ['handL', 'handR'].map((h) => Math.min(...X[h].map((p) => Math.min(...X.trousers.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]))))));
+      // With his eyes shut nobody's pupils look out through the lids. Straight on, is there skin in front of every bit of the iris?
+      // (Of the body you can be near to. Further off an eye is two pixels wide and does not shut at all.)
+      // And hair lies nearly flat beside a parting: how high does it stand there, as a rule, over the skin below it?
+      w.peep = 0; w.iris = 0; w.parting = 0; const P0 = g.attributes.position, P2 = g.attributes.aFace2, size = shapes[kind][2], shut = (i) => [P0.getX(i) + P2.getX(i) * size, P0.getY(i) + P2.getY(i) * size, P0.getZ(i) + P2.getZ(i) * size], open = (i) => [P0.getX(i), P0.getY(i), P0.getZ(i)];
+      const over = (q, tris, u, v, up) => { let top = -9; for (const [a, b, c] of tris) { const d = (b[v] - c[v]) * (a[u] - c[u]) + (c[u] - b[u]) * (a[v] - c[v]); if (Math.abs(d) < 1e-12) continue; const s = ((b[v] - c[v]) * (q[u] - c[u]) + (c[u] - b[u]) * (q[v] - c[v])) / d, t = ((c[v] - a[v]) * (q[u] - c[u]) + (a[u] - c[u]) * (q[v] - c[v])) / d; if (s < 0 || t < 0 || s + t > 1) continue; top = Math.max(top, s * a[up] + t * b[up] + (1 - s - t) * c[up]); } return top; };
+      {
+        const range = own, skin = [], eyes = { eyeL: new Set(), eyeR: new Set() }, hair = new Set(); for (let t = range.start; t < range.start + range.count; t += 3) { const k = at(idx[t]); if (k === 'head') skin.push([idx[t], idx[t + 1], idx[t + 2]]); else if (eyes[k]) for (let j = 0; j < 3; j++) eyes[k].add(idx[t + j]); else if (k === 'hair') for (let j = 0; j < 3; j++) hair.add(idx[t + j]); }
+        const lids = skin.map((t) => t.map(shut)); let brow = 0;
+        for (const k in eyes) { const e = [...eyes[k]].map((i) => ({ i, p: open(i) })); let x = 0, y = 0, far = -9; for (const { p } of e) { x += p[0] / e.length; y += p[1] / e.length; far = Math.max(far, p[2]); } brow = y; for (const { i, p } of e) if (Math.hypot(p[0] - x, p[1] - y) < 0.0070 && p[2] > far - 0.004) { const out = shut(i)[2] - over(shut(i), lids, 0, 1, 2); w.iris++; if (out > 0) { w.peep++; w.by = Math.max(w.by || 0, out); } } }
+        if (kind === 'redhead') { const top = skin.map((t) => t.map(open)), crown = Math.max(...top.flat().map((p) => p[1])), high = []; for (const i of hair) { const p = open(i); if (Math.abs(p[0] - 0.024) > 0.012 || p[1] < brow + 0.07) continue; const h = over(p, top, 0, 2, 1); if (h > crown - 0.012) high.push(p[1] - h); } high.sort((a, b) => a - b); w.parting = high[high.length >> 1] || 0; }
+      }
+      // And at rest his toes are not in line, like a tin soldier's.
+      go({}, 60); w.toes = Math.abs(f.foot[0].z - f.foot[1].z); w.out = Math.min(f.foot[0].h, -f.foot[1].h) > 0 || Math.min(-f.foot[0].h, f.foot[1].h) > 0;
+    }
+    // The dark patch under each shoe is under each shoe, and on the ground.
+    T.fresh(4, 0); T.wait(30); const q = S.player.pos; F.put({ grownup: { x: q.x - 1, z: q.z - 4, stay: 9 }, redhead: { x: q.x, z: q.z - 4, stay: 9 }, kid: { x: q.x + 1, z: q.z - 4, stay: 9 } }); T.wait(40);
+    return o;
+  }, shapes);
+  const all = Object.values(r.who), list = (f) => Object.entries(r.who).map(([k, w]) => `${k} ${f(w)}`).join(', ');
+  ok('under three and a half megabytes for the three of them, and little over one on a phone', !r.missing && r.bytes < 3.5e6 && r.phone < 1.1e6, `${r.bytes} bytes, ${r.phone} of them on a phone${r.missing ? ', missing' + r.missing : ''}`);
+  ok('no outline round their hair', r.rim < 1 && r.straight < 0.36, `${r.rim.toFixed(1)} of 255 in the outermost pixels of a strip, and at most ${(r.straight * 100).toFixed(0)}% of its length ends at the same one`);
+  ok('they wave with a smile, not with a scream', all.every((w) => w.wave < 0.13 && w.away < 0.04 && w.fright < 0.62 && w.fright > 0.3), `mouth open by ${list((w) => `${w.wave.toFixed(2)} (from across the road ${w.away.toFixed(2)}, frightened ${w.fright.toFixed(2)})`)}`);
+  ok('from further off they have teeth and not fangs', all.every((w) => w.teeth === 6), list((w) => `${w.teeth} pieces`));
+  ok('as many triangles as a phone can have, and no more', all.every((w) => w.level[0] <= 6050 && w.level[1] <= 2800), list((w) => w.level.join(' and ')));
+  ok('out of breath, they have their hands on their knees and not over them', all.every((w) => w.knee.every((d) => d < 0.03)), list((w) => w.knee.map((d) => `${(d * 1000).toFixed(0)} mm`).join(' and ')));
+  ok('shut eyes are shut', all.every((w) => w.iris > 8 && !w.peep), list((w) => `${w.peep} of ${w.iris} points of the iris come through the lids${w.peep ? `, by ${(w.by * 1000).toFixed(1)} mm` : ''}`));
+  ok('her hair leaves the parting flat, and nobody sees through her head along it', r.who.redhead.parting > 0 && r.who.redhead.parting < 0.015, `${(r.who.redhead.parting * 1000).toFixed(0)} mm high within a finger's breadth of it`);
+  ok('nobody stands to attention', all.every((w) => w.toes > 0.01 && w.out), list((w) => `one foot ${(w.toes * 100).toFixed(1)} cm ahead`));
+}
+
 if (doing('part')) {
   console.log('\n== no part in the game ==');
   const part = await page.evaluate(() => {
@@ -585,9 +647,11 @@ if (doing('play')) {
       const E = window.__EMEEM__, S = E.state, M = S.monster, F = E.friends, T = window.__T, o = { frights: 0, gap: 99 }, W = window.__watch(), sky = S.env.weather;
       for (const lv of [0, 5]) {
         T.tame(); S.env.weather = ['clear', 'snow', 'rain', 'fog'][(n + lv) % 4]; S.threat.start = lv; S.spawn.x = lv * 6 - 12; S.spawn.z = z + 10; E.startRun(); S.spawn.x = S.spawn.z = 0; S.threat.start = 0; T.halt(); W.was = null;
-        const t0 = S.time; let scared = false;
+        const t0 = S.time; let scared = false, beat = -1;
         while (S.time - t0 < 24) {
           if (Math.floor(S.time / 6) % 2) T.onward(); else T.halt();
+          // (They come and go by themselves; only more often than they would.)
+          if (!F.info().on && Math.floor(S.time / 4) !== beat) { beat = Math.floor(S.time / 4); F.call(); }
           const dt = window.__hitch(); T.safe(dt); W.look(Math.min(dt, 0.05), `${name}, ${S.env.weather}`);
           const now = W.was.some((f) => f.mode === 'flee'); if (now && !scared) o.frights++; scared = now;
           for (const f of W.was) if (f.drawn) o.gap = Math.min(o.gap, Math.hypot(f.x - M.pos.x, f.z - M.pos.z) - T.reach());
@@ -621,7 +685,7 @@ if (doing('play')) {
   const ends = await page.evaluate(() => {
     const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, o = {};
     const level = (id, end) => {
-      E.campaign.start(id); for (let k = 0; k < 90; k++) { T.calm(); T.step(); }
+      E.campaign.start(id); F.call(true); for (let k = 0; k < 150; k++) { T.calm(); T.step(); }
       const W = window.__watch(); W.look(T.dt, id); const up = F.info().on; end();
       for (let k = 0; k < 200; k++) { T.calm(); T.step(); W.look(T.dt, `${id} ${S.phase}`); }
       const r = { phase: S.phase, up, there: F.info().on, pops: W.pops.length }; E.campaign.leave(); return r;
@@ -635,7 +699,7 @@ if (doing('play')) {
     for (let k = 0; k < 420 && S.phase === 'playing'; k++) { T.calm(); S.player.hull = 1; T.key('KeyW', k < 80); T.key('KeyS', k > 130 && k < 330); T.step(); if (E.boats.riding()) rode++; W.look(T.dt, 'canoe'); }
     T.halt(); o.boat = { rode, pops: W.pops.length, wet: W.wet, phase: S.phase };
     // The card at the end of a run, and what its button does.
-    T.fresh(3, 0); T.wait(40); E.bus.emit('caught'); for (let k = 0; k < 100; k++) T.step(); E.bus.emit('restart'); T.wait(30); o.again = F.info().on && S.phase === 'playing' && S.time > 0.5;
+    T.fresh(3, 0); T.wait(40); E.bus.emit('caught'); for (let k = 0; k < 100; k++) T.step(); E.bus.emit('restart'); F.call(true); T.wait(30); o.again = F.info().on && S.phase === 'playing' && S.time > 0.5;
     // (Upright, a phone is held until it is turned, so there is no letting go of it.)
     if (matchMedia('(orientation: portrait)').matches) { o.paused = o.resumed = true; return o; }
     const held = () => JSON.stringify(F.info().folk.map((f) => [f.x, f.z, f.h])); E.pause.pause(); const a = held(); for (let k = 0; k < 60; k++) T.step(0.1); o.paused = S.held && a === held();
@@ -664,11 +728,13 @@ if (doing('play')) {
   ok('turning the phone, or another shape of window, moves nobody', turned.every((t) => t.ok) && new Set(turned.map((t) => t.aspect.toFixed(1))).size > 1, JSON.stringify(turned.map((t) => ({ ...t, aspect: +t.aspect.toFixed(2) }))));
   const held = await page.evaluate(() => {
     const E = window.__EMEEM__, T = window.__T, R = E.engine.renderer.info, out = [];
-    for (let r = 0; r < 36; r++) { T.fresh(r * 13 - 220, [0, -165, -640, -345][r % 4]); for (let k = 0; k < 8; k++) { T.calm(); T.step(T.dt, k === 7); } if (r >= 23 && r % 4 === 3) out.push([R.memory.geometries, R.memory.textures, R.programs.length]); }
+    // A shape is counted from the first time it is in the picture, and the litter on the ground alone has some dozens: it takes
+    // about fifty places to have seen nearly all of them (193 after eighty-four). One left behind every run would be twelve here.
+    for (let r = 0; r < 60; r++) { T.fresh(r * 13 - 220, [0, -165, -640, -345][r % 4]); for (let k = 0; k < 8; k++) { T.calm(); T.step(T.dt, k === 7); } if (r >= 47 && r % 4 === 3) out.push([R.memory.geometries, R.memory.textures, R.programs.length]); }
     return out;
   });
   const [first, final] = [held[0], held[held.length - 1]];
-  ok('thirty-six runs on, no more is held than after twenty-four', final[0] <= first[0] + 4 && final[1] <= first[1] + 1 && final[2] <= first[2] + 2, held.map((h) => h.join('/')).join('  ') + ' geometries/textures/programs');
+  ok('sixty runs on, no more is held than after forty-eight', final[0] <= first[0] + 4 && final[1] <= first[1] + 1 && final[2] <= first[2] + 2, held.map((h) => h.join('/')).join('  ') + ' geometries/textures/programs');
 }
 
 // ------------------------------------------------------- the dark under a shoe
@@ -712,9 +778,10 @@ if (doing('cost')) {
     const batch = (into, scared) => { for (let b = 0; b < 24; b++) { let ms = 0; for (let k = 0; k < 40; k++) { if (scared) T.safe(1 / 60); else { T.calm(); T.step(1 / 60); } const a = performance.now(); F.update(1 / 60, E.ctx); ms += performance.now() - a; } into.push(ms / 40); } into.sort((a, b) => a - b); };
     // With half a dozen other programs at it even the better quarter is not the
     // walkers' own, so what is too slow is timed again. What really is, stays so.
+    // And each once for nothing first: a browser that has only just opened takes twice as long over anything, whoever wrote it.
     for (o.goes = 1; ; o.goes++) {
-      o.ms.length = o.scared.length = 0; T.fresh(6, 0); T.wait(30); batch(o.ms, false);
-      const f = F.info().folk[0]; S.monster.pos.x = f.x + 12; S.monster.pos.z = f.z; T.hunt(7, 1.5, true); batch(o.scared, true); T.tame();
+      o.ms.length = o.scared.length = 0; T.fresh(6, 0); T.wait(30); if (o.goes === 1) batch([], false); batch(o.ms, false);
+      const f = F.info().folk[0]; S.monster.pos.x = f.x + 12; S.monster.pos.z = f.z; T.hunt(7, 1.5, true); if (o.goes === 1) batch([], true); batch(o.scared, true); T.tame();
       if (o.goes === 4 || (o.ms[6] < 0.15 && o.scared[6] < 0.15)) break;
     }
     return o;

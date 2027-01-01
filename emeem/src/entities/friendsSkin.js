@@ -277,7 +277,7 @@ void RE_Direct_Walker( const in IncidentLight directLight, const in vec3 geometr
 		float uneven = ( gRelief.b - 0.5 ) * 0.44;
 		float a = dot( normalize( gStrand + geometryNormal * ( uneven - 0.07 ) ), H ), b = dot( normalize( gStrand + geometryNormal * ( uneven + 0.17 ) ), H );
 		float there = saturate( nl * 1.4 + 0.30 ) * mix( 0.35, 1.0, vAux.x );
-		reflectedLight.directSpecular += light * there * ( vec3( 0.019, 0.016, 0.013 ) * pow( max( 0.0, 1.0 - a * a ), 70.0 )
+		reflectedLight.directSpecular += light * there * ( vec3( 0.052, 0.045, 0.038 ) * gRelief.b * pow( max( 0.0, 1.0 - a * a ), 60.0 )
 			+ 0.32 * pow( max( 0.0, 1.0 - b * b ), 14.0 ) * material.diffuseContribution );
 		// Held up against the sun it is lit from behind and through.
 		reflectedLight.directDiffuse += light * material.diffuseContribution * 0.16 * pow( saturate( - dot( geometryViewDir, L ) ), 4.0 );
@@ -350,11 +350,20 @@ export function createFriendsMaterial(THREE, renderer) {
 		vec2 px = vSheet * vec2( textureSize( uColour, 0 ) );
 		float away = max( 0.0, 0.5 * log2( max( dot( dFdx( px ), dFdx( px ) ), dot( dFdy( px ), dFdy( px ) ) ) ) );
 		there = sheet.a * ( 1.0 + 0.30 * away );
+		// A strip seen from its edge is a wire. So it thins out as it turns.
+		vec3 flat_ = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
+		there *= smoothstep( 0.04, 0.24, abs( dot( flat_, normalize( vViewPosition ) ) ) );
 		there = smoothstep( 0.30, 0.30 + max( fwidth( there ), 0.05 ), there );
 		if ( there < 0.5 / 255.0 ) discard;
 		// Dark at the root, where it is thick and no light gets down to it.
 		sheet.rgb *= mix( 0.76, 1.0, smoothstep( 0.0, 0.07, vAux.y ) );
 	} else gGloss = vSurf.w * ( sheet.a * 2.0 - 1.0 );
+	if ( gEye > 0.5 ) {
+		// The lid and its lashes throw a shadow on the top of the eye. Without it
+		// anybody looks astonished, or made of glass.
+		vec2 d = ( vSheet - uEye.xy ) / uEye.zw;
+		sheet.rgb *= 1.0 - 0.55 * smoothstep( 0.15, 1.35, - d.y ) - 0.22 * smoothstep( 1.3, 2.6, length( d ) );
+	}
 	diffuseColor = vec4( sheet.rgb, there );
 	// What darkens skin darkens it toward brown, not toward grey.
 	float tone = mix( 1.0, gRelief.b * 2.0, min( vSurf.z, 1.0 ) );
@@ -394,6 +403,12 @@ export function createFriendsMaterial(THREE, renderer) {
 		reflectedLight.indirectSpecular *= sky * mix( 1.0, sky, 0.5 );
 		reflectedLight.directDiffuse *= mix( vec3( 1.0 ), deep, 0.45 );
 		reflectedLight.directSpecular *= mix( 1.0, sky, 0.7 );
+		if ( gEye > 0.5 ) {
+			// The bright piece of sky behind whoever is looking, in the wet of the eye.
+			// The sun is hardly ever in the right place for it, and without it nobody is at home.
+			float glint = smoothstep( 0.965, 0.985, dot( reflect( - normalize( vViewPosition ), normal ), normalize( vec3( -0.34, 0.50, 0.80 ) ) ) );
+			reflectedLight.indirectSpecular += glint * 2.0 * sky * reflectedLight.indirectDiffuse / max( diffuseColor.rgb, vec3( 0.002 ) );
+		}
 		// The sky comes through an ear as well as the sun does.
 		reflectedLight.indirectDiffuse *= 1.0 + vAux.z * vSurf.w * vec3( 0.9, 0.10, 0.0 );
 	}`);

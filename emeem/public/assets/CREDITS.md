@@ -29,3 +29,7 @@ skins. Nobody's contributed clothes or hair are in them. `tools/bake-people.py`
 gave them faces of their own - nobody in particular - cut their clothes again and
 let them hang, and made everything else: hair, caps, collars, the belt, knitting
 and quilting.
+The copy they were taken from dates from 2016 and still names the older licence.
+The team made it CC0 in September 2020, for the base mesh, the shapes and the
+clothes, however one came by them:
+https://static.makehumancommunity.org/oldsite/faq/what_changed_regarding_the_license_in_2020.html

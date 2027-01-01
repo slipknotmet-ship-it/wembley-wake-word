@@ -24,3 +24,4 @@ dist-baseline/
 # underscore and stays out of the tree.
 tools/_*.mjs
 .DS_Store
+__pycache__/
