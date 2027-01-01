@@ -32,9 +32,9 @@ function ball(n) {
 /** A block broken out of a cliff: six rough cuts, a few corners knocked off, a ledge where a piece has split away. */
 function block(seed, long, n = 44, rough = 1) {
   const r = dice(seed * 7919 + 13); const B = ball(n); const cuts = [];
-  const tilt = () => (r() - 0.5) * 0.42;
+  const tilt = () => (r() - 0.5) * 0.74;
   for (const [ax, h] of [[0, 1], [1, 0.52 + r() * 0.25], [2, 0.62 + r() * 0.22]]) for (const s of [1, -1]) { const d = [tilt(), tilt(), tilt()]; d[ax] = s; const l = Math.hypot(...d); cuts.push([d[0] / l, d[1] / l, d[2] / l, h * (0.84 + r() * 0.3) * (ax === 0 ? long : 1)]); }
-  for (let i = 0; i < 4 + (r() * 3 | 0); i++) { const d = [r() - 0.5, r() * 0.7 - 0.2, r() - 0.5]; const l = Math.hypot(...d); cuts.push([d[0] / l, d[1] / l, d[2] / l, 0.72 + r() * 0.24]); }
+  for (let i = 0; i < 5 + (r() * 3 | 0); i++) { const d = [r() - 0.5, r() * 0.8 - 0.3, r() - 0.5]; const l = Math.hypot(...d); cuts.push([d[0] / l, d[1] / l, d[2] / l, 0.60 + r() * 0.34]); }
   const sp = [r() - 0.5, (r() - 0.5) * 0.5, r() - 0.5]; { const l = Math.hypot(...sp); for (let q = 0; q < 3; q++) sp[q] /= l; } const sAt = 0.12 + r() * 0.3; const sBy = 0.10 + r() * 0.10;
   const P = B.P;
   for (let i = 0; i < P.length; i += 3) {
@@ -109,7 +109,7 @@ export async function dress({ G, F, scans, work }) {
   const free = (x, z, r, y) => { for (const t of items) { const d = Math.hypot(t.x - x, t.z - z, (t.y - y) * 0.8); if (d < (Math.max(t.sx, t.sz) + r) * 0.62) return false; } for (const s of [shortShot(0), shortShot(2.4), { at: [ROCK[0], -DROP, ROCK[2]] }, { at: [0, -DROP, -4] }]) if (Math.hypot(s.at[0] - x, s.at[2] - z) < r + 2.6) return false; return true; };
   let n = 0; for (let t = 0; t < 9000 && n < 150; t++) {
     const a = cand[rnd() * cand.length | 0]; const low = clamp((-34 - G.Y[a]) / 12); const big = rnd(); const r = n < 26 ? 1.1 + big * big * 1.5 : n < 80 ? 0.55 + big * 0.6 : 0.24 + big * 0.35; if (n < 26 && low < 0.45) continue;
-    if (!free(G.X[a], G.Z[a], r, G.Y[a])) continue; const wash = G.Y[a] < -DROP + 1.0 && rnd() < 0.5; lay(pick(wash ? ROUND : SHARP), G.X[a], G.Y[a] + r * (0.10 + rnd() * 0.2), G.Z[a], r, { few: r < 1.0 ? 1 : 0 }); n++;
+    if (!free(G.X[a], G.Z[a], r, G.Y[a])) continue; const wash = G.Y[a] < -DROP + 1.0 && rnd() < 0.5; lay(pick(wash ? ROUND : SHARP), G.X[a], G.Y[a] + r * (0.10 + rnd() * 0.2), G.Z[a], r, { few: r < 1.25 ? 1 : 0 }); n++;
   }
   /* and along the water's edge, round ones */
   n = 0; for (let t = 0; t < 6000 && n < 70; t++) { const a = cand[rnd() * cand.length | 0]; if (Math.abs(G.Y[a] + DROP) > 0.5) continue; const r = 0.16 + rnd() * rnd() * 0.5; const x = G.X[a] + G.line.nx[Math.round(G.At[a] / G.ds)] * rnd() * 1.6; const z = G.Z[a] + G.line.nz[Math.round(G.At[a] / G.ds)] * rnd() * 1.6; if (!free(x, z, r, -DROP)) continue; lay(pick(ROUND), x, -DROP + r * 0.15, z, r, { few: 1 }); n++; }
@@ -117,6 +117,8 @@ export async function dress({ G, F, scans, work }) {
   const ledges = []; for (let j = G.CAP + 4; j < H; j += 2) for (let i = 4; i < W - 4; i += 2) { const a = j * W + i; if (F.N[a * 3 + 1] > 0.72 && G.Y[a] < 0 && G.Y[a] > -36 && G.loose[a] < 0.2 && Math.abs(G.X[a]) > 8.5) ledges.push(a); }
   for (let t = 0, m = 0; t < 400 && m < 24; t++) { const a = ledges[rnd() * ledges.length | 0]; const r = 0.22 + rnd() * 0.5; if (!free(G.X[a], G.Z[a], r, G.Y[a])) continue; lay(pick(SHARP), G.X[a], G.Y[a] + r * 0.3, G.Z[a], r, { few: 1 }); m++; }
 
+  // As they will be written down, so that nothing stands a hair from its own light.
+  for (const t of items) for (const k of ['x', 'y', 'z', 'sx', 'sy', 'sz', 'yaw', 'tip', 'roll', 'tone']) t[k] = +t[k].toFixed(2);
   const made = items.map((t) => { const s = S[t.shape]; return put(t.few ? s.few : s, t); });
 
   /* ------------------------------------------------------------- trees */
@@ -132,7 +134,7 @@ export async function dress({ G, F, scans, work }) {
 
   /* ------------------------------------------------- what grows low down */
   const KIND = ['fern_a', 'fern_b', 'fern_c', 'fern_d', 'weed_a', 'weed_c', 'shrub_b', 'bush_a']; const green = [];
-  for (let t = 0; t < 30000 && green.length < 420; t++) {
+  for (let t = 0; t < 30000 && green.length < 360; t++) {
     const edge = t % 5 === 0; let a; if (edge) a = (G.CAP - 1 - (rnd() * 8 | 0)) * W + (rnd() * W | 0); else { const i = 2 + (rnd() * (W - 4) | 0); const j = G.CAP + (rnd() * (H - G.CAP) | 0); a = j * W + i; }
     const ny = F.N[a * 3 + 1]; const y = G.Y[a]; const x = G.X[a]; const z = G.Z[a]; if (y < -DROP + 1.2 || (Math.abs(x) < 9 && z > -5)) continue;
     // On anything flat enough; and ferns in every crack that the spray reaches.
@@ -140,12 +142,9 @@ export async function dress({ G, F, scans, work }) {
     if ([0, 0.15, 0.3, 0.45].some((u) => Math.hypot(...longShot(u).at.map((v, q) => v - [x, y, z][q])) < 4)) continue;
     const q = rnd(); const k = steep ? rnd() * 4 | 0 : edge ? (q < 0.55 ? 4 + (rnd() * 2 | 0) : q < 0.72 ? 6 : q < 0.85 ? 7 : 1) : q < 0.72 ? rnd() * 4 | 0 : q < 0.95 ? 4 + (rnd() * 2 | 0) : 6; 
     // Never one by itself: a big one and its young beside it, on the same crack.
-    const many = k < 6 ? 2 + (rnd() * 4 | 0) : 1; for (let m = 0; m < many; m++) { const b = m ? a + Math.round((rnd() - 0.5) * 14) + Math.round((rnd() - 0.5) * 5) * W : a; if (b < 0 || b >= W * H || F.N[b * 3 + 1] < (steep ? -0.3 : 0.25) || Math.hypot(G.X[b] - x, G.Y[b] - y, G.Z[b] - z) > 1.2) continue;
+    const many = k < 4 ? 2 + (rnd() * 4 | 0) : k < 6 ? 1 + (rnd() * 2 | 0) : 1; for (let m = 0; m < many; m++) { const b = m ? a + Math.round((rnd() - 0.5) * 14) + Math.round((rnd() - 0.5) * 5) * W : a; if (b < 0 || b >= W * H || F.N[b * 3 + 1] < (steep ? -0.3 : 0.25) || Math.hypot(G.X[b] - x, G.Y[b] - y, G.Z[b] - z) > 1.2) continue;
       green.push({ k: m && k < 4 ? rnd() * 4 | 0 : k, x: G.X[b], y: G.Y[b] - 0.04, z: G.Z[b], r: (k < 4 ? 1.0 : k < 6 ? 1.25 : 0.9) * (m ? 0.45 + rnd() * 0.45 : 0.8 + rnd() * 0.5), yaw: rnd() * 6.283, nx: F.N[b * 3] * (steep ? 1.1 : 0.5), nz: F.N[b * 3 + 2] * (steep ? 1.1 : 0.5) }); }
   }
-  /* roots that have lost the ground they were in, over the edge */
-  const roots = []; for (let t = 0; t < 400 && roots.length < 7; t++) { const i = 20 + (rnd() * (W - 40) | 0); const a = (G.CAP + 1) * W + i; const x = G.X[a]; const z = G.Z[a]; if (Math.abs(x) < 10 && z > -4) continue; if (roots.some((q) => Math.hypot(q.x - x, q.z - z) < 7)) continue; if (Math.hypot(...longShot(0).at.map((v, q) => v - [x, G.Y[a], z][q])) < 6) continue; const nx = F.N[a * 3]; const nz = F.N[a * 3 + 2]; roots.push({ k: 'roots', x: x - nx * 0.25, y: G.Y[a] - 0.5, z: z - nz * 0.25, r: 0.8 + rnd() * 0.7, yaw: Math.atan2(nx, nz), tip: 1.15 + rnd() * 0.3 }); }
-
   /* a dead tree that came over the edge and never reached the water */
   const logs = [{ k: 'log1', x: -17.6, y: -24.0, z: -8.6, r: 2.3, yaw: 2.45, tip: 0.42 }];
 
@@ -157,12 +156,12 @@ export async function dress({ G, F, scans, work }) {
       const o2 = [0, 0]; const tell = (x, y, z, nx, ny, nz, turn) => { const s = sunAt(V, x + nx * 0.3, y + ny * 0.3, z + nz * 0.3, turn); skyAt(V, L.lit, x + nx * 0.3, y + ny * 0.3, z + nz * 0.3, nx, ny, nz, turn, o2, true); return [s, o2[0], o2[1]]; };
       const four = (v) => Math.round(clamp(v) * 31) * 8;
       box.head.shapes = S.map((s, i) => { const less = box.index(fewer(s.P, s.I, 0.36)); if (s.prop) return { prop: s.prop, by: +s.by.toFixed(5), less }; const one = (m) => { const c = m.P.length / 3; const q = new Int16Array(c * 4); const nn = new Int8Array(c * 4); for (let k = 0; k < c; k++) for (let d = 0; d < 3; d++) { q[k * 4 + d] = Math.round(m.P[k * 3 + d] * 4000); nn[k * 4 + d] = Math.round(m.N[k * 3 + d] * 127); } return { p: box.add(q, c, 8), n: box.add(nn, c, 4), i: box.index(new Uint32Array(m.I)) }; }; return { full: one(s), few: one(s.few), less }; });
-      box.head.stones = items.map((t) => [t.shape, t.few, ...[t.x, t.y, t.z, t.sx, t.sy, t.sz, t.yaw, t.tip, t.roll, t.tone].map((v) => +v.toFixed(3))]);
+      box.head.stones = items.map((t) => [t.shape, t.few, ...[t.x, t.y, t.z, t.sx, t.sy, t.sz, t.yaw, t.tip, t.roll, t.tone].map((v) => +v.toFixed(2))]);
       const all = made.reduce((s, m) => s + m.P.length / 3, 0); const lit = new Uint8Array(all * 4); let at = 0;
       for (const m of made) for (let i = 0; i < m.P.length; i += 3) { const r = tell(m.P[i], m.P[i + 1], m.P[i + 2], m.N[i], m.N[i + 1], m.N[i + 2], hash(at, 3, 900)); lit[at * 4] = four(r[0]); lit[at * 4 + 1] = four(Math.sqrt(r[1])); lit[at * 4 + 2] = four(Math.sqrt(r[2] * 2)); at++; }
       box.head.stoneLight = box.add(lit, all, 4);
       box.head.trees = trees.map((t) => { const r = tell(t.x, t.y + t.H * 0.5, t.z, 0, 1, 0, 0.3); return [...[t.x, t.y, t.z, t.H, t.yaw, t.lean].map((v) => +v.toFixed(2)), t.kind, +r[0].toFixed(2), +Math.sqrt(r[1]).toFixed(2)]; });
-      box.head.kinds = KIND; box.head.green = green.map((t) => { const r = tell(t.x + t.nx * 0.5, t.y + 0.3, t.z + t.nz * 0.5, 0, 1, 0, 0.7); return [t.k, ...[t.x, t.y, t.z, t.r, t.yaw, t.nx, t.nz].map((v) => +v.toFixed(2)), +r[0].toFixed(2), +Math.sqrt(r[1]).toFixed(2)]; });
+      box.head.kinds = KIND; box.head.green = green.map((t) => { const c = Math.hypot(t.nx, t.nz) || 1; const r = [0.25, 0.7, 1.3].map((d) => tell(t.x + t.nx / c * d, t.y + 0.25 + d * 0.3, t.z + t.nz / c * d, 0, 1, 0, 0.7)).reduce((a, b) => [Math.max(a[0], b[0]), Math.max(a[1], b[1])]); return [t.k, ...[t.x, t.y, t.z, t.r].map((v) => +v.toFixed(2)), ...[t.yaw, t.nx, t.nz, r[0], Math.sqrt(r[1])].map((v) => +v.toFixed(1))]; });
       /* water that comes down beside the fall. It keeps to the rock, and where the rock falls back it falls free. */
       const wets = []; const r2 = dice(811); for (let t = 0; t < 6000 && wets.length < 9; t++) {
         const i = 30 + (r2() * (W - 60) | 0); let j = G.CAP + 2 + (r2() * r2() * (H - G.CAP) * 0.55 | 0); const a0 = j * W + i; if (pic.wet[a0] < 0.55 || Math.abs(G.X[a0]) < 9.3 || G.Y[a0] < -26) continue; if (wets.some((w) => Math.hypot(w.p[0] - G.X[a0], w.p[2] - G.Z[a0]) < 5.5)) continue;
@@ -176,6 +175,9 @@ export async function dress({ G, F, scans, work }) {
       const trickles = wets.length; for (let t = 0; t < 90000 && wets.length < trickles + 16; t++) { const i = 30 + (r2() * (W - 60) | 0); const j = G.CAP + 4 + (r2() * (H - G.CAP) * 0.7 | 0); const a = j * W + i; if (F.N[a * 3 + 1] > -0.45 || G.Y[a] > -4 || G.Y[a] < -34) continue;
         const x = G.X[a] + F.N[a * 3] * 0.1; const z = G.Z[a] + F.N[a * 3 + 2] * 0.1; if (solidAt(V, x, G.Y[a] - 1.2, z) || wets.some((w) => Math.hypot(w.p[0] - x, w.p[2] - z) < 1.1)) continue; const p = []; let y = G.Y[a] - 0.1; while (y > -DROP && solidAt(V, x, y - 0.6, z) < 255) { p.push(x, y, z); y -= 0.9; } if (p.length < 15) continue;
         const c = Math.round(G.At[a] / G.ds); wets.push({ w: 0.045, drip: 1, n: [G.line.nx[c], G.line.nz[c]], p }); }
+      // And roots that have lost the ground they were in, over the edge: a bundle here and there, near a tree.
+      for (let t = 0, m = 0; t < 4000 && m < 26; t++) { const i = 20 + (r2() * (W - 40) | 0); const a = (G.CAP + 1 + (r2() * 10 | 0)) * W + i; const nx = F.N[a * 3]; const nz = F.N[a * 3 + 2]; if (Math.abs(G.X[a]) < 9 && G.Z[a] > -4) continue; if (!trees.some((q) => Math.hypot(q.x - G.X[a], q.z - G.Z[a]) < 2.6) || Math.hypot(nx, nz) < 0.3) continue; if ([0, 0.1, 0.2].some((u) => Math.hypot(...longShot(u).at.map((v, q) => v - [G.X[a], G.Y[a], G.Z[a]][q])) < 5)) continue;
+        const p = []; let x = G.X[a] - nx * 0.15; let z = G.Z[a] - nz * 0.15; let y = G.Y[a] + 0.05; const long = 1.0 + r2() * 2.4; p.push(x, y, z); x += nx * 0.35; z += nz * 0.35; for (let d = 0; d < long; d += 0.35) { p.push(x, y, z); y -= 0.35; x += nx * 0.02; z += nz * 0.02; if (solidAt(V, x + nx * 0.1, y, z + nz * 0.1) === 255) { x += nx * 0.15; z += nz * 0.15; } } const c = Math.round(G.At[a] / G.ds); wets.push({ w: 0.25 + r2() * 0.45, drip: 2, n: [G.line.nx[c], G.line.nz[c]], p }); m++; }
       { const all = wets.reduce((s, w) => s + w.p.length / 3, 0); const P = new Float32Array(all * 3); const q = new Uint16Array(all * 8); let m = 0;
         for (const w of wets) for (let k = 0; k < w.p.length; k += 3) { for (let d = 0; d < 3; d++) P[m * 3 + d] = w.p[k + d]; const r = tell(w.p[k] + w.n[0] * 0.3, w.p[k + 1], w.p[k + 2] + w.n[1] * 0.3, w.n[0], 0, w.n[1], 0.3); q[m * 8 + 4] = clamp(r[0]) * 65535; q[m * 8 + 5] = clamp(Math.sqrt(r[1])) * 65535; m++; }
         const g = pack3(P); for (let k = 0; k < all; k++) for (let d = 0; d < 3; d++) q[k * 8 + d] = g[k * 4 + d]; box.head.runs = { p: box.add(q, all, 16), list: wets.map((w) => [w.p.length / 3, +w.w.toFixed(2), +w.n[0].toFixed(3), +w.n[1].toFixed(3), w.drip || 0]) }; }
@@ -185,8 +187,8 @@ export async function dress({ G, F, scans, work }) {
         const c = [(r2() - 0.5) * 24, -12 - r2() * 22, -6 - r2() * 24]; if (open(...c) < 0.9) continue; let dark = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785; const d = 2.6; dark += 1 - open(...c.map((v, q) => v + (side[q] * Math.cos(a) + up[q] * Math.sin(a)) * d)); } if (dark < 2.6) continue; if (shafts.some((h) => { const d = c.map((v, q) => v - h[q]); const l = d[0] * S0x[0] + d[1] * S0x[1] + d[2] * S0x[2]; return Math.hypot(...d.map((v, q) => v - S0x[q] * l)) < 3.4; })) continue;
         let e = 0; while (e < 60 && !(solidAt(V, c[0] - S0x[0] * e, c[1] - S0x[1] * e, c[2] - S0x[2] * e))) e += 0.4; shafts.push([...c.map((v) => +v.toFixed(1)), +Math.min(e, (c[1] + DROP) / S0x[1]).toFixed(1), +(0.9 + dark * 0.12).toFixed(2)]);
       }
-      box.head.shafts = shafts; console.log(JSON.stringify({ trickles, drips: wets.length - trickles, shafts }));
-      box.head.logs = [...logs, ...roots].map((t) => { const r = tell(t.x, t.y + 0.4, t.z, 0, 1, 0, 0.7); return { ...t, lit: [+r[0].toFixed(2), +Math.sqrt(r[1]).toFixed(2)] }; });
+      box.head.shafts = shafts; console.log(JSON.stringify({ trickles, drips: wets.length - trickles, green: green.length, shafts }));
+      box.head.logs = logs.map((t) => { const r = tell(t.x, t.y + 0.4, t.z, 0, 1, 0, 0.7); return { ...t, lit: [+r[0].toFixed(2), +Math.sqrt(r[1]).toFixed(2)] }; });
     },
   };
 }

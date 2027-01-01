@@ -663,7 +663,7 @@ export function createTrees(assets, group) {
 
   /**
    * A stand of trees that never changes, for somewhere that is not made of chunks.
-   * @param {Array} items  filled with put()
+   * @param {Array} items  filled with put(); one with `fine` set gets the crown that is made to be stood under
    * @param {THREE.Group} parent
    */
   function stand(items, parent) {
@@ -673,7 +673,7 @@ export function createTrees(assets, group) {
       const i = logs.findIndex((l) => l.includes(it.log));
       const T = J && J.trunks[i ? 'b' : 'a'];
       push(open(`t${i}`, () => { const b = batch(T ? decode(B, T.lods[2]) : pole(6), bark, items.length, 'trunks standing', parent); b.mesh.receiveShadow = true; return b; }), it.tree);
-      if (it.c >= 0) push(open(`c${it.c}`, () => batch(shapes[it.c].mid, crownMaterial(tex, shapes[it.c].at, eye, always), items.length, 'crowns standing', parent)), it.tree);
+      if (it.c >= 0) push(open(`c${it.c}${it.fine ? 'n' : ''}`, () => batch(it.fine ? shapes[it.c].near : shapes[it.c].mid, crownMaterial(tex, shapes[it.c].at, eye, always), items.length, 'crowns standing', parent)), it.tree);
     }
     for (const { b } of mine) { b.g.instanceCount = b.n; b.mesh.visible = b.n > 0; b.buf.setUsage(THREE.StaticDrawUsage); }
     return mine.map((e) => e.b.mesh);

@@ -193,7 +193,12 @@ function createRun() {
 	{
 		// across, metres down, which one it is, and whether it drips
 		float t = uTime * 0.55, x = vRun.x, d = vRun.y, k = vRun.z * 7.31, a;
-		if ( vRun.w > 0.5 ) {
+		vec3 c = vec3( 0.66, 0.72, 0.74 );
+		if ( vRun.w > 1.5 ) {
+			// roots: a few of them side by side, each with its own bends, thinner toward the end
+			a = 0.0; for ( int i = 0; i < 4; i ++ ) { float q = float( i ), b = ( texture2D( tNoise, vec2( k + q * 0.27, d * 0.13 ) ).a - 0.5 ) * 1.1 + ( q - 1.5 ) * 0.42; a = max( a, smoothstep( 0.10, 0.04, abs( x - b ) * ( 0.7 + d * ( 0.25 + 0.3 * fract( k + q * 0.37 ) ) ) ) ); }
+			a *= smoothstep( 1.0, 0.9, abs( x ) ); c = vec3( 0.075, 0.052, 0.034 );
+		} else if ( vRun.w > 0.5 ) {
 			float hang = fract( d * 0.085 - t * 0.9 + k ), two = fract( d * 0.085 - t * 0.9 + k * 1.7 + 0.43 );
 			a = ( smoothstep( 0.05, 0.0, hang ) + smoothstep( 0.03, 0.0, two ) ) * ( 1.0 - x * x ) * 0.8;
 		} else {
@@ -205,7 +210,7 @@ function createRun() {
 			a = min( a, 1.0 ) * smoothstep( 1.0, 0.75, abs( x ) ) * smoothstep( 0.0, 1.6, d ) * 0.62;
 		}
 		if ( a < 0.03 ) discard;
-		diffuseColor = vec4( vec3( 0.66, 0.72, 0.74 ), a );
+		diffuseColor = vec4( c, a );
 	}`)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vLit.x * 1.3; reflectedLight.indirectDiffuse *= 0.25 + 1.2 * vLit.y;');
   };
@@ -504,6 +509,8 @@ export function createGorge(ctx, { DROP, old }) {
         const [x, y, z, H, yaw, tilt, pine, sun, sky] = t;
         const k = 0.5 + 0.3 * sun + 0.25 * sky;
         props.trees.put(rim, { x, y, z, yaw, H, wide: H * (H < 7 ? 0.105 : 0.058), foot: 0.026 * H, base: H * (pine ? 0.42 : 0.16), crown: pine ? 'pine_a' : H < 7 ? (i % 2 ? 'fir_y' : 'fir_z') : i % 2 ? 'fir_a' : 'fir_b', trunk: i % 2, bend: 0.5 + tilt * 2, bendDir: i, tint: [k, k, k], pine: !!pine });
+        // Those beside the fall stand against the sky in the first second.
+        rim[rim.length - 1].fine = level() > 1 && H > 7 && Math.abs(x) < 24 && z > -16;
       });
       const stand = new THREE.Group();
       props.trees.stand(rim, stand);
@@ -512,7 +519,7 @@ export function createGorge(ctx, { DROP, old }) {
     });
     await step('log', () => {
       for (const t of head.logs) {
-        const mesh = new THREE.Mesh(props.info[t.k].lods[lean || t.k !== 'log1' ? 1 : 0], createScanMaterial(assets, t.k, (0.3 + 0.35 * t.lit[0] + 0.3 * t.lit[1]) * (t.k === 'roots' ? 0.8 : 1)));
+        const mesh = new THREE.Mesh(props.info[t.k].lods[lean ? 1 : 0], createScanMaterial(assets, t.k, 0.3 + 0.35 * t.lit[0] + 0.3 * t.lit[1]));
         mesh.position.set(t.x, t.y, t.z);
         mesh.rotation.set(t.tip, t.yaw, 0, 'YXZ');
         mesh.scale.setScalar(t.r);
@@ -577,7 +584,7 @@ export function createGorge(ctx, { DROP, old }) {
       beam.frustumCulled = false;
       beam.renderOrder = 7;
       // As bright as the sun is today, and as there is mist for it to fall on.
-      beam.onBeforeRender = () => { const { sun } = ctx.engine; beam.material.uniforms.uSun.value.copy(sun.color).multiplyScalar(sun.intensity * 0.035); };
+      beam.onBeforeRender = () => { const { sun } = ctx.engine; beam.material.uniforms.uSun.value.copy(sun.color).multiplyScalar(sun.intensity * 0.075); };
       parts.push(beam);
     });
   }

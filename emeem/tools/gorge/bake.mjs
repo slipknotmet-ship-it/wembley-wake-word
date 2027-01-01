@@ -55,7 +55,7 @@ const srgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.max(0, v) ** (1 /
 { // Which way it faces, in two numbers: from straight out of the wall, flattened like a map of half a globe and a bit.
   const n = W * H; const M = new Float32Array(n * 3); const { N } = F;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const a = j * W + i; const nx = G.line.nx[i]; const nz = G.line.nz[i]; const o = N[a * 3] * nx + N[a * 3 + 2] * nz; const s = N[a * 3] * nz - N[a * 3 + 2] * nx; const k = 1 / (1 + Math.max(-0.35, o)); M[a * 3] = 0.5 + s * k / 3; M[a * 3 + 1] = 0.5 + N[a * 3 + 1] * k / 3; M[a * 3 + 2] = pic.hollow[a]; }
-  say('facing', picture(W, H, M, join(OUT, 'wall_n.webp'), 62, WORK)); }
+  say('facing', picture(W, H, M, join(OUT, 'wall_n.webp'), 56, WORK)); }
 const halfOf = (src, k = 2) => { const w = W / k; const h = H / k; const o = new Float32Array(w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let v = 0; for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) v += src[(j * k + y) * W + i * k + x]; o[j * w + i] = v / k / k; } return o; };
 { const w = W / 2; const h = H / 2; const a = halfOf(pic.wet); const b = halfOf(pic.moss); const c = halfOf(G.loose); const d = halfOf(pic.kind); const M = new Float32Array(w * h * 3); for (let i = 0; i < w * h; i++) { M[i * 3] = a[i]; M[i * 3 + 1] = b[i]; M[i * 3 + 2] = c[i] > 0.5 ? c[i] : mix(d[i] * 0.42, 0.5, c[i] * 2); } say('what grows and runs', picture(w, h, M, join(OUT, 'wall_w.webp'), 46, WORK)); }
 { const M = new Float32Array(L.L.length); for (let i = 0; i < M.length; i += 3) { M[i] = L.L[i]; M[i + 1] = Math.sqrt(clamp(L.L[i + 1])); M[i + 2] = Math.sqrt(clamp(L.L[i + 2] * 2)); } say('light', picture(L.w, L.h, M, join(OUT, 'wall_l.webp'), 62, WORK)); }
