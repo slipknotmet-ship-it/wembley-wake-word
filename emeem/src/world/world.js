@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import {
   waterAt, waterNear, lakeIndex, lakeCentreX, lakeCentreZ,
-  LAKE_HALF_X, LAKE_HALF_Z, LAKE_Z0, LAKE_PERIOD, shoreWarp, SHORE_WARP_MAX,
+  LAKE_HALF_X, LAKE_HALF_Z, LAKE_Z0, LAKE_PERIOD, SHORE_WARP_MAX,
   inFallsVoid, carKeep,
   BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_COUNT, BIOME_WARP_A, BIOME_WARP_K,
   biomeAt, biomeMix, BIOME_NAMES,
 } from './biome.js';
 import { FIELD, createGroundMaterial, setGroundDetail } from './ground.js';
 import { isComputer } from '../engine/quality.js';
-import { createWaterMaterial } from './water.js';
+import { createWater } from './water.js';
+import { tickWaves, waterHeight } from './waves.js';
+import { createWakes } from './wakes.js';
 import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
 import { createMotes } from './motes.js';
@@ -418,6 +420,7 @@ export function createWorld(ctx) {
     const v = d ?? (t < 2 ? 0 : t === 2 ? (isComputer() ? 0.3 : 0) : isComputer() ? 1 : 0.3);
     setGroundDetail(ctx.engine && ctx.engine.studio ? 3 : v);
     litter.setDetail(t, v);
+    if (water) water.setTier(t);
   }
   group.add(litter.group);
   const weather = createWeather();
@@ -448,126 +451,20 @@ export function createWorld(ctx) {
   groundMesh.updateMatrix();
   group.add(groundMesh);
 
-  /**
-   * THE WATER SURFACE. One plane, moved to whichever lake is nearest. It sits
-   * 2cm above the ground because the world is flat: there is no basin.
-   */
-  const waterMaterial = createWaterMaterial(assets, (ctx.engine && ctx.engine.sunDir) || new THREE.Vector3(-0.5, 0.7, 0.5));
-  /**
-   * The surface has to agree with waterAt() exactly, warped shoreline and all,
-   * or there is water you can see and not swim in, or swim in and not see. So
-   * the plane is segmented along X and its two edge rows are displaced by the
-   * same shoreWarp the field uses.
-   *
-   * The geometry is built ONCE, in lake-local coordinates, which is the whole
-   * reason shoreWarp takes an offset from the lake centre rather than a world
-   * x: every lake has the same shore shape, so moving the mesh is still a
-   * position assignment and not a rebuild.
-   *
-   * 2m per segment, 240 triangles for the whole lake. A quarter of one tree.
-   */
-  const WATER_SEGS = Math.round((LAKE_HALF_X * 2) / 2);
-  const waterGeometry = new THREE.PlaneGeometry(LAKE_HALF_X * 2, LAKE_HALF_Z * 2, WATER_SEGS, 1);
-  {
-    // rotation.x = -PI/2 maps local +y to world -z, so the +y row is the FAR
-    // shore and the -y row is the near one. Pushing each outward means adding
-    // the warp to |y| and keeping the sign - one line that bends both shores
-    // the same way, which is what makes it a bay rather than a bulge.
-    const pos = waterGeometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      pos.setY(i, y + Math.sign(y) * shoreWarp(pos.getX(i)));
-    }
-    pos.needsUpdate = true;
-    waterGeometry.computeVertexNormals();
-  }
-  const waterMesh = new THREE.Mesh(waterGeometry, waterMaterial);
-  waterMesh.name = 'water';
-  waterMesh.rotation.x = -Math.PI / 2;
-  waterMesh.receiveShadow = false;
-  waterMesh.castShadow = false;
-  waterMesh.renderOrder = 1;
-  waterMesh.visible = false;
-  group.add(waterMesh);
-
-  /**
-   * WAKES.
-   *
-   * The world is flat and nothing may move in Y, so a wader cannot sink: the
-   * hand stands ON the water plane looking like it is walking on the lake. The
-   * speed drop says you are wading and the picture says you are not, and the
-   * picture wins.
-   *
-   * A wake fixes it without touching Y - a ring on the surface that expands and
-   * fades on a loop, exactly the horizontal-only trick the water field itself
-   * is built on. Two singleton meshes, two draw calls, and only while something
-   * is actually in the water.
-   *
-   * The rings deliberately do NOT track speed. A wake that stops when you stop
-   * would need a velocity the world does not have to hand, and a ring that is
-   * always spreading reads as water lapping at whatever is standing in it -
-   * which is what a wader looks like anyway.
-   */
-  const WAKE_PERIOD = 1.15;      // seconds per ripple
-  const WAKE_R0 = 0.55;          // ring radius at birth, in body radii
-  const WAKE_R1 = 2.30;          // and at death
-  const wakeGeometry = new THREE.RingGeometry(0.82, 1.0, 28);
-  wakeGeometry.rotateX(-Math.PI / 2);
-
-  function makeWake(scale) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xe6f2f4,
-      transparent: true,
-      fog: false,
-      opacity: 0,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(wakeGeometry, mat);
-    mesh.rotation.set(0, 0, 0);
-    mesh.renderOrder = 2;          // after the water, which is renderOrder 1
-    mesh.visible = false;
-    mesh.frustumCulled = false;    // it is always within a few metres of the camera target
-    mesh.userData.baseScale = scale;
-    group.add(mesh);
-    return mesh;
-  }
-  const playerWake = makeWake(0.62);
-  const monsterWake = makeWake(1.35);
-  let wakePhase = 0;
-
-  /**
-   * @param {THREE.Mesh} mesh   the ring
-   * @param {object} pos        something with x and z
-   * @param {number} phase      0..1 through this ring's ripple
-   * @param {number} scale      extra size multiplier (the Protector grows)
-   */
-  function placeWake(mesh, pos, phase, scale) {
-    if (!pos) { mesh.visible = false; return; }
-    const wet = waterAt(pos.x, pos.z);
-    // 0.15 rather than 0: the outermost centimetres of the feather are damp
-    // ground, and a ring blinking on there would strobe along the whole shore.
-    if (wet <= 0.15) { mesh.visible = false; return; }
-    const r = (WAKE_R0 + (WAKE_R1 - WAKE_R0) * phase) * mesh.userData.baseScale * scale;
-    mesh.position.set(pos.x, W.groundY + 0.035, pos.z);
-    mesh.scale.set(r, 1, r);
-    // Fade in fast, out slowly: a ring that appears at full strength pops.
-    const fade = phase < 0.15 ? phase / 0.15 : 1 - (phase - 0.15) / 0.85;
-    // Faint: the water's own shader draws the real ripples round a wader.
-    mesh.material.opacity = 0.16 * fade * Math.min(1, wet / 0.4);
-    mesh.visible = mesh.material.opacity > 0.01;
-  }
-
-  function updateWakes(dt, s) {
-    wakePhase += dt / WAKE_PERIOD;
-    if (wakePhase >= 1) wakePhase -= Math.floor(wakePhase);
-    placeWake(playerWake, s.player && s.player.pos, wakePhase, 1);
-    // Half a period out of step, so the two are never a matching pair of
-    // circles pulsing in lockstep across the lake.
-    const mp = wakePhase >= 0.5 ? wakePhase - 0.5 : wakePhase + 0.5;
-    placeWake(monsterWake, s.monster && s.monster.pos, mp,
-      Math.max(1, (s.monster && s.monster.scale) || 1));
-  }
+  // ------------------------------------------------------------------ water
+  // What it is made of is in water.js, how high it stands in waves.js. All that is
+  // decided here is which lake it lies on, so its place is the middle of that lake.
+  const water = createWater(assets, (ctx.engine && ctx.engine.sunDir) || new THREE.Vector3(-0.5, 0.7, 0.5), ctx.engine ? ctx.engine.level : 2, ctx);
+  const waterMesh = water.mesh;
+  waterMesh.onBeforeRender = () => water.update(ctx.camera);
+  const wakes = createWakes(ctx, ctx.engine ? ctx.engine.level : 2);
+  water.uniforms.uTrail = wakes.uMap;
+  water.uniforms.tTrail.value = wakes.target.texture;
+  // Two megabytes of ripples go to the card now, not when you first see the lake.
+  if (ctx.engine && ctx.engine.renderer) for (const t of [water.uniforms.tRip, water.uniforms.tFoam]) ctx.engine.renderer.initTexture(t.value);
+  group.add(waterMesh, wakes.spray);
+  /** Whatever floats is asked to, once a frame and in every phase, when the water has moved. */
+  const floaters = [];
 
   /** Puts the water plane on the nearest lake, or hides it if none is close. */
   function placeWater(px, pz) {
@@ -579,7 +476,7 @@ export function createWorld(ctx) {
     // Only bother when it could be on screen at all: fogFar plus the lake's own
     // half-depth, so it is never popped in while visible.
     if (Math.abs(pz - cz) > W.fogFar + LAKE_HALF_Z + SHORE_WARP_MAX) { waterMesh.visible = false; return; }
-    waterMesh.position.set(lakeCentreX(n), W.groundY + 0.02, cz);
+    waterMesh.position.set(lakeCentreX(n), W.groundY, cz);
     waterMesh.visible = true;
   }
 
@@ -1573,6 +1470,12 @@ export function createWorld(ctx) {
     mesh.scale.set(r * k, 1, r * k);
   }
 
+  function wade(out, who, r) {
+    const wet = who && !who.boat && who.pos.y < 0.6 ? waterAt(who.pos.x, who.pos.z) : 0;
+    if (wet <= 0.02) { out.w = 0; return; }
+    out.set(who.pos.x, who.pos.z, r, Math.min(1, wet * 2) * Math.min(1, 0.65 + 0.3 * Math.hypot(who.vel ? who.vel.x : 0, who.vel ? who.vel.z : 0)));
+  }
+
   let clock = 0;
   /** Feeds the wind, the water and the weather. Cosmetic, so it runs always. */
   function animate(dt, s) {
@@ -1580,24 +1483,27 @@ export function createWorld(ctx) {
     const e = ctx.engine;
     const L = e && e.look;
     FIELD.uTime.value = clock;
+    tickWaves(dt, L);
+    for (let i = 0; i < floaters.length; i++) floaters[i](dt);
     if (L) {
       FIELD.uWet.value = L.wet;
       FIELD.uSnow.value = L.snow;
       NIGHT.value = L.night > 0.5 ? 1 : L.night > 0 ? 0.6 : 0;
-      const w = waterMaterial.uniforms;
+      const w = water.uniforms;
       const lit = 0.2126 * L.sun.r + 0.7152 * L.sun.g + 0.0722 * L.sun.b;
       w.uLight.value = Math.min(1.15, 0.30 + lit * 0.62 + L.sh[0].y * 0.12);
-      w.uSunC.value.copy(L.sun).multiplyScalar(Math.min(1, L.sunI / 3));
+      w.uSunC.value.copy(L.sun).multiplyScalar(Math.min(1, L.sunI / 3) ** 2);      // a veiled sun does not sparkle
     }
     const p = s.player && s.player.pos;
     if (p) {
       const mp = s.monster && s.monster.pos;
       shade(feet[0], p.x, p.y - W.groundY, p.z + 0.1, 0.72);
       if (mp) shade(feet[1], mp.x, mp.y - W.groundY, mp.z, 0.95 * (s.monster.scale || 1));
-      const w = waterMaterial.uniforms;
-      w.uP.value.set(p.x, p.z, waterAt(p.x, p.z), 0);
-      if (mp) w.uM.value.set(mp.x, mp.z, waterAt(mp.x, mp.z), (s.monster.scale) || 1);
     }
+    // Whoever stands in the lake keeps the sky from the water at his feet.
+    wade(water.uniforms.uFeet.value[0], s.player, 0.22);
+    wade(water.uniforms.uFeet.value[1], s.monster, 0.55 * ((s.monster && s.monster.scale) || 1));
+    wakes.update(dt, s, Math.min(1, 0.25 + 0.8 * water.uniforms.uLight.value));
     litter.update(dt, s, L, cityHides());
     weather.update(clock, L);
     if (ctx.camera) {
@@ -1725,7 +1631,6 @@ export function createWorld(ctx) {
     const s = (c && c.state) || ctx.state;
     recentre(s.player && s.player.pos);
     if (s.player && s.player.pos) placeWater(s.player.pos.x, s.player.pos.z);
-    updateWakes(dt, s);
     streamAround(centreX, centreZ, MAX_BUILDS_PER_FRAME, s.levelIndex | 0);
     followGround(centreX, centreZ);
     applyDread(s.dread);
@@ -1744,6 +1649,7 @@ export function createWorld(ctx) {
     placeWater(centreX, centreZ);
     drawProps();
     litter.reset(centreX, centreZ);
+    wakes.reset();
   }
 
   // main.js never adds the world group itself, so we do it here. ctx.scene is
@@ -1770,6 +1676,11 @@ export function createWorld(ctx) {
     setDetail,
     litter,
     props,
+    water,
+    wakes,
+    floaters,
+    /** The water by hand, for the suites: move it on, and ask how high it stands. */
+    tickWaves, waterHeight,
     /** Shared so the boat costs no new material and no new draw call class. */
     barkMaterial,
     stoneMaterial,

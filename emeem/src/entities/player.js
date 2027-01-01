@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { createHand, SEATED } from './hand.js';
+import { waterHeight } from '../world/waves.js';
 
 /**
  * EMEEM - the player controller.
@@ -640,6 +641,7 @@ export function createPlayer(ctx) {
     // the ground is flat for every system in the game and stays that way.
     group.position.y -= state.hazards.sink * CONFIG.hazards.quicksand.depth;
     group.rotation.set(0, faceYaw, 0);
+    afloat(step, faceYaw);
     group.scale.setScalar(seat ? SEATED : 1);
     if (seat) {
       group.position.copy(seat.position);
@@ -677,6 +679,34 @@ export function createPlayer(ctx) {
       hand.update(step, handOpts);
       wearLook();
     }
+  }
+
+  /**
+   * ON THE WATER. Only ever the picture of it: for the rules you are on the ground.
+   * Aboard you sit in the boat, whichever way it leans. Without one you swim, as
+   * deep as your wrist, and the waves carry you up and let you down again.
+   */
+  const DEEP = 0.27;
+  let swimY = 0;
+  let sitYaw = 0;
+  const _yaw = new THREE.Quaternion();
+  const UP = new THREE.Vector3(0, 1, 0);
+  function afloat(step, faceYaw) {
+    const p = state.player;
+    const boat = p.boat && ctx.boats ? ctx.boats.seat : null;
+    if (boat) {
+      group.position.copy(boat.position);
+      // You sit facing her bow, and swing round to it as you climb in.
+      sitYaw = dampTo(sitYaw, 0, 6, step);
+      group.quaternion.copy(boat.quaternion).multiply(_yaw.setFromAxisAngle(UP, sitYaw));
+      swimY = 0;
+      return;
+    }
+    sitYaw = wrapPi(faceYaw);
+    const wet = ctx.world && p.pos.y < 0.5 ? ctx.world.waterAt(p.pos.x, p.pos.z) : 0;
+    const want = wet > 0 ? Math.max(0, waterHeight(p.pos.x, p.pos.z) - DEEP * Math.min(1, wet * 1.6)) : 0;
+    swimY = Math.abs(want - swimY) > 1 ? want : dampTo(swimY, want, 9, step);
+    if (swimY > 0.0005) group.position.y += swimY;
   }
 
   /**
