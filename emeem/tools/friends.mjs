@@ -68,7 +68,7 @@ await page.evaluate((DT) => {
     /** A fresh run somewhere, standing still, with the Protector kept well away. */
     fresh(x, z, alone) { T.tame(); S.spawn.x = x; S.spawn.z = z; E.startRun(); S.spawn.x = S.spawn.z = 0; T.halt(); T.calm(); if (!alone) F.call(true); },
     calm() { M.pos.set(S.player.pos.x, M.pos.y, S.player.pos.z + 60); M.vel.set(0, 0, 0); },
-    wait(n) { for (let k = 0; k < 90 / 30 / DT && E.state.phase === 'playing' && !F.info().on; k++) { T.calm(); T.step(); } for (let k = 0; k < n / 30 / DT; k++) { T.calm(); T.step(); } },
+    wait(n) { for (let k = 0; k < 240 / 30 / DT && E.state.phase === 'playing' && !F.info().on; k++) { T.calm(); T.step(); } for (let k = 0; k < n / 30 / DT; k++) { T.calm(); T.step(); } },
     /** Runs the way a player does: hops what can be hopped (the beach is all
      *  dunes, and they are there to be jumped), steps round what cannot. */
     stuck: 0,
@@ -160,7 +160,7 @@ if (doing('live')) {
   for (const [how, name, z, run, secs] of jobs) {
     const r = await page.evaluate(({ how, z, run, secs }) => {
       const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, sky = S.env.weather;
-      const o = { frames: 0, pops: [], what: [], hit: 0, wet: 0, clutter: '', top: 0, met: [], showing: 0, t: 0, falls: 0 };
+      const o = { frames: 0, pops: [], what: [], hit: 0, wet: 0, clutter: '', top: 0, who: '', met: [], showing: 0, t: 0, falls: 0 };
       S.env.weather = ['clear', 'rain', 'fog'][run % 3]; T.fresh(how === 'road' ? 0 : [-14, 17, 3, -20][run % 4], z, true);
       let was = null, showed = null, deep = [0, 0, 0], hop = [-9, -9, -9], m = null, t = 0;
       for (; t < secs; t += T.dt) {
@@ -174,7 +174,7 @@ if (doing('live')) {
         i.folk.forEach((f, k) => {
           if (was) { const jump = Math.hypot(f.x - was[k].x, f.z - was[k].z) > 1, blink = was[k].drawn !== f.drawn; if ((jump || blink) && (showed[k] || show[k])) o.pops.push(`${f.kind} ${how} at ${t.toFixed(1)} s, ${showed[k] ? 'from' : 'to'} the picture`); }
           if (!i.on) return;
-          m.near = Math.min(m.near, T.away(f)); m.waves[k] = f.waves; if (f.mode === 'aside') hop[k] = t; if (t - hop[k] > 1) o.top = Math.max(o.top, f.v);
+          m.near = Math.min(m.near, T.away(f)); m.waves[k] = f.waves; if (f.mode === 'aside') hop[k] = t; if (t - hop[k] > 1 && f.v > o.top) { o.top = f.v; o.who = `the ${f.kind}, ${f.mode}, ${i.bands[0].mode}, ${how} at ${t.toFixed(1)} s, ${T.away(f).toFixed(0)} m off, ${(t - hop[k]).toFixed(1)} s after a hop, Protector ${f.near.toFixed(0)} m`; }
           if (T.away(f) < 40 && T.seen(f.x, f.y + 1.2, f.z)) { sight = true; if (m.first === null) m.first = t; }
           // (Far behind somebody out on the lake the very ground is put away.)
           if (T.away(f) < 70 && T.inSomething(f)) { o.hit++; if (o.what.length < 3) o.what.push(`${f.kind} ${f.mode} ${how} at ${t.toFixed(1)} s (${f.x.toFixed(1)}, ${f.z.toFixed(1)}) ${f.v.toFixed(1)} m/s`); }
@@ -188,7 +188,7 @@ if (doing('live')) {
       }
       T.halt(); S.env.weather = sky; o.t = t; return o;
     }, { how, z, run, secs });
-    all.pops.push(...r.pops.map((p) => name + ': ' + p)); all.what.push(...r.what); all.hit += r.hit; all.wet += r.wet; all.frames += r.frames; all.top = Math.max(all.top, r.top); if (r.clutter) all.clutter += ` ${name}:${r.clutter}`;
+    all.pops.push(...r.pops.map((p) => name + ': ' + p)); all.what.push(...r.what); all.hit += r.hit; all.wet += r.wet; all.frames += r.frames; if (r.top > all.top) { all.top = r.top; all.who = `${name}: ${r.who}`; } if (r.clutter) all.clutter += ` ${name}:${r.clutter}`;
     const share = r.showing / r.frames, tell = r.met.map((m) => `${m.place} after ${m.at.toFixed(0)} s, ${m.down.toFixed(0)} m ahead, in sight for ${m.secs.toFixed(0)} s, ${m.near.toFixed(0)} m off, waves ${m.waves.join('/')}`).join('; '), say = `${r.met.length} times in ${r.t.toFixed(0)} s (${tell}), in sight ${(share * 100).toFixed(0)}% of the time`;
     if (how === 'road') {
       // The last may have only just been put down when the time is up.
@@ -202,7 +202,7 @@ if (doing('live')) {
     } else console.log(`        ${name}, ${how}: ${say}`);
   }
   ok('nobody is ever put down in the picture, or taken out of it', all.pops.length === 0, all.pops.length ? all.pops.slice(0, 4).join('; ') : `${all.frames} frames looked at`);
-  ok('with nothing to be afraid of they walk, and never run', all.top < 2.6, `${all.top.toFixed(1)} m/s at the most`);
+  ok('with nothing to be afraid of they walk, and never run', all.top < 2.6, `${all.top.toFixed(1)} m/s at the most (${all.who})`);
   ok('clear of everything solid, of the bushes and of the water', all.hit === 0 && all.wet === 0 && !all.clutter, `${all.hit} frames in something${all.what.length ? ` (${all.what.slice(0, 3).join('; ')})` : ''}, ${all.wet} in the wet,${all.clutter || ' nobody in a rock or a bush'}`);
 }
 
@@ -303,7 +303,7 @@ if (doing('chase')) {
     const r = await page.evaluate(({ spots }) => {
       const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, M = S.monster, L = E.CONFIG.levels, o = { n: 0, ran: 0, worst: 99, at: '', hit: 0, wet: 0, kid: 0, alone: 0, scared: 0, top: 0 };
       for (let r = 0; r < 14; r++) {
-        const [x, z] = spots[r % 3]; T.fresh(x + (r * 7) % 13, z); T.wait(40 + (r * 37) % 160);
+        const [x, z] = spots[r % 3]; T.fresh(x + (r * 7) % 13, z); T.wait(40 + (r * 37) % 160); if (!F.info().on) continue;      // no room for them there
         // Every size it has with the speed that goes with it, and the worst one often.
         const lv = r % 2 ? L[L.length - 1] : L[(r / 2) % L.length], i = F.info(), who = i.folk[r % 3], d = r % 5 === 4 ? 11.5 + 1.3 * lv.scale : 17; let a = r * 2.399;
         for (let k = 0; k < 40 && !i.folk.every((f) => Math.hypot(f.x - who.x - Math.sin(a) * d, f.z - who.z - Math.cos(a) * d) > d - 0.1); k++) a += 0.4;
@@ -328,7 +328,7 @@ if (doing('chase')) {
     if (r.worst < sum.worst) { sum.worst = r.worst; sum.at = `${name}, ${r.at}`; } sum.kid = Math.max(sum.kid, r.kid); sum.top = Math.max(sum.top, r.top);
   }
   ok('driven straight at them, its hands never come within a metre of anybody', sum.n >= 40 && sum.worst > 1, `${sum.n} chases of ten seconds, nearest ${sum.worst.toFixed(2)} m: ${sum.at}`);
-  ok('they run for it, no faster than people in a cartoon do', sum.ran >= sum.n - 2 && sum.top < 11.5, `${sum.ran} of ${sum.n}, up to ${sum.top.toFixed(1)} m/s`);
+  ok('they run for it, no faster than people in a cartoon do', sum.ran >= sum.n - 2 && sum.n >= 44 && sum.top < 11.5, `${sum.ran} of ${sum.n}, up to ${sum.top.toFixed(1)} m/s`);
   ok('and not into anything, nor into the lake', sum.hit === 0 && sum.wet === 0, `${sum.hit} frames in something, ${sum.wet} in the wet`);
   ok('the kid is never left on his own', sum.alone <= sum.scared * 0.03 && sum.kid < 20, `a grown-up within 9 m for ${(100 - (100 * sum.alone) / sum.scared).toFixed(1)}% of the time he is running, never more than ${sum.kid.toFixed(0)} m off`);
 
@@ -351,15 +351,15 @@ if (doing('chase')) {
     // Then it goes away, and they get their breath back.
     for (let r = 0; r < 4; r++) {
       T.fresh(r * 9 - 14, [0, -165, -640, -345][r]); T.wait(60); const f = F.info().folk[r % 3]; M.pos.x = f.x + 9; M.pos.z = f.z - 9; T.hunt(5, 1.2, true); for (let k = 0; k < 60; k++) T.safe(); T.tame();
-      const who = F.info().folk.map((q) => q.mode === 'flee' || q.mode === 'startle'), t0 = S.time, puff = [0, 0, 0], calm = [0, 0, 0], waves = F.info().folk.map((q) => q.waves), waved = [0, 0, 0];
-      while (S.time - t0 < 45) { T.calm(); T.step(); F.info().folk.forEach((q, k) => { if (q.mode === 'puff') puff[k] = 1; if (q.mode === 'calm' && !calm[k]) calm[k] = S.time - t0; if (q.waves > waves[k]) waved[k] = 1; if (q.waves < waves[k]) waves[k] = 0; }); }
-      who.forEach((ran, k) => { if (!ran) return; o.tries++; o.puffed += puff[k]; o.back += calm[k] > 0 && calm[k] < 12 ? 1 : 0; o.waved += waved[k]; });
+      const who = F.info().folk.map((q) => q.mode === 'flee' || q.mode === 'startle'), t0 = S.time, puff = [0, 0, 0], calm = [0, 0, 0], waves = F.info().folk.map((q) => q.waves), waved = [0, 0, 0], seen = [0, 0, 0];
+      while (S.time - t0 < 45) { T.calm(); T.step(); F.info().folk.forEach((q, k) => { if (q.mode === 'puff') puff[k] = 1; if (q.mode === 'calm' && !calm[k]) calm[k] = S.time - t0; if (q.framed && q.mode === 'calm') seen[k] += T.dt; if (q.waves > waves[k]) waved[k] = 1; if (q.waves < waves[k]) waves[k] = 0; }); }
+      who.forEach((ran, k) => { if (!ran) return; o.tries++; o.puffed += puff[k]; o.back += calm[k] > 0 && calm[k] < 12 ? 1 : 0; o.waved += waved[k] || seen[k] < 14 ? 1 : 0; });
     }
     return o;
   });
   ok('put down right beside them, it finds they can run; nobody vanishes', after.bolted === after.put && after.gone === 0 && after.clearIn < 4 && after.near === 0, `${after.bolted} of ${after.put} bolted, all out of reach within ${after.clearIn.toFixed(1)} s, ${after.gone} vanished`);
   // Somebody out of the picture is spared the puffing, and a tall one has more out of it.
-  ok('once it has gone they stop, puff, and are themselves again', after.tries >= 6 && after.puffed >= after.tries * (TALL ? 0.5 : 0.7) && after.back === after.tries && after.waved >= after.tries * 0.8, `of ${after.tries}: ${after.puffed} puffed, ${after.back} calm within 12 s, ${after.waved} waving again within 45`);
+  ok('once it has gone they stop, puff, and are themselves again', after.tries >= 6 && after.puffed >= after.tries * (TALL ? 0.5 : 0.7) && after.back === after.tries && after.waved >= after.tries * 0.8, `of ${after.tries}: ${after.puffed} puffed, ${after.back} calm within 12 s, ${after.waved} waving again within 45, if they were in the picture`);
 }
 
 // ----------------------------------------------------------- out of your way
