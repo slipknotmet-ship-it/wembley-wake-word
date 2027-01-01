@@ -29,10 +29,10 @@ const MOST = 260;           // pieces in view
 const KEEP = 12;            // traps it keeps clear of
 
 /**
- * @param {object} use  { THREE, FIELD, FIELD_PARS, WIND_PARS, LIE, giveLeaf }
+ * @param {object} use  { THREE, FIELD, FIELD_PARS, WAY_PARS, WIND_PARS, LIE, giveLeaf }
  */
 export function createMeadow(ctx, use) {
-  const { THREE, FIELD, FIELD_PARS, LYING_PARS, WIND_PARS, LIE, giveLeaf } = use;
+  const { THREE, FIELD, FIELD_PARS, WAY_PARS, LYING_PARS, WIND_PARS, LIE, giveLeaf } = use;
   const { litter } = ctx.world;
 
   let s = 90210;
@@ -90,6 +90,7 @@ export function createMeadow(ctx, use) {
         varying float vUp;
         ${WIND_PARS}
         ${FIELD_PARS}
+        ${WAY_PARS}
         ${LYING_PARS}`)
       .replace('#include <beginnormal_vertex>', /* glsl */`
         vec2 at = aWhere.xy + aAt.xy;
@@ -108,13 +109,21 @@ export function createMeadow(ctx, use) {
         // In the wood it follows the moss and comes up in patches through the leaves; on the mountain it is the turf, and stands between the stones.
         float here1 = max( smoothstep( 0.36, 0.52, lie ), smoothstep( 0.50, 0.74, tufts ) * 0.85 ) * smoothstep( 0.14, 0.28, lie );
         float here2 = max( 1.0 - smoothstep( 0.42, 0.56, lie ), smoothstep( 0.50, 0.78, tufts ) * 0.80 ) * ( 1.0 - smoothstep( 0.64, 0.74, lie ) );
-        float lush = ( wood * here1 + hill * here2 ) * smoothstep( - 2.5, - 7.0, lakeField( at ) );
+        float water = lakeField( at );
+        float lush = wood * here1 + hill * here2, mown = 0.0;
+        // On the road the town ends at a kerb, and behind it is a lawn with a path through it: world/way.js.
+        vec3 way = wayField( at, water );
+        if ( way.z > - 20.0 && way.y < 60.0 ) {
+          mown = way.y < 0.0 ? 0.0 : 1.0 - smoothstep( 18.0, 42.0, way.y );
+          lush = way.y < 0.25 ? 0.0 : mix( lush, 0.62 + 0.38 * here1, mown ) * smoothstep( 0.0, 0.30, - wayPath( at.x, way.y ) );
+        }
+        lush *= smoothstep( - 2.5, - 7.0, water );
         // Snow presses it flat and covers it, and where there is little the tallest still look out.
         float lies = lyingAt( at ).x;
         lush *= 1.0 - smoothstep( 0.06, 0.52, lies + ( st.a - 0.5 ) * 0.25 );
         // Thin where it ends, and short: it does not stop at a line.
         float grown = much * smoothstep( r2 * 0.85, r2 * 0.85 + 0.15, lush );
-        float tall = ( 0.07 + 0.20 * r1 * r1 + 0.16 * fine ) * mix( 0.50, 1.20, lush ) * mix( 0.95, 1.10, hill ) * grown;
+        float tall = ( 0.07 + 0.20 * r1 * r1 + 0.16 * fine ) * mix( 0.50, 1.20, lush ) * mix( 0.95, 1.10, hill ) * ( 1.0 - 0.45 * mown ) * grown;
         for ( int i = 0; i < ${KEEP}; i ++ ) tall *= 1.0 - uKeep[ i ].w * 0.8 * ( 1.0 - smoothstep( uKeep[ i ].z * 0.9, uKeep[ i ].z + 1.0, distance( at, uKeep[ i ].xy ) ) );
         tall *= 1.0 - smoothstep( ${(REACH - 9).toFixed(1)}, ${(REACH - 1).toFixed(1)}, d + r2 * 3.0 );
         float t = position.x, sweep = gustAt( at );

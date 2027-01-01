@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { waterNear, inFallsVoid, fallsLipZ, biomeAt, bandWarp, FOREST, BEACH, CITY, BIOME_LEAD, BIOME_BAND, BIOME_COUNT, LAKE_Z0, LAKE_HALF_Z } from '../world/biome.js';
+import { inFallsVoid, fallsLipZ, biomeAt, bandWarp, FOREST, BEACH, CITY, BIOME_LEAD, BIOME_BAND, BIOME_COUNT, LAKE_Z0, LAKE_HALF_Z } from '../world/biome.js';
+import { shoreNear } from '../world/coast.js';
 import { createFriendsMaterial } from './friendsSkin.js';
 import { createFriend, wrapPi } from './friendsRig.js';
 import { createTread } from './friendsTread.js';
@@ -86,6 +87,7 @@ export function createFriends(ctx) {
   const { state, world } = ctx;
   const skin = createFriendsMaterial(THREE, ctx.renderer);
   const ground = (x, z) => world.sampleGroundY(x, z);
+  const waterNear = (x, z, r) => shoreNear(x, z, r, state.env);
   const group = new THREE.Group();
   group.name = 'friends';
   group.visible = false;

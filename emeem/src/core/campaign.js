@@ -19,6 +19,7 @@ import {
   FOREST, MOUNTAIN, BEACH, CITY, BOATS_PER_LAKE, LAKE_HALF_Z, SHORE_WARP_MAX,
   boatSpot, lakeIndex, lakeCentreZ, waterAt, inFallsVoid,
 } from '../world/biome.js';
+import { wetOrIce } from '../world/coast.js';
 
 /* ===================================================================== data */
 
@@ -1015,7 +1016,7 @@ export function createCampaign(ctx) {
     // The falls set you down a long way on. That was falling, not running.
     view.ahead = state.spawn.z - p.pos.z - (ctx.falls && ctx.falls.carried ? ctx.falls.carried() : 0);
     view.dist = state.monster.distanceToPlayer;
-    view.swim = p.boat ? 0 : waterAt(p.pos.x, p.pos.z);
+    view.swim = p.boat ? 0 : wetOrIce(p.pos.x, p.pos.z, state.env);      // the sea counts as well: world/coast.js
     view.noPickups = !ctx.pickups;
     const n = lakeIndex(p.pos.z);
     // Past the middle AND out of the water. Hopping overboard one metre past

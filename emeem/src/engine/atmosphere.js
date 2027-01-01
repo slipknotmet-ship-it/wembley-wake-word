@@ -27,7 +27,7 @@ export const SKY = {
   skyPA: { value: null },            // panorama of the biome we are leaving
   skyPB: { value: null },            // ...and of the one we are entering
   skyMix: { value: 0 },
-  skyVeil: { value: 0 },             // 1 on the road: there one photograph becomes the next in haze, see createSkyDome
+  skyFlip: { value: new THREE.Vector2(1, 1) },   // -1 shows that photograph from its other side: the sea is on the left there
   skyTint: { value: new THREE.Vector3(1, 1, 1) },
   skySat: { value: 1 },
   skyGamma: { value: 1 },
@@ -45,6 +45,7 @@ uniform float skySat;
 uniform float skyGamma;
 uniform vec4 skyHaze;
 uniform float skyTurn;
+uniform vec2 skyFlip;
 vec2 skyUv( vec3 d ) {
 	return vec2( atan( d.x * skyTurn, - d.z * skyTurn ) * 0.15915494 + 0.5, asin( clamp( d.y, - 1.0, 1.0 ) ) * 0.31830989 + 0.5 );
 }
@@ -58,12 +59,30 @@ vec3 skyMist( vec3 c, float y ) {
 // Below the horizon there is no photograph to show, only its bottom row. Drawn
 // sharp that row smears into stripes, so it is averaged away as it is reached.
 float skySoft( float y ) { return 1.0 - smoothstep( -0.012, 0.040, y ); }
+// ONE HORIZON AT A TIME. Two photographs laid over each other are two photographs: trunks as
+// tall as mountains stand in the sky and you look through them at snow. So the two are never
+// both there. The old one goes into haze until nothing of it is left to recognise, and then
+// the new one comes out of the same haze. How thick it is, 0 to 1:
+float skyBank() { return min( 1.0, 1.10 * ( 1.0 - abs( skyMix * 2.0 - 1.0 ) ) ); }
+// AND NO FLASH. Haze of one colour for all of it turned a dark mountain white and back again
+// in a second. This is what the two skies have in this direction on the whole, half and half:
+// so every part of the sky goes from what it was to what it will be at one even pace.
+vec3 skyBankOf( vec2 a, vec2 b ) {
+	a.y = max( a.y, 0.522 ); b.y = a.y;      // (and not from below the horizon, where the pictures are dark)
+	vec2 o = vec2( 0.0125, 0.010 ); vec2 q = vec2( - o.x, o.y );
+	return 0.125 * ( textureLod( skyPA, a + o, 4.7 ).rgb + textureLod( skyPA, a - o * vec2( 1.0, 0.3 ), 4.7 ).rgb
+		+ textureLod( skyPA, a + q, 4.7 ).rgb + textureLod( skyPA, a - q * vec2( 1.0, 0.3 ), 4.7 ).rgb
+		+ textureLod( skyPB, b + o, 4.7 ).rgb + textureLod( skyPB, b - o * vec2( 1.0, 0.3 ), 4.7 ).rgb
+		+ textureLod( skyPB, b + q, 4.7 ).rgb + textureLod( skyPB, b - q * vec2( 1.0, 0.3 ), 4.7 ).rgb );
+}
 vec3 skyAt( vec3 d, float lod ) {
 	lod = max( lod, 4.8 * skySoft( d.y ) );
 	d.y = max( d.y, 0.012 );
 	vec2 uv = skyUv( d );
-	vec3 c = textureLod( skyPA, uv, lod ).rgb;
-	if ( skyMix > 0.001 ) c = mix( c, textureLod( skyPB, uv, lod ).rgb, skyMix );
+	bool two = skyMix > 0.5;
+	vec2 a = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.x, uv.y ), b = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.y, uv.y );
+	vec3 c = two ? textureLod( skyPB, b, lod ).rgb : textureLod( skyPA, a, lod ).rgb;
+	if ( skyMix > 0.001 ) c = mix( c, skyBankOf( a, b ), skyBank() );
 	return skyGrade( skyMist( c, d.y ) );
 }
 `;
@@ -163,41 +182,26 @@ export function createSkyDome(info) {
       varying vec3 vDir;
       uniform sampler2D skyFA;
       uniform sampler2D skyFB;
-      uniform float skyVeil;
       uniform float uNight;
       uniform float uTime;
       uniform vec3 uMoon;
       ${SKY_PARS}
-      // Two photographs laid over each other are two photographs: house fronts as tall as
-      // mountains stand in the sky, and you look through them. So while one becomes the
-      // other both go into thick haze, and only what is soft in them is ever mixed: the new
-      // one is nothing but soft until the old one has nearly gone.
-      vec3 skyFar( sampler2D t, vec2 uv, float lod, float veil ) {
-        lod = max( lod, 4.3 * veil );
-        if ( veil < 0.01 ) return textureLod( t, uv, lod ).rgb;
-        vec2 o = vec2( 0.5, 1.0 ) * exp2( lod ) / 1024.0;
-        return 0.25 * ( textureLod( t, uv + o * vec2( 0.9, 0.4 ), lod ).rgb + textureLod( t, uv + o * vec2( -0.4, 0.9 ), lod ).rgb
-          + textureLod( t, uv + o * vec2( -0.9, -0.4 ), lod ).rgb + textureLod( t, uv + o * vec2( 0.4, -0.9 ), lod ).rgb );
-      }
       float h3( vec3 p ) { p = fract( p * 0.3183099 + 0.1 ); p *= 17.0; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
       void main() {
         vec3 d = normalize( vDir );
         float soft = skySoft( d.y );
         float lod = 4.8 * soft;
-        vec2 veil = skyVeil * smoothstep( 0.01, 0.28, vec2( skyMix, 1.0 - skyMix ) ) * step( 0.001, skyMix );
         d.y = max( d.y, 0.012 );
         vec2 uv = skyUv( d );
-        vec2 f = vec2( ( uv.x - 0.5 ) * ${(360 / az).toFixed(5)} + 0.5, ( ( uv.y - 0.5 ) * 180.0 - ${el0.toFixed(1)} ) / ${(el1 - el0).toFixed(1)} );
+        bool two = skyMix > 0.5;
+        vec2 atA = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.x, uv.y ), atB = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.y, uv.y );
+        vec2 at = two ? atB : atA;
+        vec2 f = vec2( ( at.x - 0.5 ) * ${(360 / az).toFixed(5)} + 0.5, ( ( uv.y - 0.5 ) * 180.0 - ${el0.toFixed(1)} ) / ${(el1 - el0).toFixed(1)} );
         float e = smoothstep( 0.0, 0.08, f.x ) * smoothstep( 0.0, 0.08, 1.0 - f.x ) * ( 1.0 - smoothstep( 0.86, 0.99, f.y ) ) * ( 1.0 - soft );
-        vec2 sharp = e * ( 1.0 - smoothstep( 0.0, 0.75, veil ) );
-        vec3 a = skyFar( skyPA, uv, lod, veil.x );
-        if ( sharp.x > 0.0 ) a = mix( a, textureLod( skyFA, f, 0.0 ).rgb, sharp.x );
-        if ( skyMix > 0.001 ) {
-          vec3 b = skyFar( skyPB, uv, lod, veil.y );
-          if ( sharp.y > 0.0 ) b = mix( b, textureLod( skyFB, f, 0.0 ).rgb, sharp.y );
-          a = mix( a, b, skyMix );
-        }
-        a = mix( a, skyHaze.rgb, 0.16 * min( veil.x, veil.y ) );
+        vec3 a = two ? textureLod( skyPB, at, lod ).rgb : textureLod( skyPA, at, lod ).rgb;
+        if ( e > 0.0 ) a = mix( a, two ? textureLod( skyFB, f, 0.0 ).rgb : textureLod( skyFA, f, 0.0 ).rgb, e );
+        float bank = 0.0;
+        if ( skyMix > 0.001 ) { bank = skyBank(); a = mix( a, skyBankOf( atA, atB ), bank ); }
         vec3 c = skyGrade( skyMist( a, d.y ) );
         if ( uNight > 0.01 ) {
           vec3 g = d * 150.0;
@@ -208,7 +212,7 @@ export function createSkyDome(info) {
           float up = smoothstep( 0.16, 0.5, d.y );
           float m = dot( d, uMoon );
           float disc = smoothstep( 0.99925, 0.99950, m );
-          c += uNight * ( vec3( 0.85, 0.9, 1.0 ) * s * up + vec3( 0.95, 0.96, 0.9 ) * disc * 0.95
+          c += uNight * ( 1.0 - 0.85 * bank ) * ( vec3( 0.85, 0.9, 1.0 ) * s * up + vec3( 0.95, 0.96, 0.9 ) * disc * 0.95
              + vec3( 0.35, 0.42, 0.6 ) * pow( max( m, 0.0 ), 180.0 ) * 0.55 );
         }
         c += ( fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) - 0.5 ) / 255.0;
