@@ -80,6 +80,11 @@ src/
     bus.js             synchronous event bus
   engine/
     renderer.js        renderer, lights, fog, the chase camera, dread visuals
+    quality.js         the four levels, what each spends, and the frame timer
+    post.js            contact shade, misty light, glare, and the order of a frame
+    upscale.js         draws small, rebuilds sharp from sixteen nudged frames
+    motion.js          how far the hand, him and the sweets moved, point by point
+    grade.js           the film each place is shot on, and what is in its air
   world/
     world.js           deterministic chunk streaming, merged-geometry obstacles,
                        spatially-indexed AABB collision queries
@@ -95,6 +100,7 @@ src/
     sfx.js             synthesised SFX + an adaptive heartbeat that tracks fear
 tools/
   smoke.mjs            headless playtest: boots the game, drives it, asserts
+  lens.mjs             the picture: rebuilt against the truth, cost, ways out
   inline.mjs           collapses the build into one self-contained .html
 ```
 

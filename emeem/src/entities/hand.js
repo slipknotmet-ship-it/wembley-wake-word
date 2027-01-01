@@ -208,6 +208,23 @@ const SKIN_REACH_SWAY = 0.36;
 const SKIN_WAG = 0.07;
 /** How much narrower the hand stands inside a boat, fraction. */
 const SKIN_SEAT = 0.22;
+/**
+ * [cars] AT THE WHEEL. The wheel in GROUP space - carBody.js seats the group so
+ * that it is here - with its lean and radius, then where the palm hangs over it
+ * and where round the rim each finger takes hold, thumb to little finger, in
+ * radians from the three o'clock spoke.
+ *
+ * It sits UP, wrist on the seat and knuckles over the wheel, like a driver: that
+ * is the pose that shows the camera the back of the hand and not the end of a
+ * sleeve. And it sits smaller, because on foot it is a metre long, which is a
+ * fine size to run about at and a silly one to get into a car with.
+ */
+export const SEATED = 0.74;
+const WHEEL = { y: 0.495 / SEATED, z: -0.47 / SEATED, rake: 0.42, r: 0.185 / SEATED };
+const WHEEL_GRIP = [3.05, 2.55, 1.85, 1.15, 0.35];
+const WHEEL_PALM = { x: 0.075, y: 0.75, z: -0.15, pitch: 0.95, wrist: -0.15 };
+/** The hand goes round with the wheel this far, and past it lets it slip. */
+const WHEEL_FOLLOW = 0.75;
 
 /** Two-bone solver frames (see solveTwoBone). */
 const MODE_DOWN = 0;        // limb hangs along -Y   (legs)
@@ -779,6 +796,8 @@ export function createHand(threeArg, configArg, assets) {
   let reach = 0;        // eased reach actually applied
   let reachTarget = 0;  // what setReach() last asked for
   let aboard = 0;       // eased: 1 = sitting in a boat, elbows in
+  let driving = 0;      // [cars] eased: 1 = fingers round a steering wheel
+  let helm = 0;         // [cars] how far round the hand has gone with it, radians
 
   /**
    * @param {number} t 0 = claw wide open, 1 = thumb tip touching index tip.
@@ -844,14 +863,25 @@ export function createHand(threeArg, configArg, assets) {
       _tuck.copy(skin.fingers[i].hip).add(f.tuck);
       _foot.lerp(_tuck, air);
     }
+    if (driving > 0) {
+      // [cars] On the rim, and round with it.
+      const a = WHEEL_GRIP[i] + helm;
+      const up = Math.sin(a) * WHEEL.r;
+      _tip.set(Math.cos(a) * WHEEL.r, WHEEL.y + up * Math.cos(WHEEL.rake), WHEEL.z - up * Math.sin(WHEEL.rake) - 0.018);
+      _tip.applyMatrix4(_invRig);
+      _foot.lerp(_tip, driving);
+      load *= 1 - driving;
+      curl *= 1 - driving;
+    }
     skin.poseFinger(i, _foot, load, curl, (f.roll || 0) * load);
   }
 
   /**
    * @param {number} dt   seconds since the last call
    * @param {object} opts { speed:number m/s, grounded:boolean, dread:0..1,
-   *   time:seconds, boat:0..1 } - `boat` is optional: 1 draws the fingers in to
-   *   fit between the sides of a canoe.
+   *   time:seconds, boat:0..1, car:0..1, wheel:radians } - `boat` is optional: 1
+   *   draws the fingers in to fit between the sides of a canoe. `car` puts them
+   *   on a steering wheel, turned `wheel` to the left.
    */
   function update(dt, opts) {
     const o = opts || EMPTY_OPTS;
@@ -876,6 +906,9 @@ export function createHand(threeArg, configArg, assets) {
 
     aboard = damp(aboard, o.boat > 0 ? 1 : 0, REACH_LERP, step);
     if (aboard < 0.0005) aboard = 0;
+    driving = damp(driving, o.car > 0 ? 1 : 0, 9, step);
+    if (driving < 0.0005) driving = 0;
+    helm = damp(helm, Math.tanh((o.wheel || 0) / WHEEL_FOLLOW) * WHEEL_FOLLOW, 14, step);
 
     pinch = damp(pinch, pinchTarget, pinchTarget > pinch ? PINCH_CLOSE : PINCH_OPEN, step);
     // Quadratic ease-out on top of the exponential: most of the travel happens
@@ -961,11 +994,25 @@ export function createHand(threeArg, configArg, assets) {
       // at full stretch snaps straight and leaves the floor. So take the whole
       // crouch as soon as the hand is striding.
       const sink = Math.max(0, moving - speedF * (1 - air)) * CROUCH * (1 - reach);
+      let px = SKIN_REACH_X * U * reach;
+      let py = STAND_Y + (SKIN_RISE - sink + (SKIN_REACH_Y - SKIN_RISE) * reach) * U;
+      let pz = (SKIN_BACK + (SKIN_REACH_Z - SKIN_BACK) * reach) * U;
+      let pitch = SKIN_PITCH + (SKIN_REACH_PITCH - SKIN_PITCH) * reach;
+      let tilt = SKIN_REACH_ROLL * reach;
+      let wrist = SKIN_WRIST;
+      if (driving > 0) {
+        // [cars] Over the top of the wheel, and swinging across it as it turns.
+        const w = WHEEL_PALM, k = driving;
+        px += (w.x - Math.sin(helm) * 0.07 - px) * k;
+        py += (w.y - Math.abs(helm) * 0.02 - py) * k;
+        pz += (w.z - pz) * k;
+        pitch += (w.pitch - pitch) * k;
+        tilt += (helm * 0.55 - tilt) * k;
+        wrist += (w.wrist - wrist) * k;
+      }
       skin.posePalm(
-        SKIN_REACH_X * U * reach, STAND_Y + (SKIN_RISE - sink + (SKIN_REACH_Y - SKIN_RISE) * reach) * U,
-        (SKIN_BACK + (SKIN_REACH_Z - SKIN_BACK) * reach) * U,
-        SKIN_PITCH + (SKIN_REACH_PITCH - SKIN_PITCH) * reach, SKIN_REACH_ROLL * reach,
-        SKIN_WRIST, SKIN_REACH_SWAY * reach - SKIN_WAG * moving * Math.sin(gaitPhase + 1.5),
+        px, py, pz, pitch, tilt,
+        wrist, SKIN_REACH_SWAY * reach - SKIN_WAG * moving * Math.sin(gaitPhase + 1.5),
       );
     }
     for (let i = 0; i < legs.length; i++) {

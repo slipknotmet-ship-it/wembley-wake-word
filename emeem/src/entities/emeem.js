@@ -472,6 +472,19 @@ const BURST_COLLAPSE = 1;
 
 // ------------------------------------------------------------------- glow maps
 let _glowTexture = null;
+/**
+ * A halo is a flat card facing the camera, wider than its sweet hangs high, so
+ * the ground cuts it off. Left alone that is a ruled line across the glow. So
+ * the card thins out on its way down and is gone where it would touch.
+ */
+function softFoot(sh, hover) {
+  sh.uniforms.uHover = { value: hover };
+  sh.vertexShader = 'uniform float uHover;\nvarying float vRise;\n' + sh.vertexShader.replace('mvPosition.xy += rotatedPosition;',
+    'mvPosition.xy += rotatedPosition;\n\tvRise = 1.0 + rotatedPosition.y * viewMatrix[ 1 ][ 1 ] / uHover;');
+  sh.fragmentShader = 'varying float vRise;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+    '#include <map_fragment>\n\tdiffuseColor.a *= smoothstep( 0.05, 0.95, vRise );');
+}
+
 let _ringTexture = null;
 
 /**
@@ -621,6 +634,16 @@ function glaze(m, kind) {
       .replace('#include <opaque_fragment>', /* glsl */`
         float rimG = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.6 ) * ( 1.0 - vHoop );
         outgoingLight += diffuseColor.rgb * rimG * 0.55;
+        #if defined( EMEEM_LIGHT ) && NUM_DIR_LIGHTS > 0
+        if ( MATTER_ON ) {
+          // Boiled sugar: sunlight goes in at one side and leaves by the other,
+          // and the more of the sweet it has crossed the deeper its colour.
+          float deep = saturate( dot( normal, normalize( vViewPosition ) ) );
+          float exitK = saturate( 0.55 - 0.55 * dot( normal, directionalLights[ 0 ].direction ) );
+          vec3 dye = pow( diffuseColor.rgb + 0.015, vec3( 0.75 + 1.1 * deep ) );
+          outgoingLight += dye * directionalLights[ 0 ].color * gCloud * RECIPROCAL_PI * ( 0.14 + 0.95 * exitK ) * ${kind.metal > 0 ? '0.0' : '( 1.0 - vHoop )'};
+        }
+        #endif
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `glaze-${kind.id}`;
@@ -690,6 +713,7 @@ export function createEmeems(ctx) {
       fog: false,
       toneMapped: false,
     }));
+    for (const m of halo) m.onBeforeCompile = (sh) => softFoot(sh, k.hoverY);
 
     art[k.id] = { geo: buildKindGeometry(k), disc, halo };
   }
@@ -1622,6 +1646,12 @@ export function createEmeems(ctx) {
 
   return {
     group, update, reset,
+    /** One of each kind, for main.js to build their shaders from before any is laid out. */
+    swatches() {
+      const g = new THREE.Group();
+      for (const a of Object.values(art)) g.add(new THREE.Mesh(a.geo, a.disc[0]));
+      return g;
+    },
     /** Diagnostics for the suites: the rules each kind is played by. */
     kinds: () => ({ emeem: EMEEM, golden: GOLDEN, amaam: AMAAM, runner: RUNNER }),
   };

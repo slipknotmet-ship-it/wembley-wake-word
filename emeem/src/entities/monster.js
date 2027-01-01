@@ -580,8 +580,11 @@ export function createMonster(ctx) {
     const pw = state.power;
     const lured = pw.decoyT > 0;
     const p = state.player.pos;
-    const tx = lured ? pw.decoyX : p.x;
-    const tz = lured ? pw.decoyZ : p.z;
+    // [cars] And when you are at the wheel he goes where you are going to be:
+    // running at where you are never catches anything twice his speed.
+    const hunt = !lured && ctx.cars ? ctx.cars.chase(m, dt) : null;
+    const tx = lured ? pw.decoyX : hunt ? hunt.x : p.x;
+    const tz = lured ? pw.decoyZ : hunt ? hunt.z : p.z;
 
     // ------------------------------------------------------- size and pace
     m.scale = damp(m.scale, state.level.scale || M.baseScale, SCALE_LERP, dt);
@@ -597,6 +600,7 @@ export function createMonster(ctx) {
     if (dist > RUBBER_START) {
       target *= 1 + Math.min(1, (dist - RUBBER_START) / RUBBER_RANGE) * (RUBBER_MAX - 1);
     }
+    if (hunt) target = Math.max(target, hunt.least);   // [cars] left behind by a car, but never for good
 
     // --- water: it swims, and slower.
     //
@@ -833,7 +837,7 @@ export function createMonster(ctx) {
     const canReach = verticalGap <= REACH_HEIGHT * scale;
     // His arms grow with the rest of him; a fixed reach ended up inside his own
     // chest at the top levels, where touching you did not count as catching you.
-    let catchDist = Math.max(M.catchRadius, BODY_RADIUS * scale + 0.5);
+    let catchDist = Math.max(M.catchRadius, BODY_RADIUS * scale + 0.5) + (hunt ? hunt.extra : 0);   // [cars] across a door
     // A rock is a breather, not a home. Stood against it long enough he shakes
     // it, and then he reaches up.
     if (!stunned && verticalGap > 0.45 && state.player.grounded && dist < r + PERCH_NEAR) {

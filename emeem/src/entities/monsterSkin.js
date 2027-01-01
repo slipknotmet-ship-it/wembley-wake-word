@@ -396,6 +396,15 @@ vec3 bindN = objectNormal;
 #endif
 vA = vec4( position, uv.x ); vB = vec4( bindN, uv.y );
 vC0 = vec4( b2v[0], aSpec.x ); vC1 = vec4( b2v[1], aSpec.y ); vC2 = vec4( b2v[2], 0.0 );
+#ifdef USE_SKINNING
+  // How thin he is here, from whose bones these are: fingers let the sun
+  // through, hands and toes some of it, a forearm only at its edges.
+  vec4 lean = step( vec4( 12.5 ), skinIndex ) * step( skinIndex, vec4( 18.5 ) )
+    + 0.62 * step( vec4( 10.5 ), skinIndex ) * step( skinIndex, vec4( 12.5 ) )
+    + 0.55 * step( vec4( 24.5 ), skinIndex ) * step( skinIndex, vec4( 26.5 ) )
+    + 0.30 * step( vec4( 8.5 ), skinIndex ) * step( skinIndex, vec4( 10.5 ) );
+  vC2.w = dot( lean, skinWeight );
+#endif
 vMask = aMask;
 `;
 const FRAG_COMMON = /* glsl */`
@@ -441,16 +450,31 @@ const FRAG_AO = /* glsl */`
 /**
  * Skin lets light in and out again a little way off, and the blue and green of
  * it get lost on the way. Two consequences are worth having and both are here:
- * the shadow edge is soft, and it is soft in RED first.
+ * the shadow edge is soft, and it is soft in RED first. A third shows only where
+ * there is little of him to get through: with the sun at his back his fingers
+ * light up like a hand held over a torch.
  */
 const SKIN_LIGHT = /* glsl */`
 uniform float uSweat;
+float gThinness = 0.0;
+float gOwn = 0.0;
 void RE_Direct_Skin( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
   float ndl = dot( geometryNormal, directLight.direction );
-  vec3 wrap = vec3( 0.42, 0.17, 0.10 );
+  vec3 wrap = vec3( 0.50, 0.17, 0.09 );
   vec3 soft = pow( saturate( ( vec3( ndl ) + wrap ) / ( 1.0 + wrap ) ), 1.0 + wrap );
   vec3 irr = saturate( ndl ) * directLight.color;
   reflectedLight.directDiffuse += soft * directLight.color * BRDF_Lambert( material.diffuseContribution );
+  #ifdef EMEEM_LIGHT
+  if ( MATTER_ON ) {
+    // His own body in the way does not count: that is where the light has been.
+    vec3 sun = mix( directLight.color, max( gSunOpen, directLight.color ), gOwn );
+    float seam = exp( - ndl * ndl * 22.0 ) * 0.17;
+    float back = pow( saturate( dot( geometryViewDir, - normalize( directLight.direction + geometryNormal * 0.35 ) ) ), 2.5 ) * 1.15;
+    float seep = saturate( 0.28 - ndl ) * 0.40;
+    vec3 glow = vec3( 1.0, 0.24, 0.10 ) * ( seam + ( back + seep ) * gThinness * gThinness );
+    reflectedLight.directDiffuse += glow * sun * ( 0.35 + material.diffuseContribution ) * RECIPROCAL_PI;
+  }
+  #endif
   vec3 spec = BRDF_GGX_Multiscatter( directLight.direction, geometryViewDir, geometryNormal, material );
   // Oil and sweat lie on top as a second, much tighter lobe.
   PhysicalMaterial film = material; film.roughness = max( 0.09, material.roughness * 0.42 );
@@ -508,6 +532,7 @@ const SKIN_BODY = /* glsl */`
   gRough = mix( gRough, 0.24, moist );
   gGloss = 0.06 * oil + 0.55 * track + 0.7 * uWet + 0.5 * moist;
   gAO = vMask.x;
+  gThinness = vC2.w * ( 1.0 - 0.5 * moist );
 
   float grain = ( 1.0 - 0.70 * moist ) * ( 1.0 - 0.45 * uWet );
   gGrad = gp * 0.80 * grain * ( 0.85 + 0.5 * oil );
@@ -657,6 +682,12 @@ export function buildMaterials(T, PAL, aniso) {
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( gRough, 0.05, 1.0 );')
         .replace('#include <normal_fragment_begin>', FRAG_NORMAL)
         .replace('#include <aomap_fragment>', FRAG_AO);
+      if (light) {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', `#if defined( USE_SHADOWMAP ) && defined( EMEEM_LIGHT ) && NUM_DIR_LIGHT_SHADOWS > 0
+          gOwn = ownShade( vDirectionalShadowCoord[ 0 ].xyz );
+        #endif
+        #include <lights_fragment_begin>`);
+      }
     };
     mat.customProgramCacheKey = () => 'protector-' + key;
     return mat;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { biomeAt, BIOME_NAMES } from '../world/biome.js';
+import { biomeAt, BIOME_NAMES, carKeep } from '../world/biome.js';
 import {
   mulberry32, hash2, vnoise, paint, fuse, loft, put,
   createSurface, createBatch, createBillboards, syncEnv, track,
@@ -421,6 +421,7 @@ export function createHazards(ctx) {
     const w = ctx.world;
     if (!w) return false;
     if (w.inFallsVoid && w.inFallsVoid(x, z, r + 0.5)) return false;
+    if (carKeep(x, z, r)) return false;      // [cars] nor under one, nor in its way out
     if (w.waterAt) {
       const k = r + 0.8;
       if (w.waterAt(x, z) > 0 || w.waterAt(x + k, z) > 0 || w.waterAt(x - k, z) > 0
@@ -500,6 +501,7 @@ export function createHazards(ctx) {
       const r = kind === 'vents' ? K.radius : K.radius[0] + sizeRoll * (K.radius[1] - K.radius[0]);
       if (!fits(x, z, r)) continue;
       if (ctx.pickups && ctx.pickups.near && ctx.pickups.near(x, z, r + 2.2)) continue;
+      if (!fresh && ctx.friends && ctx.friends.near(x, z, r + 2.2)) continue;      // [friends] nor under somebody's feet
       let s = null;
       for (let i = 0; i < spots.length; i++) if (!spots[i].active) { s = spots[i]; break; }
       if (!s) return;
@@ -606,7 +608,9 @@ export function createHazards(ctx) {
     // Felt from a distance, a jolt up close.
     const near01 = Math.max(0, 1 - d / 16);
     if (near01 > 0) bus.emit('shake', { amount: H.rocks.shake * near01 * near01 });
-    if (d < H.rocks.hitRadius && p.pos.y < 1.3 && !p.boat) {
+    // [cars] On a car it is the car that takes it, and that counts as a crash.
+    if (p.car) { if (ctx.cars.struck(k.x, k.z)) bus.emit('hazard', { kind: 'rocks', target: 'car' }); }
+    else if (d < H.rocks.hitRadius && p.pos.y < 1.3 && !p.boat) {
       if (d < 0.05) { dx = 0; dz = 1; d = 1; }
       dx /= d; dz /= d;
       // Never INTO the Protector's arms: that would be a kill with extra steps.
@@ -660,7 +664,9 @@ export function createHazards(ctx) {
       if (s.kind === 'vents') {
         const pow = ventPower(s, state.time);
         if (pow >= 1) {
-          if (footed && p.vel.y <= 0.01 && d2 < (s.r + 0.15) ** 2) {
+          // [cars] Two thirds of a ton does not fly. It gets a good shaking.
+          if (p.car) { if (d2 < (s.r + 1.1) ** 2) ctx.cars.steam(); }
+          else if (footed && p.vel.y <= 0.01 && d2 < (s.r + 0.15) ** 2) {
             // THE LAUNCH. Straight up, and whatever way you were already going:
             // it is a jump three times over for anyone who times it.
             p.vel.y = Math.sqrt(2 * G * K.launch);
@@ -946,6 +952,7 @@ export function createHazards(ctx) {
       return null;
     },
     ventPower,
+    spots, rocks,                                         // [friends] what the walkers go round
     debug: () => ({
       spots: spots.filter((s) => s.active).map((s) => ({ kind: s.kind, x: s.x, z: s.z, r: s.r })),
       rocks: rocks.filter((k) => k.state).map((k) => ({ state: k.state, x: k.x, z: k.z, t: k.t })),

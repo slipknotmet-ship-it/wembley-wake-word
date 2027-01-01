@@ -28,6 +28,12 @@ export const state = {
     boat: 0,
     /** Hull left, 1 -> 0, draining only while aboard. */
     hull: 0,
+    /** 1 at the wheel of a car, 0 otherwise. entities/car.js writes all three. */
+    car: 0,
+    /** What the car has left, 1 -> 0: fuel, and what each crash takes. */
+    fuel: 0,
+    /** Forward speed of the car, m/s; negative in reverse. */
+    carSpeed: 0,
     /** 0 on land, 1 in open water. Published for the HUD and the suites. */
     wet: 0,
     reach: 0,           // 0..1 anticipation as an emeem comes into claw range
@@ -90,6 +96,8 @@ export const state = {
   camera: {
     yaw: 0,
     shake: 0,
+    /** 0..1, how far the chase camera stands off for a driver to see ahead. */
+    pull: 0,
   },
 
   /**
@@ -199,6 +207,10 @@ export function resetState() {
   state.player.grabPoint.set(0, 0, 0);
   state.player.boat = 0;
   state.player.hull = 0;
+  state.player.car = 0;
+  state.player.fuel = 0;
+  state.player.carSpeed = 0;
+  state.camera.pull = 0;
   state.player.wet = 0;
   state.player.nearestEmeem.set(0, 0, 0);
   state.player.nearestEmeemDist = Infinity;

@@ -2,6 +2,7 @@ import { seeThrough } from '../engine/see.js';
 import * as THREE from 'three';
 import { SKY, SKY_PARS } from '../engine/atmosphere.js';
 import { FIELD } from './ground.js';
+import { giveMatter, giveLeaf, grain, WIND_PARS } from '../engine/matter.js';
 
 /**
  * world/props.js - everything standing in the world, drawn by instancing.
@@ -28,8 +29,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /**
  * Shared patch: contact shading at the foot of things, snow that settles on
- * whatever faces up, a darkening when it rains, and - for leaves - light that
- * comes through as well as off.
+ * whatever faces up, and a darkening when it rains. Solid things get the scan's
+ * own roughness and grain (engine/matter.js); leaves get light that comes
+ * through as well as off.
  */
 function patch(mat, o = {}) {
   const uniforms = { ...FIELD, ...(o.uniforms || {}) };
@@ -69,11 +71,16 @@ function patch(mat, o = {}) {
         }`}`);
     if (o.leaf) {
       frag = frag
-        .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;')
-        .replace('#include <lights_lambert_pars_fragment>', THREE.ShaderChunk.lights_lambert_pars_fragment
-          .replace('saturate( dot( geometryNormal, directLight.direction ) )', 'saturate( dot( geometryNormal, directLight.direction ) * 0.62 + 0.38 )'));
+        .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
+      frag = giveLeaf(frag);
+    } else {
+      frag = giveMatter(frag).replace('#include <normal_fragment_maps>', /* glsl */`
+        ${o.normalFragment || '#include <normal_fragment_maps>'}
+        ${grain('vPW', 'vPN', (o.grain ?? 2.4).toFixed(2), (o.grit ?? 0.9).toFixed(2))}
+        // Rain fills in what made a thing rough, and runs off whatever is steep.
+        gRough = mix( gRough, gRough * 0.30 + 0.20, uWet * smoothstep( -0.5, 0.5, normalize( vPN ).y ) );
+        ${o.snow === 0 ? '' : 'gRough = mix( gRough, 0.6, uSnow * step( 0.6, normalize( vPN ).y ) );'}`);
     }
-    if (o.normalFragment) frag = frag.replace('#include <normal_fragment_maps>', o.normalFragment);
     if (o.outgoing) frag = frag.replace('#include <opaque_fragment>', `${o.outgoing}\n#include <opaque_fragment>`);
     if (o.display) frag = frag.replace('#include <fog_fragment>', `${o.display}\n#include <fog_fragment>`);
     shader.fragmentShader = frag;
@@ -101,9 +108,10 @@ const triplanar = (scale) => ({
     diffuseColor *= texture2D( map, tp.zy ) * tw.x + texture2D( map, tp.xz ) * tw.y + texture2D( map, tp.xy ) * tw.z;`,
   normalFragment: /* glsl */`{
     vec3 wn = normalize( vPN );
-    vec3 a = texture2D( normalMap, tp.zy ).xyz * 2.0 - 1.0;
-    vec3 b = texture2D( normalMap, tp.xz ).xyz * 2.0 - 1.0;
-    vec3 c = texture2D( normalMap, tp.xy ).xyz * 2.0 - 1.0;
+    vec4 a = texture2D( normalMap, tp.zy ), b = texture2D( normalMap, tp.xz ), c = texture2D( normalMap, tp.xy );
+    vec2 ro = a.ba * tw.x + b.ba * tw.y + c.ba * tw.z;
+    gRough = ro.x; gOcc = ro.y;
+    a.xy = a.xy * 2.0 - 1.0; b.xy = b.xy * 2.0 - 1.0; c.xy = c.xy * 2.0 - 1.0;
     wn = normalize( wn + vec3( 0.0, a.y, a.x ) * tw.x + vec3( b.x, 0.0, b.y ) * tw.y + vec3( c.x, c.y, 0.0 ) * tw.z );
     normal = normalize( ( viewMatrix * vec4( wn, 0.0 ) ).xyz );
   }`,
@@ -148,31 +156,35 @@ function buildMaterials(assets) {
   }
   for (const k of ['fern', 'weed', 'shrub', 'bush', 'flower']) {
     M[k] = patch(lambert({ map: T[`${k}_d`], alphaTest: 0.38, side: THREE.DoubleSide, alphaToCoverage: true }), {
-      key: `leaf-${k}`, leaf: true, ao: 0.34, aoH: k === 'shrub' ? 0.9 : 0.35, snow: 0.3,
+      key: `leaf-${k}`, leaf: true, vertexPars: WIND_PARS, ao: 0.34, aoH: k === 'shrub' ? 0.9 : 0.35, snow: 0.3,
       vertex: `#ifdef USE_INSTANCING
-        { float b = max( vPW.y, 0.0 ); transformed.xz += vec2( 0.018, 0.010 ) * sin( uTime * 2.1 + vPW.x * 0.9 + vPW.z * 0.6 + position.x * 3.0 ) * min( b, 1.4 ); }
+        { float b = max( vPW.y, 0.0 ); transformed.xz += ( 1.0 + 2.6 * gustAt( vPW.xz ) ) * vec2( 0.018, 0.010 ) * sin( uTime * 2.1 + vPW.x * 0.9 + vPW.z * 0.6 + position.x * 3.0 ) * min( b, 1.4 ); }
       #endif`,
       afterMap: mipCoverage(k === 'bush' ? 1024 : 512, k === 'bush' ? 1024 : 512, 0.28),
     });
   }
   for (const k of ['fir', 'pine']) {
-    M[`bark_${k}`] = patch(lambert({ map: T[`bark_${k}_d`], normalMap: T[`bark_${k}_n`] }), { key: 'bark', ao: 0.36, aoH: 1.3, snow: 0.6 });
+    M[`bark_${k}`] = patch(lambert({ map: T[`bark_${k}_d`], normalMap: T[`bark_${k}_n`] }), { key: 'bark', ao: 0.36, aoH: 1.3, snow: 0.6, grain: 3.4, grit: 1.3 });
   }
   for (const k of ['fir_a', 'fir_c', 'pine_a', 'pine_c']) {
     M[`tree_${k}`] = patch(lambert({ map: T[`tree_${k}`], alphaTest: 0.34, side: THREE.DoubleSide, alphaToCoverage: true }), {
-      key: 'canopy', leaf: true, ao: 0, snow: 0.05,
-      // Whole crowns sway slowly; the tips shiver.
+      key: 'canopy', leaf: true, vertexPars: WIND_PARS, ao: 0, snow: 0.05,
+      // Whole crowns sway slowly and the tips shiver. A gust leans them over
+      // downwind as it goes by, and every crown it reaches shivers harder.
       vertex: `#ifdef USE_INSTANCING
         { float t = position.y * position.y; float ph = instanceMatrix[3].x * 0.31 + instanceMatrix[3].z * 0.17;
           transformed.x += ( sin( uTime * 0.8 + ph ) * 0.020 + sin( uTime * 2.3 + ph * 3.0 + position.y * 9.0 ) * 0.006 ) * t;
-          transformed.z += cos( uTime * 0.7 + ph * 1.3 ) * 0.014 * t; }
+          transformed.z += cos( uTime * 0.7 + ph * 1.3 ) * 0.014 * t;
+          float g = gustAt( instanceMatrix[3].xz );
+          vec2 lean = vec2( dot( instanceMatrix[0].xz, WIND ) / isc.x, dot( instanceMatrix[2].xz, WIND ) / isc.z );
+          transformed.xz += lean * g * t * ( 0.85 + 0.22 * sin( uTime * 5.0 + ph * 5.0 + position.y * 7.0 ) ); }
       #endif`,
       afterMap: `${mipCoverage(2048, 1024, 0.34)}
         // Deep in the crown it is dark: the light has been through other branches.
-        { float rim = fract( vMapUv.x * 8.0 ); diffuseColor.rgb *= mix( 0.42, 1.12, smoothstep( 0.02, 0.62, rim ) ) * mix( 0.72, 1.10, vMapUv.y ); }`,
+        { float rim = fract( vMapUv.x * 8.0 ); diffuseColor.rgb *= mix( 0.42, 1.12, smoothstep( 0.02, 0.62, rim ) ) * mix( 0.72, 1.10, vMapUv.y ); gThin = smoothstep( 0.15, 0.85, rim ); }`,
     });
   }
-  M.concrete = patch(lambert({ map: T.concrete_d, normalMap: T.concrete_n, color: 0xc9c6c0 }), { key: 'concrete', ...triplanar(0.42), ao: 0.45, aoH: 0.8 });
+  M.concrete = patch(lambert({ map: T.concrete_d, normalMap: T.concrete_n, color: 0xc9c6c0 }), { key: 'concrete', grain: 3.1, grit: 1.5, ...triplanar(0.42), ao: 0.45, aoH: 0.8 });
   M.lamp = patch(lambert({ map: T.lamp_d, normalMap: T.lamp_n }), {
     key: 'lamp', ao: 0.5, uniforms: { uNightP: NIGHT },
     fragmentPars: 'uniform float uNightP;',
@@ -181,7 +193,7 @@ function buildMaterials(assets) {
   });
   for (const k of ['fac0', 'fac1']) {
     M[k] = patch(lambert({ map: T[`${k}_d`], normalMap: T[`${k}_n`] }), {
-      key: 'facade', ao: 0.5, aoH: 1.6, snow: 0.7, uniforms: { ...SKY, uNightP: NIGHT },
+      key: 'facade', ao: 0.5, aoH: 1.6, snow: 0.7, grain: 2.6, grit: 0.7, uniforms: { ...SKY, uNightP: NIGHT },
       fragmentPars: `uniform float uNightP; float gGlass;
 #ifndef USE_FOG
 ${SKY_PARS}
@@ -191,7 +203,10 @@ ${SKY_PARS}
       // Window panes are little mirrors by day, and one in five is lit at night.
       display: `{
         vec3 vd = normalize( vPW - cameraPosition );
-        vec3 rf = reflect( vd, normalize( vPN ) );
+        // Old glass is never flat, and no two panes hang quite alike.
+        vec2 pane = floor( vMapUv * vec2( 16.0, 8.0 ) ) + floor( vHash * 90.0 );
+        vec3 tip = ! MATTER_ON ? vec3( 0.0 ) : vec3( fract( sin( dot( pane, vec2( 12.7, 78.2 ) ) ) * 4375.5 ), fract( sin( dot( pane, vec2( 63.7, 10.9 ) ) ) * 2345.7 ), 0.0 ) - vec3( 0.5, 0.5, 0.0 );
+        vec3 rf = reflect( vd, normalize( normalize( vPN ) + tip.xyx * 0.14 ) );
         vec3 sk = skyAt( normalize( vec3( rf.x, abs( rf.y ) + 0.05, rf.z ) ), 2.0 );
         float fr = 0.22 + 0.6 * pow( 1.0 - abs( dot( vd, normalize( vPN ) ) ), 3.0 );
         gl_FragColor.rgb = mix( gl_FragColor.rgb, sk, gGlass * fr );
@@ -346,9 +361,8 @@ export function duneHeight(u, v) {
   return r >= 1 ? 0 : duneProfile(r, Math.atan2(w, u));
 }
 
-function duneGeometry() {
-  const R = 9;
-  const S = 26;
+/** R rings of S. The ones you run over are fine, the ones in the distance are not. */
+function duneGeometry(R = 9, S = 26) {
   const P = [0, 1, 0];
   const I = [];
   for (let j = 1; j <= R; j++) {
@@ -509,7 +523,7 @@ export function createProps(ctx, assets, groundMaterial) {
     kind(`trunk_${k}`, trunkNear, trunkFar, M[`bark_${k}`], { cap: 260, nearCap: 130, lod: 2.1 });
     kind(`snag_${k}`, snagNear, snagFar, M[`bark_${k}`], { cap: 120, lod: 1.6 });
   }
-  kind('dune', duneGeometry(), null, groundMaterial, { cap: 200, nearCap: 80 });
+  kind('dune', duneGeometry(), duneGeometry(5, 18), groundMaterial, { cap: 200, nearCap: 80 });
   kind('block', blockGeometry(), null, M.concrete, { cap: 120, lod: 1.6 });
   // A building between the camera and the hand opens up around the hand.
   seeThrough(M.fac0);
@@ -587,6 +601,8 @@ export function createProps(ctx, assets, groundMaterial) {
    *   cutZ - nothing further on than this is drawn
    *   free - the camera may be pointing anywhere: do not cull by heading
    */
+  /** A stone this small for its distance is a pixel or two in the haze, and costs as much as a boulder. */
+  const SPECK = 0.0055;
   function fill(chunks, px, pz, view) {
     for (let i = 0; i < batches.length; i++) batches[i].n = 0;
     const camZ = pz + 5.4;
@@ -599,7 +615,7 @@ export function createProps(ctx, assets, groundMaterial) {
         const dx = it.x - px;
         const dz = it.z - pz;
         const d = Math.sqrt(dx * dx + dz * dz);
-        if (d - it.r > k.max || d - it.r > view.far) continue;
+        if (d - it.r > k.max || d - it.r > view.far || it.r < d * SPECK) continue;
         if (!view.free) {
           // The heading never changes, so "in front" is just -z. A tree twenty
           // metres behind still throws its shadow into the picture.

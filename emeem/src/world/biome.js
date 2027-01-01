@@ -327,3 +327,84 @@ export function boatSpot(n, i, out) {
   out.z = lakeCentreZ(n) + LAKE_HALF_Z + shoreWarp(ox) - 2;
   return out;
 }
+
+/* ------------------------------------------------------------------- cars */
+
+/**
+ * WHERE THE CARS ARE PARKED.
+ *
+ * Two rows across every city band, 38 m apart, a car every 44 m along each and
+ * the second row set half a step over: whichever way you run, the next one is
+ * 44 m off. The first row stands a dozen metres past where the falls put you
+ * down (LAND_AHEAD in entities/falls.js), so it is on screen when you land.
+ *
+ * A pure function of the coordinates like everything else in this file. World
+ * generation keeps the space clear and entities/car.js stands a car in it, and
+ * the two never have to speak to each other.
+ */
+export const CAR_PITCH = 44;
+/** Metres into the city band of each row. Both lie where the city is unmixed. */
+export const CAR_ROWS = [34, 72];
+/** First car just right of the middle, where most people come down. */
+const CAR_X0 = 6;
+/** Half the length and half the width of a parked car, and the room kept round it. */
+const CAR_HALF_L = 2.0;
+const CAR_HALF_W = 0.85;
+const CAR_ROOM = 1.35;
+/** Metres of open street kept in front of it: enough to pull out and pick a gap. */
+const CAR_LANE = 13;
+
+const _carHash = (a, b, c) => {
+  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
+/** Which city band lies nearest to z: 0 for the first, -1 for none. */
+export function cityIndex(z) {
+  const n = Math.round((-z - LEAD - BAND * (CITY + 0.5)) / (BAND * BIOME_COUNT));
+  return n < 0 ? -1 : n;
+}
+
+/**
+ * The car at city `n`, row 0 or 1, column `k`. Fills { x, z, yaw, paint }.
+ * Parked nose up the street, give or take: getting in must not mean turning round.
+ */
+export function carSpot(n, row, k, out) {
+  const j = _carHash(n * 2 + row, k, 71);
+  const x = CAR_X0 + (k + row * 0.5) * CAR_PITCH + (j - 0.5) * 3;
+  out.x = x;
+  out.z = -(LEAD + BAND * (n * BIOME_COUNT + CITY) + CAR_ROWS[row]) + bandWarp(x);
+  out.yaw = (_carHash(n * 2 + row, k, 72) - 0.5) * 0.7;
+  // Neighbours in a row are never the same colour.
+  out.paint = (((k * 2 + row + n) % 4) + 4) % 4;
+  return out;
+}
+
+const _spot = { x: 0, z: 0, yaw: 0, paint: 0 };
+
+/**
+ * Would something of radius r stand in a parked car, or in its way out?
+ * @param {boolean} [lane] false asks about the car's own space only
+ */
+export function carKeep(x, z, r, lane = true) {
+  const n = cityIndex(z);
+  if (n < 0) return false;
+  for (let row = 0; row < 2; row++) {
+    const at = Math.round((x - CAR_X0) / CAR_PITCH - row * 0.5);
+    for (let k = at - 1; k <= at + 1; k++) {
+      carSpot(n, row, k, _spot);
+      const dx = x - _spot.x;
+      const dz = z - _spot.z;
+      // Its own forward is (-sin yaw, -cos yaw), as everywhere in this game.
+      const s = Math.sin(_spot.yaw), c = Math.cos(_spot.yaw);
+      const ahead = -dx * s - dz * c;
+      const side = Math.abs(dx * c - dz * s);
+      if (side < CAR_HALF_W + CAR_ROOM + r
+        && ahead > -(CAR_HALF_L + CAR_ROOM + r)
+        && ahead < CAR_HALF_L + (lane ? CAR_LANE : CAR_ROOM) + r) return true;
+    }
+  }
+  return false;
+}
