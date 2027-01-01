@@ -91,7 +91,9 @@ export function createMotion(renderer, camera, common) {
   const bodies = [];
   /**
    * @param {() => (THREE.Object3D|null)} get  a thing that moves. Every solid mesh in it is
-   *   followed, point by point, from the first frame it is there.
+   *   followed, point by point, from the first frame it is there. An instanced mesh may
+   *   name stand-ins for some of its copies in `userData.followed`: bare Object3Ds whose
+   *   `matrixWorld` and `visible` it keeps.
    * @returns {() => void} call it to stop
    */
   function add(get) {
@@ -110,24 +112,29 @@ export function createMotion(renderer, camera, common) {
     b.root = root;
     root.traverse((o) => {
       const m = Array.isArray(o.material) ? o.material[0] : o.material;
-      if (!o.isMesh || o.isInstancedMesh || !m || !m.depthWrite) return;
-      const twin = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, material()) : new THREE.Mesh(o.geometry, material());
-      twin.matrixAutoUpdate = false;
-      twin.matrixWorld = o.matrixWorld;
-      twin.frustumCulled = o.frustumCulled;
-      if (o.morphTargetInfluences) twin.morphTargetInfluences = o.morphTargetInfluences;
-      const part = { o, twin, was: new THREE.Matrix4(), at: new THREE.Vector3(), bones: null, kept: -9, drawn: 0 };
-      if (o.isSkinnedMesh) {
-        twin.skeleton = o.skeleton;
-        twin.bindMatrix = o.bindMatrix;
-        twin.bindMatrixInverse = o.bindMatrixInverse;
-        twin.bindMode = o.bindMode;
-      }
-      twin.onBeforeRender = () => { part.drawn = frame; };   // only if it is in the picture at all
-      twin.visible = false;
-      b.parts.push(part);
-      scene.add(twin);
+      if (!o.isMesh || !m || !m.depthWrite) return;
+      // Many copies in one draw: only the copies somebody stands in for are followed.
+      if (o.isInstancedMesh) { for (const g of o.userData.followed || []) double(b, g, o.geometry); return; }
+      double(b, o, o.geometry);
     });
+  }
+  function double(b, o, geometry) {
+    const twin = o.isSkinnedMesh ? new THREE.SkinnedMesh(geometry, material()) : new THREE.Mesh(geometry, material());
+    twin.matrixAutoUpdate = false;
+    twin.matrixWorld = o.matrixWorld;
+    twin.frustumCulled = o.frustumCulled;
+    if (o.morphTargetInfluences) twin.morphTargetInfluences = o.morphTargetInfluences;
+    const part = { o, twin, was: new THREE.Matrix4(), at: new THREE.Vector3(), bones: null, kept: -9, drawn: 0 };
+    if (o.isSkinnedMesh) {
+      twin.skeleton = o.skeleton;
+      twin.bindMatrix = o.bindMatrix;
+      twin.bindMatrixInverse = o.bindMatrixInverse;
+      twin.bindMode = o.bindMode;
+    }
+    twin.onBeforeRender = () => { part.drawn = frame; };   // only if it is in the picture at all
+    twin.visible = false;
+    b.parts.push(part);
+    scene.add(twin);
   }
 
   /** Is it there to be seen, and everything it hangs from? */

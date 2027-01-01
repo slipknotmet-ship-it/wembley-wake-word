@@ -905,8 +905,9 @@ export function createRenderer(canvasEl, quality) {
   /** Found by name the first time it is there: these are built long after this is. */
   const named = (name) => { let o = null; return () => o || (o = scene.getObjectByName(name) || null); };
   // Everybody who moves by themselves, sweets included. The canoe is among them
-  // for when you are in it, and the two walkers for when they come by.
-  for (const who of ['player', 'monster', 'friends', 'boats']) addMover(null, 0, named(who));
+  // for when you are in it, and the walkers for when they come by. Of the cars only
+  // the one you drive: the others stand still, which needs no following.
+  for (const who of ['player', 'monster', 'friends', 'boats', 'cars']) addMover(null, 0, named(who));
   if (post && post.upscaler) post.upscaler.addSwarm(named('emeems'));
 
   /** Back to drawing straight to the screen, for good. Nothing on screen is worth a black one. */
