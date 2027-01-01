@@ -161,7 +161,7 @@ const off = await page.evaluate(() => {
   o.occ = T.without([['gShine = 1.0 +', 'gOcc = 1.0; gShine = 1.0 +']], ...W);
   o.sky = T.without([['gShine = 1.0 +', 'gShine = 0.0 * ']], ...W);
   o.shadow = T.without([['gSun = wl.r;', 'gSun = 1.0;'], ['gSun = vLit.r;', 'gSun = 1.0;']], ...W);
-  o.moss = T.without([['* moss * wl.r * 0.13', '* 0.0'], ['* moss * vLit.r * 0.13', '* 0.0']], ...W);
+  o.moss = T.without([['* moss * wl.r * 0.13', '* 0.0'], ['* moss * vLit.r * 0.09', '* 0.0']], ...W);
   o.runs = T.hide('gorge-runs'); o.beams = T.hide('gorge-beams');
   o.green = T.hide('gorge-fern_a', 'gorge-fern_b', 'gorge-fern_c', 'gorge-fern_d', 'gorge-weed_a', 'gorge-weed_c', 'gorge-shrub_b', 'gorge-bush_a');
   return o;

@@ -212,6 +212,8 @@ function trunkMaterial(tex) {
           barkAt = vec2( vMapUv.x, ( vMapUv.y + 1.0 - clamp( bu, 0.01, 0.99 ) ) * 0.5 ); }
         #define vNormalMapUv barkAt
         diffuseColor *= texture2D( map, barkAt );
+        // Down in the gorge of the waterfall trees stand on ledges: there the ground is where their own foot is.
+        float footed = vPW.y < -2.0 ? vLook.z * 2.5 : vPW.y;
         float gFurrow = 0.5, gFurrowX = 0.0, gFurrowY = 0.0;
         if ( MATTER_ON ) {
           // Bark splits as the trunk grows: long plates, half a metre high, with dark cracks between them. Too big
@@ -236,10 +238,10 @@ function trunkMaterial(tex) {
           diffuseColor.rgb = mix( diffuseColor.rgb, fox, vTint.a * smoothstep( 1.8, 6.5, vLook.z + l * 9.0 - 1.0 ) * 0.85 );
           diffuseColor.rgb *= vTint.rgb * vLook.x * 1.25;
           // Moss climbs out of the ground, further where the bark is wet and cracked.
-          float ms = ( 1.0 - smoothstep( 0.05, 0.95, vPW.y + l * 3.2 - 0.25 ) ) * smoothstep( -0.9, 0.5, normalize( vPN ).z * -0.6 + normalize( vPN ).x * 0.5 );
+          float ms = ( 1.0 - smoothstep( 0.05, 0.95, footed + l * 3.2 - 0.25 ) ) * smoothstep( -0.9, 0.5, normalize( vPN ).z * -0.6 + normalize( vPN ).x * 0.5 );
           diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.075, 0.115, 0.022 ) * ( 0.55 + l * 5.0 ), ms * 0.75 * step( vTint.a, 1.5 ) );
         }
-        diffuseColor.rgb *= mix( 0.38, 1.0, smoothstep( -0.05, 0.85, vPW.y ) );
+        diffuseColor.rgb *= mix( 0.38, 1.0, smoothstep( -0.05, 0.85, footed ) );
         diffuseColor.rgb *= mix( 1.0, 0.62, uWet );
         diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.5, 0.85, normalize( vPN ).y ) );`))
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>

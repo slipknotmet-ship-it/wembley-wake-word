@@ -32,9 +32,9 @@ function ball(n) {
 /** A block broken out of a cliff: six rough cuts, a few corners knocked off, a ledge where a piece has split away. */
 function block(seed, long, n = 44, rough = 1) {
   const r = dice(seed * 7919 + 13); const B = ball(n); const cuts = [];
-  const tilt = () => (r() - 0.5) * 0.74;
+  const tilt = () => (r() - 0.5) * (rough > 1 ? 0.74 : 0.9);
   for (const [ax, h] of [[0, 1], [1, 0.52 + r() * 0.25], [2, 0.62 + r() * 0.22]]) for (const s of [1, -1]) { const d = [tilt(), tilt(), tilt()]; d[ax] = s; const l = Math.hypot(...d); cuts.push([d[0] / l, d[1] / l, d[2] / l, h * (0.84 + r() * 0.3) * (ax === 0 ? long : 1)]); }
-  for (let i = 0; i < 5 + (r() * 3 | 0); i++) { const d = [r() - 0.5, r() * 0.8 - 0.3, r() - 0.5]; const l = Math.hypot(...d); cuts.push([d[0] / l, d[1] / l, d[2] / l, 0.60 + r() * 0.34]); }
+  for (let i = 0; i < (rough > 1 ? 5 : 8) + (r() * 3 | 0); i++) { const d = [r() - 0.5, r() * 0.8 - 0.3, r() - 0.5]; const l = Math.hypot(...d); cuts.push([d[0] / l, d[1] / l, d[2] / l, (rough > 1 ? 0.60 : 0.50) + r() * 0.34]); }
   const sp = [r() - 0.5, (r() - 0.5) * 0.5, r() - 0.5]; { const l = Math.hypot(...sp); for (let q = 0; q < 3; q++) sp[q] /= l; } const sAt = 0.12 + r() * 0.3; const sBy = 0.10 + r() * 0.10;
   const P = B.P;
   for (let i = 0; i < P.length; i += 3) {
@@ -119,8 +119,8 @@ export async function dress({ G, F, scans, work }) {
 
   /* and along the top, where the edge is coming away: nowhere a clean line against the sky */
   for (let t = 0, m = 0; t < 3000 && m < 44; t++) {
-    const beside = m < 10; const a = (G.CAP - (rnd() * 4 | 0)) * W + 4 + (rnd() * (W - 8) | 0); const x = G.X[a]; const z = G.Z[a]; const r = 0.22 + rnd() * rnd() * 0.85; if (beside ? !(x > 8.4 && x < 17 && z > -9) : Math.abs(x) < 8.4 + r && z > -5) continue;
-    if (Math.hypot(...longShot(0).at.map((v, q) => v - [x, G.Y[a], z][q])) < 5 || !free(x, z, r * 0.7, G.Y[a])) continue; lay(pick(SHARP), x, G.Y[a] + r * 0.2, z, r, { few: 1 }); m++;
+    const beside = m < 10; const a = (G.CAP - 1 - (rnd() * 4 | 0)) * W + 4 + (rnd() * (W - 8) | 0); const x = G.X[a]; const z = G.Z[a]; const r = 0.22 + rnd() * rnd() * 0.85; if (beside ? !(x > 8.4 && x < 17 && z > -9) : Math.abs(x) < 8.4 + r && z > -5) continue;
+    if (Math.hypot(...longShot(0).at.map((v, q) => v - [x, G.Y[a], z][q])) < 5 || !free(x, z, r * 0.7, G.Y[a])) continue; lay(pick(SHARP), x, G.Y[a] - r * 0.12, z, r, { few: 1, sy: 0.95 }); m++;
   }
 
   // As they will be written down, so that nothing stands a hair from its own light.

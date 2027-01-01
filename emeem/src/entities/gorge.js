@@ -45,7 +45,7 @@ vec3 stoneAt( float layer, vec3 p, vec3 n, float size, inout vec3 tip ) {
 #ifdef texture
 	float fine = exp2( uMip ); dx *= fine; dy *= fine;		// a small picture that will be put together out of many
 #endif
-	w = max( w - 0.12, 0.0 ); w /= w.x + w.y + w.z;
+	w = max( w - 0.28, 0.0 ); w /= w.x + w.y + w.z;
 	if ( w.x > 0.0 ) { vec3 a = textureGrad( tStone, vec3( p.zy, layer ), dx.zy, dy.zy ).rgb; s += a * w.x; tip += vec3( 0.0, a.g - 0.5, a.r - 0.5 ) * w.x; }
 	if ( w.y > 0.0 ) { vec3 a = textureGrad( tStone, vec3( p.xz, layer ), dx.xz, dy.xz ).rgb; s += a * w.y; tip += vec3( a.r - 0.5, 0.0, a.g - 0.5 ) * w.y; }
 	if ( w.z > 0.0 ) { vec3 a = textureGrad( tStone, vec3( p.xy, layer ), dx.xy, dy.xy ).rgb; s += a * w.z; tip += vec3( a.r - 0.5, a.g - 0.5, 0.0 ) * w.z; }
@@ -76,6 +76,7 @@ vec3 gBounce = vec3( 0.0 ); float gGlint = 0.0; vec3 gN;
 const MAP = /* glsl */`
 	{
 		vec4 wd = texture2D( tWallD, vUvW ), wn = texture2D( tWallN, vUvW ), ww = texture2D( tWallW, vUvW ), wl = texture2D( tWallL, vUvW );
+		if ( vOut.z > 0.02 ) { wd = mix( wd, textureLod( tWallD, vUvW, 4.0 ), vOut.z ); wn = mix( wn, textureLod( tWallN, vUvW, 4.0 ), vOut.z ); }
 		vec2 p = ( wn.rg - 0.5 ) * 3.0; float r2 = dot( p, p ), o = ( 1.0 - r2 ) / ( 1.0 + r2 ); p *= 1.0 + o;
 		gN = normalize( vec3( vOut.x * o + vOut.y * p.x, p.y, vOut.y * o - vOut.x * p.x ) );
 		float away = length( vPW - cameraPosition );
@@ -87,7 +88,7 @@ const MAP = /* glsl */`
 		vec3 s = vec3( 0.0 ); vec3 t;
 		float bare = 1.0 - max( moss, loose );
 		// One kind of stone twice over: its cracks ten metres long everywhere, and the same a hand's breadth long for what is near.
-		float close = 1.0 - smoothstep( 14.0, 30.0, away );
+		float close = 1.0 - smoothstep( 12.0, 24.0, away );
 		if ( bare > 0.02 ) {
 			float layer = black > 0.5 ? 1.0 : broad + ( ragged - 0.5 ) * 0.3 > 0.52 ? 2.0 : 0.0;
 			t = vec3( 0.0 ); vec3 big = stoneAt( layer, vQ.yzx, g.yzx, 0.115, t ); tip += t.zxy * bare * 3.2;
@@ -96,7 +97,7 @@ const MAP = /* glsl */`
 		}
 		if ( loose > 0.02 ) { t = vec3( 0.0 ); float k = loose * ( 1.0 - moss ); s += stoneAt( 4.0, vQ, g, 0.42, t ) * k; tip += t * k * 2.0; }
 		if ( moss > 0.02 ) { t = vec3( 0.0 ); s += stoneAt( 3.0, vQ, g, 0.55, t ) * moss; tip += t * moss * 2.0; }
-		float near = MATTER_ON ? 1.0 - smoothstep( 7.0, 15.0, away ) : 0.0;
+		float near = MATTER_ON ? 1.0 - smoothstep( 6.0, 11.0, away ) : 0.0;
 		if ( near > 0.01 && bare > 0.02 ) { t = vec3( 0.0 ); vec3 f = stoneAt( 2.0, vQ, g, 1.15, t ); s *= mix( 1.0, f.b * 2.0, near * bare * 0.7 ); tip += t * near * bare * 1.3; }
 		// How wet: where it runs, and everywhere in the rain.
 		gDamp = clamp( ww.r * ( 1.0 - moss * 0.7 ) + uWet * 0.7, 0.0, 1.0 );
@@ -104,7 +105,7 @@ const MAP = /* glsl */`
 		diffuseColor.rgb = wd.rgb * 0.94 * mix( 1.0, l, mix( 0.78, 0.6, gDamp ) ) * mix( 1.0, 0.62, gDamp );
 		gN = normalize( gN + tip * mix( 1.0, 0.55, gDamp ) );
 		gRough = clamp( mix( 0.92 - 0.22 * l + 0.1 * moss, 0.13 + 0.16 * l, gDamp * ( 1.0 - 0.8 * moss ) ), 0.06, 1.0 );
-		gOcc = ( wl.g * wl.g * 0.72 + wl.g * 0.42 + 0.03 ) * mix( 0.4, 1.0, wn.b ) * white( gN ); gShine = 1.0 + gDamp * 0.9; gGlint = MATTER_ON ? window( gN, gRough ) * gDamp : 0.0;
+		gOcc = ( wl.g * wl.g * 0.72 + wl.g * 0.42 + 0.045 ) * mix( 0.4, 1.0, wn.b ) * white( gN ); gShine = 1.0 + gDamp * 0.9; gGlint = MATTER_ON && gDamp > 0.1 ? window( gN, gRough ) * gDamp : 0.0;
 		gSun = wl.r; gBounce = diffuseColor.rgb * wl.b * wl.b * 0.5 * vec3( 1.0, 0.86, 0.66 );
 		// Moss is a sponge of little leaves: light goes in on one side of a cushion and comes out green on the other.
 		gBounce += diffuseColor.rgb * vec3( 0.9, 1.15, 0.5 ) * moss * wl.r * 0.13;
@@ -127,22 +128,22 @@ const LOOSE = /* glsl */`
 		if ( moss < 0.98 ) {
 			float layer = kind > 0.5 ? 1.0 : 0.0;
 			t = vec3( 0.0 ); s = stoneAt( layer, vQ, g, 0.41, t ) * ( 1.0 - moss ); tip = t * ( 1.0 - moss ) * 2.6;
-			if ( MATTER_ON ) { t = vec3( 0.0 ); vec3 f = stoneAt( layer, vQ.zxy, g.zxy, 0.15, t ); s *= f.b * 2.0; tip += t.yzx * ( 1.0 - moss ) * 2.6; }
+			if ( MATTER_ON && away < 22.0 ) { t = vec3( 0.0 ); vec3 f = stoneAt( layer, vQ.zxy, g.zxy, 0.15, t ); s *= f.b * 2.0; tip += t.yzx * ( 1.0 - moss ) * 2.6; }
 		}
 		if ( moss > 0.02 ) { t = vec3( 0.0 ); s += stoneAt( 3.0, vQ, g, 0.6, t ) * moss; tip += t * moss * 2.0; }
-		float near = MATTER_ON ? 1.0 - smoothstep( 8.0, 18.0, away ) : 0.0;
+		float near = MATTER_ON ? 1.0 - smoothstep( 7.0, 13.0, away ) : 0.0;
 		if ( near > 0.01 ) { t = vec3( 0.0 ); vec3 f = stoneAt( 2.0, vQ, g, 1.25, t ); s *= mix( 1.0, f.b * 2.0, near * ( 1.0 - moss ) * 0.7 ); tip += t * near * ( 1.0 - moss ) * 1.4; }
 		float l = clamp( s.b * 2.0, 0.22, 1.9 );
 		gDamp = clamp( max( low, smoothstep( 0.35, 0.75, spray + ( ragged - 0.5 ) * 0.5 ) ) + uWet * 0.7, 0.0, 1.0 ) * ( 1.0 - moss * 0.6 );
 		vec3 c = mix( vec3( 0.165, 0.150, 0.128 ), vec3( 0.205, 0.172, 0.130 ), broad ) * mix( 0.72, 1.2, ragged ) * ( 0.7 + 0.6 * vLit.a );
 		c = mix( c, vec3( 0.030, 0.034, 0.018 ), ( 1.0 - smoothstep( 0.0, 0.35, h ) ) * 0.75 );
-		c = mix( c, mix( vec3( 0.040, 0.062, 0.014 ), vec3( 0.092, 0.110, 0.024 ), ragged ), moss * 0.94 );
+		c = mix( c, mix( vec3( 0.038, 0.050, 0.012 ), vec3( 0.082, 0.084, 0.020 ), ragged ), moss * 0.94 );
 		diffuseColor.rgb = c * mix( 1.0, l, 0.85 ) * mix( 1.0, 0.45, gDamp );
 		gN = normalize( g + tip * mix( 1.0, 0.6, gDamp ) );
 		gRough = clamp( mix( 0.92 - 0.22 * l + 0.1 * moss, 0.11 + 0.16 * l, gDamp * ( 1.0 - 0.8 * moss ) ), 0.06, 1.0 );
-		gOcc = ( vLit.g * vLit.g * 0.72 + vLit.g * 0.42 + 0.03 ) * white( gN ); gShine = 1.0 + gDamp * 0.9; gGlint = MATTER_ON ? window( gN, gRough ) * gDamp : 0.0;
+		gOcc = ( vLit.g * vLit.g * 0.72 + vLit.g * 0.42 + 0.045 ) * white( gN ); gShine = 1.0 + gDamp * 0.9; gGlint = MATTER_ON && gDamp > 0.1 ? window( gN, gRough ) * gDamp : 0.0;
 		gSun = vLit.r; gBounce = diffuseColor.rgb * vLit.b * vLit.b * 0.5 * vec3( 1.0, 0.86, 0.66 );
-		gBounce += diffuseColor.rgb * vec3( 0.9, 1.15, 0.5 ) * moss * vLit.r * 0.13;
+		gBounce += diffuseColor.rgb * vec3( 0.9, 1.15, 0.5 ) * moss * vLit.r * 0.09;
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.72 ), uSnow * smoothstep( 0.45, 0.8, gN.y ) );
 	}
 `;
@@ -152,6 +153,7 @@ const LOOSE = /* glsl */`
 const MAP_LEAN = /* glsl */`
 	{
 		vec4 wd = texture2D( tWallD, vUvW ), wn = texture2D( tWallN, vUvW ), wl = texture2D( tWallL, vUvW );
+		if ( vOut.z > 0.02 ) { wd = mix( wd, textureLod( tWallD, vUvW, 4.0 ), vOut.z ); wn = mix( wn, textureLod( tWallN, vUvW, 4.0 ), vOut.z ); }
 		vec2 p = ( wn.rg - 0.5 ) * 3.0; float r2 = dot( p, p ), o = ( 1.0 - r2 ) / ( 1.0 + r2 ); p *= 1.0 + o;
 		vec3 s = texture2D( tOne, vUvW * vec2( 33.0, 13.0 ) ).rgb;
 		gN = normalize( vec3( vOut.x * o + vOut.y * p.x, p.y, vOut.y * o - vOut.x * p.x ) + vec3( ( s.r - 0.5 ) * vOut.y, s.g - 0.5, ( 0.5 - s.r ) * vOut.x ) * 2.0 );
@@ -184,10 +186,10 @@ function createStone(tex, loose, DROP, lean) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vPW; varying vec3 vQ; varying vec3 vPN;\n${loose ? 'attribute vec4 aLit; varying vec4 vLit;' : 'attribute vec2 aOut; attribute vec2 aAt; varying vec2 vOut; varying vec2 vUvW;'}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vPW; varying vec3 vQ; varying vec3 vPN;\n${loose ? 'attribute vec4 aLit; varying vec4 vLit;' : 'attribute vec3 aOut; attribute vec2 aAt; varying vec3 vOut; varying vec2 vUvW;'}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvQ = position; vPW = ( modelMatrix * vec4( position, 1.0 ) ).xyz; vPN = objectNormal; ${loose ? 'vLit = aLit;' : 'vUvW = aAt; vOut = aOut;'}`);
     s.fragmentShader = giveMatter(s.fragmentShader
-      .replace('#include <common>', `#include <common>\n${loose ? 'varying vec4 vLit;' : 'varying vec2 vOut; varying vec2 vUvW;'} float gSun = 1.0;`)
+      .replace('#include <common>', `#include <common>\n${loose ? 'varying vec4 vLit;' : 'varying vec3 vOut; varying vec2 vUvW;'} float gSun = 1.0;`)
       .replace('#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>\n${loose ? '' : 'uniform sampler2D tWallD; uniform sampler2D tWallN; uniform sampler2D tWallW; uniform sampler2D tWallL;'}\n${lean ? PARS_LEAN : PARS}`)
       .replace('#include <map_fragment>', (loose ? (lean ? LOOSE_LEAN : LOOSE) : lean ? MAP_LEAN : MAP).replace(/POOL/g, DROP.toFixed(1)))
       .replace('#include <normal_fragment_maps>', `normal = normalize( ( viewMatrix * vec4( gN, 0.0 ) ).xyz );\n${grain('vPW', 'gN', '2.4', '0.9')}`)
@@ -242,7 +244,7 @@ function createRun() {
 			float w1 = ( texture2D( tNoise, vec2( k, d * 0.045 ) ).a - 0.5 ) * 1.5, w2 = ( texture2D( tNoise, vec2( k + 0.4, d * 0.07 ) ).a - 0.5 ) * 1.9;
 			float n = texture2D( tNoise, vec2( x * 0.22 + k, d * 0.06 - t * 0.19 ) ).a, f = texture2D( tNoise, vec2( x * 0.9 + k, d * 0.13 - t * 0.47 ) ).a;
 			float one = smoothstep( 0.30, 0.0, abs( x - w1 ) ), two = smoothstep( 0.16, 0.0, abs( x - w2 ) );
-			a = ( one * smoothstep( 0.36, 0.72, n ) + two * smoothstep( 0.42, 0.74, f ) * 0.8 ) * ( 0.35 + 0.9 * f );
+			a = ( one * smoothstep( 0.45, 0.76, n ) + two * smoothstep( 0.46, 0.76, f ) * 0.8 ) * ( 0.35 + 0.9 * f );
 			a = min( a, 1.0 ) * smoothstep( 1.0, 0.75, abs( x ) ) * smoothstep( 0.0, 1.6, d ) * 0.62;
 		}
 		if ( a < 0.03 ) discard;
@@ -265,14 +267,14 @@ function createBeam() {
       const vec3 S = vec3( ${SUN.map((v) => v.toFixed(4)).join(', ')} );
       void main() {
         vec3 w = ( modelMatrix * vec4( aFoot + S * ( position.y * aBeam.x ), 1.0 ) ).xyz; vec3 to = cameraPosition - w;
-        w += normalize( cross( S, to ) ) * position.x * aBeam.y * ( 0.75 + 0.25 * position.y ); vNear = length( to );
+        w += normalize( cross( S, to ) ) * position.x * aBeam.y * 1.9 * ( 0.75 + 0.25 * position.y ); vNear = length( to );
         vB = vec3( position.x, position.y, aBeam.z ); gl_Position = projectionMatrix * viewMatrix * vec4( w, 1.0 );
       }`,
     fragmentShader: /* glsl */`
       varying vec3 vB; varying float vNear; uniform vec3 uSun; uniform float uTime; uniform sampler2D tNoise;
       void main() {
         float n = texture2D( tNoise, vec2( vB.x * 0.10 + vB.z, vB.z * 3.0 ) ).a, drift = texture2D( tNoise, vec2( vB.x * 0.05 + vB.z + uTime * 0.004, vB.y * 0.35 - uTime * 0.006 ) ).a;
-        float a = pow( max( 0.0, 1.0 - vB.x * vB.x ), 1.6 ) * ( 0.35 + 1.1 * n ) * ( 0.3 + 1.2 * drift );
+        float a = pow( max( 0.0, 1.0 - vB.x * vB.x ), 1.9 ) * ( 0.35 + 1.1 * n ) * ( 0.3 + 1.2 * drift );
         a *= smoothstep( 0.0, 0.22, vB.y ) * ( 1.0 - smoothstep( 0.55, 1.0, vB.y ) ) * smoothstep( 4.0, 14.0, vNear );
         gl_FragColor = vec4( uSun * a, 1.0 );
       }`,
@@ -314,7 +316,8 @@ export function createGorge(ctx, { DROP, old }) {
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.wrapS = t.wrapT = over;
     t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.anisotropy = Math.min(4, renderer().capabilities.getMaxAnisotropy());
+    // The wall is mostly looked at face on, and the pictures that are added up look sideways for nothing.
+    t.anisotropy = Math.min(level() > 2 ? 4 : 1, renderer().capabilities.getMaxAnisotropy());
     t.needsUpdate = true;
     await step(name, () => renderer().initTexture(t));
     if (src.close) src.close();
@@ -354,7 +357,6 @@ export function createGorge(ctx, { DROP, old }) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.magFilter = THREE.LinearFilter;
     t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.anisotropy = Math.min(level() > 1 ? 4 : 1, renderer().capabilities.getMaxAnisotropy());
     t.generateMipmaps = true;
     // One of them at a time. Nothing else about it may change in between: three takes it for another picture then, and starts afresh.
     for (let i = 0; i < names.length; i++) {
@@ -412,15 +414,15 @@ export function createGorge(ctx, { DROP, old }) {
       const g = new Uint16Array(open(W.uv));
       const n = W.uv[2];
       const uv = new Float32Array(n * 2);
-      const out = new Float32Array(n * 2);
+      const out = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
         uv[i * 2] = (g[i * 2] + 0.5) / head.grid[0];
         uv[i * 2 + 1] = (g[i * 2 + 1] + 0.5) / head.grid[1];
         const k = (g[i * 2] / (head.grid[0] - 1)) * (head.out.length - 1);
         const a = Math.min(head.out.length - 2, Math.floor(k));
         const t = head.out[a] + (head.out[a + 1] - head.out[a]) * (k - a);
-        out[i * 2] = Math.cos(t);
-        out[i * 2 + 1] = Math.sin(t);
+        out[i * 3] = Math.cos(t);
+        out[i * 3 + 1] = Math.sin(t);
       }
       return { uv, out };
     });
@@ -430,6 +432,12 @@ export function createGorge(ctx, { DROP, old }) {
     const PIECES = 6;
     const which = new Uint8Array(index.length / 3);
     const size = new Uint32Array(PIECES);
+    /* How much rock each point's bit of the picture has to cover. Where the wall turns away from it that is many times as
+       much as elsewhere, and there the picture is taken blurred: what is pulled out long looks painted, and the stone
+       that is laid over it from three sides is never pulled. */
+    const rock = new Float32Array(pos.length / 3);
+    const paper = new Float32Array(pos.length / 3);
+    const all = [0, 0];
     for (let from = 0; from < index.length; from += 36000) {
       await step('facing', () => {
         for (let i = from; i < Math.min(index.length, from + 36000); i += 3) {
@@ -439,6 +447,11 @@ export function createGorge(ctx, { DROP, old }) {
           const ux = pos[b] - pos[a]; const uy = pos[b + 1] - pos[a + 1]; const uz = pos[b + 2] - pos[a + 2];
           const vx = pos[c] - pos[a]; const vy = pos[c + 1] - pos[a + 1]; const vz = pos[c + 2] - pos[a + 2];
           const nx = uy * vz - uz * vy; const ny = uz * vx - ux * vz; const nz = ux * vy - uy * vx;
+          const U = at.uv;
+          const big = Math.hypot(nx, ny, nz);
+          const flat = Math.abs((U[index[i + 1] * 2] - U[index[i] * 2]) * (U[index[i + 2] * 2 + 1] - U[index[i] * 2 + 1]) - (U[index[i + 2] * 2] - U[index[i] * 2]) * (U[index[i + 1] * 2 + 1] - U[index[i] * 2 + 1]));
+          all[0] += big; all[1] += flat;
+          for (let q = 0; q < 3; q++) { rock[index[i + q]] += big; paper[index[i + q]] += flat; }
           for (const q of [a, b, c]) { facing[q] += nx; facing[q + 1] += ny; facing[q + 2] += nz; }
           size[which[i / 3] = Math.min(PIECES - 1, Math.floor(at.uv[index[i] * 2] * PIECES))] += 3;
         }
@@ -447,7 +460,8 @@ export function createGorge(ctx, { DROP, old }) {
     await step('pieces', () => {
       const n8 = new Int8Array(pos.length / 3 * 4);
       for (let i = 0, k = 0; i < pos.length; i += 3, k += 4) { const l = 127 / (Math.hypot(facing[i], facing[i + 1], facing[i + 2]) || 1); n8[k] = facing[i] * l; n8[k + 1] = facing[i + 1] * l; n8[k + 2] = facing[i + 2] * l; }
-      const shared = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(n8, 4, true), aAt: new THREE.BufferAttribute(at.uv, 2), aOut: new THREE.BufferAttribute(at.out, 2) };
+      for (let i = 0, usual = all[0] / all[1]; i < rock.length; i++) at.out[i * 3 + 2] = Math.min(1, Math.max(0, (rock[i] / (paper[i] * usual + 1e-9) - 1.2) / 1.8));
+      const shared = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(n8, 4, true), aAt: new THREE.BufferAttribute(at.uv, 2), aOut: new THREE.BufferAttribute(at.out, 3) };
       const list = Array.from(size, (n) => new Uint32Array(n));
       const fill = new Uint32Array(PIECES);
       const box = Array.from(size, () => new THREE.Box3());
@@ -627,7 +641,7 @@ export function createGorge(ctx, { DROP, old }) {
       beam.frustumCulled = false;
       beam.renderOrder = 7;
       // As bright as the sun is today, and as there is mist for it to fall on.
-      beam.onBeforeRender = () => { const { sun } = ctx.engine; beam.material.uniforms.uSun.value.copy(sun.color).multiplyScalar(sun.intensity * 0.075); };
+      beam.onBeforeRender = () => { const { sun } = ctx.engine; beam.material.uniforms.uSun.value.copy(sun.color).multiplyScalar(sun.intensity * 0.062); };
       parts.push(beam);
     });
   }
