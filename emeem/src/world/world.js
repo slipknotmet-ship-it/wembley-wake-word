@@ -942,7 +942,7 @@ export function createWorld(ctx) {
     if (key === 'block') {
       props.put(items, 'block', px, W.groundY - 0.02, pz, across ? hz : hx, top + 0.02, across ? hx : hz, yaw, reach, { tint: tint(rng, 0.95, 0.15, 0.03) });
     } else {
-      props.put(items, key, px, W.groundY, pz, k, k, k, yaw, reach, { tint: tint(rng, 1.05, 0.12, 0.05) });
+      props.put(items, key, px, W.groundY, pz, k, k, k, yaw, reach, { tint: tint(rng, key === 'car' ? 1.9 : 1.05, 0.12, 0.05) });
     }
     contact(px, pz, (across ? hz : hx) * 1.45, (across ? hx : hz) * 1.25, yaw);
     return top;

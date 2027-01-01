@@ -114,7 +114,7 @@ if (part('thirteen')) {
     { let back; const f = T.flat(128, 128, 0); out.through = T.without(crown, () => { back = T.swap([...near, ...mid, far], 'normalMap', f); }, () => back()); const g = T.flat(128, 128, 255); back = T.swap([...near, ...mid, far], 'normalMap', f); const dark = T.shot(); back(); back = T.swap([...near, ...mid, far], 'normalMap', g); const lit = T.shot(); back(); out.through = T.diff(lit, dark, crown).lighter; }
     { const a = T.meshes(/^needles/)[0]; let n = 0, seen = 0, light = 0; for (let i = 0; i < 26; i++) { for (let k = 0; k < 15; k++) { T.him(); T.step(); } const m = T.mask(/^needles/); n += m.n; if (m.n) { seen++; const d = T.without(m, () => { a.visible = false; }, () => { a.visible = true; }); light += d.lighter * m.n; } } out.needles = { there: !!a, seen, pixels: n, lighter: +(light / Math.max(1, n)).toFixed(1) }; }
     { // Rain: the same place, the same light, only wet.
-      const w = trees.field.uWet, was = w.value; T.stand(0, 0); const m = T.mask(/^trunk/); w.value = 0; const dry = T.shot(); w.value = 1; const wet = T.shot(); w.value = was; out.rain = T.diff(wet, dry, m); }
+      const w = trees.field.uWetK.value; T.stand(0, 0); const was = w.clone(), m = T.mask(/^trunk/); w.set(0, 0, 0, 0); const dry = T.shot(); w.set(1, 1, 1, 1); const wet = T.shot(); w.copy(was); out.rain = T.diff(wet, dry, m); }
     return out;
   });
   ok('the trees are there to be seen', r.wood > 4 && r.crown > 8, `trunks ${r.wood}% of the picture, crowns ${r.crown}%`);

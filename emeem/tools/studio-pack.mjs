@@ -122,7 +122,8 @@ if (part('--phones') || part('--swap') || part('--blocked')) {
     }
     ok('all of it came', s.over && s.done.length === 14 && !s.lost.length, `${s.done.join(' ')}${s.lost.length ? ' LOST ' + s.lost.join(' ') : ''}, ${mb(s.bytes)} MB`);
     ok('the forest first, and its sky before that', s.done[0] === 'sky/forest' && s.done[1] === 'forest');
-    ok('the skies are the large ones', Object.values(s.skies).every((w) => w > 3000), JSON.stringify(s.skies));
+    // Not the storm's: there is nothing in it but soft cloud, and nothing of it gets sharper by being larger.
+    ok('the skies are the large ones', SKIES.every((k) => s.skies[k] > 3000), JSON.stringify(s.skies));
     ok('the grounds too', s.size === 2048);
     ok('never more than one piece between two frames', s.most > 0 && s.most <= 4 << 20, `${mb(s.most)} MB at most`);
     ok('every file carries its stamp', studio(asked).length === 23 && studio(asked).every((u) => /\?[0-9a-f]{8}$/.test(u)), studio(asked)[0]);

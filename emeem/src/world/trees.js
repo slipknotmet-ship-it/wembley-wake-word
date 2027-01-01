@@ -116,12 +116,12 @@ float crownSun( vec3 w ) { return mix( cloudAt( w ), 1.0, 0.30 + 0.60 * smoothst
  * it: at the tips and up in the crown, hardly any down by the trunk. `up` is how far this spot looks up,
  * `open` how much sky it sees.
  */
-const WEATHER = (up, open) => /* glsl */`
+const WEATHER = (up, open, leaf = true) => /* glsl */`
   diffuseColor.rgb *= mix( 1.0, 0.62, uWet );
   if ( uSnow > 0.01 ) {
     float vHash = fract( vTint.g * 37.0 );
     vec3 lies = vec3( 0.0, ${up}, 0.0 );
-    ${settle('vPW', 'lies', 0.02, true)}
+    ${settle('vPW', 'lies', 0.02, leaf)}
     sn *= smoothstep( 0.05, 0.50, ${open} );
     diffuseColor.rgb = mix( diffuseColor.rgb, ${SNOW_ON}, sn );
   }
@@ -267,7 +267,7 @@ function trunkMaterial(tex) {
           vec3 tn = normalize( vPN );
           float rag = ( gFurrow - 0.5 ) * 0.9 + textureLod( tNoise, vPW.xy * 0.31 + vPW.z * 0.17, 2.0 ).a - 0.5;
           float on = smoothstep( 0.5, 0.85, tn.y );
-          on = max( on, smoothstep( 0.02, 0.10, uSnow * 0.22 + rag * 0.20 - max( footed, 0.0 ) ) );
+          on = max( on, smoothstep( -0.02, 0.20, uSnow * 0.24 + rag * 0.24 - max( footed, 0.0 ) ) );
           on = max( on, smoothstep( 0.55, 0.95, tn.x * 0.85 + tn.z * 0.35 + rag * 0.8 ) * smoothstep( 0.5, 1.0, uSnow ) * 0.85 );
           diffuseColor.rgb = mix( diffuseColor.rgb, ${SNOW_ON}, on * smoothstep( 0.0, 0.3, uSnow ) );
         }`))
@@ -337,7 +337,7 @@ function farMaterial(tex, views, eye, band) {
           if ( uSnow > 0.01 ) leansUp = mix( texture2D( normalMap, vMapUv ).y, texture2D( normalMap, vOther ).y, vTurn ) * 2.0 - 1.0;
         #endif
         diffuseColor.rgb *= vTint.rgb;
-        ${WEATHER('leansUp', '0.35 + 0.5 * vUp')}`)
+        ${WEATHER('leansUp', '0.35 + 0.5 * vUp', tex.farN && !BUILD.lean ? true : 'far')}`)
       .replace('#include <alphatest_fragment>', FRINGE(0.80))
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal; gThin = 0.5;')
       .replace('#include <normal_fragment_maps>', /* glsl */`

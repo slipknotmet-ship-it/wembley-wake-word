@@ -68,7 +68,7 @@ const _hi = new THREE.Vector3();
 const _hits = [];
 const _mix = { a: 0, b: 0, w: 0 };
 const _spot = { x: 0, z: 0, yaw: 0, paint: 0 };
-const _hit = { depth: 0, nx: 0, nz: 0, at: 0 };
+const _hit = { depth: 0, nx: 0, nz: 0, at: 0, soft: false };
 
 export function createCars(ctx) {
   const { state, bus } = ctx;
@@ -119,6 +119,7 @@ export function createCars(ctx) {
   let scanT = 0;
   let softMul = 1;
   let slowMul = 1;
+  let onIce = false;
   let stats = { crashes: 0, scrapes: 0, saves: 0, drives: 0 };
 
   // ------------------------------------------------------------- the parking
@@ -258,7 +259,7 @@ export function createCars(ctx) {
   const PH = CONFIG.player.radius;
   /** Room for a hand to stand at (x, z): nothing solid, dry, nobody there. */
   function roomAt(x, z, c) {
-    if (waterAt(x, z) > 0 || inFallsVoid(x, z, 0.5)) return false;
+    if (ctx.world.waterAt(x, z) > 0 || inFallsVoid(x, z, 0.5)) return false;
     if (gapTo(c, x, z) < PH + 0.12) return false;
     _lo.set(x - PH - 0.1, GY + 0.05, z - PH - 0.1);
     _hi.set(x + PH + 0.1, GY + CONFIG.player.height, z + PH + 0.1);
@@ -372,12 +373,12 @@ export function createCars(ctx) {
       nz = nx ? 0 : m === t ? -1 : 1;
       depth = m + r;
     }
-    if (depth > _hit.depth) { _hit.depth = depth; _hit.nx = nx; _hit.nz = nz; _hit.at = ahead; }
+    if (depth > _hit.depth) { _hit.depth = depth; _hit.nx = nx; _hit.nz = nz; _hit.at = ahead; _hit.soft = false; }
   }
 
   /** Deepest thing this car is in, into _hit. False if it is in the clear. */
   function touching(c) {
-    _hit.depth = 0;
+    _hit.depth = 0; _hit.soft = false;
     const s = Math.sin(c.yaw), k = Math.cos(c.yaw);
     _lo.set(c.x - REACH, GY + C.bump, c.z - REACH);
     _hi.set(c.x + REACH, GY + C.height, c.z + REACH);
@@ -401,15 +402,18 @@ export function createCars(ctx) {
         against(px, pz, h[2] + r, h[0], m.pos.x, m.pos.x, m.pos.z, m.pos.z);
       }
       // Water, and the drop on the far side of the first city, are walls. Which
-      // way is out is read off the field itself, a stride to either side.
-      if (waterAt(px, pz) > 0) {
+      // way is out is read off the field itself, a stride to either side. A frozen
+      // lake is no wall: it runs out over the edge of the ice, slower and slower
+      // (see ground()), and that is as far as anybody would drive.
+      const iced = ctx.world.iceAt(px, pz);
+      if (iced > 0 ? iced > 0.6 : waterAt(px, pz) > 0) {
         let gx = waterAt(px + 0.5, pz) - waterAt(px - 0.5, pz);
         let gz = waterAt(px, pz + 0.5) - waterAt(px, pz - 0.5);
         const l = Math.hypot(gx, gz);
         if (l > 1e-5) { gx /= -l; gz /= -l; } else { gx = 0; gz = pz > c.z ? -1 : 1; }
-        if (_hit.depth < 0.06) { _hit.depth = 0.06; _hit.nx = gx; _hit.nz = gz; _hit.at = h[0]; }
+        if (_hit.depth < 0.06) { _hit.depth = 0.06; _hit.nx = gx; _hit.nz = gz; _hit.at = h[0]; _hit.soft = iced > 0; }
       } else if (inFallsVoid(px, pz, 0) && _hit.depth < 0.06) {
-        _hit.depth = 0.06; _hit.nx = 0; _hit.nz = -1; _hit.at = h[0];
+        _hit.depth = 0.06; _hit.nx = 0; _hit.nz = -1; _hit.at = h[0]; _hit.soft = false;
       }
     }
     return _hit.depth > 0;
@@ -464,7 +468,7 @@ export function createCars(ctx) {
     let hard = 0;
     for (let turn = 0; turn < 4; turn++) {
       if (!touching(c)) break;
-      const { nx, nz, at } = _hit;
+      const { nx, nz, at, soft } = _hit;
       c.x += nx * (_hit.depth + 0.002);
       c.z += nz * (_hit.depth + 0.002);
       const s = Math.sin(c.yaw), k = Math.cos(c.yaw);
@@ -478,7 +482,9 @@ export function createCars(ctx) {
       if (driven) { touched = 0; wallT = Math.max(wallT, 0.35); wallX = nx; wallZ = nz; }
       const px = c.x - s * at - nx * 0.4, pz = c.z - k * at - nz * 0.4;
       if (into > hard) hard = into;
-      if (driven && into > C.crashSpeed && crashCool <= 0) {
+      if (soft) {
+        vx += nx * into; vz += nz * into;
+      } else if (driven && into > C.crashSpeed && crashCool <= 0) {
         const back = Math.min(2.6, 0.9 + into * 0.13);
         vx = nx * back; vz = nz * back;
         crash(c, nx, nz, px, pz, into);
@@ -560,6 +566,10 @@ export function createCars(ctx) {
     // hazards.js has already looked at what is under you. A car has the weight to
     // plough on through what would hold a hand, so never less than a crawl.
     slowMul = Math.max(0.28, state.hazards.playerMul);
+    // Its nose out on a frozen lake: no grip there, and nowhere to go.
+    const fore = c.v < 0 ? -HALF_L : HALF_L;
+    onIce = ctx.world.iceAt(c.x - Math.sin(c.yaw) * fore, c.z - Math.cos(c.yaw) * fore) > 0;
+    if (onIce) slowMul = Math.min(slowMul, 0.2);
   }
 
   /**
@@ -653,7 +663,7 @@ export function createCars(ctx) {
       const slow = (dead ? C.coast * 1.8 : state.phase === 'playing' ? C.coast : 7) * dt;
       v = Math.abs(v) <= slow ? 0 : v - Math.sign(v) * slow;
     }
-    if (v > top) v = Math.max(top, v - 11 * dt);           // ran onto soft ground
+    if (v > top) v = Math.max(top, v - (onIce ? 26 : 11) * dt);           // ran onto soft ground
 
     // --- round. Tight at a crawl; at speed the limit is what the tyres hold.
     const rate = Math.min(C.turnRate, Math.abs(v) / C.turnRadius) * Math.sign(v);
