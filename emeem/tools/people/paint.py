@@ -147,7 +147,7 @@ class Painter:
 
     def scalp(self, col, h, g, P, X):
         """Under the hair, its own colour: whatever shows between two locks is more hair."""
-        D = self.D; l = D.line(P) - (.007 if D.kind == 'redhead' else 0); c = {'grownup': hexc(0x281e18), 'redhead': hexc(0x4a2317), 'kid': hexc(0x2a1d14)}[D.kind]; edge = l + .012 * (fbm(P, 120, 41, 3) - .5); m = ss(-.002, .017, edge) * (.96 if D.kind != 'redhead' else .93); s = noise(np.stack([np.arctan2(X[:, 0], X[:, 2] + .07) * .1, X[:, 1], X[:, 2] * .2], 1), (1300, 120, 120), 44)
+        D = self.D; l = D.line(P) - (.007 if D.kind == 'redhead' else 0); c = {'grownup': hexc(0x281e18), 'redhead': hexc(0x4a2317), 'kid': hexc(0x3b291d)}[D.kind]; edge = l + .012 * (fbm(P, 120, 41, 3) - .5); m = ss(-.002, .017, edge) * (.96 if D.kind != 'redhead' else .93); s = noise(np.stack([np.arctan2(X[:, 0], X[:, 2] + .07) * .1, X[:, 1], X[:, 2] * .2], 1), (1300, 120, 120), 44)
         if D.kind == 'redhead': w = .0008 + .0009 * noise(P, 160, 45); m = m * (1 - .34 * np.exp(-((P[:, 0] - D.parting) / w) ** 2) * (P[:, 1] > D.face.eye[1] + .06) * ss(-.045, -.02, P[:, 2] - D.J['head'][2]))     # a parting is a thread of bare skin
         c = np.broadcast_to(c, col.shape); c = c if D.kind != 'grownup' else mix(c, hexc(0x7c7771), H.grey(P, D) * (.30 + .45 * s)); col = mix(col, c * (.72 + .55 * s[:, None]), m)
         # The edge of it is not a line: fine short hairs, each starting where it likes and lying back with the rest.
@@ -192,9 +192,9 @@ class Painter:
         S = self.S; S.a[y:y + h, x:x + w] = 0; S.a[y:y + tall, x:x + w] = a; S.rgb[y:y + h, x:x + w] = {'grownup': hexc(0x17100c), 'redhead': hexc(0x26140d), 'kid': hexc(0x20140d)}[self.D.kind]; S.full[y:y + h, x:x + w] = True; S.ao[y:y + h, x:x + w] = 1; S.slope[y:y + h, x:x + w] = 0
 
     # Dark, middling and light: a head of hair is never one colour, and least of all a red one.
-    HAIR = {'grownup': (0x261d17, 0x41342a, 0x665749), 'redhead': (0x2e1811, 0x5a2e1e, 0x84472c), 'kid': (0x140d0a, 0x35241a, 0x5e4130)}
+    HAIR = {'grownup': (0x261d17, 0x41342a, 0x665749), 'redhead': (0x2e1811, 0x5a2e1e, 0x84472c), 'kid': (0x20150f, 0x4b3325, 0x7c5a42)}
     # And single hairs of another colour all through it, more of them from one kind of lock to the next: grey, copper, and brown where the sun has been.
-    OTHER = {'grownup': (0x908880, (.12, .24, .38, .52)), 'redhead': (0x7c432b, (.01, .03, .05, .07)), 'kid': (0x57402f, (.02, .04, .07, .11))}
+    OTHER = {'grownup': (0x908880, (.12, .24, .38, .52)), 'redhead': (0x7c432b, (.01, .03, .05, .07)), 'kid': (0x80603f, (.02, .05, .09, .14))}
 
     def hair(self):
         """Four kinds of lock, from thick and dark, which belongs underneath, to thin and light."""
