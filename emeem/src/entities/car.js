@@ -48,14 +48,14 @@ const NEAR = 25;
  * brush, which is the difference between a scrape and a dead stop.
  */
 const HULL = [
-  [1.56, -0.42, 0.38], [1.56, 0.42, 0.38],
-  [0.95, 0, 0.80], [0, 0, 0.80], [-0.95, 0, 0.80],
-  [-1.56, -0.42, 0.38], [-1.56, 0.42, 0.38],
+  [1.74, -0.40, 0.38], [1.74, 0.40, 0.38],
+  [1.05, 0, 0.82], [0, 0, 0.82], [-1.05, 0, 0.86],
+  [-1.74, -0.43, 0.38], [-1.74, 0.43, 0.38],
 ];
 const HALF_L = C.length / 2;
 const HALF_W = C.width / 2;
 /** How far from its middle a car can touch anything. */
-const REACH = 2.0;
+const REACH = 2.2;
 
 const wrap = (a) => { let x = (a + Math.PI) % TAU; if (x < 0) x += TAU; return x - Math.PI; };
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);

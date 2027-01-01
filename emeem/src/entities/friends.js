@@ -12,8 +12,8 @@ import { createTread } from './friendsTread.js';
  * to you, and run for it when they see the Protector. They are not part of the
  * game: nothing collides with them, nothing scores, nothing makes a sound, and the
  * Protector does not know that they exist. This file decides WHEN and WHERE they
- * are and WHAT they do; friendsRig.js moves them, and friendsBody.js,
- * friendsRedhead.js and friendsSkin.js are what they look like.
+ * are and WHAT they do; friendsRig.js moves them, and friendsBody.js and
+ * friendsSkin.js are what they look like.
  *
  * YOU MEET THEM NOW AND THEN. They used to be about all the time, running along
  * with you, and it was too much of them. Now there are places where you come
@@ -113,7 +113,7 @@ export function createFriends(ctx) {
   let yonder = patch();
   /** A party: one to three of them who are doing something together. */
   const band = (n) => ({
-    n, who: [], mode: 'go', t: 0, until: 8, thinkIn: 0, age: 0, tries: 0, greeted: false,
+    n, who: [], mode: 'go', t: 0, until: 8, thinkIn: 0, age: 0, tries: 0, out: 1, greeted: false,
     x: 0, z: 0, unseen: 0, calmT: 0, scared: false, company: 0, leaving: false,
     patch: patch(),
   });
@@ -422,7 +422,7 @@ export function createFriends(ctx) {
   function aside(b) {
     const P = state.player.pos, q = Math.abs(run.x) > 2.4 ? Math.sign(run.x) : coin();
     for (let n = 0; n < 4; n++) {
-      const d = lying() ? rand(3.5, 13) : rand(6, 16);
+      const d = lying() ? rand(3.5, 11) : rand(6, 15);
       // (The one in the middle stands there: the nearest is a metre further in.)
       if (put(b, eye.x + q * ((d + CAM_BACK) * halfW + OFFSTAGE(q, halfW) + rand(1, 3.4)), P.z - d, -q * Math.PI / 2, 'enter')) return true;
     }
@@ -750,7 +750,7 @@ export function createFriends(ctx) {
     const P = state.player.pos, ahead = P.z - b.z, off = Math.hypot(b.x - P.x, b.z - P.z);
     let see = false; for (const w of b.who) if (w.framed) see = true;
     // Near enough to say hello to? Then they stand still, all of them, and wave.
-    if (!b.greeted && see && b.mode !== 'go' && (b.mode === 'enter' ? b.who.every((w) => inside(w.m.x, w.m.z) > 1.4) : off < 11 + 1.5 * pace())) {
+    if (!b.greeted && see && b.mode !== 'go' && (b.mode === 'enter' ? b.who.every((w) => inside(w.m.x, w.m.z) > (b.t < 9 ? 4 : 1.4)) : off < 11 + 1.5 * pace())) {
       b.greeted = true; b.mode = 'greet'; b.t = 0; b.until = rand(3.5, 5);
       for (const w of b.who) { aim(w, w.m.x, w.m.z); w.act = ''; w.waveIn = 0.1 + 0.35 * Math.random(); w.long = true; }
       return;
@@ -771,17 +771,19 @@ export function createFriends(ctx) {
     if (b.mode === 'go') {
       let there = true;
       for (const w of b.who) if (Math.hypot(w.gx - w.m.x, w.gz - w.m.z) > 0.45 && w.slow < 2.2) there = false;
-      if (there) { b.mode = 'stay'; b.t = 0; b.until = b.leaving ? 1 : rand(7, 13); }
+      if (there) { b.mode = 'stay'; b.t = 0; b.until = b.leaving ? 1 : rand(7, 13); if (b.leaving) away_(b); }
       return;
     }
     // Standing about. Whoever stays with them has them for a while; then they are off.
-    if (b.company > COMPANY && !visit.keep && off < 30 && b.t > 1 && !b.who.some((w) => w.waveT > 0)) { b.leaving = true; away_(b); return; }
+    if (b.company > COMPANY && !visit.keep && off < 40 && b.t > 1 && !b.who.some((w) => w.waveT > 0)) { if (!b.leaving) b.tries = 0; b.leaving = true; away_(b); return; }
     if (b.t > b.until && off < 22 && going() === 'still' && !choose(b)) b.until = b.t + 1;
   }
-  /** Out of the picture at a walk, by the nearer side of it. */
+  /** Out of the picture at a walk, by the nearer side of it, and further each time
+   *  that was not far enough. By the other side only when there is no way out here. */
   function away_(b) {
-    const q = b.x > eye.x ? 1 : -1, d = Math.max(1, depthOf(b.x, b.z)), x = eye.x + q * (d * halfW + OFFSTAGE(q, halfW) + 2);
-    for (let i = 0; i < b.who.length; i++) { const w = b.who[i]; aim(w, x + q * i * 0.9, w.m.z + rand(-1.5, 0.5)); w.act = ''; w.waveIn = Math.max(w.waveIn, 3); }
+    if (b.tries === 0) b.out = b.x > eye.x ? 1 : -1; else if (b.tries % 5 === 0) b.out = -b.out;
+    const q = b.out, d = Math.max(1, depthOf(b.x, b.z)), x = eye.x + q * (d * halfW + OFFSTAGE(q, halfW) + 4 + 2 * (b.tries % 5)), z = b.tries++ ? rand(-5, 5) : 0;
+    for (let i = 0; i < b.who.length; i++) { const w = b.who[i]; aim(w, x + q * i * 0.9, w.m.z + z); w.act = ''; w.waveIn = Math.max(w.waveIn, 3); }
     b.mode = 'go'; b.t = 0;
   }
 
@@ -988,7 +990,7 @@ export function createFriends(ctx) {
       if (seen && clock - (b.askedAt || 0) > 0.4) { b.askedAt = clock; b.behind = !scared && b.who.every(gone); }
       if (seen && !b.behind) { b.unseen = 0; visit.seen = true; } else b.unseen += dt;
       const off = Math.hypot(b.x - state.player.pos.x, b.z - state.player.pos.z);
-      if (off < 22 && !scared) b.company += dt;
+      if (off < 40 && b.unseen === 0 && !scared) b.company += dt;
       // You have gone by, or they have: out of the picture, they are gone. Not while
       // they are still on their way into it, nor just off the side of it, where one
       // step back would have shown them.
@@ -1026,6 +1028,7 @@ export function createFriends(ctx) {
       // body cannot be told from the full one, and the beach has none to spare.
       const tall = 0.9 * ctx.renderer.domElement.height / (d * halfH);
       w.f.far = tall < (w.f.far ? 142 : 130);
+      w.f.tall = tall;
       // Nothing to draw where nothing can be seen.
       w.f.mesh.visible = !(d > fogFrom + 1);
       w.f.update(dt);

@@ -12,8 +12,10 @@ import { createEmeems } from './entities/emeem.js';
 import { createMonster } from './entities/monster.js';
 import { createBoats } from './entities/boat.js';
 import { createCars } from './entities/car.js';           // [cars]
+import { loadCarModel } from './entities/carAsset.js';   // [cars]
 import { createFalls } from './entities/falls.js';
 import { createFriends } from './entities/friends.js';
+import { detailFor, loadPeople } from './entities/friendsBody.js';
 import { createPickups, loadPickupAssets } from './entities/pickups.js';   // [pickups/hazards]
 import { createHazards } from './entities/hazards.js';   // [pickups/hazards]
 import { createPowerbar } from './ui/powerbar.js';       // [pickups/hazards]
@@ -57,8 +59,17 @@ if (!hasWebGL2()) {
 // ---------------------------------------------------------------- bootstrap
 const bus = createBus();
 const quality = pickTier();
-// Behind the number of the update, so that whoever wonders can read us both.
-document.getElementById('edition')?.append(` · ${TIERS[quality.level].name} graphics`);
+/** On the start screen, by the number of the update: how good a picture this device gets. */
+function showTier(level) {
+  const at = document.getElementById('edition');
+  if (!at) return;
+  at.querySelectorAll('#tier, small').forEach((e) => e.remove());
+  const bars = TIERS.map((_, i) => `<i${i <= level ? ' class="on"' : ''} style="height:${Math.round(100 * (i + 1) / TIERS.length)}%"></i>`).join('');
+  at.insertAdjacentHTML('afterbegin', `<b id="tier"><span class="bars">${bars}</span>${TIERS[level].name} graphics</b>`);
+  // It began higher: whoever reads this should know that it was not chosen for them.
+  if (level < quality.level) at.insertAdjacentHTML('beforeend', `<small>Turned down from ${TIERS[quality.level].name} to keep it smooth</small>`);
+}
+showTier(quality.level);
 const engine = createRenderer(canvas, quality);
 
 // ------------------------------------------------------------------ loading
@@ -71,7 +82,7 @@ try {
     renderer: engine.renderer,
     maxTexture: TIERS[quality.level].maxTexture,
     maxProp: TIERS[quality.level].maxProp,
-    extra: [loadHandModel(), loadPickupAssets()],
+    extra: [loadHandModel(), loadPickupAssets(), loadCarModel(quality.level), loadPeople({ detail: detailFor(quality.level), renderer: engine.renderer })],
     onProgress: (f) => { if (loaderBar) loaderBar.style.transform = `scaleX(${f.toFixed(3)})`; },
   });
 } catch (e) {
@@ -275,6 +286,7 @@ state.best = ctx.save.data.best;
 
 // --------------------------------------------------------------- main loop
 const governor = createGovernor(quality, (level) => {
+  showTier(level);
   engine.setTier(level);
   ctx.world.setGrass(TIERS[level].grass);
   ctx.world.refreshProps();
