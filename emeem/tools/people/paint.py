@@ -101,7 +101,7 @@ class Painter:
             for s in (1, -1):
                 q = X - np.array([s * .050, -.002, -.012]); a = np.arctan2(q[:, 1], s * q[:, 0] - q[:, 2] * .5); r = np.linalg.norm(q, axis=1); w = np.cos(a * 11) ** 8 * ss(.003, .007, r) * ss(.020, .012, r) * (np.abs(a) < .8); h = h - w * .00030; col = tint(col, 1 - .05 * w)
             for y in (.040, .050): w = np.exp(-((X[:, 1] - y - .0015 * np.sin(X[:, 0] * 120 + y * 900)) / .0011) ** 2) * ss(.035, .02, ax) * (X[:, 2] > 0); h = h - w * .00022
-            col = tint(col, 1 - .30 * ss(.012, .034, X[:, 1]) * (X[:, 2] > -.05))      # the shade of the peak
+            col = tint(col, 1 - .40 * ss(.010, .032, X[:, 1]) * (X[:, 2] > -.05))      # the shade of the peak
             bare = col; col, h = self.beard(col, h, g, X, P, L, e, lip)
         oil = .10 * sum(G(c, r) for c, r in ((nose, [.014, .030, .03]), (np.array([0, .052, .0]), [.030, .018, .05]))); gl = .50 + oil * {'grownup': 1.5, 'redhead': 1.1, 'kid': .6}[k] + .34 * lip + .45 * wet
         if k == 'grownup': gl = gl * (1 - .45 * self.beardmask)
@@ -126,8 +126,8 @@ class Painter:
         sky = np.array([.95, .12]); under = lambda q: ss(-.10, -.125, q[:, 1]); tash = lambda q: (q[:, 1] > L['mouth'][1] - e[1] + .002) & (np.abs(q[:, 0]) < .036)
         def way(q): t, u = tash(q), under(q); return np.stack([np.sign(q[:, 0]) * np.where(t, *sky), -np.where(t, .55, 1 - .5 * u), -np.where(t, .2, .30 + .8 * u)], 1)
         # The shadow of what is still inside the skin, and then the hairs: most of them dark, some warm, a few grey.
-        col = mix(col, col * np.array([.37, .37, .40]), ss(.06, .95, thick) * .60)
-        for c, n, w, a in ((0x1e1510, 18500, 1, .84), (0x46301f, 2200, 1, .62), (0xa39c94, 560, .05 + 2.2 * chin + .5 * ss(1.15, 1.45, az), .62)):
+        col = mix(col, col * np.array([.37, .37, .40]), ss(.06, .98, thick) * .50)
+        for c, n, w, a in ((0x261a13, 15000, 1, .80), (0x5a3f2c, 2600, 1, .62), (0xb8b1a8, 900, .05 + 2.2 * chin + .5 * ss(1.15, 1.45, az), .62)):
             p = thick ** 1.25 * w + 1e-9; i = rng.choice(len(P), n, p=p / p.sum()); q = X[i]; hair = self.strokes(g, i, way(q), rng.uniform(.0017, .0036, n) * (1 + .40 * tash(q)), rng, .34)
             col = mix(col, hexc(c) * (.72 + .6 * noise(P, 700, 39)[:, None]), hair * a); h = h + .0003 * hair
         return col, h
@@ -144,7 +144,7 @@ class Painter:
 
     def scalp(self, col, h, g, P, X):
         """Under the hair, its own colour: whatever shows between two locks is more hair."""
-        D = self.D; l = D.line(P); c = {'grownup': hexc(0x281e18), 'redhead': hexc(0x3c1c12), 'kid': hexc(0x22170f)}[D.kind]; edge = l + .006 * (noise(P, 260, 41) - .5); m = ss(-.001, .013, edge) * (.96 if D.kind != 'redhead' else .93); s = noise(np.stack([np.arctan2(X[:, 0], X[:, 2] + .07) * .1, X[:, 1], X[:, 2] * .2], 1), (1300, 120, 120), 44)
+        D = self.D; l = D.line(P); c = {'grownup': hexc(0x281e18), 'redhead': hexc(0x4a2317), 'kid': hexc(0x22170f)}[D.kind]; edge = l + .006 * (noise(P, 260, 41) - .5); m = ss(-.001, .013, edge) * (.96 if D.kind != 'redhead' else .93); s = noise(np.stack([np.arctan2(X[:, 0], X[:, 2] + .07) * .1, X[:, 1], X[:, 2] * .2], 1), (1300, 120, 120), 44)
         if D.kind == 'redhead': w = .0009 + .0013 * noise(P, 160, 45); m = m * (1 - .50 * np.exp(-((P[:, 0] - D.parting) / w) ** 2) * (P[:, 1] > D.face.eye[1] + .06) * ss(-.045, -.02, P[:, 2] - D.J['head'][2]))     # a parting is a thread of bare skin
         c = np.broadcast_to(c, col.shape); c = c if D.kind != 'grownup' else mix(c, hexc(0x7c7771), H.grey(P, D) * (.30 + .45 * s)); col = mix(col, c * (.72 + .55 * s[:, None]), m)
         # The edge of it is not a line: fine short hairs, each starting where it likes and lying back with the rest.
@@ -189,9 +189,9 @@ class Painter:
         S = self.S; S.a[y:y + h, x:x + w] = 0; S.a[y:y + tall, x:x + w] = a; S.rgb[y:y + h, x:x + w] = {'grownup': hexc(0x17100c), 'redhead': hexc(0x26140d), 'kid': hexc(0x20140d)}[self.D.kind]; S.full[y:y + h, x:x + w] = True; S.ao[y:y + h, x:x + w] = 1; S.slope[y:y + h, x:x + w] = 0
 
     # Dark, middling and light: a head of hair is never one colour, and least of all a red one.
-    HAIR = {'grownup': (0x15100d, 0x32261e, 0x5a4a3d), 'redhead': (0x26120c, 0x42221a, 0x643628), 'kid': (0x120c09, 0x2f2018, 0x54392a)}
+    HAIR = {'grownup': (0x1b1410, 0x3a2d24, 0x665648), 'redhead': (0x2d1610, 0x4f281d, 0x723d2c), 'kid': (0x140d0a, 0x35241a, 0x5e4130)}
     # And single hairs of another colour all through it, more of them from one kind of lock to the next: grey, copper, and brown where the sun has been.
-    OTHER = {'grownup': (0x918c86, (.13, .30, .48, .68)), 'redhead': (0x7f452c, (.02, .05, .08, .12)), 'kid': (0x57402f, (.02, .04, .07, .11))}
+    OTHER = {'grownup': (0xbcb3a9, (.14, .30, .48, .68)), 'redhead': (0x8d4c32, (.02, .05, .08, .12)), 'kid': (0x57402f, (.02, .04, .07, .11))}
 
     def hair(self):
         """Four kinds of lock, from thick and dark, which belongs underneath, to thin and light."""
@@ -262,10 +262,10 @@ class Painter:
 
     def do_brim(self, g, p):
         # Seen from in front and a little above, a peak of the crown's own red lies against the crown and the whole thing is a knitted hat. So
-        # it is told apart by light, which needs no other shape: the peak is a shade darker, there is a line of shadow where it is sewn on,
-        # its edge is bound and stitched and catches what light there is, and underneath it is nearly black, which is the shadow over his brow.
-        x, y, w, h = BOX['extra']; v = (g['uv'][:, 1] - y - 96) / 68; under = ss(.510, .530, v); rows = np.abs(v * 14 - np.round(v * 14)); st = np.exp(-(rows / .12) ** 2) * (v < .46); edge = ss(.440, .458, v) * (1 - under); sewn = ss(.16, .05, v); up = hexc(0x4c1420) * (.90 + .18 * noise(g['P'], 120, 4) + .22 * st + .16 * ss(.15, .45, v))[:, None]; up = tint(up, 1 - .55 * sewn)
-        up = up * (1 - .8 * edge)[:, None] + hexc(0xa96a68) * (.8 * edge)[:, None]
+        # it is told apart by light, which needs no other shape: deep shadow where it is sewn on, lighter and lighter out to an edge that is bound
+        # and stitched, and nearly black underneath. Ten metres off all of it is two rows of a phone's pixels, and then that is what is left: one dark, one light.
+        x, y, w, h = BOX['extra']; v = (g['uv'][:, 1] - y - 96) / 68; under = ss(.510, .530, v); rows = np.abs(v * 14 - np.round(v * 14)); st = np.exp(-(rows / .12) ** 2) * (v < .46); edge = ss(.425, .448, v) * (1 - under); sewn = ss(.24, .07, v); up = hexc(0x56161f) * (.84 + .18 * noise(g['P'], 120, 4) + .20 * st + .50 * ss(.16, .46, v) ** 1.3)[:, None]; up = tint(up, 1 - .66 * sewn)
+        up = up * (1 - .8 * edge)[:, None] + hexc(0xa85f58) * (.75 * edge)[:, None]
         return up * (1 - under)[:, None] + hexc(0x14070a) * under[:, None], -.0005 * st - .0006 * np.exp(-((v - .430) / .014) ** 2), None
 
     def do_shoe(self, g, p):

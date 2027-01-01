@@ -29,8 +29,8 @@ import numpy as np                                                       # noqa:
 from PIL import Image                                                    # noqa: E402
 from people.mesh import unit, ss, normals, scatter, occlusion, simplify, nearest   # noqa: E402
 from people.human import Library, BONES, four                          # noqa: E402
-from people.wardrobe import Dresser, LAYER, BOX                           # noqa: E402
-from people.dress import MAKE, HAIR, LINE, under                                         # noqa: E402
+from people.wardrobe import Dresser, LAYER, BOX, WHO                      # noqa: E402
+from people.dress import MAKE, HAIR, LINE, under                       # noqa: E402
 from people.part import Sheet, W, H                                       # noqa: E402
 from people.paint import Painter                                         # noqa: E402
 
@@ -203,7 +203,7 @@ def main():
     lib = Library(o.mh); os.makedirs(o.out, exist_ok=True); mj = o.json; meta = json.load(open(mj)) if os.path.exists(mj) else {'bones': BONES}; meta['bones'] = BONES
     for kind in o.who.split(','):
         t = time.time(); say = lambda *x: print(f'  {kind} {time.time() - t:5.1f}s', *x, flush=True); keep = o.work and os.path.join(o.work, kind + '.dressed.pkl')
-        if o.again and keep and os.path.exists(keep): D = pickle.load(open(keep, 'rb')); D.lib = lib; D.h.lib = lib; low = D.floor
+        if o.again and keep and os.path.exists(keep): D = pickle.load(open(keep, 'rb')); D.lib = lib; D.h.lib = lib; low = D.floor; D.w = WHO[kind]
         else:
             Dresser.memo = o.work; D = Dresser(lib, kind, log=lambda *x: say(*x)); low = D.floor = MAKE[kind](D); D.hemy = min(p.P[:, 1].min() for p in D.parts if p.name == 'trousers'); D.hemy2 = min([p.P[:, 1].min() for p in D.parts if p.name == 'jumper'] or [0]); J = [p for p in D.parts if p.name == 'jumper']; D.armw = D.arm(J[0].W) if J else None; say('dressed')
             landmarks(D); tuck(D); cull(D); shade(D); say('shaded')

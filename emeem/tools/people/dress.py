@@ -167,7 +167,7 @@ def boy_hair(D):
     L, O, s = H.grow(solid, P, N, comb, ln, rng, step=.006, gap=gap, fall=.75, stiff=.84, lift=lift, pull=lambda X, d: .15 * solid.down(X), wave=top * (.0016 + .0040 * rng.random(g)[mine]), pitch=.062, phase=rng.random(g)[mine] * 6.28 + rng.normal(0, .25, n), curls=(.008, .040))
     L, _ = H.gather(L, key, rng, 0, .30 + .36 * top, 1.2, (lead, mine)); M = L.shape[1]; q = np.repeat(gap, M); hi = np.tile(s, n); loose = .0015 + np.repeat(top, M) * (.003 + .011 * ss(.012, .050, hi)) * np.repeat(.45 + .9 * up_, M); L = solid.lie(L.reshape(-1, 3), q * .7, q + loose).reshape(L.shape)
     # A strip as wide as it is long is a dab of paint: the short ones are narrow, and right at the edge, where it is clipped closest, there are none and the skin is painted.
-    wd = np.minimum(rng.uniform(.0070, .0110, n) * (1 + .18 * top), .30 * ln + .0012); segs = np.round(2 + 3 * top + fr).astype(int); lanes = rng.integers(0, 4, n); score = rng.random(n) + .45 * top + .25 * fr - 9 * ((top < .5) & (h < np.where(P[:, 1] < e[1] - .02, .012, .007))); score[-8:] = 9; order = np.argsort(-score); order = order[score[order] > -5]      # (the last few cover the crown, and are there from however far away)
+    wd = np.minimum(rng.uniform(.0070, .0110, n) * (1 + .18 * top), .30 * ln + .0012); segs = np.round(2 + 3 * top + fr).astype(int); lanes = rng.integers(0, 4, n); score = rng.random(n) + .45 * top + .25 * fr - 9 * ((top < .5) & (h < np.where(P[:, 1] < e[1] + .004, .014, .007))); score[-8:] = 9; order = np.argsort(-score); order = order[score[order] > -5]      # (the last few cover the crown, and are there from however far away)
     hair_part(D, 'hair', L, O, s, ln, wd, segs, lanes, order, [(5600, 1), (1250, 2), (420, 3), (60, 4)], lambda P, S: head_only(len(P)), centre=c, root=.016, twist=.42, taper=(.70, 1.0, .24), edge=.14)
 
 
@@ -223,7 +223,7 @@ def long_hair(D):
     d0 = unit(q); d3 = unit(polar(az, -.42)); out = .004 + .014 * deep
     def arc(t): w = d0 * (1 - t) + d3 * t; w = w + np.array([0, .62, -.10]) * (t * (1 - t) * 4 * np.maximum(.20 * top, .24 * front))[:, None]; w = unit(w); return c + w * (scalp_r(w) + (.004 + (out + .006 * top + .003 * front) * min(1, t * 1.6)))[:, None]
     # Over the one shoulder nearly everything that starts in front of the ear and some from behind it; over the other, a lock or two.
-    s = np.sign(az); goes = np.where(s < 0, (np.abs(az) < rng.normal(1.95, .22, n)) & (rng.random(n) < .88), (np.abs(az) < 1.55) & (rng.random(n) < .10)); fr = np.where(goes, 1.0, 0.0)
+    s = np.sign(az); goes = np.where(s < 0, (np.abs(az) < rng.normal(1.95, .22, n)) & (rng.random(n) < .88), (np.abs(az) < 1.55) & (rng.random(n) < .03)); fr = np.where(goes, 1.0, 0.0)
     # Neighbours stay neighbours all the way down: what goes past her ear nearest the face hangs innermost. Dealt out by chance they crossed over each other at the shoulder like a dropped box of pencils.
     spread = np.clip(np.where(goes, (np.abs(az) - 1.0) / .95, (3.05 - np.abs(az)) / 1.45) + rng.normal(0, .085, n), 0, 1)
     neck = np.stack([s * np.where(goes, .064 + .034 * deep + .012 * (spread - .5), (.072 + .026 * deep) * np.sign(np.sin(np.abs(az))) * np.abs(np.sin(az)) ** .8), np.full(n, nk + .050) + rng.normal(0, .010, n), np.where(goes, c[2] + .004 + .034 * spread, c[2] - .030 - .058 * np.abs(np.cos(az)) - .022 * deep)], 1)

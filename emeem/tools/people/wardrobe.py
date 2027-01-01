@@ -27,7 +27,7 @@ WHO = {
               ('neck/neck-scale-horiz-more', .15), ('ears/*ear-wing-out', .1), ('mouth/mouth-laugh-lines-in', .32), ('armslegs/*hand-fingers-distance-decr', .7),
               ('asym/asym-brown-1-l', .25), ('asym/asym-eye-3-r', .2), ('asym/asym-jaw-2-l', .25), ('asym/asym-cheek-1-r', .2)]),
     # In her thirties, and it may show: a long oval, a high forehead, cheekbones, a chin, and eyes no bigger than eyes are.
-    'redhead': dict(sex='female', years=38, height=1.68, muscle=0.40, weight=0.45, eye=(0.34, 0.39, 0.42),
+    'redhead': dict(sex='female', years=38, height=1.68, muscle=0.40, weight=0.45, eye=(0.33, 0.395, 0.375),
         face=[('head/head-oval', .95), ('head/head-scale-horiz-less', .30), ('head/head-scale-vert-more', .18), ('forehead/forehead-scale-vert-more', .25), ('nose/nose-point-up', .08), ('nose/nose-width2-min', .2), ('nose/nose-scale-horiz-decr', .12), ('cheek/*cheek-bones-out', .32), ('cheek/*cheek-volume-deflate', .52), ('cheek/*cheek-inner-deflate', .15), ('chin/chin-width-min', .30), ('chin/chin-prominent-more', .22), ('chin/chin-height-max', .10), ('mouth/mouth-laugh-lines-in', .36), ('armslegs/*hand-fingers-distance-decr', .7),
               ('eyes/*eye-bag-in', .10), ('eyes/*eye-corner2-up', .10), ('mouth/mouth-lowerlip-volume-inflate', .08), ('mouth/mouth-scale-horiz-incr', .26), ('mouth/mouth-angles-up', .48), ('eyebrows/eyebrows-angle-up', .08),
               ('asym/asym-brown-2-r', .2), ('asym/asym-eye-5-l', .15), ('asym/asym-jaw-1-r', .2), ('asym/asym-cheek-2-l', .2)]),
