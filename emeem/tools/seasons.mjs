@@ -70,6 +70,13 @@ async function open(q, { width = 844, height = 390, search = '', block = null } 
         let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > least) n++;
         return +(n / a.length * 400).toFixed(2);
       },
+      /** As without(), for what is faint: eight pictures laid over each other, and no upscaler. */
+      faint(off, on, least) {
+        const P = E.engine.lens.post; P.on.stretch = true; P.on.film = false; E.engine.reset(); for (let i = 0; i < 4; i++) E.engine.render();
+        const mean = () => { let A = null; for (let k = 0; k < 8; k++) { const p = T.shot(); A ??= new Float32Array(p.length / 4); for (let i = 0; i < A.length; i++) A[i] += (p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 24; } return A; };
+        const a = mean(); off(); const b = mean(); on(); P.on.stretch = false; P.on.film = true;
+        let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > least) n++; return +(n / a.length * 100).toFixed(3);
+      },
       /** Nails a value down that is written again every frame. Call what it returns to let go. */
       nail(o, k, v) { const was = o[k]; Object.defineProperty(o, k, { get: () => v, set() {}, configurable: true, enumerable: true }); return () => Object.defineProperty(o, k, { value: was, writable: true, configurable: true, enumerable: true }); },
       named: (n) => E.engine.scene.getObjectByName(n),
@@ -109,25 +116,25 @@ if (part('there')) {
 /* ---------------------------------------------- the list, one thing at a time */
 if (part('each')) {
   console.log('\n== each part of it changes the picture ==');
-  const eye = (x, z, off, on, least) => page.evaluate(({ x, z, off, on, least }) => {
+  const eye = (x, z, off, on, least, by) => page.evaluate(({ x, z, off, on, least, by }) => {
     const T = window.__T, E = window.__EMEEM__, M = E.engine.matter, P = E.engine.lens.post; T.stand(x, z);
     const G = T.snow().userData.snow.value; const a = [T, M, E, P, G];
     // The upscaler never draws the same picture twice. What changes when NOTHING is taken
     // away is its doing, and proves nothing.
-    const idle = T.without(() => {}, () => {}, least);
-    return [T.without(new Function('T', 'M', 'E', 'P', 'G', off).bind(null, ...a), new Function('T', 'M', 'E', 'P', 'G', on).bind(null, ...a), least), idle];
-  }, { x, z, off, on, least });
-  const seen = async (label, least, x, z, off, on, how) => { const [v, idle] = await eye(x, z, off, on, how); ok(label, v - idle >= least && v > idle * 1.5, `${v}% of the picture, ${idle}% with nothing taken away`); };
+    const idle = T[by](() => {}, () => {}, least);
+    return [T[by](new Function('T', 'M', 'E', 'P', 'G', off).bind(null, ...a), new Function('T', 'M', 'E', 'P', 'G', on).bind(null, ...a), least), idle];
+  }, { x, z, off, on, least, by });
+  const seen = async (label, least, x, z, off, on, how, by = 'without') => { const [v, idle] = await eye(x, z, off, on, how, by); ok(label, v - idle >= least && v > idle * 1.5, `${v}% of the picture, ${idle}% with nothing taken away`); };
   await seen('1, 2  the shape the wind gave the snow', 6, ...WINTER, 'G.w = 0;', 'G.w = 1;');
-  await seen('3, 5  the sky it sends back: snow', 1, ...WINTER, 'T.k = M.uSkyL.value.clone(); M.uSkyL.value.set(0, 0, 0);', 'M.uSkyL.value.copy(T.k);');
+  await seen('3, 5  the sky it sends back: snow', 1, ...WINTER, 'T.k = M.uSkyL.value.clone(); M.uSkyL.value.set(0, 0, 0);', 'M.uSkyL.value.copy(T.k);', 3, 'faint');
   await seen('3, 5  the sky it sends back: a wet street', 5, 0, -1144, 'T.k = M.uSkyL.value.clone(); M.uSkyL.value.set(0, 0, 0);', 'M.uSkyL.value.copy(T.k);');
-  await seen('      all of its fine work together', 5, ...WINTER, 'T.k = M.uMatter.value.x; M.uMatter.value.x = 0;', 'M.uMatter.value.x = T.k;');
+  await seen('      all of its fine work together', 1, ...WINTER, 'T.k = M.uMatter.value.x; M.uMatter.value.x = 0;', 'M.uMatter.value.x = T.k;', 3, 'faint');
   await seen('4     the shade in its corners', 1, ...WINTER, 'P.on.ao = false;', 'P.on.ao = true;', 6);
-  await seen('6     soft shadows on it', 0.2, 0, -1380, "T.off = T.nail(M.uPenumbra.value, 'w', 0);", 'T.off();', 6);
+  await seen('6     soft shadows on it', 0.05, 0, -1380, "T.off = T.nail(M.uPenumbra.value, 'w', 0);", 'T.off();', 3, 'faint');
   await seen('7     the town standing in the wet street', 1, 0, -1144, "T.off = T.nail(M.uMirrorOn, 'value', 0);", 'T.off();');
-  await seen('8     the light that goes into the snow', 2, 0, -1380, 'G.x = 0;', 'G.x = 1;', 5);
-  await seen('9     flakes', 0.5, ...WINTER, "T.named('weather').material.visible = false;", "T.named('weather').material.visible = true;");
-  await seen('9     rain', 0.3, 0, -1048, "T.named('weather').material.visible = false;", "T.named('weather').material.visible = true;");
+  await seen('8     the light that goes into the snow', 1, 0, -1380, 'G.x = 0;', 'G.x = 1;', 3, 'faint');
+  await seen('9     flakes', 0.3, ...WINTER, "T.named('weather').material.visible = false;", "T.named('weather').material.visible = true;", 3, 'faint');
+  await seen('9     rain', 0.3, 0, -1048, "T.named('weather').material.visible = false;", "T.named('weather').material.visible = true;", 3, 'faint');
   await seen('10    lit air in the thaw', 3, 0, -1624, 'P.on.air = false;', 'P.on.air = true;');
   await seen('11    the film it is printed on', 20, ...WINTER, 'P.on.grade = false;', 'P.on.grade = true;');
   await seen('13    the small picture made large, and not just stretched', 2, ...WINTER, 'P.on.stretch = true;', 'P.on.stretch = false;');
@@ -139,7 +146,7 @@ if (part('each')) {
     m.visible = true; return worst;
   }, { x: WINTER[0], z: WINTER[1] });
   ok('12    with the clock held, snow, twigs and needles do not shimmer', still < 0.6, `at most ${still.toFixed(2)}% of the picture from one frame to the next`);
-  await seen('      crystals', 0.01, 0, -1380, 'G.y = 0;', 'G.y = 1;');
+  await seen('      crystals', 0.01, 0, -1380, 'G.y = 0;', 'G.y = 1;', 3, 'faint');
   const veil = await page.evaluate(({ x, z }) => {
     const T = window.__T, M = window.__EMEEM__.engine.matter; T.stand(x, z); const G = T.snow().userData.snow.value; let most = 0;
     for (let i = 0; i < 6; i++) { for (let k = 0; k < 20; k++) { T.him(); T.step(); } most = Math.max(most, T.without(() => { G.z = 0; }, () => { G.z = 1; }, 4) - T.without(() => {}, () => {}, 4)); }
