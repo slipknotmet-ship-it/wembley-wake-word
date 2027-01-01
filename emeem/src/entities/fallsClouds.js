@@ -126,7 +126,7 @@ void main() {
 	float a;
 	if ( mist < 0.5 ) {
 		// So near that one dot of the page is as large as a hand, its outline is worked out afresh: a softer one, and bitten by the noise.
-		if ( vKeep.y > 0.05 ) c.a = mix( c.a, textureLod( tCloud, vBox.xy + clamp( q, 0.01, 0.99 ) * vBox.zw, 2.6 ).a + ( o.b + o.a - 1.0 ) * ( 0.10 + 0.14 * smoothstep( 0.7, 1.0, vKeep.y ) ), min( 1.0, vKeep.y * 1.4 ) );
+		if ( vKeep.y > 0.05 ) c.a = mix( c.a, textureLod( tCloud, vBox.xy + clamp( q, 0.01, 0.99 ) * vBox.zw, 2.0 + 2.6 * vKeep.y * vKeep.y ).a + ( o.b + o.a - 1.0 ) * 0.16, min( 1.0, vKeep.y * 1.4 ) );
 		a = smoothstep( 0.05 + 0.20 * m.a, 0.80, c.a );
 	}
 	else a = min( 1.0, c.a * ( 0.4 + 1.1 * n.b ) ) * vLook.w * vKeep.w;
@@ -322,7 +322,7 @@ export function createCloudBank(renderer, { page, lean }) {
 
   // Rows of it, so many metres past the edge, and columns close enough to follow the edge as it winds: what stands on
   // the slope reckons with its true height.
-  const P = [], I = [], N = lean ? 140 : 210, STEPS = [-2.2, -1, -0.2, 0.3, 0.9, 1.6, 2.5, 3.6, 5, 7, 9.5, 13, 17, 23, 30, 38, 47, 56, 59, 62, 66, 71, 77, 84];
+  const P = [], I = [], N = lean ? 140 : 210, STEPS = [-2.2, -1, -0.2, 0.3, 0.9, 1.6, 2.5, 3.6, 5, 7, 9.5, 13, 17, 23, 30, 38, 47, 56, 59, 62, 66, 71];
   for (const d of STEPS) for (let i = 0; i <= N; i++) P.push((i / N - 0.5) * (ROUND + 40), d, 0);
   for (let j = 0; j + 1 < STEPS.length; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + N + 1; I.push(a, a + 1, b, a + 1, b + 1, b); }
   const slope = new THREE.BufferGeometry();
