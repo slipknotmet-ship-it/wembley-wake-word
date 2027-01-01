@@ -59,8 +59,10 @@ jobs:
           name: emeem-screenshots
           path: emeem/shots/
 
+      # The large pictures of the Studio level are for big computers. No phone ever
+      # asks for them, so the app does not carry them either.
       - name: Sync the web bundle into the Android project
-        run: npx cap sync android
+        run: npm run android:lean && npx cap sync android
 
       - name: Assemble debug APK
         run: ./gradlew --no-daemon assembleDebug

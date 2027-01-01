@@ -15,6 +15,11 @@ credit is required; it is given gladly.
 
 They were resized, colour-corrected and re-packed for this game.
 
+`studio/` holds the large pictures for big computers, also Poly Haven, **CC0**. No phone downloads them.
+
+- **Skies**: the same five, the front part cut from the 8K originals. Every sign, shop name, number and poster in the two city skies was painted over (`tools/studio-art/sky.py`).
+- **Ground**: dry_decay_leaves, rock_ground_02, asphalt_02, mud_forest, gray_rocks, ganges_river_pebbles and mossy_cobblestone again, from their 4K maps; sand_03 and the ripples of aerial_beach_01 for the beach; forrest_ground_01 for the moss (`tools/studio-art/ground.py`).
+
 The car (`car/`) is this project's own work: `tools/car/bake.mjs` builds it from numbers, and nothing in it was downloaded.
 
 The three people in `people/` are made from the core assets of

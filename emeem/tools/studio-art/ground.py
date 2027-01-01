@@ -47,14 +47,16 @@ METRES = {
 TABLE = {
     'forest': ('dry_decay_leaves', 2.3, .085, .45, 1.3, .62, 1.15, (1.0, .97, .78)),
     'mountain': ('rock_ground_02', 3.2, .060, .25, 1.6, 1.0, 1.14, (1.08, 1.0, .90)),
-    'beach': ('sand_03', 3.4, .034, .6, 1.5, 1.0, 1.00, (1.12, 1.0, .80)),
+    'beach': ('aerial_beach_01', 3.4, .034, 1.0, 1.5, 1.0, 1.00, (1.12, 1.0, .80)),
     'city': ('asphalt_02', 3.6, .018, .10, 1.6, .80, 1.12, (1.0, 1.0, 1.0)),
-    'moss': ('forrest_ground_01', 3.2, .060, .5, 1.3, 1.0, 1.10, (1.0, 1.0, 1.0)),
+    'moss': ('forrest_ground_01', 3.2, .070, 1.0, 1.3, 1.10, 1.10, (1.0, 1.0, 1.0)),
     'mud': ('mud_forest', 2.6, .050, .6, 1.4, .85, 1.05, (1.0, .97, .95)),
     'scree': ('gray_rocks', 2.8, .100, .6, 1.1, 1.0, 1.18, (1.07, 1.0, .92)),
     'shingle': ('ganges_river_pebbles', 2.6, .100, .7, 1.1, 1.0, 1.10, (1.05, 1.0, .93)),
     'setts': ('mossy_cobblestone', 2.3, .045, .55, 1.5, .80, 1.12, (1.0, 1.0, 1.0)),
 }
+# How deep the shader thinks these are. They were twelve and thirteen centimetres when they showed something larger.
+DEEP = {'moss': .120, 'scree': .130}
 # How the sewn ones are sewn: how much what stands higher wins, and how wide a seam is.
 SEWN = {'moss': (.9, .10), 'scree': (1.1, .06)}
 
@@ -215,17 +217,49 @@ def clouds(size, n, seed):
 
 def beach(tile):
     """
-    Dry sand in real size, with the ripples of the sea shore in it. The ripples are the
-    phones' own and lie where theirs lie; but where theirs are a picture from the air, with
-    every ridge a metre from the next, these are made of the sand they stand in. Nothing
-    sticks out of it, no footprint and no bare patch: it would come round every 3.4 metres.
+    The phones' own beach and the sand it is made of. Its ripples are a picture from the
+    air, with every ridge a metre from the next, laid a hand apart; that is the distance
+    they have on a real beach, only there is no sand in them. So the grain of a scan of dry
+    sand, in its real size, is put into the colour, the height and the slopes.
     """
+    out = maps('aerial_beach_01', N)
     # Sand that lies in waves itself is turned by halves only: waves across waves look like cloth.
     a = quilt(maps('sand_03', round(METRES['sand_03'] / tile * N)), N, 4, 11, .5, .5, .3, (0, 2))
-    crest = maps('aerial_beach_01', N)[..., 7]
-    crest = blur(unit(even(crest, 30 * K, .1)), 2.2 * K)
-    still = .62 + .38 * np.clip((clouds(N, 3, 9) - .25) * 2, 0, 1)
-    a[..., 7] = a[..., 7] * .26 + crest * still * .74
+    light = a[..., :3] @ GREY
+    out[..., :3] *= np.clip(light / blur(light, 5 * K), .4, 2.2)[..., None] ** 1.1
+    out[..., 3:5] += a[..., 3:5] - blur(a[..., 3:5], 5 * K)
+    grain = a[..., 7] - blur(a[..., 7], 7 * K)
+    out[..., 7] = unit(even(out[..., 7], 40 * K, .6)) + grain * .55
+    return out
+
+
+def cushions(a):
+    """Moss grows in cushions, a hand across, green on top and brown with old leaves between them."""
+    rng = np.random.default_rng(8)
+    y, x = np.mgrid[0:N, 0:N].astype(np.float32)
+    wob = [blur(rng.normal(0, 1, (N, N)).astype(np.float32), 14 * K) for _ in range(2)]
+    x, y = (q + w / w.std() * 9 * K for q, w in zip((x, y), wob))
+    top = np.zeros((N, N), np.float32)
+    n = 17
+    for j in range(n):
+        for i in range(n):
+            if rng.random() < .16:
+                continue
+            r = N / n * rng.uniform(.50, .92)
+            dx = (x - (i + rng.uniform(0, 1)) * N / n + N / 2) % N - N / 2
+            dy = (y - (j + rng.uniform(0, 1)) * N / n + N / 2) % N - N / 2
+            top = np.maximum(top, np.sqrt(np.clip(1 - (dx * dx + dy * dy) / (r * r), 0, 1)) * rng.uniform(.6, 1))
+    top = .5 * blur(top, 4 * K) + .5 * blur(top, 9 * K)
+    k = np.clip((top - .25) * 2.0, 0, 1)
+    c = a[..., :3]
+    l = c @ GREY
+    # Only what is green gets greener: the twigs and old leaves on it stay what they are.
+    green = blur(np.clip((c[..., 1] - c[..., 0]) / np.maximum(l, 1e-4) * 3 + .35, 0, 1), .8)
+    on = (k * green)[..., None]
+    c = c * (1 - on) + (l[..., None] * .3 + c * .7) * np.array([.84, 1.08, .50], np.float32) * on
+    a[..., :3] = c * (.72 + .38 * k)[..., None]
+    a[..., 7] = a[..., 7] * .46 + top * .54
+    a[..., 5] *= .6 + .4 * np.clip(top * 1.6, 0, 1)
     return a
 
 
@@ -235,6 +269,8 @@ def bake(name):
         a = beach(tile)
     elif name in SEWN:
         a = quilt(maps(src, round(METRES[src] / tile * N)), N, 4, 21 + len(name), *SEWN[name], keep)
+        if name == 'moss':
+            a = cushions(a)
     else:
         a = maps(src, N)
     c, nx, ny, ao, rough, h = a[..., :3], a[..., 3], a[..., 4], a[..., 5], a[..., 6], a[..., 7]
@@ -289,7 +325,7 @@ def bake(name):
     q = nearest(lambda e: shone(c, nx * e, ny * e, s), .7, 1.3, want, 12)
     nx, ny = nx * q, ny * q
     a8 = lambda v: np.clip(np.round(v * 255), 0, 255).astype(np.uint8)
-    np.savez(f'{O}/{name}.npz', c=a8(srgb(np.clip(c, 0, 1))), n=np.dstack([a8(nx * .5 + .5), a8(ny * .5 + .5), a8(np.clip(rough, .12, 1))]), h=a8(.5 + .5 * h), s=a8(.4 + .6 * s))
+    np.savez(f'{O}/{name}.npz', c=a8(srgb(np.clip(c, 0, 1))), n=np.dstack([a8(nx * .5 + .5), a8(ny * .5 + .5), a8(np.clip(rough, .12, 1))]), h=a8(.5 + .5 * (.5 + (h - .5) * relief / DEEP.get(name, relief))), s=a8(.4 + .6 * s))
     l = c @ GREY
     print(name, f'px {px:.0f} light {l.mean():.3f} was {(was @ GREY).mean():.3f} spread {l.std():.3f} was {(was @ GREY).std():.3f} sun {s.mean():.2f} was {sun0.mean():.2f} (as if {ex:.2f} high, to the {p:.2f}, slopes by {q:.2f}) lit {shone(c, nx, ny, s):.4f} was {want:.4f} sky {sky.mean():.2f} rough {rough.mean():.2f} slope {nx.std():.2f} height {h.mean():.2f}', flush=True)
     nz = np.sqrt(np.maximum(1 - nx * nx - ny * ny, .01))

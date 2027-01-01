@@ -136,6 +136,10 @@ def disc(a, cx, cy, inner, outer):
 
 # ------------------------------------------------------------- what is painted over
 PAINT = {
+    'mountain': [
+        # the sun in the lens: three coloured spots on the wood. And a red pole for the snow plough
+        (heal, 2580, 942, 20, 20, 2610, 938), (heal, 2609, 982, 17, 18, 2640, 978), (heal, 1927, 1019, 10, 60, 1941, 1019),
+    ],
     'city': [
         # the station's roof, its red letter, the pancake stall
         (fill, 45, 961, 26, 16), (fill, 92, 961, 11, 15), (fill, 40, 1004, 15, 15), (fill, 115, 1008, 28, 17), (fill, 37, 1049, 14, 13),

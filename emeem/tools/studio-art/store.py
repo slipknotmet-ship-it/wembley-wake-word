@@ -21,13 +21,13 @@ from PIL import Image
 
 B, O = sys.argv[1:3]
 only = sys.argv[3].split(',') if len(sys.argv) > 3 else None
-COLOUR, NORMAL, SKY = 62, 62, 78
+COLOUR, NORMAL, SKY = 72, 70, 86
 
 
 def write(im, path, q):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     t = time.time()
-    im.save(path, 'AVIF', quality=q, subsampling='4:4:4', speed=7, max_threads=2)
+    im.save(path, 'AVIF', quality=q, subsampling='4:4:4', speed=6, max_threads=2)
     a = np.asarray(im, np.float32)
     d = np.asarray(Image.open(path).convert('RGB'), np.float32) - a
     h = len(d) // 2 if im.height > im.width else len(d)
