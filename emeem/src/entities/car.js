@@ -87,7 +87,7 @@ export function createCars(ctx) {
   const pool = [];
   for (let i = 0; i < POOL; i++) {
     pool.push({
-      key: 0, mode: 'parked', x: 0, z: 0, y: GY, yaw: 0, paint: 0, kerb: [0, 0],
+      key: 0, mode: 'parked', x: 0, z: 0, y: GY, yaw: 0, paint: 0, kerb: [0, 0], soft: false,
       v: 0, s: 0,                  // speed forward and sideways, m/s
       steer: 0,                    // -1..1, the front wheels. + turns left
       omega: 0,                    // rad/s it is really turning at
@@ -430,8 +430,9 @@ export function createCars(ctx) {
     if (Math.abs(c.v) < 1.5) return;
     // The sea wall and the rail of the park: over it goes, and you feel it.
     const lead = c.v < 0 ? -1.6 : 1.6;
-    if (c.bump <= 0 && onRoad(state.env) && riseAt(c.x - Math.sin(c.yaw) * lead, c.z - Math.cos(c.yaw) * lead) > 0.25) {
-      c.bump = 1; c.v *= 0.8;
+    // (What a kerb leaves of its soft jolt is no reason to take a wall or a log without one.)
+    if (c.bump <= (c.soft ? 0.4 : 0) && onRoad(state.env) && riseAt(c.x - Math.sin(c.yaw) * lead, c.z - Math.cos(c.yaw) * lead) > 0.25) {
+      c.bump = 1; c.soft = false; c.v *= 0.8;
       if (c === cur) bus.emit('shake', { amount: 0.3 });
     }
     // A kerb under the front wheels, and then under the back ones: soft, and it costs nothing.
@@ -439,7 +440,7 @@ export function createCars(ctx) {
       const a = e ? 1.25 : -1.25, y = ctx.world.sampleGroundY(c.x + Math.sin(c.yaw) * a, c.z + Math.cos(c.yaw) * a);
       if (Math.abs(y - c.kerb[e]) < 0.09) continue;
       c.kerb[e] = y;
-      if (c.bump < 0.4) c.bump = 0.4;
+      if (c.bump < 0.4) { c.bump = 0.4; c.soft = true; }
       if (c === cur) bus.emit('shake', { amount: 0.08 });
     }
     _lo.set(c.x - 0.8, GY + 0.04, c.z - 0.8);
@@ -447,7 +448,7 @@ export function createCars(ctx) {
     ctx.world.queryAABB(_lo, _hi, _hits);
     for (let i = 0; i < _hits.length; i++) {
       if (tall(_hits[i]) > C.bump) continue;
-      if (c.bump <= 0) { c.bump = 1; if (c === cur) bus.emit('shake', { amount: 0.22 }); }
+      if (c.bump <= (c.soft ? 0.4 : 0)) { c.bump = 1; c.soft = false; if (c === cur) bus.emit('shake', { amount: 0.22 }); }
       c.v *= 0.995;
       return;
     }

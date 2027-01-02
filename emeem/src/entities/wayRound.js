@@ -15,7 +15,7 @@
  * millisecond, and the picture never waits for it.
  */
 
-const MOST = 96;
+const MOST = 160, BESIDE = 3.5;
 const px = new Float32Array(MOST), pz = new Float32Array(MOST), way = new Float32Array(MOST), done = new Uint8Array(MOST);
 
 /** Does the straight line from a to b go through this box, made larger by k? */
@@ -43,16 +43,17 @@ const open = (all, ax, az, bx, bz, k) => { for (let i = 0; i < all.length; i++) 
  * @returns {boolean} false: nothing stands in between, or there is no way
  */
 export function wayRound(all, a, b, r, out) {
-  const thin = r * 0.8, row = [];
+  const thin = r * 0.8, row = [], by = Math.max(2 * r, BESIDE);
   let big = false;
   for (const c of all) if (crosses(c, a.x, a.z, b.x, b.z, thin)) { row.push(c); big = big || !!c.home; }
   if (!big) return false;
-  // Whatever stands so close to it that he does not fit in between belongs to it.
+  // Whatever stands so close to it that he does not fit in between belongs to it, and so do the lamps and
+  // trees on the sidewalk before it: a way that leads through one of those is none.
   // (A crate against its wall too, but not what stands by that crate.)
   for (let i = 0; i < row.length; i++) {
     const o = row[i];
     if (!o.home && i) continue;
-    for (const c of all) if (c.min.x < o.max.x + 2 * r && c.max.x > o.min.x - 2 * r && c.min.z < o.max.z + 2 * r && c.max.z > o.min.z - 2 * r && !row.includes(c)) row.push(c);
+    for (const c of all) if (c.min.x < o.max.x + by && c.max.x > o.min.x - by && c.min.z < o.max.z + by && c.max.z > o.min.z - by && !row.includes(c)) row.push(c);
   }
   all = all.filter((c) => c.home || row.includes(c));
   let n = 0;

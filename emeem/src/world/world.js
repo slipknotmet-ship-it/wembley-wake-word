@@ -1241,8 +1241,9 @@ export function createWorld(ctx) {
     const seed = Math.floor(rng() * 1e9);
     const many = {};
     // From the end nearest the camera to the far one, leaving out what cannot be built on.
-    const end = originZ + 4;
-    for (let z = originZ + CS - 4, n = 0; z > end + 5; n++) {
+    // (Where the town begins or ends the sidewalk can be shorter than the block, and then so is the row.)
+    const end = originZ + (slabNow ? Math.max(4, slabNow.far + 1) : 4);
+    for (let z = originZ + (slabNow ? Math.min(CS - 4, slabNow.near - 1) : CS - 4), n = 0; z > end + 5; n++) {
       while (z > end + 5 && !buildable(mid - 6.6, mid + 6.6, z - 1, z)) z -= 1;
       let to = z;
       while (to > end && buildable(mid - 6.6, mid + 6.6, to - 1, to)) to -= 1;
@@ -1389,7 +1390,7 @@ export function createWorld(ctx) {
     // [streets] And before the houses the sidewalk they stand on.
     slabNow = town > 0 ? streets.lay(cx, cz, ctx.state.env) : (streets.drop(cx, cz), null);
     props.buildings.paved = !!slabNow;
-    if (town > 0) placeBlock(cx, cz, originX, originZ, bucket);
+    if (slabNow) placeBlock(cx, cz, originX, originZ, bucket);      // where the town frays out and no sidewalk fits, no house does
     const onIt = items.length; const boxesOnIt = bucket.length;
     if (slabNow) furnishStreet(slabNow, originX, originZ, bucket);
     for (let q = 0; q < (planNow ? planNow.length : 1); q++) {
@@ -1473,19 +1474,22 @@ export function createWorld(ctx) {
 
   /** [streets] What stands along the kerb, in line and evenly: lamps first. Nothing of it stands in anybody's way out. */
   function furnishStreet(s, originX, originZ, bucket) {
-    const free = (x, z, r) => {
+    // All of it is thin. With a wider foot each would keep what you climb on four metres off, out in the road.
+    const POST = 0.45;
+    const free = (x, z, r, room = 1.85) => {
       const q = z - originZ;
       if (q < s.far + ROUND + 0.3 || q > s.near - ROUND - 0.3 || (s.alley > 0 && Math.abs(q - s.alley) < ALLEY + 0.7 + r)) return false;
-      // Between it and the steps of a house there is room for the widest of us, or it stands somewhere else.
-      return !inLot(x, z, r + 0.95) && !nearSpawn(x, z, W.spawnClearRadius + r) && !overlapsPlaced(x, z, 0.8);
+      // Between it and the steps of a house the Protector has room, or at least you do, or it stands somewhere else.
+      return !inLot(x, z, r + room) && !nearSpawn(x, z, W.spawnClearRadius + r) && !overlapsPlaced(x, z, 0.8);
     };
     for (const side of [-1, 1]) {
       const x = originX + CS / 2 + side * (SIDE - 0.50);
       for (const q of LAMPS) {
-        const off = [0, 1.1, -1.1, 2.2, -2.2].find((o) => free(x, originZ + q + o, 0.2));
+        const away = [0, 1.1, -1.1, 2.2, -2.2, 3.1, -3.1];
+        const off = away.find((o) => free(x, originZ + q + o, 0.2)) ?? away.find((o) => free(x, originZ + q + o, 0.2, 0.95));
         if (off === undefined) continue;
         const z = originZ + q + off;
-        addFoot(x, z, 0.8);
+        addFoot(x, z, POST);
         pushCollider(bucket, x, z, 0.19, 0.19, 5.2);
         props.put(items, 'lamp', x, W.groundY, z, 1.45, 1.45, 1.45, Math.PI / 2, 1);
         contact(x, z, 0.55, 0.55, 0);
@@ -1500,9 +1504,9 @@ export function createWorld(ctx) {
       const which = rng() < 0.5 ? 0 : 1, leafy = rng() < 0.5, shade = rng(), what = rng(), die = rng(), q0 = 9.5 + rng() * 14, turn = rng() * TAU;
       if (leafy) {
         const x = originX + CS / 2 + side * (SIDE - KERBSIDE), z = originZ + TREES[which];
-        if (free(x, z, 0.15)) {
+        if (free(x, z, 0.15, 1.25)) {
           s.trees |= 1 << ((side > 0 ? 2 : 0) + which);
-          addFoot(x, z, 1.3);
+          addFoot(x, z, POST);
           pushCollider(bucket, x, z, 0.13, 0.13, 5);
           H.thing(items, 'trunk', x, z, 0, die, W.groundY);
           // Its leaves: three shrubs such as grow by the road, up where nobody runs into them.
@@ -1520,7 +1524,7 @@ export function createWorld(ctx) {
       const off = [0, 1.5, -1.5, 3, -3].find((o) => free(x, originZ + q0 + o, name === 'cycle' ? 0.8 : 0.3));
       if (off === undefined) continue;
       const z = originZ + q0 + off;
-      addFoot(x, z, name === 'cycle' ? 1.2 : 0.8);
+      addFoot(x, z, POST);
       if (name === 'hydrant') {
         pushCollider(bucket, x, z, 0.17, 0.17, 0.82);
         props.put(items, 'hydrant', x, W.groundY - 0.01, z, 1.05, 1.05, 1.05, wall + Math.PI, 0.5);

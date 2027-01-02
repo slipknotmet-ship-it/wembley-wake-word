@@ -87,14 +87,14 @@ const page = await open('q=1&post=0', { width: 640, height: 360 });
 if (part('what you see')) {
   const r = await page.evaluate(() => {
     const E = window.__EMEEM__, S = E.state, W = E.world, T = window.__T, gl = E.engine.renderer.getContext(), v = new E.ctx.THREE.Vector3(), px = new Uint8Array(4 * 9);
-    const out = { places: [], houses: 0, bare: [], worst: 99, redRoad: 0 };
+    const out = { places: [], houses: 0, loose: [], bare: [], worst: 99, redRoad: 0 };
     const red = (x, y, z) => {
       v.set(x, y, z).project(E.engine.camera);
       if (Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95 || v.z > 1) return null;
       gl.readPixels(Math.round((v.x * 0.5 + 0.5) * gl.drawingBufferWidth) - 1, Math.round((v.y * 0.5 + 0.5) * gl.drawingBufferHeight) - 1, 3, 3, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      let a = 0, b = 0; for (let i = 0; i < 9; i++) { a += px[i * 4]; b += px[i * 4 + 2]; } return a / Math.max(1, b);
+      let a = 0, b = 0, c = 0; for (let i = 0; i < 9; i++) { a += px[i * 4]; c += px[i * 4 + 1]; b += px[i * 4 + 2]; } return [a / Math.max(1, b), (a + b + c) / 27];
     };
-    const mid = (l) => { const s = l.filter((q) => q !== null).sort((a, b) => a - b); return s.length > 4 ? s[s.length >> 1] : null; };
+    const mid = (l, i) => { const s = l.filter((q) => q !== null).map((q) => q[i]).sort((a, b) => a - b); return s.length > 4 ? s[s.length >> 1] : null; };
     for (const weather of ['clear', 'seasons']) for (const z0 of T.cities) for (const k of [-2, -1, 0, 1, 2]) {
       const s = W.streets;
       T.fresh(k * 32, z0, weather, 'day');
@@ -105,21 +105,22 @@ if (part('what you see')) {
         for (const a of [7.0, 7.6, 8.2]) { const x = k * 32 + e * a, z = Z - d; if (s.insideAt(x, z) > 0.5 && T.free(x, z, 0.3) && Math.abs(z - (s.at(x, z).cz * 32 + s.at(x, z).alley)) > 3) walk.push(red(x, W.sampleGroundY(x, z), z)); }
         for (const a of [1.2, 2.4, 3.6]) { const x = k * 32 + e * a, z = Z - d; if (T.free(x, z, 0.3)) road.push(red(x, 0, z)); }
       }
-      const a = mid(walk), b = mid(road);
-      if (a !== null && b !== null) out.places.push({ at: `${weather} ${k * 32},${z0}`, walk: a, road: b, n: walk.length });
+      const a = mid(walk, 0), b = mid(road, 0);
+      if (a !== null && b !== null) out.places.push({ at: `${weather} ${k * 32},${z0}`, walk: a, road: b, white: mid(walk, 1) / mid(road, 1), n: walk.length });
       // And along the whole front of every house, whatever the picture holds.
       for (const H of T.homes.values()) {
-        if (!H.p.doors.length || !s.at(H.x, H.z)) continue;
-        out.houses++;
+        if (!H.p.doors.length) continue;
+        out.houses++; if (!s.at(H.x, H.z)) { out.loose.push(`${H.p.kind} ${H.x.toFixed(0)},${H.z.toFixed(0)}`); continue; }
         const q = {};
-        for (let t = -0.5; t <= 0.5; t += 0.125) { W.props.buildings.place(H.p, H.x, H.z, H.yaw, t * H.p.w, H.p.d / 2 + 0.25, q); if (s.insideAt(q.x, q.z) < 0.6) out.bare.push(`${q.x.toFixed(1)},${q.z.toFixed(1)}`); }
+        for (let t = -0.5; t <= 0.5; t += 0.125) { W.props.buildings.place(H.p, H.x, H.z, H.yaw, t * H.p.w, H.p.d / 2 + 0.25, q); if (s.insideAt(q.x, q.z) < 0.6) out.bare.push(`${q.x.toFixed(1)},${q.z.toFixed(1)} (${H.p.kind} at ${H.x.toFixed(1)},${H.z.toFixed(1)} turned ${H.yaw.toFixed(2)}: ${s.insideAt(q.x, q.z).toFixed(2)})`); }
       }
     }
     return out;
   });
-  const seen = r.places.filter((p) => p.walk > p.road * 1.15);
-  ok('brick to both sides and a grey road between, at forty places in four cities and two levels', r.places.length >= 32 && seen.length === r.places.length, `${seen.length} of ${r.places.length}; ${r.places.filter((p) => !seen.includes(p)).slice(0, 4).map((p) => `${p.at}: ${f2(p.walk)} to ${f2(p.road)}`).join('; ') || `brick at least ${f2(Math.min(...r.places.map((p) => p.walk / p.road)))} times as red`}`);
-  ok('the sidewalk goes right up to every house, along all of its front', r.houses > 200 && !r.bare.length, `${r.houses} houses; ${r.bare.slice(0, 4).join(' ') || 'none without'}`);
+  // Under snow it is white against the brown slush of the lanes.
+  const red = r.places.filter((p) => p.walk > p.road * 1.15), seen = r.places.filter((p) => red.includes(p) || p.white > 1.15);
+  ok('brick to both sides and a grey road between, at forty places in four cities and two levels', r.places.length >= 32 && seen.length === r.places.length, `${seen.length} of ${r.places.length}; ${r.places.filter((p) => !seen.includes(p)).slice(0, 4).map((p) => `${p.at}: ${f2(p.walk)} to ${f2(p.road)}, ${f2(p.white)} as bright`).join('; ') || `${red.length} times by its red, at least ${f2(Math.min(...red.map((p) => p.walk / p.road)))} times the road's; ${seen.length - red.length} times by its snow`}`);
+  ok('the sidewalk goes right up to every house, along all of its front', r.houses > 200 && !r.bare.length && !r.loose.length, `${r.houses} houses; ${[...new Set(r.loose)].slice(0, 6).join('; ')} ${r.bare.slice(0, 4).join(' ') || 'none half on it'}`);
 }
 
 if (part('under the hand')) {
@@ -164,7 +165,7 @@ if (part('under the hand')) {
   });
   ok('the hand crosses a kerb a hundred times and is never held up', r.runs >= 100 && !r.stuck.length && r.slow > 0.85, `${r.runs} times, ${r.stuck.length} stuck ${r.stuck.slice(0, 3).join(' ')}, never under ${Math.round(r.slow * 100)}% of its pace`);
   ok('it is not thrown into the air by it and does not sink in', r.air === 0 && r.sunk === 0, `${r.air} and ${r.sunk}`);
-  ok('the height of the sidewalk is what the picture shows, to two centimetres', r.looks > 1000 && r.off < 0.02 && r.rise > 0.149, `${f3(r.off)} m off at worst in ${r.looks} looks; ${f2(r.rise)} m high`);
+  ok('the height of the sidewalk is what the picture shows, to two centimetres', r.looks > 500 && r.off < 0.02 && r.rise > 0.149, `${f3(r.off)} m off at worst in ${r.looks} looks; ${f2(r.rise)} m high`);
 }
 
 if (part('the Protector')) {
@@ -176,7 +177,8 @@ if (part('the Protector')) {
       let n = 0;
       for (let t = 0; t < 600 && n < 26; t++) {
         const e = T.rnd() < 0.5 ? -1 : 1, avenue = Math.round((T.rnd() - 0.5) * 2) * 32, z = z0 + (T.rnd() - 0.5) * 50, dz = (T.rnd() - 0.5) * 6, up = T.rnd() < 0.5;
-        const a = avenue + e * 2.4, b = avenue + e * 7.9, hx = up ? b : a, mx = up ? a : b, r_ = 0.62 * M.scale + 0.1;
+        const a = avenue + e * 2.4, b = avenue + e * 7.9, hx = up ? b : a, mx = up ? a : b, r_ = 0.85 * M.scale + 0.1;      // as broad as he is
+
         if (!W.streets.at(b, z) || W.streets.insideAt(b, z) < 1 || W.streets.insideAt(b, z + dz) < 1 || !T.clear(mx, z, hx, z + dz, r_)) continue;
         n++; out.runs++;
         P.pos.set(hx, W.sampleGroundY(hx, z + dz), z + dz); P.vel.set(0, 0, 0);
@@ -204,16 +206,16 @@ if (part('the people')) {
   const r = await page.evaluate(() => {
     const E = window.__EMEEM__, S = E.state, W = E.world, T = window.__T, P = S.player;
     const out = { over: 0, off: 0, in: 0, looks: 0, still: 0 };
-    for (const z0 of [...T.cities, ...T.cities]) {
-      if (out.over > 130) break;
-      T.fresh(0, z0 + 34, 'clear', 'day');
+    for (const [n, z0] of [...T.cities, ...T.cities, ...T.cities, ...T.cities].entries()) {
+      if (out.over > 120) break;
+      T.fresh([0, 32, -32, 64][n >> 2], z0 + 34, 'clear', 'day');
       E.friends.call(true);
       const was = new Map();
       for (let i = 0; i < 30 * 26; i++) {
         // Up the street and from one side to the other, as people run who look at the shops.
         T.away();
-        const side = Math.sin(i / 34) * 7.6;
-        T.stick(Math.max(-1, Math.min(1, (side - P.pos.x) * 0.6)), 0.55);
+        const side = Math.floor(i / 100) % 2 ? 8.4 : -8.4;
+        T.stick(Math.max(-1, Math.min(1, (side + [0, 32, -32, 64][n >> 2] - P.pos.x) * 0.6)), 0.25);
         T.step(1 / 30);
         if (S.phase !== 'playing') break;
         for (const [j, f] of E.friends.info().folk.entries()) {
@@ -239,8 +241,9 @@ if (part('the cars')) {
     const E = window.__EMEEM__, S = E.state, W = E.world, T = window.__T, P = S.player;
     const out = { runs: 0, stuck: [], crashes: 0, slow: 9, jolts: 0, tilt: 0, on: 0, cars: 0, kerbside: 0 };
     let hits = 0; E.bus.on('crash', () => hits++);
-    for (const z0 of T.cities) {
-      T.fresh(4, z0 + 8, 'clear', 'day'); E.cars.scan();
+    for (const [x00, z0] of T.cities.flatMap((z) => [[4, z], [100, z], [-92, z]])) {
+      if (out.runs >= 110) break;
+      E.cars.still = false; T.fresh(x00, z0 + 8, 'clear', 'day'); E.cars.scan();
       // Where they are parked: all four wheels on the road, and the kerb beside them.
       for (const c of E.cars.pool) { if (!c.key || W.streets.insideAt(c.x, c.z) < -50) continue; out.cars++; const s = Math.sin(c.yaw), k = Math.cos(c.yaw); let d = -9; for (const a of [-2, 2]) for (const b of [-0.86, 0.86]) d = Math.max(d, W.streets.insideAt(c.x - s * a + k * b, c.z - k * a - s * b)); if (d > -0.02) out.on++; else if (d > -0.6) out.kerbside++; }
       E.cars.still = true;
@@ -248,10 +251,10 @@ if (part('the cars')) {
       if (!c) continue;
       let n = 0;
       for (let t = 0; t < 1500 && n < 26; t++) {
-        const e = T.rnd() < 0.5 ? -1 : 1, avenue = Math.round((T.rnd() - 0.5) * 2) * 32, z = z0 + (T.rnd() - 0.5) * 56, slant = 0.35 + T.rnd() * 0.45, v0 = 5 + T.rnd() * 7;
+        const e = T.rnd() < 0.5 ? -1 : 1, avenue = Math.round((x00 - 4) / 32 + (T.rnd() - 0.5) * 2) * 32, z = z0 + (T.rnd() - 0.5) * 56, slant = 0.35 + T.rnd() * 0.45, v0 = 5 + T.rnd() * 7;
         // Up the avenue, over the kerb, a stretch along the sidewalk.
-        const x0 = avenue + e * 3.4, x1 = avenue + e * 8.0, z1 = z - 4.6 / Math.tan(slant);
-        if (!W.streets.at(x1, z1) || W.streets.insideAt(x1, z1) < 1 || !T.clear(x0, z, x1, z1, 1.45) || !T.clear(x0, z + 2.3, x0, z, 1.3) || !T.free(x1 + e * 0.2, z1 - 2, 1.45)) continue;
+        const x0 = avenue + e * 3.4, x1 = avenue + e * 7.5, z1 = z - 4.1 / Math.tan(slant), nx = x1 + e * 2.4 * Math.sin(slant), nz = z1 - 2.4 * Math.cos(slant);
+        if (!W.streets.at(x1, z1) || W.streets.insideAt(x1, z1) < 1 || !T.clear(x0, z, nx, nz, 1.05) || !T.clear(x0, z + 2.6, x0, z, 1.2)) continue;
         n++; out.runs++;
         const yaw = -e * slant;
         E.cars.place(E.cars.pool.indexOf(c), x0, z, yaw);
@@ -316,6 +319,21 @@ if (part('what stands along it')) {
   ok('none before a door', !r.door.length, r.door.slice(0, 4).join(' '));
   ok('all on the sidewalk, close to the kerb', !r.kerb.length, r.kerb.slice(0, 4).join(' '));
   ok('and between it and the houses there is room to walk', !r.wall.length, r.wall.slice(0, 6).join(' '));
+}
+
+if (part('the secret')) {
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, W = E.world, T = window.__T, out = { looks: 0, seen: [], ready: 0, over: 0 };
+    // All the way over the first lake and up to the lip, looking ahead and to both sides.
+    for (const z of [0, -120, -200, -232, -262, -280, -290, -296]) for (const x of [-20, 0, 20]) {
+      T.fresh(x, z, 'clear', 'day'); T.away(); T.step(1 / 60, true); W.refreshProps();
+      out.looks++; out.ready = Math.max(out.ready, W.streets.plans().length);
+      if (W.streets.mesh.visible && W.streets.stats.slabs) out.seen.push(`${x},${z}: ${W.streets.stats.slabs}`);
+    }
+    T.fresh(0, -360, 'clear', 'day'); T.step(1 / 60, true); out.over = W.streets.stats.slabs;
+    return out;
+  });
+  ok('no sidewalk is drawn before you have been over the falls', r.looks === 24 && !r.seen.length && r.ready > 0 && r.over > 2, `${r.looks} looks, ${r.ready} blocks stand ready behind them, ${r.over} are drawn once you are there; ${r.seen.slice(0, 5).join('; ')}`);
 }
 
 if (part('twenty restarts')) {

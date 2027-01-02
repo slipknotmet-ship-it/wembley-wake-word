@@ -522,7 +522,8 @@ export function createMonster(ctx) {
       _aim.x = m.pos.x - Math.sin(toPlayerHeading) * dist; _aim.z = m.pos.z - Math.cos(toPlayerHeading) * dist;
       _qMin.set(Math.min(m.pos.x, _aim.x) - 20, floorY, Math.min(m.pos.z, _aim.z) - 20);
       _qMax.set(Math.max(m.pos.x, _aim.x) + 20, floorY + BODY_HEIGHT * scale, Math.max(m.pos.z, _aim.z) + 20);
-      if (dist < 45) detour.on = wayRound(world.queryAABB(_qMin, _qMax, _plan), m.pos, _aim, r, detour);
+      // (Two blocks of houses one behind the other are sixty metres.)
+      if (dist < 75) detour.on = wayRound(world.queryAABB(_qMin, _qMax, _plan), m.pos, _aim, r, detour);
     }
     if (detour.on) { toPlayerHeading = dirToHeading(detour.x - m.pos.x, detour.z - m.pos.z); dist = Math.hypot(detour.x - m.pos.x, detour.z - m.pos.z); }
 
