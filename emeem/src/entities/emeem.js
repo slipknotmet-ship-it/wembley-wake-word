@@ -461,11 +461,18 @@ let _glowTexture = null;
  * A halo is a flat card facing the camera, wider than its orb hangs high, so
  * the ground cuts it off. Left alone that is a ruled line across the glow. So
  * the card thins out on its way down and is gone where it would touch.
+ *
+ * And it stands BEHIND the ball: a flat card through the middle of it, seen from
+ * one side, would lie in front of half of it, with a straight line down the ball.
  */
-function softFoot(sh, hover) {
+function softFoot(sh, hover, ball) {
   sh.uniforms.uHover = { value: hover };
-  sh.vertexShader = 'uniform float uHover;\nvarying float vRise;\n' + sh.vertexShader.replace('mvPosition.xy += rotatedPosition;',
-    'mvPosition.xy += rotatedPosition;\n\tvRise = ( length( modelMatrix[ 2 ].xyz ) + rotatedPosition.y * viewMatrix[ 1 ][ 1 ] ) / uHover;');
+  sh.uniforms.uBall = { value: ball };
+  sh.vertexShader = 'uniform float uHover, uBall;\nvarying float vRise;\n' + sh.vertexShader.replace('mvPosition.xy += rotatedPosition;',
+    'mvPosition.xy += rotatedPosition;\n\tvRise = ( length( modelMatrix[ 2 ].xyz ) + rotatedPosition.y * viewMatrix[ 1 ][ 1 ] ) / uHover;')
+    .replace('gl_Position = projectionMatrix * mvPosition;', `gl_Position = projectionMatrix * mvPosition;
+	vec4 pastO = projectionMatrix * vec4( mvPosition.xyz * ( 1.0 + uBall / max( 0.5, length( mvPosition.xyz ) ) ), 1.0 );
+	gl_Position.z = pastO.z / pastO.w * gl_Position.w;`);
   sh.fragmentShader = 'varying float vRise;\n' + sh.fragmentShader.replace('#include <map_fragment>',
     '#include <map_fragment>\n\tdiffuseColor.a *= smoothstep( 0.05, 0.95, vRise );');
 }
@@ -565,6 +572,22 @@ function buildKindGeometry(kind) {
  */
 function orb(m, kind) {
   m.onBeforeCompile = (shader) => {
+    // A wide lens pulls a ball near the edge of the picture out into an egg. Taken in
+    // by as much along that line, an orb is round wherever it is on the screen.
+    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
+      vec4 midO = vec4( 0.0, 0.0, 0.0, 1.0 );
+      #ifdef USE_INSTANCING
+        midO = instanceMatrix * midO;
+      #endif
+      midO = modelViewMatrix * midO;
+      float asideO = length( midO.xy );
+      if ( midO.z < -0.3 && mvPosition.z < -0.1 && asideO > 0.001 ) {
+        vec2 outO = midO.xy / asideO, atO = midO.xy / - midO.z;
+        vec2 offO = mvPosition.xy / - mvPosition.z - atO;
+        offO -= outO * dot( offO, outO ) * ( 1.0 + midO.z / length( midO.xyz ) );
+        mvPosition.xy = ( atO + offO ) * - mvPosition.z;
+        gl_Position = projectionMatrix * mvPosition;
+      }`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <emissivemap_fragment>', /* glsl */`#include <emissivemap_fragment>
         float deepO = saturate( dot( normal, normalize( vViewPosition ) ) );
@@ -646,7 +669,7 @@ export function createEmeems(ctx) {
       fog: false,
       toneMapped: false,
     }));
-    for (const m of halo) m.onBeforeCompile = (sh) => softFoot(sh, k.hoverY);
+    for (const m of halo) m.onBeforeCompile = (sh) => softFoot(sh, k.hoverY, 0.85 * k.radius);
 
     art[k.id] = { geo: buildKindGeometry(k), disc, halo };
   }
