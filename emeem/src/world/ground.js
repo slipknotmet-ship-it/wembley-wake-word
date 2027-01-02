@@ -641,7 +641,7 @@ export function createGroundMaterial(assets) {
             // Out of town a pool has nothing standing over it, and what you see in it is
             // sky. Less than a third of it and it reads as a stain on the ground.
             amt = max( amt, ( 0.30 + 0.25 * fr ) * smoothstep( 0.35, 1.0, deep ) );
-            vec3 see = lampBack( mi.rgb );
+            vec3 see = mi.rgb;
             float have = mi.a;
             if ( deep > 0.01 ) {
               // Low down out there stand dark hills. What makes a pool a pool is the sky in it.
@@ -652,6 +652,9 @@ export function createGroundMaterial(assets) {
             // Light adds up as light, not as the numbers a screen is sent.
             amt *= have > 0.0 ? 1.0 : 0.0;
             see /= max( have, 0.001 );
+            // The wet ground has shone with the whole sky (matter.js). Where a house stands in the water
+            // there is no sky: left in, its blue lies over the lit windows and makes them pale paper.
+            gl_FragColor.rgb *= 1.0 - 0.7 * deep * mi.a;
             gl_FragColor.rgb = sqrt( mix( gl_FragColor.rgb * gl_FragColor.rgb, see * see, amt * have ) );
           }
         }

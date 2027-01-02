@@ -36,7 +36,6 @@ export const FACE = {
   uRingN: { value: 0 },                                       // how many of those to look at: none at all, mostly
   uTrack: { value: new Float32Array(TRACKS * 4) },            // x, z, when, how strong; 0 ends the line
   uTrackN: { value: 0 },
-  uHeld: { value: 0 },                                        // how far the mirror has held back what is bright, 0..1: see lampBack()
   uSay: { value: 0 },                                         // 1: somebody puts the picture together from several frames, and wants to be told
 };
 
@@ -154,16 +153,10 @@ vec4 puddleFace( vec2 p, float stand, float foot ) {
  *  pulls a lamp out into a long broken streak, as it does, and does not just shake it. `far` is
  *  how many metres off the houses are, roughly. */
 export const MIRROR_RAY_PARS = /* glsl */`
-uniform float uHeld;
 vec4 mirrorRay( vec3 w, vec3 r, float far, float lod ) {
 	if ( ! MIRROR_ON ) return vec4( 0.0 );
 	vec4 q = uMirror * vec4( w.x + r.x * far, max( r.y, 0.02 ) * far, w.z + r.z * far, 1.0 );
 	return textureLod( tMirror, q.xy / q.w, lod ) * uMirrorOn;
-}
-// What the mirror has held back of a lamp or a lit window (the film curve in atmosphere.js says
-// why): its brightness again, or a little less than it was, and now with its colour.
-vec3 lampBack( vec3 c ) {
-	return c * sqrt( 1.0 + 0.9 * uHeld * smoothstep( 0.45, 0.66, max( c.r, max( c.g, c.b ) ) ) );
 }
 `;
 
