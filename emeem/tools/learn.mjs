@@ -75,16 +75,23 @@ await page.evaluate(() => {
     until(f, max = 900) { let i = 0; for (; i < max && !f(); i++) T.step(); return i < max; },
     /** Runs to a sign until it has been taken. False if it took longer than twenty seconds. */
     fetch(text) {
-      const got = () => L.view.q.got.length + L.view.q.misses, was = got(), q = L.view.q;
+      const got = () => L.view.q.got.length + L.view.q.misses, was = got(), q = L.view.q; let best = 1e9, stuck = 0, way = 0;
       const fine = T.until(() => {
         if (L.view.q !== q || got() !== was || L.stage !== 'play') return true;
         const p = S.player.pos, o = L.lying.filter((l) => l.text === text).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
-        // Round the others, as anybody would.
-        if (o) { const w = L.lying.find((l) => l !== o && l.text !== text && Math.hypot(l.x - p.x, l.z - p.z) < 3.4 && (l.x - p.x) * (o.x - p.x) + (l.z - p.z) * (o.z - p.z) > 0); if (w) { const sx = (w.x - p.x) * (o.z - p.z) - (w.z - p.z) * (o.x - p.x) > 0 ? 1 : -1, d = Math.hypot(o.x - p.x, o.z - p.z) || 1; T.steer(p.x - sx * (o.z - p.z) / d * -4 * -1 + (o.x - p.x) / d * 2, p.z + sx * (o.x - p.x) / d * -4 * -1 + (o.z - p.z) / d * 2); } else T.steer(o.x, o.z); } else T.halt();
+        // Round the others, as anybody would; and who gets no nearer for two seconds goes round the other side, and then straight on.
+        if (o) { const d = Math.hypot(o.x - p.x, o.z - p.z); if (d < best - 0.3) { best = d; stuck = 0; } else if (++stuck > 60) { way = (way + 1) % 3; stuck = 0; best = d; } }
+        if (o) { const w = way === 2 ? null : L.lying.find((l) => l !== o && l.text !== text && Math.hypot(l.x - p.x, l.z - p.z) < 3.4 && (l.x - p.x) * (o.x - p.x) + (l.z - p.z) * (o.z - p.z) > 0); if (w) { const sx = (w.x - p.x) * (o.z - p.z) - (w.z - p.z) * (o.x - p.x) > 0 === (way === 0) ? 1 : -1, d = Math.hypot(o.x - p.x, o.z - p.z) || 1; T.steer(p.x - sx * (o.z - p.z) / d * -4 * -1 + (o.x - p.x) / d * 2, p.z + sx * (o.x - p.x) / d * -4 * -1 + (o.z - p.z) / d * 2); } else T.steer(o.x, o.z); } else T.halt();
         return false;
       }, 600);
       T.halt();
       return fine;
+    },
+    /** Who stands where, and what is solid thereabouts, for when somebody does not get there. */
+    where(fit) {
+      const p = S.player.pos, at = (o) => `${(o.x - p.x).toFixed(1)},${(o.z - p.z).toFixed(1)}`, B = p.clone(), C = p.clone(), hits = []; B.x -= 9; B.y = 0.1; B.z -= 20; C.x += 9; C.y = 1.2; C.z += 3;
+      E.world.queryAABB(B, C, hits);
+      return `you ${p.x.toFixed(1)},${p.z.toFixed(1)}; wanted ${fit}; ${L.lying.map((l) => `${l.text} ${at(l)} half ${l.half.toFixed(1)} age ${l.age.toFixed(0)}`).join(' | ')}; solid ${hits.map((b) => `${(b.min.x - p.x).toFixed(1)}..${(b.max.x - p.x).toFixed(1)},${(b.min.z - p.z).toFixed(1)}..${(b.max.z - p.z).toFixed(1)}`).join(' ')}`;
     },
     /** To the end of the round. `knows` says whether the next answer is the right one. */
     play(knows = () => true) {
@@ -95,7 +102,7 @@ await page.evaluate(() => {
         const q = L.view.q; if (r.asked[r.asked.length - 1] !== q.id) r.asked.push(q.id);
         const fit = L.fits(), no = L.lying.map((l) => l.text).filter((x) => !fit.includes(x)), m = q.misses;
         if (!fit.length || !L.lying.some((l) => fit.includes(l.text))) { if (!T.until(() => L.stage !== 'play' || L.lying.some((l) => L.fits().includes(l.text)), 60)) { r.lost = `nothing that fits ${q.id}`; break; } continue; }
-        if (!T.fetch(!knows() && no.length ? no[0] : L.lying.find((l) => fit.includes(l.text)).text)) { r.slow++; if (r.slow > 2) { r.lost = `cannot get at it, ${q.id}`; break; } }
+        if (!T.fetch(!knows() && no.length ? no[0] : L.lying.find((l) => fit.includes(l.text)).text)) { r.slow++; if (r.slow > 2) { r.lost = `cannot get at it, ${q.id}: ${T.where(fit)}`; break; } }
         r.misses += q.misses - m;
       }
       r.time = T.time - t0; r.stage = L.stage; r.brave = L.view.cheer && L.view.cheer.brave.slice(); r.line = L.view.cheer && L.view.cheer.line;
@@ -208,6 +215,18 @@ if (doing('rounds')) {
   }
   const m = await T(() => { const L = __EMEEM__.learn, kinds = []; for (const k of ['numbers', 'words']) __T.at(k, 1); __T.only(); L.start('mix', 'forest'); for (let i = 0; i < 4; i++) { __T.until(() => L.stage === 'play'); const r = __T.play(); kinds.push(r.kind); __T.until(() => L.stage !== 'cheer'); } return kinds; });
   ok('mix: a round of each in turn', new Set(m.slice(0, 3)).size === 3 && m[3] === m[0], m.join(' '));
+}
+
+/* ------------------------------------- nobody is ever kept from a stone */
+if (doing('reach')) {
+  console.log('== round after round: every stone can be got at ==');
+  const lost = [], n = Number(arg('--rounds') || 30); let asks = 0, slow = 0, missed = 0;
+  for (let k = 0; k < n; k++) {
+    const { kind, i } = ALL[(k * 17 + PART * 5) % ALL.length], place = ['forest', 'beach', 'city'][k % 3];
+    const r = await T(([kind, i, place]) => { const L = __EMEEM__.learn; __T.only(); __T.at(kind, i); L.start(kind, place); __T.until(() => L.stage === 'play'); return __T.play(); }, [kind, i, place]);
+    asks += r.asked.length; slow += r.slow; missed += r.misses; if (r.lost || r.stage !== 'cheer') lost.push(`${place} ${r.lost || r.stage}`);
+  }
+  ok('every one of them, in all three places', !lost.length, `${n} rounds, ${asks} questions, ${slow} times longer than twenty seconds, ${missed} touched by mistake${lost.map((l) => `\n        ${l}`).join('')}`);
 }
 
 /* ------------------------------------------ every kind of question, seen */
