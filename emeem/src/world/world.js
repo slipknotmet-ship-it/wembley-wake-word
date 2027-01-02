@@ -12,7 +12,7 @@ import { createWater } from './water.js';
 import { tickWaves, waterHeight } from './waves.js';
 import { createWakes } from './wakes.js';
 import { createPuddles } from './puddles.js';
-import { createStreets, SIDE, ROUND, LAMPS, ALLEY } from './streets.js';
+import { createStreets, SIDE, ROUND, LAMPS, TREES, KERBSIDE, ALLEY } from './streets.js';
 import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
 import { createMotes } from './motes.js';
@@ -1283,6 +1283,7 @@ export function createWorld(ctx) {
       const put = (name, along, out, k, turn, r) => {
         const g = H.place(p, px, pz, yaw, along, p.d / 2 + p.front + out, _spot);
         // [streets] On the sidewalk, or not at all: nothing leans half over the kerb, and nothing lies in an alley's mouth.
+        if (H.paved && name === 'hydrant') return;      // that stands at the kerb: see furnishStreet()
         if (H.paved && (streets.insideAt(g.x, g.z) < 0.45 || (slabNow.alley > 0 && Math.abs(g.z - Math.floor(pz / CS) * CS - slabNow.alley) < ALLEY + 0.4))) return;
         props.put(items, name, g.x, W.groundY - 0.01 + (H.paved ? H.kerb : 0), g.z, k, k, k, turn, r, t);
       };
@@ -1442,7 +1443,7 @@ export function createWorld(ctx) {
     if (slabNow) {
       // Everything since then was put down at the height of the road. Whoever stands on the sidewalk comes up onto it.
       for (let i = onIt; i < items.length; i++) { const it = items[i]; const y = streets.heightAt(it.x, it.z); if (y > 0) lift(it, y); }
-      for (let i = boxesOnIt; i < bucket.length; i++) { const c = bucket[i]; c.max.y += streets.heightAt((c.min.x + c.max.x) / 2, (c.min.z + c.max.z) / 2); }
+      for (let i = boxesOnIt; i < bucket.length; i++) { const c = bucket[i]; c.on = streets.heightAt((c.min.x + c.max.x) / 2, (c.min.z + c.max.z) / 2); c.max.y += c.on; }
       streets.finish(slabNow);
       slabNow = null;
     }
@@ -1491,6 +1492,46 @@ export function createWorld(ctx) {
         props.put(items, 'pool', x, W.groundY + 0.05, z, 5.5, 1, 5.5, 0, 5.5);
       }
     }
+    // Few of them, all in the line of the lamps: whoever keeps to the houses or to the road meets none.
+    const rng = mulberry32(hashChunk(s.cx, s.cz) ^ 0x3c91b7), H = props.buildings;
+    const first = rng() < 0.5 ? -1 : 1;
+    for (const side of [first, -first]) {
+      const wall = -side * Math.PI / 2;         // the way its front looks: to the houses
+      const which = rng() < 0.5 ? 0 : 1, leafy = rng() < 0.5, shade = rng(), what = rng(), die = rng(), q0 = 9.5 + rng() * 14, turn = rng() * TAU;
+      if (leafy) {
+        const x = originX + CS / 2 + side * (SIDE - KERBSIDE), z = originZ + TREES[which];
+        if (free(x, z, 0.15)) {
+          s.trees |= 1 << ((side > 0 ? 2 : 0) + which);
+          addFoot(x, z, 1.3);
+          pushCollider(bucket, x, z, 0.13, 0.13, 5);
+          H.thing(items, 'trunk', x, z, 0, die, W.groundY);
+          // Its leaves: three shrubs such as grow by the road, up where nobody runs into them.
+          const green = [0.80 + 0.18 * shade, 0.92, 0.62 + 0.16 * shade];
+          for (let i = 0; i < 3; i++) {
+            const a = turn + (i * TAU) / 3, k = 1.75 + 0.25 * ((i * 0.37 + die) % 1);
+            props.put(items, SHRUBS[(i + Math.floor(die * 4)) % 4], x + Math.cos(a) * 0.42, W.groundY + 3.15 + i * 0.35, z + Math.sin(a) * 0.42, k, k * 1.05, k, a * 1.7, 1.7, { tint: green });
+          }
+          contact(x, z, 0.5, 0.5, 0);
+        }
+      }
+      const name = what < 0.20 ? 'hydrant' : what < 0.38 ? 'letter' : what < 0.56 ? 'papers' : what < 0.80 ? 'cycle' : '';
+      if (!name) continue;
+      const x = originX + CS / 2 + side * (SIDE - 0.55);
+      const off = [0, 1.5, -1.5, 3, -3].find((o) => free(x, originZ + q0 + o, name === 'cycle' ? 0.8 : 0.3));
+      if (off === undefined) continue;
+      const z = originZ + q0 + off;
+      addFoot(x, z, name === 'cycle' ? 1.2 : 0.8);
+      if (name === 'hydrant') {
+        pushCollider(bucket, x, z, 0.17, 0.17, 0.82);
+        props.put(items, 'hydrant', x, W.groundY - 0.01, z, 1.05, 1.05, 1.05, wall + Math.PI, 0.5);
+        contact(x, z, 0.34, 0.34, 0);
+      } else {
+        const K = H.thing(items, name, x, z, wall, die, W.groundY);
+        pushCollider(bucket, x, z, K.d / 2, K.w / 2, K.h);
+        contact(x, z, K.d * 0.85, K.w * 0.68, 0);
+      }
+      bucket[bucket.length - 1].kerb = true;     // nothing to climb, and no place for a sweet
+    }
   }
 
   /** Drops a chunk's things and its colliders. */
@@ -1525,7 +1566,7 @@ export function createWorld(ctx) {
         const c = bucket[i];
         colliders.push(c);
         const top = c.max.y;
-        if (top < PERCH_TOP_MIN || top > PERCH_TOP_MAX || c.home) continue;
+        if (top < PERCH_TOP_MIN || top > PERCH_TOP_MAX || c.home || c.kerb) continue;
         const hx = (c.max.x - c.min.x) * 0.5;
         const hz = (c.max.z - c.min.z) * 0.5;
         if (hx < PERCH_HALF_MIN || hz < PERCH_HALF_MIN) continue;

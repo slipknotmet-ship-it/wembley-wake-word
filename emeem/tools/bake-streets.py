@@ -146,7 +146,7 @@ def lay(name, spots):
         # Few of each, or they are all one sees: one has sunk, one lay too near the fire and came out
         # nearly black, one too far from it and stayed pale.
         kind = rnd.random()
-        sunk, burnt, pale = kind < 0.04, 0.04 <= kind < 0.105, 0.105 <= kind < 0.155
+        sunk, burnt, pale = kind < 0.04, 0.04 <= kind < 0.085, 0.085 <= kind < 0.13
         if sunk:
             lift -= 0.20
         face = lift + np.clip(d, -0.3, 0.12) * 1.1 - tx * gx[None, :] * 1.3 + ty * gy[:, None] * 0.7
@@ -154,7 +154,7 @@ def lay(name, spots):
         b[..., 4] += ty * 1.6
         b[..., :3] *= float(np.clip(rnd.normal(1.0, 0.085), 0.80, 1.17))
         if burnt:
-            b[..., :3] = b[..., :3] * rnd.uniform(0.60, 0.74) * np.array([0.92, 1.0, 1.06], np.float32)
+            b[..., :3] = b[..., :3] * rnd.uniform(0.64, 0.78) * np.array([0.92, 1.0, 1.06], np.float32)
         if pale:
             b[..., :3] = b[..., :3] * 1.10 * np.array([0.98, 1.10, 1.14], np.float32)
         if sunk:

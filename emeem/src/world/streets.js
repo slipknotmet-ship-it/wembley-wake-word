@@ -242,6 +242,8 @@ void sidewalk( int walk, vec4 k, vec2 p, float px, vec4 st, float n2, inout vec3
 	if ( walk == 2 ) {
 		// Every block was laid by somebody else, and where a pipe was mended the bricks are newer.
 		float tone = float( ( gPlan.y >> 11u ) & 3u );
+		// Further off they run together: a wall of bricks is one colour from across the road.
+		c = mix( c, vec3( 0.122, 0.070, 0.047 ), 0.60 * smoothstep( 0.010, 0.050, px ) );
 		c *= mix( vec3( 0.86, 0.84, 0.86 ), vec3( 1.10, 1.04, 1.00 ), tone / 3.0 ) * ( 0.80 + 0.36 * wide );
 		float joint = 1.0 - smoothstep( 0.22, 0.50, high ), green = smoothstep( 0.56, 0.74, st.b * 0.55 + n2 * 0.45 ), sand = smoothstep( 0.58, 0.78, wide * 0.6 + n2 * 0.4 );
 		c = mix( c, vec3( 0.150, 0.122, 0.086 ), joint * sand * 0.75 );

@@ -380,7 +380,7 @@ export function createCars(ctx) {
   }
 
   /** How high a thing stands over what it stands on: the road, or a sidewalk a hand higher. */
-  const tall = (b) => b.max.y - clamp(b.min.y, GY, GY + 0.15);
+  const tall = (b) => b.max.y - GY - (b.on || 0);
 
   /** Deepest thing this car is in, into _hit. False if it is in the clear. */
   function touching(c) {
