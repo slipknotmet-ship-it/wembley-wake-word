@@ -60,7 +60,8 @@ for (const [env, s0] of pick) {
   const whole = 2 * SIDE * (s.near - s.far) - (4 - Math.PI) * ROUND * ROUND;
   if (Math.abs(area - whole) > whole * 0.004) holes++;
   // Where the picture is and where the feet are, on everything that is not the slope of the kerb itself.
-  for (let i = 0; i < P.length / 3; i++) { /* only this slab's corners */ if (i < s.slot * 201 || i >= (s.slot + 1) * 201) continue; const k = i - s.slot * 201; if (k < 3 * 50) continue; const y = st.heightAt(P[i * 3], P[i * 3 + 2]); if (Math.abs(y - P[i * 3 + 1]) > 0.012) off++; if (P[i * 3 + 1] > HIGH + 1e-4) high++; }
+  const EACH = P.length / 3 / 64;      // four rings of it, and the middle
+  for (let i = 0; i < P.length / 3; i++) { /* only this slab's corners */ if (i < s.slot * EACH || i >= (s.slot + 1) * EACH) continue; const k = i - s.slot * EACH; if (k < 3 * (EACH - 1) / 4) continue; const y = st.heightAt(P[i * 3], P[i * 3 + 2]); if (Math.abs(y - P[i * 3 + 1]) > 0.012) off++; if (P[i * 3 + 1] > HIGH + 1e-4) high++; }
   // Down it at full speed, 120 times a second, every which way.
   for (let k = 0; k < 40; k++) {
     const t = Math.random() * 6.283, x0 = s.cx * CS + 16 + (Math.random() - 0.5) * 24, z0 = s.cz * CS + 16 + (Math.random() - 0.5) * 30, v = 14 / 120;

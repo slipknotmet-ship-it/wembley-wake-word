@@ -123,8 +123,8 @@ function feel(s, qx, qz) {
 
 /* ----------------------------------------------------------------- the mesh */
 
-// Once round the slab: eight steps to a corner, and a step at either side of an alley's mouth and in it.
-const BEND = 8, MOUTH = [-ALLEY + 0.1, -ALLEY + 0.45, -ALLEY + 0.8, 0, ALLEY - 0.8, ALLEY - 0.45, ALLEY - 0.1];
+// Once round the slab: twelve steps to a corner, and a step at either side of an alley's mouth and in it.
+const BEND = 12, MOUTH = [-ALLEY + 0.1, -ALLEY + 0.45, -ALLEY + 0.8, 0, ALLEY - 0.8, ALLEY - 0.45, ALLEY - 0.1];
 const ROUNDS = 4 * (BEND + 1) + 2 * MOUTH.length, RINGS = 4;
 /** How far in each ring lies: the foot, the top of its face, the worn edge, and where a ramp has ended. */
 const IN = [0, 0, 0.028, 1.22], LIFT = [0, -0.022, 0, 0];

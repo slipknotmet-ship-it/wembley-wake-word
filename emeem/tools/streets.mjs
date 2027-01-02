@@ -376,6 +376,8 @@ if (part('what it costs')) {
       const look = () => { W.refreshProps(); T.away(); T.step(1 / 60, true); return [E.engine.gpu.calls, E.engine.gpu.triangles]; };
       for (const [x, z] of [[0, -360], [0, -376], [32, -745]]) {
         T.fresh(x, z, 'clear', 'day'); for (let i = 0; i < 2; i++) T.step(1 / 60, true);
+        const all = look();
+        // The sweets come and go between two looks, so the comparison is made without them.
         E.emeems.group.visible = false;
         const on = look();
         // The same street without any of it: no slabs, no trees in squares, no boxes. Its lamps were there before.
@@ -385,11 +387,11 @@ if (part('what it costs')) {
         const fill = W.streets.mesh; const was = Object.getOwnPropertyDescriptor(fill, 'visible'); Object.defineProperty(fill, 'visible', { get: () => false, set: () => {}, configurable: true });
         const off = look();
         Object.defineProperty(fill, 'visible', was); W.streets.fill = own; T.leave = null; E.emeems.group.visible = true;
-        out.push({ on, off });
+        out.push({ all, on, off });
       }
       return out;
     });
-    const calls = Math.max(...r.map((o) => o.on[0])), tris = Math.max(...r.map((o) => o.on[1])), dc = Math.max(...r.map((o) => o.on[0] - o.off[0])), dt = Math.max(...r.map((o) => o.on[1] - o.off[1]));
+    const calls = Math.max(...r.map((o) => o.all[0])), tris = Math.max(...r.map((o) => o.all[1])), dc = Math.max(...r.map((o) => o.on[0] - o.off[0])), dt = Math.max(...r.map((o) => o.on[1] - o.off[1]));
     ok(`${w}x${h} at q=${q}: no more than 6 calls and 25,000 triangles for all of it`, dc <= 6 && dt <= 25000, `${dc} calls, ${dt} triangles more`);
     ok(`${w}x${h} at q=${q}: the whole picture within its limits`, calls < 320 && tris < 400000, `${calls} calls, ${tris} triangles`);
     await p.close();
