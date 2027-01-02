@@ -807,6 +807,11 @@ export const CONFIG = {
       shake: 0.75,
       atMonster: 0.3,      // share of them that come down on the Protector
       stagger: 1.1,        // seconds it is stopped by one
+      sit: 2.5,            // ...and lies and sits there holding his head, before he gets up
+      sure: 9,             // after that, for so long, one only staggers him
+      onward: 6.5,         // m: as near as this behind you, and the one that hits you goes on to him
+      hop: 0.42,           // seconds it takes from you to him
+      show: 1.5,           // and the camera steps back for so long to see it
     },
     vents: {
       tier: 1, share: { city: 0.5 },

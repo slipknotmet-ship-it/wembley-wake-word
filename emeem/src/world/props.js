@@ -460,7 +460,7 @@ export function createProps(ctx, assets, groundMaterial) {
   const all = [];
   function fill(chunks, px, pz, view) {
     for (let i = 0; i < batches.length; i++) batches[i].n = 0;
-    const camZ = pz + 5.4;
+    const camZ = pz + 5.4 + (view.back || 0);
     buildings.begin(px, pz, view);
     trees.begin(view, px, pz);
     // The houses first: what stands behind them need not be drawn.

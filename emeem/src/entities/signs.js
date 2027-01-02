@@ -249,28 +249,27 @@ export function createSigns(ctx, sweets) {
   group.add(foot);
 
   /* -------------------------------------------------------------- the sweets */
-  // The very ones of the ordinary field, same sugar and same colours, but all in
+  // The very ones of the ordinary field, same light and same colours, but all in
   // one draw. They sit on a stone that throws a shadow, so they need none.
-  const tones = []; let drop = null, sugar = null;
+  const tones = []; let drop = null, light = null;
   for (const o of sweets.children) {
-    if (!o.isMesh || !o.material || !o.material.customProgramCacheKey || !/^glaze-emeem/.test(o.material.customProgramCacheKey())) continue;
-    drop = drop || o.geometry; sugar = sugar || o.material;
+    if (!o.isMesh || !o.material || !o.material.customProgramCacheKey || !/^orb-emeem/.test(o.material.customProgramCacheKey())) continue;
+    drop = drop || o.geometry; light = light || o.material;
     if (!tones.some((c) => c.equals(o.material.color))) tones.push(o.material.color.clone());
   }
-  const glaze = patchOf(sugar), boiled = sugar.clone();
-  boiled.color.set(0xffffff); boiled.emissive.set(0xffffff);
-  boiled.onBeforeCompile = (sh, r) => {
-    glaze.call(sugar, sh, r);
-    sh.vertexShader = sh.vertexShader.replace('inverse( modelMatrix )', 'inverse( modelMatrix * instanceMatrix )');
+  const shine = patchOf(light), lit = light.clone();
+  lit.color.set(0xffffff); lit.emissive.set(0xffffff);
+  lit.onBeforeCompile = (sh, r) => {
+    shine.call(light, sh, r);
     sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;');
   };
-  boiled.customProgramCacheKey = () => 'glaze-emeem-many';
-  const tray = new THREE.InstancedMesh(drop, boiled, MANY);
+  lit.customProgramCacheKey = () => 'orb-emeem-many';
+  const tray = new THREE.InstancedMesh(drop, lit, MANY);
   tray.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   for (let i = 0; i < MANY; i++) tray.setColorAt(i, tones[i % tones.length]);
   tray.instanceColor.setUsage(THREE.DynamicDrawUsage);
   tray.receiveShadow = true; tray.frustumCulled = false;
-  const balls = Array.from({ length: MANY }, () => { const o = new THREE.Object3D(); o.visible = false; o.matrixAutoUpdate = false; return o; });
+  const balls = Array.from({ length: MANY }, () => { const o = new THREE.Object3D(); o.visible = false; o.matrixAutoUpdate = false; o.userData.round = true; return o; });
   tray.userData.followed = balls;
   group.add(tray);
 

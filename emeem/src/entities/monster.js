@@ -803,6 +803,12 @@ export function createMonster(ctx) {
     const turn = wrapPi(wanted - heading);
     const maxTurn = stunned || m.sitT > ICE.rise ? 0 : M.turnRate * dt;
     heading = wrapPi(heading + (turn > maxTurn ? maxTurn : turn < -maxTurn ? -maxTurn : turn));
+    // [hazards] A stone on the head spins him round as he goes down, towards whoever is
+    // watching: a back that falls over is half as funny. He turns to you again as he gets up.
+    if (m.bonkT > 0 && m.sitT > ICE.rise && ctx.camera) {
+      const c = ctx.camera.position;
+      heading = wrapPi(heading + wrapPi(Math.atan2(m.pos.x - c.x, m.pos.z - c.z) - heading) * (1 - Math.exp(-9 * dt)));
+    }
 
     // -------------------------------------------------------------- motion
     const scale = m.scale;
@@ -837,6 +843,7 @@ export function createMonster(ctx) {
     if ((ice > 0 || m.sitT > 0) && !stunned) { onIce(m, ice, dt, vx, vz, dist, far); vx = _glide.x; vz = _glide.z; }
     else if (m.sitT > 0) m.sitT = Math.max(0, m.sitT - dt);
     else if (m.slip > 0) m.slip = Math.max(0, m.slip - dt * 3);
+    if (m.bonkT > 0) m.bonkT = m.sitT > 0 ? m.bonkT + dt : 0;      // [hazards] a stone did that
 
     if (stunned) {
       // [pickups/hazards] Stopped dead, except for the shove that stopped it.
@@ -913,7 +920,7 @@ export function createMonster(ctx) {
 
     // ------------------------------------------------------------- unstick
     const moved = Math.hypot(nx - ox, nz - oz);
-    const expected = (ice > 0 ? Math.hypot(vx, vz) : speed) * dt;      // [ice] slow to start is not stuck
+    const expected = (ice > 0 || m.sitT > 0 ? Math.hypot(vx, vz) : speed) * dt;      // [ice] slow to start is not stuck, nor is sitting
     if (!stunned && unstickTimer <= 0 && moved < expected * STUCK_RATIO) {
       stuckTimer += dt;
       if (stuckTimer > STUCK_TRIGGER) {
@@ -1067,7 +1074,7 @@ export function createMonster(ctx) {
       // overarm stroke through ankle-deep water is a comedy, not a threat.
       swim: m.wet > 0.55 ? 1 : 0,
       // [ice] Arms going like a windmill, and sitting: entities/monsterSlip.js.
-      slip: m.slip, sit: m.sitT,
+      slip: m.slip, sit: m.sitT, bonk: m.bonkT,
     });
     m.stroke = face.group.userData.stroke || 0;
     m.gait = face.group.userData.gait || 0;

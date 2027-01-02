@@ -957,7 +957,7 @@ void main(){
    */
   function parry(q, dt) {
     const m = state.monster, pw = state.power;
-    if (m.stunT > 0) return;
+    if (m.stunT > 0 || m.sitT > 0) return;
     const dz = m.pos.z - q.z;
     if (Math.abs(dz) > 3.4) return;
     const tz = pw.decoyT > 0 ? pw.decoyZ : state.player.pos.z;

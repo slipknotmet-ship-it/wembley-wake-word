@@ -173,7 +173,7 @@ const reach = await page.evaluate(() => {
   const E = window.__EMEEM__; const S = E.state; const kinds = E.emeems.kinds ? E.emeems.kinds() : null; return kinds && { golden: kinds.golden.magnetic, amaam: kinds.amaam.pickYMin, emeem: kinds.emeem.pickYMin };
 });
 ok('golden sweets fly to your hand like the others', !!reach && reach.golden === true, JSON.stringify(reach));
-ok('and a glass float can be hopped', !!reach && reach.amaam > -0.9, reach ? `lets go above ${(-reach.amaam).toFixed(2)}m, a hop reaches 1.47m` : '');
+ok('and an amaam can be hopped', !!reach && reach.amaam > -0.9, reach ? `lets go above ${(-reach.amaam).toFixed(2)}m, a hop reaches 1.47m` : '');
 
 console.log('== the score ==');
 const score = await page.evaluate(async () => {

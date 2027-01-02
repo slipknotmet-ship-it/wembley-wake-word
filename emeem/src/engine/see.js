@@ -57,14 +57,15 @@ export function seeThrough(mat) {
  * Aims it at the hand for the frame about to be drawn; `on` false closes it.
  * `melt` says the upscaler is adding frames up: then the holes change places on
  * every one of them and come out as glass. Otherwise they stay put, because dots
- * that swarm are worse than dots that do not.
+ * that swarm are worse than dots that do not. `wide` is how wide the opening is: with
+ * the camera far back to look at him, hardly wider than the hand.
  */
-export function aimSeeThrough(on, camera, at, buffer, melt = false) {
+export function aimSeeThrough(on, camera, at, buffer, melt = false, wide = 1) {
   if (!on) { SEE.value.w = 0; return; }
   _v.set(at.x, at.y + 0.6, at.z).applyMatrix4(camera.matrixWorldInverse);
   const depth = -_v.z;
   if (!(depth > 0.5)) { SEE.value.w = 0; return; }
   _v.applyMatrix4(camera.projectionMatrix);
   TURN.value = melt ? (TURN.value % 64) + 1 : 0;
-  SEE.value.set((_v.x * 0.5 + 0.5) * buffer.x, (_v.y * 0.5 + 0.5) * buffer.y, depth, buffer.y * 0.36);
+  SEE.value.set((_v.x * 0.5 + 0.5) * buffer.x, (_v.y * 0.5 + 0.5) * buffer.y, depth, buffer.y * 0.36 * wide);
 }

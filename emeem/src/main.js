@@ -243,10 +243,14 @@ bus.on('shieldbreak', () => {
   ctx.audio.land({ impact: 30 });
   bus.emit('shake', { amount: 0.9 });
 });
+bus.on('bonk', () => {
+  ctx.audio.land({ impact: 30 });
+  bus.emit('shake', { amount: 0.45 });
+});
 bus.on('hazard', (e) => {
   if (!e || e.target !== 'player') return;
   if (e.kind === 'vents') ctx.audio.jump();
-  else if (e.kind === 'rocks') ctx.audio.land({ impact: 26 });
+  else if (e.kind === 'rocks') { if (!e.shield) ctx.audio.land({ impact: 26 }); }     // a shield breaking has its own
   else if (e.points < 0) ctx.audio.collect({ kind: 'amaam', points: e.points });
 });
 

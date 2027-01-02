@@ -483,6 +483,8 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
   let swimAmt = 0;    // eased 0..1, so entering the water is not a snap
   let swimPhase = 0;
   let kickPhase = 0;
+  let daze = 0;       // eyes going round after a stone on the head...
+  let wince = 0;      // ...and screwed shut when it lands
   let stoop = 0;      // how far forward the trunk is tipped, for the eyes to undo
 
   // Gaze: where the eyes are, where they are going, and when they next jump.
@@ -502,13 +504,13 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
     // range doing almost nothing, and the player has to be able to SEE the tier
     // tick over the instant it happens. pow(0.78) still lands exactly on 0 and
     // 1, so calm is genuinely placid and furious is genuinely the extreme.
-    const scowl = anger <= 0 ? 0 : Math.pow(anger, 0.78);
+    const scowl = (anger <= 0 ? 0 : Math.pow(anger, 0.78)) * (1 - 0.8 * daze);
 
     // Involuntary mouth motion: a shallow pant that scales with anger, and a
     // chewing chomp that only shows up once it is close enough to matter.
     const pant = 0.10 * anger * (0.5 + 0.5 * Math.sin(breathPhase * 2));
     const chew = 0.20 * anger * lastProx * (0.5 + 0.5 * Math.sin(chewPhase));
-    const maw = clamp01(mouthOpen + pant + chew);
+    const maw = clamp01(Math.max(mouthOpen * (1 - daze) + pant + chew, 0.62 * wince, 0.30 * daze));
     // The lip comes off the teeth from half way up the ladder, twitching.
     const twitch = 0.10 * anger * Math.max(0, wander(clock * 3.1, 4));
     const snarl = clamp01(smoothstep(0.34, 0.95, anger) * 0.92 + twitch) * (1 - 0.55 * maw);
@@ -541,10 +543,10 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
 
     // ------------------------------------------------------------ lids
     // Half shut and bored; then level; then wide open with white all round.
-    const shut = blink.t < 1 ? Math.sin(Math.PI * Math.pow(clamp01(blink.t), 0.72)) : 0;
+    const shut = Math.max(blink.t < 1 ? Math.sin(Math.PI * Math.pow(clamp01(blink.t), 0.72)) : 0, wince, 0.42 * daze);
     const open = clamp01(0.20 + 0.80 * smoothstep(0.02, 0.85, anger) + 0.12 * lastProx);
     // Radians above and below the line of the lids. The gaze carries them.
-    const gp = gaze.pitch;
+    const gp = lerp(gaze.pitch, 0.24 * Math.sin(clock * 7.3), daze), gy = lerp(gaze.yaw, 0.40 * Math.cos(clock * 7.3), daze);
     const upA = lerp(lerp(0.20, 0.66, open) + gp * 0.75, -0.20, shut);
     const dnA = lerp(lerp(0.26, 0.47, open) - gp * 0.45, 0.225, shut);
     const cant = lerp(0.10, -0.16, scowl);               // sad outer corners, then angry ones
@@ -553,7 +555,7 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
       const u = J.lidU, d = J.lidD;
       u.rotation.set(upA, 0, sg * -cant, 'ZXY');
       d.rotation.set(-dnA, 0, sg * -cant, 'ZXY');
-      J.eye.rotation.set(gp, gaze.yaw - sg * 0.03, 0, 'YXZ');
+      J.eye.rotation.set(gp, gy - sg * 0.03, 0, 'YXZ');
     }
     U.uLids.value.set(upA, dnA);
     U.uGaze.value = gp;
@@ -841,7 +843,8 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
 
     // ------------------------------------------------------------- [ice]
     // And over all of that, his feet going from under him: monsterSlip.js.
-    const sat = onIce.update(step, num(o.slip, 0), num(o.sit, 0));
+    const sat = onIce.update(step, num(o.slip, 0), num(o.sit, 0), num(o.bonk, 0));
+    daze = onIce.daze; wince = onIce.wince;
     if (sat > 0.01) group.userData.portraitDrop = -rig.position.y;
 
     // It comes out of a lake soaked and dries over about half a minute.

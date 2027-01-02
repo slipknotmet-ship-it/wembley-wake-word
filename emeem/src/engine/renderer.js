@@ -255,6 +255,8 @@ export function createRenderer(canvasEl, quality) {
   // without feeding back into the smoothing.
   const camBase = new THREE.Vector3();
   const lookTarget = new THREE.Vector3();
+  let showAmt = 0;            // metres the camera has stepped back to show him, and the most it does
+  const SHOW_BACK = 11;
   let currentFov = CONFIG.camera.fov;
   let appliedFov = CONFIG.camera.fov;
   // Own clock: state.time freezes while dead/menu but shake and dread must
@@ -453,6 +455,16 @@ export function createRenderer(canvasEl, quality) {
     } catch { /* non-DOM host: nothing to listen to */ }
   }
 
+  /** How far back from `p` along (dx, dz) nothing stands in the way, up to `dist`. */
+  function roomBehind(world, p, dx, dz, dist) {
+    for (let d = 1.2; d <= dist + 0.6; d += 0.7) {
+      _cMin.set(p.x + dx * d - 0.45, p.y + 1.6, p.z + dz * d - 0.45);
+      _cMax.set(p.x + dx * d + 0.45, p.y + 2.8, p.z + dz * d + 0.45);
+      if (world.queryAABB(_cMin, _cMax, _cHits).length) return d - 0.7;
+    }
+    return dist + 0.6;
+  }
+
   // -------------------------------------------------------------- update
   const _cMin = new THREE.Vector3();
   const _cMax = new THREE.Vector3();
@@ -504,6 +516,19 @@ export function createRenderer(canvasEl, quality) {
     _desiredPos.y += 1.0 * pull;
     _desiredPos.z += 2.1 * pull;
     _desiredLook.z -= 3.5 * pull;
+    // [hazards] A stone has just put him on his back behind you, and that is worth
+    // seeing: some steps back for two seconds, until he is in the picture. The
+    // heading stays as it is, so left is still left. As far as there is room: with
+    // a tree in the way it stops short of it.
+    const him = S.monster, back = him.pos.z - pp.z;
+    let see = 0;
+    if (S.camera.show > 0 && back > 0.5 && back < SHOW_BACK + 4 && Math.abs(him.pos.x - pp.x) < 7) {
+      see = Math.min(SHOW_BACK, back + 4.2 + 1.3 * him.scale - CONFIG.camera.distance);
+      const world = ctx && ctx.world, sx = 0.45 * (him.pos.x - pp.x), sz = CONFIG.camera.distance + see, len = Math.hypot(sx, sz);
+      if (world && see > 0) see = Math.min(see, roomBehind(world, pp, sx / len, sz / len, len) - CONFIG.camera.distance - 0.5);
+    }
+    showAmt = damp(showAmt, Math.max(0, see), see > showAmt ? 7 : 2.2, step);
+    if (showAmt > 0.01) { _desiredPos.z += showAmt; _desiredPos.y += Math.min(0.45, 0.10 * showAmt); _desiredPos.x += 0.45 * (him.pos.x - pp.x) * Math.min(1, showAmt / 4); }
 
     // 3a. A cutscene owns the camera outright while it is running.
     if (cinePos && cineLook) {
@@ -890,7 +915,7 @@ export function createRenderer(canvasEl, quality) {
       post.resize(_buf.x, _buf.y, lens.up ? steps[step] : 1);
       _buf.set(post.width, post.height);          // what is really being drawn on
     }
-    aimSeeThrough(!cinePos && !deathCam && globalState.phase === 'playing', camera, globalState.player.pos, _buf, !!finishing && lens.up);
+    aimSeeThrough(!cinePos && !deathCam && globalState.phase === 'playing', camera, globalState.player.pos, _buf, !!finishing && lens.up, 1 - 0.75 * Math.min(1, showAmt / 4));
     if (finishing) post.begin();
     renderer.render(scene, camera);
     if (finishing) post.end();
@@ -1058,6 +1083,7 @@ export function createRenderer(canvasEl, quality) {
     setDread(0, globalState.player.pos.x, globalState.player.pos.z);
     deathCam = false;
 
+    showAmt = 0;
     currentFov = CONFIG.camera.fov;
     appliedFov = CONFIG.camera.fov;
     camera.fov = CONFIG.camera.fov;
@@ -1141,6 +1167,8 @@ export function createRenderer(canvasEl, quality) {
       }
     },
     isCinematic: () => !!cinePos,
+    /** Metres further back than usual that the camera may stand just now, for whoever decides what is drawn. */
+    stepsBack: () => (globalState.camera.show > 0 || showAmt > 1 ? SHOW_BACK : 0),
     /** A cut from one staged shot to the next. */
     cut: () => { if (post) post.cut(); },
     /** Where the chase camera stands for a hand at `p`, for a shot that has to end there. */
