@@ -585,7 +585,7 @@ if (doing('thirteen')) {
     const near = (kind, place, at = 3) => { L.core.data.step[kind] = at; L.core.data.due = {}; L.start(kind, place); until(() => L.stage === 'play'); step(26); const o = L.lying.slice().sort((a, b) => b.z - a.z)[0], p = S.player.pos; p.x = o.x + 1.9; p.z = o.z + 2.6; S.player.vel.set(0, 0, 0); S.monster.pos.set(p.x, 0, p.z + 30); En.snapCamera && En.snapCamera(); step(12, 3); };
     L.prepare(); until(() => false || L.view.ready); await new Promise((f) => setTimeout(f, 1500)); step(6, 6);
     near('numbers', 'forest'); around();
-    const stone = L.signs.group.children.find((o) => o.isInstancedMesh && o.geometry.attributes.aSign), sweets = L.signs.group.children.find((o) => o.isInstancedMesh && o.geometry.attributes.aHoop), foot = L.signs.group.children.find((o) => o !== stone && o !== sweets);
+    const stone = L.signs.group.children.find((o) => o.isInstancedMesh && o.geometry.attributes.aSign), sweets = L.signs.group.children.find((o) => o.isInstancedMesh && /orb-emeem/.test(o.material.customProgramCacheKey())), foot = L.signs.group.children.find((o) => o !== stone && o !== sweets);
     out.again = without(() => {}, () => {});
     // A surface with one thing taken out of its shader, by name.
     const cut = (mesh, pairs, least) => { const old = mesh.material, m = old.clone(); m.onBeforeCompile = (sh, r2) => { old.onBeforeCompile(sh, r2); for (const [a, b] of pairs) { if (!sh.fragmentShader.includes(a)) throw new Error(`no ${a}`); sh.fragmentShader = sh.fragmentShader.split(a).join(b); } }; m.customProgramCacheKey = () => pairs.map((x) => x.join()).join('|'); const v = without(() => { mesh.material = m; }, () => { mesh.material = old; m.dispose(); }, least); return v; };
@@ -626,7 +626,7 @@ if (doing('thirteen')) {
   has(' 1 procedural noise: veins and grain', r.noise, 2); has(' 2 normal map: the stone and the cut', r.normal, 8); has(' 3 roughness map', r.rough, 5);
   has(' 4 occlusion: in the stone', r.occ, 2); has('   and where it stands', r.foot, 1); has(' 5 the sky of the place, as light and mirrored', r.sky, 20);
   has(' 6 shadows: it throws one', r.cast, 1); has('   and takes them', r.takes, 1); has(' 7 it stands upside down in the puddles', r.inMirror || 0, 0.5);
-  has(' 8 light goes through the sugar', r.sugar, 8); ok(' 9 a little of the ground comes up with it', r.dust >= 1, `${r.dust}% of it changes, ${r.dusty}`); has('10 misty light', r.air, Math.max(3, r.still * 1.5)); has('   contact shade', r.ao, Math.max(1, r.still)); has('11 the grade', r.grade, Math.max(10, r.still * 2));
+  has(' 8 light goes through the orb', r.sugar, 8); ok(' 9 a little of the ground comes up with it', r.dust >= 1, `${r.dust}% of it changes, ${r.dusty}`); has('10 misty light', r.air, Math.max(3, r.still * 1.5)); has('   contact shade', r.ao, Math.max(1, r.still)); has('11 the grade', r.grade, Math.max(10, r.still * 2));
   ok('12 and 13: the signs are followed from frame to frame', r.moved > 60, `${r.moved}% of them`);
   ok('   and while you run past they are truer than the small picture stretched', r.up > r.plain, `${r.up && r.up.toFixed(2)} dB against ${r.plain && r.plain.toFixed(2)}`);
 }

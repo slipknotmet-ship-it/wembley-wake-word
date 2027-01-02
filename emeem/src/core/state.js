@@ -90,6 +90,8 @@ export const state = {
      *  0..1, and the seconds left of sitting on his behind and getting up again. */
     slip: 0,
     sitT: 0,
+    /** Seconds since a stone put him on his back, 0 when none has. While he is down. */
+    bonkT: 0,
     proximity: 0,       // 0 = far away, 1 = right on top of you
   },
 
@@ -106,6 +108,8 @@ export const state = {
     shake: 0,
     /** 0..1, how far the chase camera stands off for a driver to see ahead. */
     pull: 0,
+    /** Seconds left in which it stands further back, to show him on his behind. */
+    show: 0,
   },
 
   /**
@@ -219,7 +223,7 @@ export function resetState() {
   state.player.car = 0;
   state.player.fuel = 0;
   state.player.carSpeed = 0;
-  state.camera.pull = 0;
+  state.camera.pull = state.camera.show = 0;
   state.player.wet = 0;
   state.player.ice = state.player.skates = state.player.edge = state.player.stop = 0;
   state.player.nearestEmeem.set(0, 0, 0);
@@ -239,7 +243,7 @@ export function resetState() {
   state.monster.knockX = 0;
   state.monster.knockZ = 0;
   state.monster.wet = 0;
-  state.monster.slip = state.monster.sitT = 0;
+  state.monster.slip = state.monster.sitT = state.monster.bonkT = 0;
   state.monster.proximity = 0;
 
   state.power.shield = 0;

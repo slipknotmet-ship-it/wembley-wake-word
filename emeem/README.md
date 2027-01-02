@@ -1,7 +1,7 @@
 # Emeem
 
 A 3D chase-and-collect game for Android. You play a **hand** that runs around on
-its three back fingers, pinching up **Emeems** — glossy candy-button discs
+its three back fingers, pinching up **Emeems** — smooth glowing orbs
 scattered across an endless procedural world — while the **Protector of Emeem
 Land** hunts you down. Every score threshold you cross makes him faster, bigger
 and scarier, and packs the world with more obstacles to weave through.

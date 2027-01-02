@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../core/config.js';
 import { onCurve } from '../core/glide.js';
 import { fallsLipZ } from '../world/biome.js';
@@ -7,33 +6,18 @@ import { fallsLipZ } from '../world/biome.js';
 /**
  * EMEEM - the collectibles. THREE KINDS, ONE POOL.
  *
- *   emeem   +1   a glossy domed disc with a raised darker tip. The bread and
- *                butter, and visually untouched from the day it shipped.
- *   runner  +3   small, rare, and it MOVES. Drifts when it has not noticed you,
- *                bolts away when you close, turns at a finite rate so it can be
- *                cornered and cut off rather than merely outrun.
- *   amaam   -2   the hazard. Big, cold, faceted, dead-centred, ringed by a sick
- *                teal halo. Taking one costs you two points.
+ * ALL OF THEM ARE ORBS: a round, smooth, glowing ball of one clear colour, with
+ * nothing on it and nothing set into it. What tells them apart is size, colour
+ * and how they behave:
  *
- * THE READ IS THE WHOLE DESIGN OF THE AMAAM. At forty metres through dread fog
- * a 0.8m disc is about twelve pixels wide, so its silhouette tells you nothing
- * in time - by the time SIZE reads you have already steered into it. What
- * carries at that range is the halo, so the three kinds are separated first and
- * foremost by what their halo IS:
- *
- *   emeem   a soft filled blob in its own warm body tone, breathing gently.
- *   runner  the same filled blob, hot and pale, twinkling fast - motion plus
- *           sparkle, the two things peripheral vision is actually good at.
- *   amaam   a RING. A different texture entirely: hollow in the middle, one
- *           fixed cold teal that appears nowhere else in the game, pulsing slow
- *           and heavy. A bright pip inside a warm blob means take it; a dead
- *           dark centre inside a cold ring means do not.
- *
- * Closer in, silhouette takes over and says the same thing again: the amaam is
- * a wide low faceted slab (nine-sided, flat-shaded) wearing a broad dark lid
- * instead of a cheerful pip, it hangs lower, it lolls further off vertical, it
- * precesses with a lurch, and it heaves on a slow asymmetric bob that spends
- * most of its time sitting low. Everything about it is heavy and wrong.
+ *   emeem   +1   a hand's catch of warm light. The bread and butter.
+ *   runner  +3   small, rare, pale, and it MOVES. Drifts when it has not noticed
+ *                you, bolts away when you close, turns at a finite rate so it can
+ *                be cornered and cut off rather than merely outrun.
+ *   amaam   -2   the hazard. The same ball more than twice as wide, cold teal,
+ *                without an aura, hanging low and heaving slowly. Every prize is
+ *                small and warm; a big cold one means go round it.
+ *   golden   0   gold, and it flashes. Slows the Protector.
  *
  * THE OTHER THREE THINGS THAT DRIVE THIS FILE, unchanged from the day it
  * shipped:
@@ -214,14 +198,14 @@ function defineKind(id, raw, look) {
 }
 
 /**
- * An emeem is a boiled sweet: a smooth lozenge with a pale swirl set into it.
+ * An emeem is a small warm orb: a smooth round ball with light in it.
  */
 const EMEEM = defineKind('emeem', KC.emeem || {}, {
   colors: PAL.emeems,
-  emissiveBase: 0.160,
+  emissiveBase: 0.300,
   emissiveGain: 0.72,
-  haloBase: 0.42,
-  haloGain: 0.36,
+  haloBase: 0.66,
+  haloGain: 0.28,
   haloPulse: 0.07,
   haloRate: num(E.bobSpeed, 2.1) * 1.7,
   hoverY: num(E.hoverY, 0.34),
@@ -231,7 +215,7 @@ const EMEEM = defineKind('emeem', KC.emeem || {}, {
   tilt: 0.42,
   popTime: 0.24,
   burstTime: 0.38,
-  geo: { form: 'sweet', segW: 28, segH: 14, squash: 0.62 },
+  geo: { segW: 28, segH: 18 },
 });
 
 /**
@@ -249,7 +233,7 @@ const EMEEM = defineKind('emeem', KC.emeem || {}, {
  */
 const RUNNER = defineKind('runner', KC.runner || {}, {
   colors: PAL.runners,
-  emissiveBase: 0.130,
+  emissiveBase: 0.240,
   emissiveGain: 0.70,
   haloBase: 0.58,
   haloGain: 0.34,
@@ -263,22 +247,20 @@ const RUNNER = defineKind('runner', KC.runner || {}, {
   popTime: 0.24,
   burstTime: 0.42,
   moves: true,
-  geo: { form: 'sweet', segW: 22, segH: 12, squash: 0.80 },
+  geo: { segW: 24, segH: 16 },
 });
 
 /**
- * An amaam is a GLASS NET FLOAT: a big hand-blown orb of cold bottle glass,
- * bound in two iron hoops, with something lit moving about inside it.
+ * An amaam is the BIG orb: cold, teal, and without an aura.
  *
- * IT MUST READ AS A HAZARD AT FORTY METRES. Three things do that and none of
- * them is colour alone: it is 2.4 times the width of a sweet, it is a full round
- * ball where every prize is a flat lozenge, and the hoops put a dark cross on it
- * that turns as it rolls.
+ * IT MUST READ AS A HAZARD AT FORTY METRES. Three things do that: it is 2.4
+ * times the width of a prize, it is the only cold colour in a warm field, and it
+ * hangs low and heaves where the prizes dance.
  */
 const AMAAM = defineKind('amaam', KC.amaam || {}, {
   colors: PAL.amaams,
   emissiveHex: AMAAM_EMISSIVE,
-  emissiveBase: 0.126,
+  emissiveBase: 0.300,
   emissiveGain: 0.52,
   ring: true,
   /**
@@ -296,7 +278,7 @@ const AMAAM = defineKind('amaam', KC.amaam || {}, {
    * is one flag rather than an archaeology exercise.
    */
   hasHalo: false,
-  gloss: 0.07,
+  gloss: 0.10,
   haloFixed: AMAAM_HALO,
   haloBase: 0.50,
   haloGain: 0.40,
@@ -311,7 +293,7 @@ const AMAAM = defineKind('amaam', KC.amaam || {}, {
   tilt: 0.62,           // lolls much further off vertical than a prize
   popTime: 0.34,        // a slower death than a prize: it deflates, not pops
   burstTime: 0.46,
-  geo: { form: 'float', segW: 32, segH: 20, squash: 0.94, lift: 0.22 },
+  geo: { segW: 36, segH: 24, lift: 0.27 },
 });
 
 /**
@@ -334,6 +316,7 @@ const AMAAM = defineKind('amaam', KC.amaam || {}, {
  */
 const GOLDEN = defineKind('golden', KC.golden || {}, {
   colors: PAL.goldens,
+  emissiveHex: 0xffa21a,   // its own light is deeper than its metal: gold, not lemon
   metal: 0.92,
   gloss: 0.16,
   prize: true,          // worth 0 points and still the thing you want most
@@ -354,7 +337,7 @@ const GOLDEN = defineKind('golden', KC.golden || {}, {
   tilt: 0.30,
   popTime: 0.26,
   burstTime: 0.42,
-  geo: { form: 'sweet', segW: 28, segH: 14, squash: 0.62 },
+  geo: { segW: 28, segH: 18 },
 });
 
 const KIND_LIST = [EMEEM, RUNNER, AMAAM, GOLDEN];
@@ -475,7 +458,7 @@ const BURST_COLLAPSE = 1;
 // ------------------------------------------------------------------- glow maps
 let _glowTexture = null;
 /**
- * A halo is a flat card facing the camera, wider than its sweet hangs high, so
+ * A halo is a flat card facing the camera, wider than its orb hangs high, so
  * the ground cuts it off. Left alone that is a ruled line across the glow. So
  * the card thins out on its way down and is gone where it would touch.
  */
@@ -565,90 +548,41 @@ function getRingTexture() {
   return _ringTexture;
 }
 
-/**
- * One geometry, one draw call per kind. `aHoop` is 1 on ironwork and 0 on glass
- * or sugar, so a single material can be both.
- */
+/** One ball per kind, one draw call. */
 function buildKindGeometry(kind) {
-  const g = kind.geo;
-  const mark = (geo, v) => geo.setAttribute('aHoop', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(v), 1));
-  // Squash the vertices, not the mesh: mesh.scale belongs to the pickup animation.
-  const body = new THREE.SphereGeometry(kind.radius, g.segW, g.segH);
-  body.scale(1, g.squash, 1);
-  mark(body, 0);
-  const parts = [];
-  if (g.form === 'float') {
-    for (let i = 0; i < 2; i++) {
-      const hoop = new THREE.TorusGeometry(kind.radius * 1.004, kind.radius * 0.045, 6, 36);
-      hoop.rotateY(i * Math.PI / 2);
-      hoop.scale(1, g.squash, 1);
-      mark(hoop, 1);
-      parts.push(hoop);
-    }
-  }
-  parts.push(body);        // after the ironwork: the far hoops show through the glass
-  const merged = mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  if (g.lift) merged.translate(0, g.lift, 0);      // hangs as low as before, without sitting in the ground
-  merged.computeBoundingSphere();
-  return merged;
+  const g = kind.geo, ball = new THREE.SphereGeometry(kind.radius, g.segW, g.segH);
+  if (g.lift) ball.translate(0, g.lift, 0);      // hangs low without sitting in the ground
+  ball.computeBoundingSphere();
+  return ball;
 }
 
 /**
- * What is INSIDE it. The pattern is looked up a little way along the refracted
- * line of sight instead of at the surface, so it shifts as the thing turns, the
- * way the swirl in a real sweet or marble does.
+ * LIGHT IN A BALL. Nothing is drawn on an orb and nothing is set into it: its
+ * colour is one colour all over, a little deeper where you look through the most
+ * of it, and it brightens softly towards the edge the way a ball of milky glass
+ * with a lamp behind it does. (No spot, no ring, no swirl. The owner wants them
+ * plain.)
  */
-function glaze(m, kind) {
-  const float = kind.geo.form === 'float';
+function orb(m, kind) {
   m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aHoop; varying float vHoop; varying vec3 vObj; varying vec3 vEye;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vHoop = aHoop;
-        vObj = ( position - vec3( 0.0, ${(kind.geo.lift || 0).toFixed(3)}, 0.0 ) ) / ${kind.radius.toFixed(3)};
-        vEye = ( inverse( modelMatrix ) * vec4( cameraPosition, 1.0 ) ).xyz / ${kind.radius.toFixed(3)} - vObj;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vHoop; varying vec3 vObj; varying vec3 vEye;')
-      .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
-        vec3 inN = normalize( vObj );
-        vec3 inD = refract( - normalize( vEye ), inN, 0.68 );
-        vec3 inP = vObj + inD * ${float ? '0.75' : '0.30'};
-        float inR = length( inP.xz );
-        float inA = atan( inP.z, inP.x );
-        ${float ? /* glsl */`
-        // Bubbles and drawn-out streaks, the way old glass sets.
-        float streak = sin( inP.x * 5.0 + sin( inP.y * 4.0 + inP.z * 3.0 ) * 1.6 ) * 0.5 + 0.5;
-        float core = exp( - dot( inP, inP ) * 2.4 );
-        float edge = 1.0 - abs( dot( inN, normalize( vEye ) ) );
-        diffuseColor.rgb *= mix( 0.16 + 0.42 * streak * streak, 0.75, edge * edge );
-        // Clear through the middle, thick and green round the rim.
-        diffuseColor.a = mix( 0.42 + 0.40 * edge + 0.10 * streak, 1.0, vHoop );
-        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.055, 0.045, 0.040 ), vHoop );
-        float inside = ( 0.30 + 0.70 * streak ) * core * ( 1.0 - vHoop );` : /* glsl */`
-        float arm = sin( inA * 5.0 + inR * 5.5 );
-        float band = smoothstep( -0.10, 0.35, arm ) * smoothstep( 0.06, 0.22, inR );
-        ${kind.metal > 0 ? '// Gold leaf: the swirl is chased into the metal, not dyed into sugar.\n        diffuseColor.rgb *= 1.0 - 0.38 * band;' : 'diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb, vec3( 1.0, 0.94, 0.86 ), 0.72 ), band );'}
-        float inside = 0.0;`}`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor' + (float || !kind.metal ? '' : ' + 0.22 * band') + ', 0.62, vHoop );')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix( metalnessFactor, 0.85, vHoop );')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= ( 1.0 - vHoop ) * ( 1.0 + inside * 5.0 );')
+      .replace('#include <emissivemap_fragment>', /* glsl */`#include <emissivemap_fragment>
+        float deepO = saturate( dot( normal, normalize( vViewPosition ) ) );
+        totalEmissiveRadiance *= 1.35 - 0.55 * deepO;`)
       .replace('#include <opaque_fragment>', /* glsl */`
-        float rimG = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.6 ) * ( 1.0 - vHoop );
-        outgoingLight += diffuseColor.rgb * rimG * 0.55;
+        outgoingLight += diffuseColor.rgb * pow( 1.0 - deepO, 2.2 ) * ${kind.metal > 0 ? '0.55' : '0.80'};
         #if defined( EMEEM_LIGHT ) && NUM_DIR_LIGHTS > 0
         if ( MATTER_ON ) {
-          // Boiled sugar: sunlight goes in at one side and leaves by the other,
-          // and the more of the sweet it has crossed the deeper its colour.
-          float deep = saturate( dot( normal, normalize( vViewPosition ) ) );
+          // Sunlight goes in at one side and leaves by the other, and the more of
+          // the ball it has crossed the deeper its colour.
           float exitK = saturate( 0.55 - 0.55 * dot( normal, directionalLights[ 0 ].direction ) );
-          vec3 dye = pow( diffuseColor.rgb + 0.015, vec3( 0.75 + 1.1 * deep ) );
-          outgoingLight += dye * directionalLights[ 0 ].color * gCloud * RECIPROCAL_PI * ( 0.14 + 0.95 * exitK ) * ${kind.metal > 0 ? '0.0' : '( 1.0 - vHoop )'};
+          vec3 dye = pow( diffuseColor.rgb + 0.015, vec3( 0.75 + 1.1 * deepO ) );
+          outgoingLight += dye * directionalLights[ 0 ].color * gCloud * RECIPROCAL_PI * ( 0.14 + 0.95 * exitK ) * ${kind.metal > 0 ? '0.0' : '1.0'};
         }
         #endif
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `glaze-${kind.id}`;
+  m.customProgramCacheKey = () => `orb-${kind.id}`;
   return m;
 }
 
@@ -678,11 +612,9 @@ export function createEmeems(ctx) {
   for (let i = 0; i < KIND_LIST.length; i++) {
     const k = KIND_LIST[i];
     /**
-     * Glazed, like a boiled sweet or a piece of sea glass: a tight highlight,
-     * the sky in its surface, and colour that seems to come from inside at the
-     * edges. A little plain glow stays underneath, purely for findability - at
-     * high dread, or at night, a thing you cannot see is a thing you cannot
-     * choose to take.
+     * Smooth: a tight highlight, the sky in its surface, and light of its own
+     * underneath. That last one is there for findability too - at high dread, or
+     * at night, a thing you cannot see is a thing you cannot choose to take.
      */
     const disc = k.colors.map((hex) => {
       const m = new THREE.MeshStandardMaterial({
@@ -691,10 +623,9 @@ export function createEmeems(ctx) {
         metalness: k.metal,
         emissive: k.emissiveHex || hex,
         emissiveIntensity: k.emissiveBase,
-        envMapIntensity: k.geo.form === 'float' ? 2.2 : 1.5,
-        transparent: k.geo.form === 'float',
+        envMapIntensity: 1.5,
       });
-      return glaze(m, k);
+      return orb(m, k);
     });
 
     /**
@@ -1147,7 +1078,7 @@ export function createEmeems(ctx) {
     const look = ctx.engine && ctx.engine.look;
     const d = Math.min(1, dread + (look ? look.night * 0.45 : 0));
     // On snow a glow has nothing to shine on that is not white already: it would only
-    // burn a hole in the picture, with the pale sweets lost in it.
+    // burn a hole in the picture, with the pale orbs lost in it.
     const white = look ? look.snow * (1 - look.night) : 0;
     if (Math.abs(d - lastDread) < 0.01 && Math.abs(white - lastWhite) < 0.02) return;
     lastDread = d; lastWhite = white;

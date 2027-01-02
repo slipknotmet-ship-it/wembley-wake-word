@@ -837,6 +837,7 @@ export function createMonster(ctx) {
     if ((ice > 0 || m.sitT > 0) && !stunned) { onIce(m, ice, dt, vx, vz, dist, far); vx = _glide.x; vz = _glide.z; }
     else if (m.sitT > 0) m.sitT = Math.max(0, m.sitT - dt);
     else if (m.slip > 0) m.slip = Math.max(0, m.slip - dt * 3);
+    if (m.bonkT > 0) m.bonkT = m.sitT > 0 ? m.bonkT + dt : 0;      // [hazards] a stone did that
 
     if (stunned) {
       // [pickups/hazards] Stopped dead, except for the shove that stopped it.
@@ -1067,7 +1068,7 @@ export function createMonster(ctx) {
       // overarm stroke through ankle-deep water is a comedy, not a threat.
       swim: m.wet > 0.55 ? 1 : 0,
       // [ice] Arms going like a windmill, and sitting: entities/monsterSlip.js.
-      slip: m.slip, sit: m.sitT,
+      slip: m.slip, sit: m.sitT, bonk: m.bonkT,
     });
     m.stroke = face.group.userData.stroke || 0;
     m.gait = face.group.userData.gait || 0;

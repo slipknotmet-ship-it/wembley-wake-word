@@ -354,6 +354,49 @@ if (!ONLY || ONLY === 'rules') {
   });
   ok('rocks: the shadow leads by 1.2 s', within(rocks.warn, 1.2, 0.12), `${r2(rocks.warn)}s`);
   ok('rocks: throw you clear, shake the camera, cost nothing else', rocks.thrown > 1.2 && rocks.shake > 0.2 && rocks.phase === 'playing' && rocks.points === 0, `${r2(rocks.thrown)} m, shake ${r2(rocks.shake)}`);
+  const broken = await page.evaluate(async () => {
+    const E = __EMEEM__, s = E.state, out = {};
+    const hit = async (dx) => {                  // a stone on the shield, or beside it
+      await T.fresh(10, 10); s.power.shield = 1; await T.wait(0.3); T.log.length = 0;
+      E.hazards.place('rocks', s.player.pos.x + dx, s.player.pos.z);
+      await T.until(() => E.hazards.debug().rocks.some((k) => k.state === 2), 3); await T.wait(0.1);
+      return { shield: s.power.shield, breaks: T.log.filter((l) => l.k === 'shieldbreak').length, phase: s.phase, stun: s.monster.stunT };
+    };
+    out.on = await hit(0.2); out.beside = await hit(3.2);
+    // ...and then he has you: nothing is left to take it.
+    await hit(0.2); await T.wait(1.2); T.park = false; T.putMonster(s.player.pos.x, s.player.pos.z + 5);
+    out.dead = await T.until(() => s.phase === 'dead', 8);
+    return out;
+  });
+  ok('rocks: one on you breaks the shield, and you run on', broken.on.shield === 0 && broken.on.breaks === 1 && broken.on.phase === 'playing' && !(broken.on.stun > 0), JSON.stringify(broken.on));
+  ok('rocks: one beside you leaves it whole', broken.beside.shield === 1 && broken.beside.breaks === 0, JSON.stringify(broken.beside));
+  ok('rocks: and with the shield gone his next catch is the end', broken.dead);
+  const onward = await page.evaluate(async () => {
+    const E = __EMEEM__, s = E.state, out = {};
+    // Him right behind you: the one that hits you goes on to him.
+    const go = async (gap, shield) => {
+      await T.fresh(10, 10); s.power.shield = shield; T.park = false; T.putMonster(s.player.pos.x + 0.4, s.player.pos.z + gap + 2.6); T.log.length = 0;
+      E.hazards.place('rocks', s.player.pos.x, s.player.pos.z - 0.2);
+      // He is held until it lands, so that the distance is the one asked for.
+      await T.until(() => { const on = E.hazards.debug().rocks.some((k) => k.state === 1); if (on) { T.putMonster(s.player.pos.x + 0.4, s.player.pos.z + gap); } return !on; }, 3);
+      const r = { gap, shield: s.power.shield, show: s.camera.show };
+      r.down = await T.until(() => s.monster.bonkT > 0, 1.2); r.sit = s.monster.sitT;
+      const t0 = s.time; let far = 0;
+      await T.until(() => { far = Math.max(far, s.camera.show); return !(s.monster.sitT > 0) || s.phase !== 'playing'; }, 6);
+      return Object.assign(r, { secs: s.time - t0, phase: s.phase, bonk: s.monster.bonkT, up: s.monster.pos.y < 0.2 });
+    };
+    out.near = await go(3, 1);
+    // A second one soon after only staggers him.
+    T.park = true; s.monster.stunT = 0; T.putMonster(s.player.pos.x, s.player.pos.z + 20); await T.wait(0.1);
+    E.hazards.place('rocks', s.monster.pos.x, s.monster.pos.z);
+    await T.until(() => s.monster.stunT > 0, 3); out.again = { stun: s.monster.stunT, sit: s.monster.sitT };
+    out.bare = await go(3, 0); out.far = await go(14, 1);
+    return out;
+  });
+  const fell = (r) => r.down && r.secs > 2.6 && r.secs < 4 && r.phase === 'playing' && r.bonk === 0;
+  ok('rocks: one on you with him right behind goes on to him, and he is down for three seconds', fell(onward.near) && onward.near.shield === 0 && fell(onward.bare), JSON.stringify([onward.near, onward.bare]));
+  ok('rocks: with him far off it does not', !onward.far.down && !(onward.far.sit > 0), JSON.stringify(onward.far));
+  ok('rocks: and the next one soon after only staggers him', onward.again.stun > 0.5 && !(onward.again.sit > 0), JSON.stringify(onward.again));
   ok('rocks: and you run on at full speed', rocks.after > 6.5, `${r2(rocks.after)} m/s`);
   ok('rocks: leave the shadow and it misses', rocks.dodged);
   ok('rocks: stagger the Protector, which recovers', rocks.staggered && rocks.stun > 0.9 && rocks.back, `${r2(rocks.stun)}s`);
@@ -489,6 +532,7 @@ if (!ONLY || ONLY === 'rules') {
     E.hazards.place('rocks', s.player.pos.x + 0.3, s.player.pos.z);
     await T.wait(0.5);
     E.bus.emit('caught', { score: s.score });
+    s.score = 7;                                  // whatever was picked up on the way here
     const at = [s.player.pos.x, s.player.pos.z]; T.log.length = 0;
     let landed = false;
     for (let i = 0; i < 400 && E.hazards.debug().rocks.length; i++) {

@@ -7,7 +7,10 @@
  *   sit   they have gone. Legs out in front, hands up, and he slides; then he leans
  *         forward over his knees and pushes himself up.
  *
- * monster.js says how much of which (state.monster.slip, .sitT); this only bends him.
+ *   bonk  a stone came down on his head. Over on his back with his legs in the air, and
+ *         his head hits the ground; then he sits up, holds it in both hands and sways.
+ *
+ * monster.js says how much of which (state.monster.slip, .sitT, .bonkT); this only bends him.
  */
 import { CONFIG } from '../core/config.js';
 
@@ -16,6 +19,9 @@ const TAU = Math.PI * 2;
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const ease = (t) => t * t * (3 - 2 * t);
+const ramp = (a, b, v) => ease(clamp01((v - a) / (b - a)));
+/** Seconds after the stone: flat on his back, still there, and sitting up again. */
+const FLAT = 0.30, STAYS = 0.95, UP = 1.45;
 /** How far down his behind has to go to touch the ice. */
 const DOWN = 1.00;
 
@@ -32,7 +38,10 @@ export function createSlip(limbs, B, rig, plant) {
   let was = 0;          // sitting last time
   let bump = 0;         // the landing, 1 to 0
 
-  function update(step, slip, sitT) {
+  let hold = 0;         // hands on his head, 0 to 1
+  const out = { update, reset() { slipAmt = sitAmt = was = bump = hold = 0; out.daze = out.wince = 0; }, daze: 0, wince: 0 };
+
+  function update(step, slip, sitT, bonk = 0) {
     slipAmt += (clamp01(slip) - slipAmt) * (1 - Math.exp(-9 * step));
     const down = sitT > ICE.rise;
     // Down at once, and up in his own time.
@@ -41,6 +50,10 @@ export function createSlip(limbs, B, rig, plant) {
     if (down && !was) bump = 1;
     was = down;
     bump = Math.max(0, bump - step * 1.9);
+    const lie = bonk > 0 ? ramp(0.02, FLAT, bonk) * (1 - ramp(STAYS, UP, bonk)) : 0;
+    hold += ((bonk > STAYS - 0.1 ? 1 : 0) - hold) * (1 - Math.exp(-(bonk > 0 ? 7 : 4) * step));
+    out.wince = bonk > 0 ? 1 - ramp(STAYS, STAYS + 0.35, bonk) : 0;
+    out.daze = hold > 0.01 ? hold : 0;
     if (slipAmt < 0.002 && sitAmt < 0.002) return 0;
     phase = (phase + step * (9 + 5 * slipAmt)) % (TAU * 4);
 
@@ -105,8 +118,41 @@ export function createSlip(limbs, B, rig, plant) {
         J.toe.rotation.x = lerp(J.toe.rotation.x, 0.15, s);
         if (s < 0.75) plant(J);
       }
+      if (lie > 0.002 || hold > 0.002) bonked(s, lie, up, bonk);
     }
     return sitAmt;
   }
-  return { update, reset() { slipAmt = sitAmt = was = bump = 0; } };
+  /** Over all of that, when it was a stone: see above. */
+  function bonked(s, lie, up, t) {
+    const hips = B('hips'), spine = B('spine'), chest = B('chest');
+    // His head hits the ground, and comes up off it once.
+    const thump = t > FLAT ? Math.abs(Math.sin((t - FLAT) * 15)) * Math.exp(-(t - FLAT) * 9) : 0;
+    const k = lie * s, h = hold * s * (1 - 0.75 * up), sway = Math.sin(t * 4.6);
+    rig.position.y += 0.22 * k;
+    hips.rotation.x = lerp(hips.rotation.x, 1.46 - 0.34 * thump, k);
+    spine.rotation.x = lerp(spine.rotation.x, 0.04, k);
+    chest.rotation.x = lerp(chest.rotation.x, 0.06 + 0.10 * thump, k);
+    hips.rotation.z += 0.10 * sway * h;
+    chest.rotation.z = lerp(chest.rotation.z, -0.13 * sway, h);
+    chest.rotation.x = lerp(chest.rotation.x, -0.30 + 0.05 * Math.sin(t * 9.2), h);
+    for (let i = 0; i < 2; i++) {
+      const J = limbs[i], sg = J.sg, kick = Math.sin(t * 13 + (sg > 0 ? 2.4 : 0)) * Math.exp(-t * 1.6);
+      // Legs in the air, arms flung wide.
+      J.thigh.rotation.x = lerp(J.thigh.rotation.x, 2.05 + 0.34 * kick, k);
+      J.shin.rotation.x = lerp(J.shin.rotation.x, -0.75 - 0.35 * kick, k);
+      J.arm.rotation.x = lerp(J.arm.rotation.x, 0.25, k);
+      J.arm.rotation.z = lerp(J.arm.rotation.z, sg * 1.50, k);
+      J.fore.rotation.x = lerp(J.fore.rotation.x, 0.35, k);
+      // Both hands up to where it hurts, and rubbing.
+      const rub = Math.sin(t * 8.5 + (sg > 0 ? 1.3 : 0));
+      // (The angles are worked out: with these his fingers lie on the top of it.)
+      J.clav.rotation.z = lerp(J.clav.rotation.z, 0, h);
+      J.arm.rotation.x = lerp(J.arm.rotation.x, 1.44 + 0.05 * rub, h);
+      J.arm.rotation.y = lerp(J.arm.rotation.y, sg * 0.99, h);
+      J.arm.rotation.z = lerp(J.arm.rotation.z, sg * 1.62, h);
+      J.fore.rotation.x = lerp(J.fore.rotation.x, 2.10 + 0.09 * rub, h);
+      J.hand.rotation.x = lerp(J.hand.rotation.x, 0.35, h);
+    }
+  }
+  return out;
 }

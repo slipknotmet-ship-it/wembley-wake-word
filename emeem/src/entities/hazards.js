@@ -14,7 +14,9 @@ import {
  *   THORNS     forest, mountain   half speed, and a point a second
  *   MUD        forest, city       60% speed
  *   QUICKSAND  beach              slower the longer you stay; a jump frees you
- *   ROCKS      mountain           a shadow, 1.2 seconds, then a boulder
+ *   ROCKS      mountain           a shadow, 1.2 seconds, then a boulder. It throws
+ *                                 you, and it breaks a shield; and with him right
+ *                                 behind you it goes on to him and puts him on his back
  *   VENTS      city               steam on a beat; stand on one and it throws you
  *
  * THREE RULES HOLD FOR ALL OF THEM.
@@ -27,7 +29,7 @@ import {
  * worst any of them can do is make you choose.
  *
  * The Protector pays too. Mud and thorns drag at it, a rock that lands on it
- * stops it, steam in its face slows it. So every one of them is also something
+ * knocks it over, steam in its face slows it. So every one of them is also something
  * you can lead it through.
  *
  * WHERE THEY ARE is a pure function of the ground: the plane is cut into cells
@@ -557,7 +559,7 @@ export function createHazards(ctx) {
 
   /** @type {Array<{state:number,x:number,z:number,t:number,rx:number,ry:number,size:number}>} */
   const rocks = [];
-  for (let i = 0; i < 5; i++) rocks.push({ state: 0, x: 0, z: 0, t: 0, rx: 0, ry: 0, size: 1, seed: 0 });
+  for (let i = 0; i < 5; i++) rocks.push({ state: 0, x: 0, z: 0, t: 0, rx: 0, ry: 0, size: 1, seed: 0, high: 0 });
   let rockT = 2;
   const G = Math.abs(CONFIG.player.gravity);
   /** Released at the height that takes exactly `warn` seconds to fall. */
@@ -569,7 +571,7 @@ export function createHazards(ctx) {
     let k = null;
     for (let i = 0; i < rocks.length; i++) if (rocks[i].state === 0) { k = rocks[i]; break; }
     if (!k) return null;
-    k.state = 1; k.x = x; k.z = z; k.t = 0;
+    k.state = 1; k.x = x; k.z = z; k.t = 0; k.high = 0;
     k.rx = Math.random() * TAU; k.ry = Math.random() * TAU; k.size = 0.85 + Math.random() * 0.4; k.seed = (Math.random() * 1e6) | 0;
     return k;
   }
@@ -607,6 +609,7 @@ export function createHazards(ctx) {
   function impact(k) {
     k.state = 2; k.t = 0;
     const p = state.player, m = state.monster;
+    let on = false;                                   // it goes on to him from here
     let dx = p.pos.x - k.x, dz = p.pos.z - k.z;
     let d = Math.hypot(dx, dz);
     // Felt from a distance, a jolt up close.
@@ -629,18 +632,45 @@ export function createHazards(ctx) {
       p.vel.z = dz * H.rocks.knock;
       p.vel.y = H.rocks.pop;
       p.grounded = false;
-      bus.emit('hazard', { kind: 'rocks', target: 'player' });
-      bus.emit('shake', { amount: 0.5 });
+      // The shield is over the hand, so it takes the stone, and a stone breaks it.
+      const broke = state.power.shield > 0;
+      if (broke) { state.power.shield = 0; bus.emit('shieldbreak', { x: p.pos.x, z: p.pos.z, by: 'rocks' }); }
+      bus.emit('hazard', { kind: 'rocks', target: 'player', shield: broke });
+      if (!broke) bus.emit('shake', { amount: 0.5 });       // the shield's own jolt is the bigger one
+      // HIM RIGHT BEHIND YOU. What bounces off you lands on his head, and that is
+      // worth a good few metres. He sees it coming and stops, or he would have you
+      // while it is in the air.
+      on = md < H.rocks.onward && state.mode !== 'learn';
+      if (on) { k.state = 3; k.x = p.pos.x; k.z = p.pos.z; m.stunT = Math.max(m.stunT, H.rocks.hop + 0.1); m.knockX = m.knockZ = 0; m.speed *= 0.3; state.camera.show = H.rocks.hop + H.rocks.show; }
     }
-    const mdx = m.pos.x - k.x, mdz = m.pos.z - k.z, mdd = Math.hypot(mdx, mdz);
-    if (mdd < H.rocks.hitRadius + 0.7 * m.scale) {
-      m.stunT = Math.max(m.stunT, H.rocks.stagger);
-      const inv = mdd > 0.05 ? 1 / mdd : 0;
-      m.knockX = mdx * inv * 9; m.knockZ = mdz * inv * 9;
-      m.speed *= 0.4;
-      bus.emit('hazard', { kind: 'rocks', target: 'monster' });
-    }
+    if (!on && Math.hypot(m.pos.x - k.x, m.pos.z - k.z) < H.rocks.hitRadius + 0.7 * m.scale) strike(k);
   }
+
+  /**
+   * A STONE ON HIS HEAD. He goes over on his back, bumps it again on the ground,
+   * sits up, holds it, and only then gets to his feet. For a while after that he
+   * keeps his arms up: a second one only staggers him.
+   */
+  let sure = 0;
+  function strike(k) {
+    const m = state.monster, p = state.player.pos;
+    let x = m.pos.x - k.x, z = m.pos.z - k.z, d = Math.hypot(x, z);
+    if (k.state === 3 || d < 0.05) { x = m.pos.x - p.x; z = m.pos.z - p.z; d = Math.hypot(x, z) || 1; }      // away from you
+    m.stunT = Math.max(m.stunT, H.rocks.stagger);
+    m.knockX = x / d * 9; m.knockZ = z / d * 9;
+    m.speed *= 0.4;
+    if (sure <= 0 && !(m.sitT > 0) && state.mode !== 'learn') {
+      sure = H.rocks.sure + H.rocks.sit;
+      const push = k.state === 3 ? 0.12 : 0.45;        // where he is, if it came by way of you: see camera.show
+      m.knockX *= push; m.knockZ *= push;
+      m.sitT = H.rocks.sit + CONFIG.ice.protector.rise;
+      m.bonkT = 1e-3; m.speed = 0;
+      bus.emit('bonk', { x: m.pos.x, z: m.pos.z });
+    }
+    bus.emit('hazard', { kind: 'rocks', target: 'monster' });
+  }
+  /** Where his head is, as he stands. */
+  const headY = () => state.monster.pos.y + 2.95 * state.monster.scale;
 
   // ------------------------------------------------------------------- step
 
@@ -731,8 +761,11 @@ export function createHazards(ctx) {
       if (k.state === 0) continue;
       k.t += dt;
       if (k.state === 1 && k.t >= H.rocks.warn) impact(k);
+      else if (k.state === 3 && k.t >= H.rocks.hop) { strike(k); k.high = headY(); k.x = state.monster.pos.x; k.z = state.monster.pos.z; k.state = 2; k.t = 0; }
       else if (k.state === 2 && k.t >= LINGER) k.state = 0;
     }
+    sure = Math.max(0, sure - dt);
+    if (state.camera.show > 0) state.camera.show = Math.max(0, state.camera.show - dt);
   }
 
   /**
@@ -745,7 +778,7 @@ export function createHazards(ctx) {
       const k = rocks[i];
       if (k.state === 0) continue;
       k.t += dt;
-      if (k.state === 1 && k.t >= H.rocks.warn) { k.state = 2; k.t = 0; }
+      if ((k.state === 1 && k.t >= H.rocks.warn) || k.state === 3) { k.state = 2; k.t = 0; }
       else if (k.state === 2 && k.t >= LINGER) k.state = 0;
     }
   }
@@ -865,7 +898,17 @@ export function createHazards(ctx) {
       }
       return;
     }
-    // Broken. The pieces skid out, settle, and sink away.
+    if (k.state === 3) {
+      // Off you and on to him, in one bounce.
+      const m = state.monster.pos, u = Math.min(1, k.t / H.rocks.hop);
+      const y = lerp(GY + 1.2, headY(), u) + 1.5 * Math.sin(Math.PI * u);
+      _mat.compose(_pos.set(lerp(k.x, m.x, u), y, lerp(k.z, m.z, u)), _quat.setFromEuler(_eul.set(k.rx - k.t * 11, k.ry, k.t * 5)), _scl.setScalar(k.size * 0.92));
+      batches.rock.push(_mat);
+      soft.push(lerp(k.x, m.x, u), GY + 0.05, lerp(k.z, m.z, u), k.size * 1.5, 0, 0, 0, 0.55, GLOW, 0, 0, true);
+      return;
+    }
+    // Broken. The pieces skid out, settle, and sink away. (On his head it breaks up there.)
+    const fall = k.high ? Math.max(0, k.high * (1 - 9 * k.t * k.t)) : 0;
     const u = k.t / LINGER;
     const out = 1 - Math.exp(-k.t * 5.5);
     const sink = smooth(0.55, 1, u);
@@ -875,7 +918,7 @@ export function createHazards(ctx) {
       const size = k.size * (0.30 + vnoise1(k.seed + i * 9) * 0.26);
       const hop = Math.max(0, Math.sin(Math.min(1, k.t * 2.6) * Math.PI)) * (0.45 + vnoise1(k.seed + i * 13) * 0.55);
       _mat.compose(
-        _pos.set(k.x + Math.cos(a) * reach * out, GY + size * 0.28 + hop - sink * size * 1.1, k.z + Math.sin(a) * reach * out),
+        _pos.set(k.x + Math.cos(a) * reach * out, GY + fall + size * 0.28 + hop - sink * size * 1.1, k.z + Math.sin(a) * reach * out),
         _quat.setFromEuler(_eul.set(i * 1.9 + out * 4, i * 2.7, i + out * 3)), _scl.setScalar(size),
       );
       batches.rock.push(_mat);
@@ -886,12 +929,12 @@ export function createHazards(ctx) {
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * TAU + k.seed;
         const reach = (0.5 + 1.7 * (1 - Math.exp(-k.t * 4.5))) * (0.75 + 0.5 * vnoise1(k.seed + i));
-        soft.push(k.x + Math.cos(a) * reach, GY + 0.25 + d * (0.5 + 0.5 * vnoise1(i * 5 + k.seed)), k.z + Math.sin(a) * reach,
+        soft.push(k.x + Math.cos(a) * reach, GY + k.high * (1 - 0.5 * d) + 0.25 + d * (0.5 + 0.5 * vnoise1(i * 5 + k.seed)), k.z + Math.sin(a) * reach,
           0.45 + d * 1.0, r * 0.74, g * 0.66, b * 0.56, 0.55 * (1 - d) * (1 - d), i & 1 ? PUFF : PUFF2, 0, a + d, false);
       }
     }
     // The mark it leaves.
-    soft.push(k.x, GY + 0.03, k.z, k.size * 1.5, 0.02, 0.017, 0.014, 0.6 * (1 - smooth(0.6, 1, u)), GLOW, 0, 0, true);
+    if (!k.high) soft.push(k.x, GY + 0.03, k.z, k.size * 1.5, 0.02, 0.017, 0.014, 0.6 * (1 - smooth(0.6, 1, u)), GLOW, 0, 0, true);
   }
 
   // ----------------------------------------------------------------- public
@@ -917,6 +960,8 @@ export function createHazards(ctx) {
     for (let i = 0; i < spots.length; i++) { spots[i].active = false; spots[i].key = 0; }
     for (let i = 0; i < rocks.length; i++) rocks[i].state = 0;
     rockT = 2.5;
+    sure = 0;
+    state.camera.show = 0;
     drainT = 0;
     after = 0;
     hopped = false;

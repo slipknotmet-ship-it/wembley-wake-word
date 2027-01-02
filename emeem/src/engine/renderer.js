@@ -255,6 +255,7 @@ export function createRenderer(canvasEl, quality) {
   // without feeding back into the smoothing.
   const camBase = new THREE.Vector3();
   const lookTarget = new THREE.Vector3();
+  let showAmt = 0;            // metres the camera has stepped back to show him
   let currentFov = CONFIG.camera.fov;
   let appliedFov = CONFIG.camera.fov;
   // Own clock: state.time freezes while dead/menu but shake and dread must
@@ -504,6 +505,13 @@ export function createRenderer(canvasEl, quality) {
     _desiredPos.y += 1.0 * pull;
     _desiredPos.z += 2.1 * pull;
     _desiredLook.z -= 3.5 * pull;
+    // [hazards] A stone has just put him on his back behind you, and that is worth
+    // seeing: a few steps back for two seconds, until he is in the picture. The
+    // heading stays as it is, so left is still left.
+    const him = S.monster, back = him.pos.z - pp.z;
+    const see = S.camera.show > 0 && back > 0.5 && back < 12 && Math.abs(him.pos.x - pp.x) < 7 ? Math.min(9, back + 4.2 + 1.3 * him.scale - CONFIG.camera.distance) : 0;
+    showAmt = damp(showAmt, Math.max(0, see), see > showAmt ? 7 : 2.2, step);
+    if (showAmt > 0.01) { _desiredPos.z += showAmt; _desiredPos.y += 0.26 * showAmt; _desiredPos.x += 0.45 * (him.pos.x - pp.x) * Math.min(1, showAmt / 4); }
 
     // 3a. A cutscene owns the camera outright while it is running.
     if (cinePos && cineLook) {
@@ -1058,6 +1066,7 @@ export function createRenderer(canvasEl, quality) {
     setDread(0, globalState.player.pos.x, globalState.player.pos.z);
     deathCam = false;
 
+    showAmt = 0;
     currentFov = CONFIG.camera.fov;
     appliedFov = CONFIG.camera.fov;
     camera.fov = CONFIG.camera.fov;
