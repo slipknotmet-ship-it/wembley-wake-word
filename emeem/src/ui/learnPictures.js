@@ -20,7 +20,7 @@ export const IDEAS = [
   ['Jump ten times!', man('M32 23v15M32 26 18 14M32 26l14-12M32 38 21 46l4 8M32 38l11 8-4 8').replace('</svg>', `<path d="M16 61h32" ${L} stroke="#ece7de" stroke-width="3" opacity=".5"/></svg>`)],
   ['Look far outside!', svg(`<rect x="8" y="8" width="48" height="44" rx="3" fill="#8cc8ee"/><path d="M8 42 24 28l12 10 8-7 12 11v10H8z" fill="#5c9a58"/><circle cx="44" cy="19" r="5" fill="#f7d774"/><path d="M8 8h48v44H8zM32 8v44M8 30h48M4 56h56" ${L} stroke="#ece7de" stroke-width="4"/>`)],
   ['Drink some water!', svg(`<path d="M16 10h32l-4 46H20z" fill="#eaf4f8" opacity=".35"/><path d="M17.800 24h28.400L43.400 55H20.600z" fill="#5aa7d8"/><path d="M16 10h32l-4 46H20z" ${L} stroke="#ece7de" stroke-width="3.500"/>`)],
-  ['Stretch up high!', man('M32 23v18M32 26 26 6M32 26l6-20M32 41l-6 17M32 41l6 17')],
+  ['Stretch up high!', man('M32 23v18M32 26 17 7M32 26l15-19M32 41l-6 17M32 41l6 17')],
 ];
 export const PLATE = svg(`<circle cx="32" cy="32" r="17" fill="#f3efe4"/><circle cx="32" cy="32" r="10.500" fill="none" stroke="#c9c2b0" stroke-width="2"/><path d="M7 12v10a4 4 0 0 0 8 0V12M11 12v40M56 52V12c-6 4-6 16-1 20" ${L} stroke="#ece7de" stroke-width="3.500"/>`);
 export const BRAVE = svg('<path d="M32 5 54 13v17c0 14-9 23-22 29C19 53 10 44 10 30V13z" fill="#e0ab62"/><path d="M32 17l4.400 9 9.900 1.300-7.200 6.900 1.800 9.800L32 39.200 23.100 44l1.800-9.800-7.200-6.900 9.900-1.300z" fill="#fff6e4"/>');

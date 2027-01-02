@@ -126,9 +126,10 @@ body.${PRE}-open #edition{ visibility:hidden; }
 .${PRE}-rest h2{ margin:0; font-size:clamp(28px,9vh,38px); font-weight:600; line-height:1; }
 .${PRE}-idea{ display:flex; align-items:center; gap:14px; font-size:21px; line-height:1.15; }
 .${PRE}-idea svg{ flex:none; width:clamp(52px,17vh,72px); height:clamp(52px,17vh,72px); }
-.${PRE}-idea > div{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.${PRE}-idea > div{ flex:1; min-width:0; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .${PRE}-ask{ padding:10px 14px; border-radius:14px; background:rgba(255,255,255,.08); font-size:24px; font-variant-numeric:tabular-nums; }
 .${PRE}-ask svg{ width:48px; height:48px; }
+.${PRE}-ask .${PRE}-chips{ flex-wrap:wrap; } .${PRE}-ask .${PRE}-chip svg{ width:28px; height:28px; }
 .${PRE}-ask small{ display:block; font-size:14px; font-weight:500; opacity:.7; margin-bottom:3px; }
 .${PRE}-ask .${PRE}-emoji{ font-size:38px; }
 .${PRE}-acts{ display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:10px; }
@@ -168,10 +169,12 @@ body.${PRE}-open #edition{ visibility:hidden; }
   .${PRE}-cheer b{ font-size:22px; } .${PRE}-brave{ font-size:17px; }
 }
 @media (max-width:759px) and (orientation:landscape){ .${PRE}-draw{ max-width:31vw; height:auto; } }
+@media (max-width:759px) and (orientation:landscape){ .${PRE}-ask .${PRE}-chips{ gap:4px; } .${PRE}-ask .${PRE}-chip{ min-width:0; height:30px; padding:0 4px; border-radius:7px; } .${PRE}-ask .${PRE}-chip svg{ width:21px; height:21px; } .${PRE}-ask > svg{ width:38px; height:38px; } }
 @media (max-width:599px) and (orientation:landscape){
   .${PRE}-top{ right:calc(var(--safe-r,0px) + 140px); } .${PRE}-draw{ max-width:28vw; }
   .${PRE}-title{ font-size:19px; } .${PRE}-title.${PRE}-small{ font-size:17px; } .${PRE}-title.${PRE}-sum{ font-size:25px; } .${PRE}-hint{ font-size:15.5px; } .${PRE}-say{ font-size:17px; padding:5px 11px; }
   .${PRE}-chips{ gap:4px; } .${PRE}-pair{ gap:6px; } .${PRE}-big{ font-size:23px; }
+  .${PRE}-tile{ font-size:19px; } .${PRE}-ask{ font-size:21px; gap:10px; padding:8px 10px; } .${PRE}-ask > div{ row-gap:5px; }
 }
 @media (max-height:359px){ .${PRE}-card{ min-height:66px; } .${PRE}-pic{ width:54px; height:54px; } }
 @media (prefers-reduced-motion:reduce){ .${PRE} *{ animation:none !important; } }

@@ -15,10 +15,11 @@
  */
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
-import { STEPS } from '../src/learn/steps.js';
+import { STEPS, dinnerOf } from '../src/learn/steps.js';
 import { answer } from './learn-answers.mjs';
 import { makeLearn, sayOf } from '../src/core/learn.js';
 import { cardOf } from '../src/ui/learnHelp.js';
+import { IDEAS } from '../src/ui/learnPictures.js';
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : ''; };
 const URL = arg('--url') || 'http://127.0.0.1:4199/', Q = arg('--q') || '1';
@@ -496,6 +497,24 @@ if (doing('break')) {
   ok('with him in front of you it is still inside the budget', r.calls < 320 && r.tris < 400000, `${r.calls} draws, ${r.tris} triangles`);
   const txt = (await page.innerText('.emln-rest')).replace(/\s+/g, ' ');
   ok('the card is kind, and asks something for the dinner table', /Break time!/.test(txt) && /Ask at dinner/.test(txt) && !/tomorrow|come back|streak|lose|only \d/i.test(txt), txt);
+  // Whatever was practised, and on every screen: all of the card is on it. Of every kind the two with the longest lines.
+  const asks = new Map();
+  for (const kind in STEPS) for (const st of STEPS[kind]) for (const id of st.pool) { const d = dinnerOf(makeLearn({ seed: 5 }).question(id)), k = id.split(':')[0]; asks.set(k, [...(asks.get(k) || []), d].sort((a, b) => b.ask.length + 9 * (b.shapes || []).length - a.ask.length - 9 * (a.shapes || []).length).slice(0, 2)); }
+  for (const [w, h] of [[844, 390], [667, 375], [568, 320], [1000, 360], [1024, 768], [390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    const off = await T(([asks, ideas]) => {
+      const v = __EMEEM__.learn.view, was = v.dinner, off = [];
+      asks.forEach((d, i) => {
+        v.card = ''; v.rev++; __T.step(1); v.dinner = d; v.idea = i % ideas; v.card = 'break'; v.rev++; __T.step(1);
+        const c = document.querySelector('.emln-rest > div'), b = c.getBoundingClientRect(), ask = c.querySelector('.emln-ask').getBoundingClientRect(); let out = Math.max(-b.top, b.bottom - innerHeight, b.right - innerWidth, 0);
+        for (const x of c.querySelectorAll('*')) { const k = x.getBoundingClientRect(); if (k.width && !x.closest('svg svg')) out = Math.max(out, k.right - b.right, b.left - k.left, x.closest('.emln-ask') ? Math.max(k.right - ask.right, k.bottom - ask.bottom) : 0); }
+        if (out > 1) off.push(`${d.ask} ${(d.shapes || []).length || ''}: ${Math.round(out)} px`);
+      });
+      v.card = ''; v.rev++; __T.step(1); v.dinner = was; v.card = 'break'; v.rev++; __T.step(1); return off;
+    }, [[...asks.values()].flat(), IDEAS.length]);
+    ok(`${w} x ${h}: whatever he asks at dinner, all of it is on the card`, !off.length, off.slice(0, 8).join('; '));
+  }
+  await page.setViewportSize({ width: WIDE, height: HIGH }); await T(() => __T.step(2));
   await page.click('.emln-rest >> text=One more round');
   const s = await T(() => { const L = __EMEEM__.learn; const on = __T.until(() => L.stage === 'play', 200); const p = __T.play(); __T.until(() => L.stage === 'card', 500); __T.step(2); return [on, p.stage, L.view.card, !__EMEEM__.engine.isCinematic()]; });
   const night = (await page.innerText('.emln-rest')).replace(/\s+/g, ' ');
