@@ -197,6 +197,7 @@ if (part('sparkle')) {
       const n = await open(q, { post: 1, url });
       const s = await n.evaluate((control) => {
         const T = window.__T, { gl, S, E } = T, W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+        if (E.world.leaves) { E.world.leaves.many = 0; if (E.world.leaves.mesh) E.world.leaves.mesh.visible = false; }      // needles only: a leaf on its way down blinks as it turns
         const grab = () => { const px = new Uint8Array(W * H * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
         const run = (go) => {
           T.stand(0, 0); for (let i = 0; i < 16; i++) { T.him(); T.step(1 / 60, true); }
