@@ -21,9 +21,9 @@ const bits = (s) => s.trim().split(/\s+/);
  * ui/learnPictures.js. Nothing newer than what a six-year-old phone can show. */
 const SPELL_LIST = `
 b-ee/ea🐝 t-r-ee/ea🌳 c-ow/ou🐮 m-oo-n/ue🌙 r-ai-n/ay🌧️ b-oa-t/ow⛵ c-a-k-e/ai🍰 b-oo-k/ue📖 g-oa-t/ow🐐 k-i-t-e/ie🪁 sh-ee-p/ea🐑 l-ea-f/ee🍁
-b-i-k-e/ie🚲 c-oa-t/ow🧥 t-r-ai-n/ay🚂 n-o-s-e/oa👃 b-oo-t/ue👢 s-t-ar/or⭐ f-oo-t/ue🦶 r-o-s-e/oa🌹 s-oa-p/ow🧼 c-or-n/ar🌽 k-ey/ee🔑 ow-l/ou🦉
-s-n-ai-l/ay🐌 b-o-n-e/oa🦴 w-a-v-e/ai🌊 g-a-m-e/ai🎮 s-p-oo-n/ue🥄 h-or-s-e/ar🐴 t-oo-th/ue🦷 h-ou-s-e/ow🏠 m-ou-s-e/ow🐭 c-l-ou-d/ow☁️ p-ie/y🥧 d-ee-r/ie🦌
-p-l-a-n-e/ay✈️ sh-ir-t/er👕 c-ou-ch/ow🛋️ c-r-ow-n/ou👑 b-ea-ch/ie🏖️ m-ou-th/ow👄 th-r-ee/ea* s-k-a-t-e/ai⛸️ wh-a-l-e/ai🐳 p-l-a-t-e/ai🍽️ s-m-i-l-e/ie🙂 ch-ai-r/ea🪑
+b-i-k-e/ie🚲 c-oa-t/ow🧥 t-r-ai-n/ay🚂 ph-o-n-e/oa📱 b-oo-t/ue👢 s-t-ar/or⭐ m-ai-l/ay📬 r-o-s-e/oa🌹 s-oa-p/ow🧼 c-or-n/ar🌽 k-ey/ee🔑 ow-l/ou🦉
+s-n-ai-l/ay🐌 b-o-n-e/oa🦴 w-a-v-e/ai🌊 g-a-m-e/ai🎮 s-p-oo-n/ue🥄 h-or-s-e/ar🐴 g-l-o-b-e/oa🌍 h-ou-s-e/ow🏠 m-ou-s-e/ow🐭 c-l-ou-d/ow☁️ p-ie/y🥧 d-ee-r/ie🦌
+p-l-a-n-e/ay✈️ sh-ir-t/er👕 c-ou-ch/ow🛋️ c-r-ow-n/ou👑 b-ea-ch/ie🏖️ r-oa-d/ow🛣️ th-r-ee/ea* s-k-a-t-e/ai⛸️ wh-a-l-e/ai🐳 p-l-a-t-e/ai🍽️ s-m-i-l-e/ie🙂 ch-ai-r/ea🪑
 b-r-oo-m/ue🧹 s-ea-t/ee💺 ch-ee-s-e/ea🧀 f-l-ow-er/ou🌸 sh-ow-er/ou🚿 ea-g-l-e/ee🦅 t-ur-t-l-e/er🐢 j-ui-c-e/oo🧃`;
 
 /* ------------------------------------------------- grade 2: two words in one */
@@ -261,7 +261,7 @@ tail=at the end of a dog, tale=a story + tall | The dog wags its ___.:tail | a f
 meet=say hello, meat=food + met | Nice to ___ you.:meet | Lions eat ___.:meat
 week=seven days, weak=not strong + wake | seven days in a ___:week | too ___ to lift it:weak
 flower=it grows, flour=for baking + floor | Bread is made of ___.:flour | Smell this red ___.:flower
-by=next to, buy=pay for, bye=see you | We ___ bread at the shop.:buy | Sit ___ me.:by | Wave and say ___.:bye
+by=next to, buy=pay for, bye=see you | We ___ bread at the store.:buy | Sit ___ me.:by | Wave and say ___.:bye
 hour=sixty minutes, our=it belongs to us + or | sixty minutes in an ___:hour | This is ___ house.:our
 new=not old, knew=had it in mind + now | I ___ the answer.:knew | a ___ pair of shoes:new
 wood=from a tree, would=if I could + word | a table made of ___:wood | I ___ like some milk.:would
@@ -462,7 +462,7 @@ how is>how's hows how'is`;
 const CHUNK_LIST = `
 rock-et/it🚀 rab-bit/bet🐰 dol-phin/fin🐬 tur-tle/tul🐢 car-rot/rut🥕 trac-tor/ter🚜 mag-net/nit🧲 bas-ket/kit🧺 pen-guin/gwin🐧 trum-pet/pit🎺 pret-zel/sel🥨 gui-tar/gee🎸 sand-wich/which🥪 moun-tain/ten🏔️
 ba-nan-a/nann🍌 to-ma-to/may🍅 po-ta-to/tay🥔 el-e-phant/fant🐘 um-brel-la/brell☂️ di-no-saur/sore🦕 but-ter-fly/flie🦋 pump-kin/ken🎃 kan-ga-roo/rue🦘 cam-er-a/kam📷 bat-ter-y/ree🔋 com-put-er/kom🖥️
-ham-bur-ger/ber🍔 lol-li-pop/lee🍭 u-ni-corn/you🦄 vi-o-lin/vy🎻 pi-an-o/ann🎹 go-ril-la/rill🦍 co-co-nut/knut🥥 fla-min-go/goe🦩 vol-ca-no/vole🌋 tri-an-gle/try🔺 croc-o-dile/dyle🐊 tel-e-phone/fone☎️
+ham-burg-er/berg🍔 lol-li-pop/lee🍭 u-ni-corn/you🦄 vi-o-lin/vy🎻 pi-an-o/ann🎹 go-ril-la/rill🦍 co-co-nut/knut🥥 fla-min-go/goe🦩 vol-ca-no/vole🌋 tri-an-gle/try🔺 croc-o-dile/dyle🐊 tel-e-phone/fone☎️
 bi-cy-cle/sy🚲 cal-en-dar/der📅 choc-o-late/lit🍫 broc-co-li/brock🥦 am-bu-lance/lanse🚑 par-a-chute/shute🪂 en-ve-lope/loap✉️ spa-ghet-ti/get🍝 tel-e-scope/skope🔭 mi-cro-scope/my🔬 mi-cro-phone/fone🎤
 sax-o-phone/fone🎷 sat-el-lite/light🛰️ fac-to-ry/ree🏭 sta-di-um/stay🏟️ av-o-ca-do/doe🥑 hel-i-cop-ter/copp🚁 mo-tor-cy-cle/sy🏍️ tel-e-vi-sion/shun📺 cat-er-pil-lar/kat🐛 ther-mom-e-ter/thur🌡️ rhi-noc-er-os/rye🦏`;
 
@@ -478,7 +478,7 @@ bec{au}se=for this reason|aw o ou
 p{eo}ple=more than one person|ee ea e
 l{augh}=what you do at a joke|aff agh arf
 b{u}sy=with a lot to do|i ui e
-cli{mb}=go up a tree|m me mm
+cli{mb}=go up a tree|m mn mm
 li{st}en=use your ears|s ss sn
 {kn}ock=what you do at a door|n gn nk
 {wr}ong=not right|r rr rw
@@ -486,7 +486,7 @@ li{st}en=use your ears|s ss sn
 en{ough}=as much as you need|uff ugh off
 b{ui}ld=put blocks together|i iu ue
 g{ue}ss=say what you think|e ea eu
-r{ea}dy=all set to go|e ee ai
+r{ea}dy=all set to go|e ae ai
 h{ea}vy=hard to lift|e ee ae
 p{ie}ce=one part of it|ei ee e
 f{ie}ld=a wide place of grass|ei ee ea
@@ -506,7 +506,7 @@ cru{mb}=a tiny bit of bread|m mm me
 autu{mn}=after summer|m mm nm
 n{eigh}bor=lives next door|ay ei ai
 w{eigh}=find out how heavy|ae ai aigh
-str{aigh}t=not bent|ai eigh ate
+str{aigh}t=not bent|eigh ei ate
 d{augh}ter=a girl in the family|ough aw ot
 g{ui}tar=you strum its strings|i ee iu
 qu{ie}t=with no noise|ei ee ea
@@ -601,7 +601,7 @@ small>tiny large round medium
 wet>soaked damp dry misty
 good>excellent fine bad okay
 hungry>starving full thirsty tasty
-~hill>mountain bump valley path
+~hill>mountain bump step ditch
 run>sprint jog walk stop
 ~stone>boulder pebble sand brick
 dirty>filthy dusty clean brown
@@ -617,7 +617,7 @@ jump>leap hop step fall
 bad>terrible good strange weak
 drink>gulp sip pour spill
 clean>spotless tidy messy empty
-~town>city village farm street
+~town>city village street house
 quiet>silent noisy calm slow
 eat>devour nibble cook chew
 wind>hurricane breeze cloud rain
@@ -718,27 +718,27 @@ sees tiny things:micro+scope|tele phone
 three corners:tri+angle|bi cycle
 a sound from far away:tele+phone|micro scope
 one wheel:uni+cycle|bi form
-measures heat:thermo+meter|tele graph
+measures heat:thermo+meter|photo cycle
 three wheels:tri+cycle|bi angle
 a picture made with light:photo+graph|tele meter
 a boat under the sea:sub+marine|trans meter
 half a circle:semi+circle|tri angle
-the study of life:bio+logy|geo graph
+the study of life:bio+logy|geo naut
 a sailor among the stars:astro+naut|photo graph
 eight sides:octa+gon|penta logy
 see it before:pre+view|post dict
 five sides:penta+gon|octa gram
-the study of the earth:geo+logy|bio graph
-carry across:trans+port|tele form
+the study of the earth:geo+logy|bio naut
+carry across:trans+port|photo form
 look at it again:re+view|pre port
 your name, written by yourself:auto+graph|photo meter
 a thousand meters:kilo+meter|centi gram
 change the shape:trans+form|tele port
 six sides:hexa+gon|octa logy
 a hundredth of a meter:centi+meter|kilo gram
-carry out of the country:ex+port|trans form
+carry out of the country:ex+port|uni form
 a thousand grams:kilo+gram|milli meter
-the study of animals:zoo+logy|bio keeper
+the study of animals:zoo+logy|geo keeper
 say it before it happens:pre+dict|re view
 one look for everybody:uni+form|trans cycle
 a train under the street:sub+way|tele port`;
@@ -768,7 +768,7 @@ Look, ___ winning!:they're
 The dog wags ___ tail.:its
 Look, ___ snowing!:it's
 I like ___ idea.:your
-I know ___ right.:you're
+I am sure ___ right.:you're
 We played at ___ house.:their
 I have never been ___.:there
 I hope ___ at home.:they're

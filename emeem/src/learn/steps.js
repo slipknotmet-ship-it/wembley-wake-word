@@ -436,16 +436,22 @@ export function hintOf(q) {
     case 'add':
       if (+r <= 20) return +r <= 10 || a === 10 || b === 10 ? `${Math.max(a, b)}, and ${Math.min(a, b)} more` : `${Math.max(a, b)} + ${10 - Math.max(a, b)} is 10, then ${+r - 10} more`;
       if (ones(a) + ones(b) > 9) return `${ones(a)} + ${ones(b)} is ${ones(a) + ones(b)}: carry the 1`;
-      if (+r > 100 && tens(a) + tens(b) > 9) return `${tens(a)} tens + ${tens(b)} tens: carry the 1`;
+      if (+r > 100 && tens(a) + tens(b) > 9) return `${tens(a)} ten${tens(a) === 1 ? '' : 's'} + ${tens(b)} ten${tens(b) === 1 ? '' : 's'}: carry the 1`;
       return 'Ones first, then the tens';
     case 'take':
-      if (a <= 20) return a > 10 && +r < 10 && b < 10 ? `${a} ${MINUS} ${a - 10} is 10, then ${b - a + 10} more` : `What goes with ${b} to ${a}?`;
+      if (a <= 20) return a > 10 && +r < 10 && b < 10 ? `${a} ${MINUS} ${a - 10} is 10, then take ${b - a + 10} more` : `${b} and what make ${a}?`;
       if (ones(a) < ones(b)) return `${ones(a)} is less than ${ones(b)}: open a ten`;
       if (a > 100 && tens(a) < tens(b)) return `${tens(a)} tens are too few: open a hundred`;
       return 'Ones first, then the tens';
-    case 'make': return `From ${q.total} to ${Math.floor(q.total / 10) * 10 + 10}, then tens`;
+    case 'make': return q.total < 90 ? `From ${q.total} to ${Math.floor(q.total / 10) * 10 + 10}, then tens` : `From ${q.total} to 100`;
     case 'built': return 'Hundreds, tens, ones: in that order';
-    case 'shift': return `Only the ${{ 1: 'ones', 10: 'tens', 100: 'hundreds' }[Math.abs(b)]} go ${b > 0 ? 'up' : 'down'} by 1`;
+    case 'shift': {
+      // 10 more than 395: it is not only the tens that change, and the hint must not say so.
+      const u = Math.abs(b), w = u === 1 ? 'one' : 'ten', up = u === 1 ? 'ten' : 'hundred', d = Math.floor(a / u) % 10;
+      if (u < 100 && b > 0 && d === 9) return `9 ${w}s and 1 more: a new ${up}`;
+      if (u < 100 && b < 0 && d === 0) return `No ${w}s to take: open a ${up}`;
+      return `Only the ${{ 1: 'ones', 10: 'tens', 100: 'hundreds' }[Math.abs(b)]} go ${b > 0 ? 'up' : 'down'} by 1`;
+    }
     case 'by': return `${a} more every time`;
     case 'gapplus': return `How far from ${a} to ${b}?`;
     case 'gapfrom': return `How far from ${b} to ${a}?`;
@@ -477,7 +483,7 @@ export function hintOf(q) {
     case 'spell': return 'Say it slowly';
     case 'two': return 'Say it slowly: two words';
     case 'opposite': return `What is not ${quotes(s[0])} at all?`;
-    case 'plural': return r === s[0] ? 'This one stays as it is' : /ies$/.test(r) ? 'The y turns into ies' : /ves$/.test(r) ? 'The f turns into v' : /es$/.test(r) && !/e$/.test(s[0]) ? 'It needs es, or you cannot say it' : /s$/.test(r) ? 'Only an s' : 'No s: it changes inside';
+    case 'plural': return r === s[0] ? 'This one stays as it is' : /ies$/.test(r) ? 'The y turns into ies' : /ves$/.test(r) ? 'The f turns into v' : /oes$/.test(r) ? 'After this o comes es' : r === 'children' ? 'No s: it has an end of its own' : /es$/.test(r) && !/e$/.test(s[0]) ? 'It needs es, or you cannot say it' : /s$/.test(r) ? 'Only an s' : 'No s: it changes inside';
     case 'past': return 'This one does not take -ed';
     case 'sound': return 'They sound the same. What does it mean?';
     case 'affix': return /^un/.test(s[0]) ? 'un- turns it round' : /^re/.test(s[0]) ? 're- is again' : /ful$/.test(s[0]) ? '-ful is full of it' : '-less is without it';
@@ -486,7 +492,11 @@ export function hintOf(q) {
     case 'tricky': case 'hard': return `${q.part.length === 1 ? 'One letter goes' : `${q.part.length} letters go`} there`;
     case 'strong': return 'Which one is the most?';
     case 'root': return `Think of ${quotes(ROOTS.get(s[0]).words[1])}`;
-    case 'parts': return PARTS.get(s[0]).parts.map((p) => [...ROOTS].find(([k]) => p.startsWith(k))).filter(Boolean).map(([k, e]) => `${k}: ${e.means}`)[0] || 're: again';
+    case 'parts': {
+      // The longest that fits, or biology would begin with two; and of the two parts the one that is asked for.
+      const e = PARTS.get(s[0]), l = e.parts.map((p) => [...ROOTS].filter(([k]) => p.startsWith(k)).sort((x, y) => y[0].length - x[0].length)[0]).filter(Boolean), k = l.find(([, x]) => e.clue.includes(x.means)) || l[0];
+      return k && e.parts[0] !== 're' ? `${k[0]}: ${k[1].means}` : 're: again';
+    }
     case 'belongs': return { its: "it's is short for it is", "it's": "it's is short for it is", your: "you're is short for you are", "you're": "you're is short for you are", whose: "who's is short for who is", "who's": "who's is short for who is" }[s[0]] || "they're is short for they are";
     case 'mem': return 'Say the names';
     case 'back': return 'The last one first';

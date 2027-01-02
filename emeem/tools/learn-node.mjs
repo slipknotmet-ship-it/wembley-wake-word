@@ -11,7 +11,8 @@
  * there is one answer where the card asks for one; nobody is ever stuck, and nobody is
  * ever told off; whoever can do more gets more; what was missed comes back when it should.
  *
- * --words writes every word, sentence and meaning down for somebody to read through.
+ * --words writes every word, sentence and meaning down for somebody to read through,
+ * --questions every question there is, with its answer and all that can lie beside it.
  */
 import { writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -21,7 +22,7 @@ import { lay, inkAt, svgOf, turns, picture, SHAPE_NAMES, PEN } from '../src/lear
 import { pose } from '../src/learn/steps.js';
 import { stoneOf, dressOf, roomFor, figures, DISH, ROUND, FIGURE, LETTER } from '../src/learn/stones.js';
 import { cardOf } from '../src/ui/learnHelp.js';
-import { answer, holds, work, prime, untrue, near, worth, same, WEAKER } from './learn-answers.mjs';
+import { answer, holds, work, prime, untrue, near, worth, same, meaning, WEAKER } from './learn-answers.mjs';
 
 const fails = [];
 let count = 0;
@@ -193,6 +194,9 @@ section('the card');
       const t = bare(h); for (const u of untrue(t)) tell(q, how, `"${u}"`);
       for (const [, x, y] of all(h, /<small>([^<]+)<\/small>(\d+)<\/span>/g)) if (!same(work(x), worth(y))) tell(q, how, `${x} is not ${y}`);
       const next = /emln-next">(.*?)<\/div>/.exec(h); if (next && !same(work(bare(next[1]).replace(/ = .*/, '')), worth(want))) tell(q, how, `next ${bare(next[1])}`);
+      if (what === 'parts' && how === 'one miss' && !say) { const [k, m] = hintOf(q).split(': '); if (meaning(k) !== m || !(q.title.includes(m) || (m === 'small' && /tiny/.test(q.title)))) tell(q, how, `"${k}: ${m}" is no help for "${q.title}"`); }
+      const only = /Only the (ones|tens|hundreds) go (up|down) by 1/.exec(t), at = only && { ones: 1, tens: 10, hundreds: 100 }[only[1]];
+      if (only && +want - A[0] !== (only[2] === 'up' ? at : -at)) tell(q, how, t); else if (only) for (const k of [1, 10, 100]) if (k !== at && Math.floor(A[0] / k) % 10 !== Math.floor(want / k) % 10) tell(q, how, `${t} but the ${k}s change too`);
       const no = /(\d+) is \d+ \u00d7 \d+: not prime/.exec(t); if (no && prime(+no[1])) tell(q, how, t);
     }
     if (base.look) for (let i = 0; i < base.look.length; i++) { const h = cardOf(base, { look: true, show: i }); n++; if (/undefined|NaN/.test(h)) tell(base, 'look', 'nonsense'); }
@@ -382,6 +386,27 @@ if (at > 0) {
   o.push('## The first help, in every form it takes', '', ...[...new Set([...HINTS].map((h) => h.replace(/\d+(\/\d+)?/g, 'N').replace(/\u201c.*?\u201d/g, '\u201c\u2026\u201d')))].sort().map((h) => `- ${h}`), '');
   writeFileSync(process.argv[at + 1], o.join('\n'));
   console.log(`\nwrote ${process.argv[at + 1]}`);
+}
+
+const into = process.argv.indexOf('--questions');
+if (into > 0) {
+  const o = ['EVERY QUESTION OF LEARN MODE', '', 'Written by: node tools/learn-node.mjs --questions FILE', '', 'One to a line:', '  what stands on the card  |  RIGHT: what is right  |  BESIDE: all that can lie beside it (thrown 40 times; at most five of them at once)  |  HELP: the first help after a miss  |  THEN: what stands there when it is found', 'Where several are to be found, RIGHT is all that can lie there and count, and three of them are needed.', ''];
+  const coin = ['quarter', 'dime', 'nickel', 'penny'], many = (n, w) => `${n} ${n === 1 ? w : w === 'penny' ? 'pennies' : w + 's'}`, L = Array.from({ length: 40 }, (_, i) => makeLearn({ seed: 100 + i * 37 })); L.forEach((l) => { l.room = 1.56; });
+  const count = (l) => [...l.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map())].map(([x, n]) => (n > 1 ? `${x} (${n} of them)` : x)); let all = 0;
+  for (const kind of KINDS) for (const s of STEPS[kind]) {
+    o.push('', `=== ${kind.toUpperCase()}, GRADE ${s.grade}: ${s.name}   [${s.id}; ${s.pool.length} questions, ${s.n} to a round; he is there after ${s.think} s]`, '');
+    for (const id of s.pool) {
+      const qs = L.map((l) => l.question(id)), q = qs[0], [what, ...a] = id.split(':'), A = a.map(Number), right = new Set(), beside = new Set(); all++;
+      if (q.look && what !== 'tally') { o.push(`${q.title}: ${A[0]} pictures out of ${SHAPE_NAMES.join(', ')}, shown one after the other${q.back ? ', to be taken from the last to the first' : ', to be taken in the same order'}; ${q.more.length} others lie beside them`); continue; }
+      if (q.way === 'sum') { o.push(`${q.title}: ${q.start.join(' and ')} there already  |  RIGHT: ${100 - q.total} more, out of several  |  THREE THROWS: ${qs.slice(0, 3).map((x) => x.field.join(' ')).join('  /  ')}  |  HELP: ${hintOf(q)}`); continue; }
+      for (const x of qs) { const w = answer(x); for (const f of x.field) ((w.any ? w.any : x.want).includes(f) ? right : beside).add(f); }
+      const num = (l) => (l.every((f) => worth(f)) ? l.sort((x, y) => worth(x)[0] / worth(x)[1] - worth(y)[0] / worth(y)[1]) : l), h = A[0], m = A[1];
+      const line = what === 'clock' ? `${q.title} (short hand ${m === 0 ? `at ${h}` : `${m} sixtieths of the way from ${h} to ${h % 12 + 1}`}, long hand at ${m / 5 || 12})` : what === 'coins' ? `${q.title} (${A.map((n, i) => n && many(n, coin[i])).filter(Boolean).join(', ')})` : q.look ? `${q.title} (${q.look.join(', then ')})` : q.before !== undefined ? `${q.before}___${q.after}, \u201c${q.title}\u201d` : q.word ? `${what === 'parts' ? q.title : `${q.title}: ${W.PICTURES.get(q.word) || '(a drawn picture)'}`} [${q.word}]` : what === 'by' ? `${q.title} from ${q.from}` : q.title;
+      const got = q.way === 'any' ? q.want.slice(0, q.need) : q.want, f = factOf({ ...q, done: true, got });
+      o.push(`${line}  |  RIGHT: ${(q.way === 'any' ? num([...right]) : count(q.want)).join(q.want.length > 1 && q.way === 'row' ? ', ' : ' ')}  |  BESIDE: ${num([...beside]).join(' ') || '(nothing: all four are needed)'}  |  HELP: ${hintOf(q)}${f ? `  |  THEN: ${f}` : ''}`);
+    }
+  }
+  writeFileSync(process.argv[into + 1], o.join('\n') + '\n'); console.log(`\nwrote ${process.argv[into + 1]}: ${all} questions`);
 }
 
 console.log(`\n${count} checks, ${fails.length} failed`);

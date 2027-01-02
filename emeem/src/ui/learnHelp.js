@@ -233,7 +233,9 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
     case 'factors': { const f = q.want.find((v) => !q.got.includes(v) && q.field.includes(v)); return (done ? '' : slots(3)) + main(ask(head), hint(help && f ? `${f} ${TIMES} ${A / f} = ${A}` : hintOf(q))); }
     case 'oneprime': case 'primes': { const no = q.field.find((f) => !q.want.includes(f) && +f > 1); let d = 2; while (no && no % d) d++; return (done ? '' : slots(q.need)) + main(ask(head), hint(help && no ? `${no} is ${d} ${TIMES} ${no / d}: not prime` : hintOf(q))); }
     case 'fracplus': case 'fractake': { const [a, d] = s[0].split('/').map(Number), b = +s[1].split('/')[0], plus = what === 'fracplus'; return beside(bars([bar(d, done ? (plus ? a + b : a - b) : a)]), bars([bar(d, a, plus ? b : 0, { gone: plus ? 0 : b })])); }
-    case 'dec': case 'undec': { const f = what === 'dec' ? s[0].split('/').map(Number) : [Math.round(+s[0] * 10), 10], v = f[0] / f[1]; return card(numberLine(0, 1, 0.1, [[0, 0, ''], [1, 1, ''], ...(done ? [[v, what === 'dec' ? r : s[0], 'on']] : [])]), f[1] === 10 ? bars([bar(10, f[0])], 300) : note('1 is all of it: 100 squares'), f[1] === 100 && (help || done) ? hundred([f[0]]) : ''); }
+    // The stones of this one are tall too: the line beside the question and not under it.
+    case 'undec': { const n = Math.round(A * 10); return beside(!done && (q.hint || pill) ? '' : `<div class="${PRE}-short">${numberLine(0, 1, 0.1, [[0, 0, ''], [1, 1, ''], ...(done ? [[A, s[0], 'on']] : [])], { wide: 200 })}</div>`, bars([bar(10, n)])); }
+    case 'dec': { const f = s[0].split('/').map(Number); return card(numberLine(0, 1, 0.1, [[0, 0, ''], [1, 1, ''], ...(done ? [[f[0] / f[1], r, 'on']] : [])]), f[1] === 10 ? bars([bar(10, f[0])], 300) : note('1 is all of it: 100 squares'), f[1] === 100 && (help || done) ? hundred([f[0]]) : ''); }
 
     case 'ops': {
       const f = s[0], [x, y, z] = s.slice(1).map(Number), op = (k) => ({ '+': '+', '-': MINUS, x: TIMES }[k]), [o1, o2] = f.replace(/[()abc]/g, ''), first = f.startsWith('(') || f === 'axb+c';
