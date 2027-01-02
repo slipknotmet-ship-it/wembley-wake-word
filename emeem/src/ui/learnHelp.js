@@ -284,7 +284,7 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
     case 'short': return pair(s[0], '=', 'In one word');
     case 'plural': case 'past': case 'sound': case 'belongs': {
       const t = done ? factOf(q).replace(new RegExp(`(^|\\W)${r}(?=\\W*$|\\W)(?![\\s\\S]*\\W${r}\\W)`), `$1<mark>${r}</mark>`) : q.title;
-      const grammar = what === 'plural' || what === 'past', second = () => (!grammar ? note(`Here it means: ${GLOSS.get(r)}`) : r === s[0] ? note('Nothing is added') : chips([[blanks(s[0], r, q.more).map((c) => (c === '_' ? '<b></b>' : glyph(c, 25, INK, false))).join(''), 'empty count']]));
+      const grammar = what === 'plural' || what === 'past', second = () => (!grammar ? note(`Here it means: ${GLOSS.get(r)}`) : r === s[0] ? note('Nothing is added') : chips([[blanks(s[0], r, q.more).join('').replace(/[^_]+|_/g, (c) => (c === '_' ? '<b></b>' : glyph(c, 27, BONE))), 'empty here count']]));
       return main(ask(t, t.replace(/<.?mark>/g, '').length > 31 ? 'small' : ''), pill || (done || !q.hint ? '' : help ? second() : note(hintOf(q))));
     }
     // How many letters are missing is the first help: a short line for every one of them.

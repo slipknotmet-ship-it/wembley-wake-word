@@ -67,7 +67,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   const told = () => { view.rev++; };
 
   let on = false, signs = null, rest = null, made = null, warm = 0;
-  let stage = 'off', t = 0, seed = 0, place = 0, here = 0, after = null, own = null, cap = SLOWEST, left = 0, had = 0, lag = 0, hop = 0, moves = 0, idle = 0, known = false;
+  let stage = 'off', t = 0, seed = 0, place = 0, here = 0, after = null, own = null, cap = SLOWEST, left = 0, had = 0, lag = 0, hop = 0, moves = 0, idle = 0, sits = 0, known = false;
   const lane = { x: 0, z: 0, w: 15, on: false };
   /** What lies about: { key, text, x, z, wait, out } */
   let lying = [];
@@ -206,6 +206,8 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     if (state.power.shield < 1) gotYou();
     state.power.shield = 0;
     const d = m.distanceToPlayer, p = state.player.pos;
+    // A tree may have stopped him half a way, and half a metre is two seconds of his. Then he sits a little longer.
+    if (sits > 0 && m.stunT > 0 && m.stunT < 0.2 && (d - REACH) / SLOWEST < left) { sits -= dt; m.stunT = 0.2; }
     if (m.stunT > 0.5 && d < 14) {
       // He sits there facing you, which is the way the camera looks, rather surprised.
       const turn = Math.atan2(m.pos.x - p.x, m.pos.z - p.z - 4) - m.yaw;
@@ -246,7 +248,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     const room = (s) => { let n = 0; for (let d = 1.5; d <= 6; d += 1.5) if (spotClear(ctx.world, p.x + s * d, p.z - d * 0.5, 0.9)) n++; else break; return n; };
     const s = room(1) >= room(-1) ? 1 : -1;
     // He sits there as long as it takes, so that at his slowest he is not back before the time is up.
-    had++; left = time();
+    had++; left = time(); sits = 5;
     shove(s * 0.9, -0.44, ASIDE, Math.max(CAUGHT, left - (ASIDE - REACH) / SLOWEST));
     state.camera.shake = 0.3;
     hop = 0.55;                                  // see the wriggle in update()

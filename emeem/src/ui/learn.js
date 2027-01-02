@@ -33,7 +33,7 @@ body.${PRE}-open #edition{ visibility:hidden; }
 .emhud-btns.${PRE}-three .emhud-btn{ padding:0 10px; }
 
 /* ---- the card at the top while you play */
-.${PRE}-top{ position:absolute; left:50%; top:calc(var(--safe-t,0px) + 8px); transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; transition:opacity .25s ease; }
+.${PRE}-top{ position:absolute; left:50%; top:calc(var(--safe-t,0px) + 8px); transform:translateX(-50%); width:max-content; display:flex; flex-direction:column; align-items:center; gap:6px; transition:opacity .25s ease; }
 .${PRE}-card{ display:flex; align-items:center; gap:14px; min-height:76px; max-width:min(540px,62vw); padding:8px 16px; border-radius:16px; background:rgba(13,15,18,.78); border:1px solid rgba(255,255,255,.14); box-shadow:0 4px 18px rgba(0,0,0,.35); }
 .${PRE}-card.${PRE}-good{ border-color:var(--amber); box-shadow:0 0 0 2px rgba(224,171,98,.55), 0 4px 18px rgba(0,0,0,.35); }
 .${PRE}-pic{ flex:none; width:64px; height:64px; display:grid; place-items:center; border-radius:12px; background:${PAPER}; }
@@ -162,7 +162,7 @@ body.${PRE}-open #edition{ visibility:hidden; }
 }
 /* A small phone: the card keeps off the pause button and his picture, and gets narrower instead. */
 @media (max-width:759px) and (orientation:landscape){
-  .${PRE}-top{ left:calc(var(--safe-l,0px) + 8px); right:calc(var(--safe-r,0px) + 126px); transform:none; }
+  .${PRE}-top{ left:calc(var(--safe-l,0px) + 8px); right:calc(var(--safe-r,0px) + 126px); width:auto; transform:none; }
   .${PRE}-card{ max-width:100%; gap:10px; padding:8px 12px; } .${PRE}-main{ min-width:0; } .${PRE}-line{ width:min(300px,36vw); }
   .${PRE}-title{ font-size:21px; } .${PRE}-title.${PRE}-sum{ font-size:27px; } .${PRE}-chip{ min-width:31px; padding:0 5px; } .${PRE}-shape{ min-width:44px; }
   .${PRE}-cheer b{ font-size:22px; } .${PRE}-brave{ font-size:17px; }
