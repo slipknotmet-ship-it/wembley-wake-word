@@ -558,7 +558,9 @@ export function createLitter(ctx, assets, world) {
   function rubbish(x, y, z) {
     const q = rng(); const k = between(0.7, 1.05);
     if (q < 0.40) add(K.paper, x, y, z, between(0.09, 0.16), rng() * TAU, 17, k, k * 0.98, k * 0.93, between(0.4, 1.0), 0.03);
-    else if (q < 0.60) add(K.box, x, y, z, between(0.14, 0.24), rng() * TAU, 20, k, k, k, 1, 0.05);
+    // (Seldom: torn cardboard is brown and flat, and from up here one takes it for a big dead leaf.)
+    else if (q < 0.43) add(K.box, x, y, z, between(0.14, 0.24), rng() * TAU, 20, k, k, k, 1, 0.05);
+    else if (q < 0.60) burn();
     else if (q < 0.80) { const c = one([[0.9, 0.35, 0.25], [0.35, 0.55, 0.8], [0.9, 0.9, 0.85], [0.45, 0.7, 0.4]]); add(K.can, x, y - 0.005, z, between(0.055, 0.065), rng() * TAU, 13, c[0], c[1], c[2], 1, 0.05); }
     else { const c = one([[1, 1, 1], [0.85, 0.72, 0.55]]); add(K.cup, x, y - 0.01, z, between(0.055, 0.07), rng() * TAU, 13, c[0] * k, c[1] * k, c[2] * k, 1, 0.05); }
   }
@@ -597,7 +599,8 @@ export function createLitter(ctx, assets, world) {
         if (q < 0.55) grass(x, y, z, between(0.14, 0.36), 0.5); else if (q < 0.85) stone(x, y, z, between(0.04, 0.15), 0.95); else cushion(x, y, z, between(0.07, 0.16));
       } else if (B === 2) {
         if (q < 0.40) pebble(x, y, z, between(0.02, 0.07), 1.0); else if (q < 0.62) marram(x, y, z, between(0.3, 0.6)); else if (q < 0.8) shell(x, y, z);
-      } else if (q < 0.40) leaves(x, y, z, between(0.22, 0.5), turn); else if (q < 0.58) grass(x, y, z, between(0.08, 0.30), 0.5, 22); else if (q < 0.80) pebble(x, y, z, between(0.015, 0.05), 0.6);
+      // In town no leaves here either, neither at a wall nor round a bench.
+      } else if (q < 0.40) burn(); else if (q < 0.58) grass(x, y, z, between(0.08, 0.30), 0.5, 22); else if (q < 0.80) pebble(x, y, z, between(0.015, 0.05), 0.6);
       else if (q < 0.92) rubbish(x, y, z);
     }
     rng = keep;
