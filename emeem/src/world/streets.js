@@ -34,12 +34,12 @@ export const FAR_END = 2.5, NEAR_END = 30.75;
 /** How round a corner is, and how wide the granite. */
 export const ROUND = 2.2, GRANITE = 0.17;
 /** Half a house block: what lies inside that and is not built on is a yard. */
-const HALF = 6.6, YARD_FAR = 4, YARD_NEAR = 28;
+const HALF = 6.6;
 /** An alley is five metres wide, and its mouth comes down to the road. */
 export const ALLEY = 2.5;
 const DIP = HIGH - 0.025;
-/** What the road crossing at the near end covers, in metres from the chunk's edge. */
-export const CROSS = [26.3, 28.9];
+/** Where a crossing lies: in front of the corner you come to, with the street across behind it. In metres from the chunk's edge. */
+export const CROSS = [4.8, 7.4];
 /** Where a street tree may stand, in metres from the chunk's edge, half a metre and more inside the kerb. */
 export const TREES = [9.0, 25.2], LAMPS = [5.6, 21.6], KERBSIDE = 0.75;
 
@@ -56,6 +56,9 @@ export const ASPHALT = 0, COBBLE = 1, SETTS = 2;
 const across = (cx, line) => (dice(cx, line, 11) < 0.42 ? COBBLE : ASPHALT);
 /** And now and then a whole avenue, for a stretch of three blocks. Not the one you come down in. */
 const along = (k, cz) => (k !== 0 && dice(k, Math.floor(cz / 3), 12) < 0.16 ? SETTS : ASPHALT);
+
+/** One corner in three has one, and never two in a row up the same avenue. */
+const crossing = (k, cz) => ((k + cz) & 1) === 0 && dice(k, cz, 13) < 0.66;
 
 const _m = { a: 0, b: 0, w: 0 }, _w = { r: 0, on: 0, town: 0, park: 0 };
 /** Is this town, and dry, and not the drop? Houses ask for more than a sidewalk does. */
@@ -88,7 +91,7 @@ export function planAt(cx, cz, env) {
     bond: n(1) < 0.5 ? 0 : 1,
     farWay: across(cx, cz), nearWay: across(cx, cz + 1), left: along(cx, cz), right: along(cx + 1, cz),
     // Two blocks share the avenue between them, and each draws its half: so the dice are the avenue's.
-    crossL: near > NEAR_END - 0.1 && dice(cx, cz, 13) < 0.72, crossR: near > NEAR_END - 0.1 && dice(cx + 1, cz, 13) < 0.72,
+    crossL: far < FAR_END + 0.1 && crossing(cx, cz), crossR: far < FAR_END + 0.1 && crossing(cx + 1, cz),
     trees: 0, tone: Math.floor(n(3) * 4),
   };
 }
@@ -215,7 +218,7 @@ vec3 laidPlain( bool brick, vec2 p, float px, vec3 c, inout float high ) {
 	float gap = ( brick ? max( smoothstep( 0.44, 0.48, e.x ), smoothstep( 0.37, 0.46, e.y ) ) : smoothstep( 0.40, 0.50, length( max( e - 0.18, 0.0 ) ) + 0.18 ) ) * fine;
 	float h = mix( 0.5, hash2( floor( b ) + 0.5 ), fine ), grit = clamp( dot( c, vec3( 0.3, 0.6, 0.1 ) ) * 3.0 + 0.55, 0.55, 1.4 );
 	high = mix( 0.66, 0.16, gap );
-	return ( brick ? mix( mix( vec3( 0.118, 0.046, 0.032 ), vec3( 0.235, 0.098, 0.062 ), h ), vec3( 0.075, 0.060, 0.046 ), gap )
+	return ( brick ? mix( mix( vec3( 0.090, 0.042, 0.032 ), vec3( 0.190, 0.092, 0.064 ), h ), vec3( 0.075, 0.060, 0.046 ), gap )
 		: mix( mix( vec3( 0.105, 0.108, 0.108 ), vec3( 0.205, 0.190, 0.170 ), h ), vec3( 0.040, 0.037, 0.031 ), gap ) ) * grit;
 }
 void sidewalk( int walk, vec4 k, vec2 p, float px, vec4 st, float n2, inout vec3 c, inout float high ) {
@@ -246,8 +249,9 @@ void sidewalk( int walk, vec4 k, vec2 p, float px, vec4 st, float n2, inout vec3
 		// Roots and frost have lifted it, here and there.
 		vec3 h = noiseD( p * 0.62 + 2.0 );
 		gBump.xy += vec2( - h.y, h.z ) * 0.17 * smoothstep( 0.35, 0.75, wide );
-		// Under the walls it never quite dries, and nobody sweeps there.
-		c *= mix( 0.70, 1.0, smoothstep( ${f(HALF)}, ${f(HALF + 1.1)}, m.x + 0.5 * n2 ) );
+		// Under the walls it never quite dries, and along the kerb lies what the road throws up. Nobody sweeps either.
+		float dirt = max( 1.0 - smoothstep( ${f(HALF)}, ${f(HALF + 1.0)}, m.x + 0.6 * n2 - 0.1 ), 0.85 * ( 1.0 - smoothstep( 0.10, 0.50 + 0.45 * wide, k.x - ${f(GRANITE)} ) ) * smoothstep( 0.25, 0.70, n2 * 0.6 + wide * 0.5 ) );
+		c = mix( c, vec3( 0.066, 0.055, 0.044 ) * ( 0.6 + 0.8 * n2 ), dirt * mix( 0.72, 0.50, high ) );
 		// A lid over somebody's coal hole, and the grate of a cellar.
 		float b = hash2( floor( p / ${f(CS)} ) + ( k.y > ${f(CS / 2)} ? 7.3 : 1.9 ) ), zc = 9.5 + 3.0 * b + ( b > 0.5 ? 9.0 : 0.0 );
 		vec2 o = vec2( m.x - 9.05, k.z - zc );
@@ -336,7 +340,7 @@ void roadside( bool paved, vec4 k, vec2 p, float px, float n2, inout vec3 c, ino
 		float bar = abs( fract( ax / 0.96 + 0.5 ) - 0.5 ) * 0.96 - 0.215, end = abs( k.z - ${f((CROSS[0] + CROSS[1]) / 2)} ) - ${f((CROSS[1] - CROSS[0]) / 2)};
 		paint = ( 1.0 - smoothstep( - px, px, max( bar, end ) ) ) * smoothstep( 0.36, 0.56, worn + 0.03 - 0.13 * rut ) * step( ax, 5.55 );
 		c = mix( c, vec3( 0.315, 0.308, 0.290 ) * grit, paint * 0.84 );
-	} else if ( ax < 0.34 && k.z > far + 1.2 && k.z < near - ${f(NEAR_END - CROSS[0] + 0.6)} ) {
+	} else if ( ax < 0.34 && k.z > far + ${f(CROSS[1] - FAR_END + 0.7)} && k.z < near - 1.2 ) {
 		paint = ( 1.0 - smoothstep( - px, px, abs( ax - 0.155 ) - 0.055 ) ) * smoothstep( 0.45, 0.60, worn );
 		c = mix( c, vec3( 0.285, 0.172, 0.030 ) * grit, paint * 0.84 );
 	}

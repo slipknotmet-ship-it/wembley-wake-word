@@ -1472,12 +1472,11 @@ export function createWorld(ctx) {
 
   /** [streets] What stands along the kerb, in line and evenly: lamps first. Nothing of it stands in anybody's way out. */
   function furnishStreet(s, originX, originZ, bucket) {
-    const rng = mulberry32(hashChunk(s.cx, s.cz) ^ 0x3c91b7);
     const free = (x, z, r) => {
       const q = z - originZ;
       if (q < s.far + ROUND + 0.3 || q > s.near - ROUND - 0.3 || (s.alley > 0 && Math.abs(q - s.alley) < ALLEY + 0.7 + r)) return false;
       // Between it and the steps of a house there is room for the widest of us, or it stands somewhere else.
-      return !inLot(x, z, r + 0.95) && !carKeep(x, z, r + 0.2) && !nearSpawn(x, z, W.spawnClearRadius + r) && !overlapsPlaced(x, z, 0.8);
+      return !inLot(x, z, r + 0.95) && !nearSpawn(x, z, W.spawnClearRadius + r) && !overlapsPlaced(x, z, 0.8);
     };
     for (const side of [-1, 1]) {
       const x = originX + CS / 2 + side * (SIDE - 0.50);
@@ -1492,7 +1491,6 @@ export function createWorld(ctx) {
         props.put(items, 'pool', x, W.groundY + 0.05, z, 5.5, 1, 5.5, 0, 5.5);
       }
     }
-    void rng;
   }
 
   /** Drops a chunk's things and its colliders. */

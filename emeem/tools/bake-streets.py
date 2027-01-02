@@ -143,12 +143,22 @@ def lay(name, spots):
         tx, ty = rnd.normal(0, 0.030, 2)                    # no two lie quite level
         d = b[..., 6] - np.median(b[..., 6])
         lift = 0.70 + rnd.normal(0, 0.055)
+        # Few of each, or they are all one sees: one has sunk, one lay too near the fire and came out
+        # nearly black, one too far from it and stayed pale.
+        kind = rnd.random()
+        sunk, burnt, pale = kind < 0.04, 0.04 <= kind < 0.105, 0.105 <= kind < 0.155
+        if sunk:
+            lift -= 0.20
         face = lift + np.clip(d, -0.3, 0.12) * 1.1 - tx * gx[None, :] * 1.3 + ty * gy[:, None] * 0.7
         b[..., 3] += tx * 1.6
         b[..., 4] += ty * 1.6
-        # One in sixteen lay too near the fire and came out nearly black.
-        tone = float(np.clip(rnd.normal(1.0, 0.09), 0.78, 1.18)) * (rnd.uniform(0.66, 0.80) if rnd.random() < 0.06 else 1)
-        b[..., :3] *= tone
+        b[..., :3] *= float(np.clip(rnd.normal(1.0, 0.085), 0.80, 1.17))
+        if burnt:
+            b[..., :3] = b[..., :3] * rnd.uniform(0.60, 0.74) * np.array([0.92, 1.0, 1.06], np.float32)
+        if pale:
+            b[..., :3] = b[..., :3] * 1.10 * np.array([0.98, 1.10, 1.14], np.float32)
+        if sunk:
+            b[..., :3] *= 0.86
         # How far it is to the edge of the brick, whose corners wore round long ago.
         ax, ay = ww / 2 - np.abs(np.arange(ww) + 0.5 - ww / 2), hh / 2 - np.abs(np.arange(hh) + 0.5 - hh / 2)
         r = 11.0
@@ -172,10 +182,10 @@ def lay(name, spots):
         n2[k] = b[..., 3:5] * inside[..., None] * 1.15
         ro[k] = 0.95 * (1 - inside) + b[..., 5] * inside
         h[k] = 0.16 + 0.10 * grit[k] + (face - 0.20) * inside * (0.84 + 0.16 * round_)
-    # Redder than the scan, and a little less the same all over.
+    # Browner than the scan, as old brick is in town, and a little less the same all over.
     grey = rgb @ np.array([0.30, 0.59, 0.11], np.float32)
-    rgb = grey[..., None] + (rgb - grey[..., None]) * 1.08
-    rgb *= np.array([0.985, 0.875, 0.865], np.float32)
+    rgb = grey[..., None] + (rgb - grey[..., None]) * 0.90
+    rgb *= np.array([0.930, 0.868, 0.862], np.float32)
     wide = noise(FULL, 5, 21)[..., None]
     rgb *= 0.92 + 0.16 * wide
     save(name, rgb, h, n2[..., 0], n2[..., 1], np.clip(ro * 1.02, 0, 1), sunlit(h * 0.011, METRES))

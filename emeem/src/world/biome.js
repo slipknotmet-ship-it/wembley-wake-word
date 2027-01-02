@@ -372,19 +372,26 @@ export function boatSpot(n, i, out) {
 /**
  * WHERE THE CARS ARE PARKED.
  *
- * Two rows across every city band, 38 m apart, a car every 44 m along each and
- * the second row set half a step over: whichever way you run, the next one is
- * 44 m off.
+ * On the road, along the kerb, wheels on the asphalt. Two rows across every city band,
+ * 38 m apart, and in each two cars to every three avenues, one at the right kerb and one at
+ * the left: whichever way you run, the next one is some 42 m off. All of them point up the
+ * street, as in a street that goes one way.
  *
  * A pure function of the coordinates like everything else in this file. World
  * generation keeps the space clear and entities/car.js stands a car in it, and
  * the two never have to speak to each other.
  */
-export const CAR_PITCH = 44;
+export const CAR_PITCH = 48;
 /** Metres into the city band of each row. Both lie where the city is unmixed. */
 export const CAR_ROWS = [34, 72];
 /** First car just right of the middle, where most people come down. */
 const CAR_X0 = 6;
+/** The avenues are 32 m apart and 12 m wide (SIDE in streets.js). This far from the middle of one a car stands at its kerb. */
+const AVENUE = 32, CAR_KERB = 4.85;
+/** How far the second row is set over, in steps along a row: one avenue. */
+const CAR_OVER = AVENUE / CAR_PITCH;
+/** Between the corners of a block, in metres from the edge of its chunk. */
+const CAR_BLOCK = [10, 25.5];
 /** Half the length and half the width of a parked car, and the room kept round it. */
 const CAR_HALF_L = 2.0;
 const CAR_HALF_W = 0.85;
@@ -407,14 +414,17 @@ export function cityIndex(z) {
 
 /**
  * The car at city `n`, row 0 or 1, column `k`. Fills { x, z, yaw, paint }.
- * Parked nose up the street, give or take: getting in must not mean turning round.
+ * Parked nose up the street: getting in must not mean turning round.
  */
 export function carSpot(n, row, k, out) {
   const j = _carHash(n * 2 + row, k, 71);
-  const x = CAR_X0 + (k + row * 0.5) * CAR_PITCH + (j - 0.5) * 3;
+  const odd = k & 1;
+  const x = (3 * ((k - odd) / 2) + odd * 2 + row) * AVENUE + (odd ? -1 : 1) * (CAR_KERB - j * 0.12);
   out.x = x;
-  out.z = -(LEAD + BAND * (n * BIOME_COUNT + CITY) + CAR_ROWS[row]) + bandWarp(x);
-  out.yaw = (_carHash(n * 2 + row, k, 72) - 0.5) * 0.7;
+  const z = -(LEAD + BAND * (n * BIOME_COUNT + CITY) + CAR_ROWS[row]) + bandWarp(x) * 0.45;          // (not all of it, or two of them end up in one block)
+  const from = Math.floor(z / AVENUE) * AVENUE;
+  out.z = from + Math.min(CAR_BLOCK[1], Math.max(CAR_BLOCK[0], z - from));
+  out.yaw = (_carHash(n * 2 + row, k, 72) - 0.5) * 0.07;
   // Neighbours in a row are never the same colour.
   out.paint = (((k * 2 + row + n) % 4) + 4) % 4;
   return out;
@@ -430,7 +440,7 @@ export function carKeep(x, z, r, lane = true) {
   const n = cityIndex(z);
   if (n < 0) return false;
   for (let row = 0; row < 2; row++) {
-    const at = Math.round((x - CAR_X0) / CAR_PITCH - row * 0.5);
+    const at = Math.round((x - CAR_X0) / CAR_PITCH - row * CAR_OVER);
     for (let k = at - 1; k <= at + 1; k++) {
       carSpot(n, row, k, _spot);
       const dx = x - _spot.x;

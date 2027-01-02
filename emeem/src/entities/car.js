@@ -87,7 +87,7 @@ export function createCars(ctx) {
   const pool = [];
   for (let i = 0; i < POOL; i++) {
     pool.push({
-      key: 0, mode: 'parked', x: 0, z: 0, y: GY, yaw: 0, paint: 0,
+      key: 0, mode: 'parked', x: 0, z: 0, y: GY, yaw: 0, paint: 0, kerb: [0, 0],
       v: 0, s: 0,                  // speed forward and sideways, m/s
       steer: 0,                    // -1..1, the front wheels. + turns left
       omega: 0,                    // rad/s it is really turning at
@@ -155,7 +155,7 @@ export function createCars(ctx) {
       const t = (i - 1) * (HALF_L * 2 / 3);
       const b = c.boxes[i];
       b.min.set(c.x - s * t - hx, GY, c.z - k * t - hz);
-      b.max.set(c.x - s * t + hx, GY + 0.95, c.z - k * t + hz);
+      b.max.set(c.x - s * t + hx, c.y + 0.95, c.z - k * t + hz);
     }
   }
   function makeSolid(c) {
@@ -180,7 +180,8 @@ export function createCars(ctx) {
 
   function park(c, key, spot) {
     c.key = key; c.mode = 'parked';
-    c.x = spot.x; c.z = spot.z; c.yaw = spot.yaw; c.paint = spot.paint; c.y = GY;
+    c.x = spot.x; c.z = spot.z; c.yaw = spot.yaw; c.paint = spot.paint;
+    c.y = ctx.world.sampleGroundY(c.x, c.z); c.kerb[0] = c.kerb[1] = c.y;
     c.v = c.s = c.steer = c.omega = 0;
     c.gauge = 1; c.hold = false;
     c.dent[0] = c.dent[1] = c.dent[2] = c.dent[3] = 0;
@@ -378,6 +379,9 @@ export function createCars(ctx) {
     if (depth > _hit.depth) { _hit.depth = depth; _hit.nx = nx; _hit.nz = nz; _hit.at = ahead; _hit.soft = false; }
   }
 
+  /** How high a thing stands over what it stands on: the road, or a sidewalk a hand higher. */
+  const tall = (b) => b.max.y - clamp(b.min.y, GY, GY + 0.15);
+
   /** Deepest thing this car is in, into _hit. False if it is in the clear. */
   function touching(c) {
     _hit.depth = 0; _hit.soft = false;
@@ -395,7 +399,7 @@ export function createCars(ctx) {
       for (let j = 0; j < _hits.length; j++) {
         const b = _hits[j];
         // Low enough for a hand to step over is low enough to drive over.
-        if (b.max.y - GY <= C.bump) continue;
+        if (tall(b) <= C.bump) continue;
         against(px, pz, h[2], h[0], b.min.x, b.max.x, b.min.z, b.max.z);
       }
       if (gateAt(px, pz, h[2])) against(px, pz, h[2], h[0], _g.x0, _g.x1, _g.z0, _g.z1);
@@ -430,11 +434,19 @@ export function createCars(ctx) {
       c.bump = 1; c.v *= 0.8;
       if (c === cur) bus.emit('shake', { amount: 0.3 });
     }
+    // A kerb under the front wheels, and then under the back ones: soft, and it costs nothing.
+    for (let e = 0; e < 2; e++) {
+      const a = e ? 1.25 : -1.25, y = ctx.world.sampleGroundY(c.x + Math.sin(c.yaw) * a, c.z + Math.cos(c.yaw) * a);
+      if (Math.abs(y - c.kerb[e]) < 0.09) continue;
+      c.kerb[e] = y;
+      if (c.bump < 0.4) c.bump = 0.4;
+      if (c === cur) bus.emit('shake', { amount: 0.08 });
+    }
     _lo.set(c.x - 0.8, GY + 0.04, c.z - 0.8);
-    _hi.set(c.x + 0.8, GY + C.bump, c.z + 0.8);
+    _hi.set(c.x + 0.8, GY + C.bump + 0.15, c.z + 0.8);
     ctx.world.queryAABB(_lo, _hi, _hits);
     for (let i = 0; i < _hits.length; i++) {
-      if (_hits[i].max.y - GY > C.bump) continue;
+      if (tall(_hits[i]) > C.bump) continue;
       if (c.bump <= 0) { c.bump = 1; if (c === cur) bus.emit('shake', { amount: 0.22 }); }
       c.v *= 0.995;
       return;
@@ -942,7 +954,7 @@ export function createCars(ctx) {
         let rise = 0;
         if (onRoad(state.env)) for (let a = -2.2; a < 2.3; a += 1.1) rise = Math.max(rise, riseAt(c.x - s * a, c.z - k * a));
         const lie = Math.max((nose + tail) * 0.5, GY + rise);
-        c.y = damp(c.y, lie, rise > 0 && lie > c.y ? 40 : 14, dt);
+        c.y = damp(c.y, lie, rise > 0 && lie > c.y ? 40 : lie > c.y ? 26 : 14, dt);
         c.slope = damp(c.slope, Math.atan2(nose - tail, 2.4), 10, dt);
       }
       c.sx = c.x + (-s * c.v + k * c.s) * ahead;
