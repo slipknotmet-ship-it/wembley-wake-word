@@ -208,15 +208,24 @@ const more = (d, a) => 0.060 * (1 - smooth(0.25, 1.15, d)) + 0.022 * (1 - smooth
  */
 export const STREET_FACE_PARS = /* glsl */`
 float gLane = 0.0;                        // where wheels run, for the snow
+vec2 gWide = vec2( 0.0 );                 // how many metres a pixel covers along x and along z
 float gDraw = 0.0;                        // how much more water it holds: see more() in streets.js
 // For a phone that holds no picture of a brick: the bond, its joints and a colour to each, and cobbles in rows.
-vec3 laidPlain( bool brick, vec2 p, float px, vec3 c, inout float high ) {
-	vec2 b = brick ? p / vec2( 0.20, 0.10 ) : p / vec2( 0.215, 0.20 );
-	float row = floor( b.y ), fine = clamp( 1.35 - px * ( brick ? 16.0 : 9.0 ), 0.0, 1.0 );
+vec3 laidPlain( bool brick, vec2 p, vec3 c, inout float high ) {
+	// w is how much of a stone one pixel covers, across and along: seen flat those are two very different
+	// numbers. A joint gets as wide as that, and where it would be wider than its brick it is only a tone.
+	vec2 size = brick ? vec2( 0.20, 0.10 ) : vec2( 0.215, 0.20 ), b = p / size, w = gWide / size, near = 1.0 - smoothstep( vec2( 0.30 ), vec2( 0.85 ), w );
+	float row = floor( b.y ), gap;
 	b.x += brick ? 0.5 * mod( row, 2.0 ) : 3.0 * hash2( vec2( row, 5.0 ) );
 	vec2 e = abs( fract( b ) - 0.5 );
-	float gap = ( brick ? max( smoothstep( 0.44, 0.48, e.x ), smoothstep( 0.37, 0.46, e.y ) ) : smoothstep( 0.40, 0.50, length( max( e - 0.18, 0.0 ) ) + 0.18 ) ) * fine;
-	float h = mix( 0.5, hash2( floor( b ) + 0.5 ), fine ), grit = clamp( dot( c, vec3( 0.3, 0.6, 0.1 ) ) * 3.0 + 0.55, 0.55, 1.4 );
+	if ( brick ) {
+		vec2 g = mix( vec2( 0.08, 0.17 ), smoothstep( vec2( 0.44, 0.37 ) - 0.5 * w, vec2( 0.48, 0.46 ) + 0.5 * w, e ), near );
+		gap = max( g.x, g.y );
+	} else {
+		float m = 0.5 * max( w.x, w.y );
+		gap = mix( 0.20, smoothstep( 0.40 - m, 0.50 + m, length( max( e - 0.18, 0.0 ) ) + 0.18 ), near.x * near.y );
+	}
+	float h = mix( 0.5, hash2( floor( b ) + 0.5 ), near.x * near.y ), grit = clamp( dot( c, vec3( 0.3, 0.6, 0.1 ) ) * 3.0 + 0.55, 0.55, 1.4 );
 	high = mix( 0.66, 0.16, gap );
 	return ( brick ? mix( mix( vec3( 0.090, 0.042, 0.032 ), vec3( 0.190, 0.092, 0.064 ), h ), vec3( 0.075, 0.060, 0.046 ), gap )
 		: mix( mix( vec3( 0.105, 0.108, 0.108 ), vec3( 0.205, 0.190, 0.170 ), h ), vec3( 0.040, 0.037, 0.031 ), gap ) ) * grit;

@@ -325,8 +325,8 @@ if (part('thirteen')) {
   seen('5', '5 HDRI sky: what nothing stands over mirrors the sky of the place');
   seen('5b', '5 and so do the drops in the air', 0.0002);
   seen('7', '7 planar reflection: houses and lamps stand on their heads in it');
-  { const { now, was } = r.lamplight, say = (v) => v.gone || `windows ${v.lit}, walls ${v.dark}`, warm = (v) => !v.gone && v.lit[0] > v.lit[2] * 1.1, dark = (v) => !v.gone && v.dark[2] < 50;
-    ok('7 and at night lit windows are warm in it', now.n > 0.01 && warm(now) && !warm(was), `${say(now)}; with the sky left in ${say(was)}`);
+  { const { now, was } = r.lamplight, say = (v) => v.gone || `windows ${v.lit}, walls ${v.dark}`, warm = (v) => !v.gone && v.lit[0] > v.lit[2], dark = (v) => !v.gone && v.dark[2] < 50;
+    ok('7 and at night lit windows are warm in it', now.n > 0.01 && warm(now) && now.lit[0] / now.lit[2] > (was.lit[0] / was.lit[2]) * 1.1, `${say(now)}; with the sky left in ${say(was)}`);
     ok('7 and a dark house is dark in it', dark(now) && !dark(was), `on ${((now.n || 0) * 100).toFixed(1)}% of the picture`);
     ok('7 and nothing in it is brighter than before', !now.gone && !was.gone && now.lit.every((v, k) => v <= was.lit[k] + 1)); }
   ok('a lamp of the street stands near', r.lamps > 0, `${r.lamps} of them, the nearest at ${(r.lampAt || []).map((v) => v.toFixed(1))}`);

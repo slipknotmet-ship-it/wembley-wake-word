@@ -375,6 +375,7 @@ export function createGroundMaterial(assets) {
           vec2 p = vWPos.xz;
           // How many metres of ground a pixel covers, along it and across it taken together.
           float foot = sqrt( length( dFdx( p ) ) * length( dFdy( p ) ) );
+          gWide = abs( dFdx( p ) ) + abs( dFdy( p ) );       // [streets]
           // Out where the lake is deep the water lets one part in seventy through.
           // That is half the screen on a crossing, and not worth four photographs.
           float lake = lakeField( p );
@@ -530,10 +531,10 @@ export function createGroundMaterial(assets) {
 
           // [streets]
           if ( gWalk > 0 ) {
-            if ( gWalk > 1 && float( laid ) > gLast ) c = laidPlain( gWalk == 2, p, foot * 0.75, c, high );
+            if ( gWalk > 1 && float( laid ) > gLast ) c = laidPlain( gWalk == 2, p, c, high );
             sidewalk( gWalk, kerb, p - slip, foot * 0.75, st, n2, c, high );
           } else if ( kerb.x > - 14.0 && top != 0 ) {
-            if ( laid != 3 && float( laid ) > gLast ) c = laidPlain( false, p, foot * 0.75, c, high );
+            if ( laid != 3 && float( laid ) > gLast ) c = laidPlain( false, p, c, high );
             roadside( laid != 3 || top == 8, kerb, p - slip, foot * 0.75, n2, c, high );      // where the asphalt is gone, its paint is too
           }
 
