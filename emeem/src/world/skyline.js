@@ -71,7 +71,10 @@ export function createSkyline(ctx, night) {
         vDir = w.xyz - cameraPosition; vAt = vec3( position.xy, position.z ); vTint = aTint; vMore = vec3( aMore.xy, low );
         gl_Position = projectionMatrix * viewMatrix * w;
         // (And never at its own depth for another reason: at first it is farther off than the lens looks.)
-        vec4 near_ = projectionMatrix * vec4( 0.0, 0.0, - uAir.x, 1.0 );
+        // Haze closes by how far a thing is, not by how deep it lies in the picture: toward the sides the town comes
+        // nearer with it, or houses that are nothing but haze by then would cut holes in its roofs.
+        vec3 far_ = ( viewMatrix * w ).xyz;
+        vec4 near_ = projectionMatrix * vec4( 0.0, 0.0, - uAir.x * clamp( - far_.z / length( far_ ), 0.2, 1.0 ), 1.0 );
         gl_Position.z = near_.z / near_.w * gl_Position.w;
       }`,
     fragmentShader: /* glsl */`

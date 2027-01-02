@@ -440,6 +440,7 @@ export function createGroundMaterial(assets) {
           float turf = 1.0 - smoothstep( 8.0, 30.0, abs( way.z - 192.0 ) ), loose = 1.0 - smoothstep( 4.0, 20.0, min( abs( way.z - 288.0 ), abs( way.z + 96.0 ) ) );
           if ( la < 3 ) lie += la == 0 ? 0.20 * turf : la == 1 ? 0.24 * loose - 0.26 * turf : 0.36 * loose;
           float k = gDrift( float( la ), lie, lb );
+          if ( front > 0.5 && lb == 8 ) k = 0.0;      // the bricks of the front are laid whole: no old street comes up through them
           if ( lawn > 0.0 && la == 0 ) { k = max( lb == 4 ? k : 0.0, lawn ); lb = 4; }
           // The line of shells and pebbles the water leaves, a stride above where it stops.
           if ( la == 2 ) { k = max( k, smoothstep( - 3.4, - 2.3, f ) * smoothstep( 0.9, - 0.6, f ) * 0.66 ); lb = 7; }
