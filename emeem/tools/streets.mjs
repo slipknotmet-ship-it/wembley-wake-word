@@ -1,0 +1,377 @@
+/**
+ * EMEEM - the streets of the city, verified in the real game: that there is brick along every
+ * house and a road between them, in the picture and under the feet; that a kerb is a small step
+ * for everybody and a wall for nobody; that what stands along it is in nobody's way; that a
+ * restart leaves nothing behind; and what it all costs.
+ *
+ * As in cars.mjs the page's frame loop is held and handed its clock by this file.
+ * tools/streets-node.mjs looks at the shapes alone and needs no browser.
+ *
+ * Usage: node tools/streets.mjs [--url http://127.0.0.1:4199/] [--only word]
+ */
+import { chromium } from 'playwright';
+import { existsSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const arg = (k) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : ''; };
+const URL_ = arg('--url') || 'http://127.0.0.1:4199/', only = arg('--only');
+const PINNED = '/opt/pw-browsers/chromium';
+const fails = [];
+let checks = 0;
+const ok = (label, cond, detail = '') => {
+  checks++;
+  console.log(`  ${cond ? 'PASS' : 'FAIL'}  ${label}${detail !== '' ? ' -- ' + detail : ''}`);
+  if (!cond) fails.push(label + (detail !== '' ? ': ' + detail : ''));
+};
+const part = (name) => { const on = !only || only.split(',').some((w) => name.includes(w)); if (on) console.log(`\n== ${name} ==`); return on; };
+const f2 = (v) => (typeof v === 'number' ? v.toFixed(2) : String(v)), f3 = (v) => v.toFixed(3);
+
+const browser = await chromium.launch({
+  ...(existsSync(PINNED) ? { executablePath: PINNED } : {}),
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--ignore-gpu-blocklist'],
+});
+const errors = [];
+
+async function open(query, viewport) {
+  const page = await browser.newPage({ viewport, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  page.setDefaultTimeout(240000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
+  await page.addInitScript(() => {
+    let asked = [];
+    window.__held = null;
+    const all = (now) => { const turn = asked; asked = []; for (const f of turn) f(now); };
+    window.requestAnimationFrame = (f) => { asked.push(f); window.__held = all; return 0; };
+  });
+  await page.goto(URL_ + (URL_.includes('?') ? '&' : '?') + query, { waitUntil: 'load', timeout: 120000 });
+  await page.waitForFunction(() => !!window.__EMEEM__ && !!window.__held, null, { timeout: 120000, polling: 100 });
+  await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, W = E.world, B = W.props.buildings, draw = E.engine.render, fill = W.props.fill, put = B.put;
+    let now = performance.now();
+    const T = window.__T = {
+      chunks: [], homes: new Map(), leave: null,
+      step(dt = 1 / 30, drawn = false) { E.engine.render = drawn ? draw : () => {}; now += dt * 1000; window.__held(now); E.engine.render = draw; },
+      away() { S.monster.pos.set(S.player.pos.x, S.monster.pos.y, S.player.pos.z + 60); S.monster.vel.set(0, 0, 0); },
+      fresh(x, z, weather = 'clear', time = 'day') {
+        T.homes.clear();
+        S.env.weather = weather; S.env.time = time; S.mode = 'endless'; S.spawn.x = x; S.spawn.z = z; E.startRun(); S.env.weather = weather; S.env.time = time; S.spawn.x = S.spawn.z = 0;
+        T.stick(0, 0); for (let i = 0; i < 3; i++) { T.away(); T.step(1 / 60); }
+      },
+      /** Across the screen and up it. */
+      stick(x, z) { S.input.x = x; S.input.z = z; },
+      /** Physics alone. */
+      sim(sec, who, fn) { const n = Math.round(sec * 120); for (let i = 0; i < n; i++) { if (fn && fn(i / 120) === false) return i / 120; S.time += 1 / 120; for (const w of who) w.fixedUpdate(1 / 120, E.ctx); if (S.phase !== 'playing') return i / 120; } return sec; },
+      rnd: (() => { let s = 11; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })(),
+      free(x, z, r, top = 2) { return !W.queryAABB({ x: x - r, y: 0.2, z: z - r }, { x: x + r, y: top, z: z + r }, []).length && W.waterAt(x, z) <= 0; },
+      clear(x0, z0, x1, z1, r) { const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.4); for (let i = 0; i <= n; i++) if (!T.free(x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * i) / n, r)) return false; return true; },
+      cities: [-376, -760, -1144, -1528],
+      broken() { const R = E.engine.renderer, gl = R.getContext(), out = []; for (const p of R.info.programs) if (p.program && !gl.getProgramParameter(p.program, gl.LINK_STATUS)) out.push(`${p.name}: ${(gl.getShaderInfoLog(p.fragmentShader) || gl.getShaderInfoLog(p.vertexShader) || '').slice(0, 160)}`); return out; },
+      fence: (it) => it.p && /^(letter|papers|cycle|trunk)$/.test(it.p.shape),
+    };
+    // What the world hands to be drawn, and which way every house looks.
+    W.props.fill = (chunks, ...a) => { T.chunks = [...chunks]; fill(T.leave ? T.chunks.map((c) => ({ ...c, items: c.items.filter((it) => !T.leave(it)) })) : T.chunks, ...a); };
+    B.put = (items, x, z, yaw, p, y) => { T.homes.set(`${x.toFixed(1)},${z.toFixed(1)}`, { x, z, yaw, p }); return put(items, x, z, yaw, p, y); };
+  });
+  return page;
+}
+
+if (part('the files')) {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'assets', 'ground');
+  let sum = 0; for (const n of ['brick', 'herring', 'cobble']) for (const k of ['diff', 'nor']) sum += statSync(join(dir, `${n}_${k}.webp`)).size;
+  ok('three new grounds are no more than 600 KB to fetch', sum <= 600 * 1024 && sum <= 600000, `${sum} bytes`);
+}
+
+const page = await open('q=1&post=0', { width: 640, height: 360 });
+
+if (part('what you see')) {
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, W = E.world, T = window.__T, gl = E.engine.renderer.getContext(), v = new E.ctx.THREE.Vector3(), px = new Uint8Array(4 * 9);
+    const out = { places: [], houses: 0, bare: [], worst: 99, redRoad: 0 };
+    const red = (x, y, z) => {
+      v.set(x, y, z).project(E.engine.camera);
+      if (Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95 || v.z > 1) return null;
+      gl.readPixels(Math.round((v.x * 0.5 + 0.5) * gl.drawingBufferWidth) - 1, Math.round((v.y * 0.5 + 0.5) * gl.drawingBufferHeight) - 1, 3, 3, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let a = 0, b = 0; for (let i = 0; i < 9; i++) { a += px[i * 4]; b += px[i * 4 + 2]; } return a / Math.max(1, b);
+    };
+    const mid = (l) => { const s = l.filter((q) => q !== null).sort((a, b) => a - b); return s.length > 4 ? s[s.length >> 1] : null; };
+    for (const weather of ['clear', 'seasons']) for (const z0 of T.cities) for (const k of [-2, -1, 0, 1, 2]) {
+      const s = W.streets;
+      T.fresh(k * 32, z0, weather, 'day');
+      if (W.waterAt(k * 32, z0) > 0) continue;
+      T.away(); T.step(1 / 60, true); T.step(1 / 60, true);
+      const X = S.player.pos.x, Z = S.player.pos.z, walk = [], road = [];
+      for (let d = 2; d < 14; d += 0.6) for (const e of [-1, 1]) {
+        for (const a of [7.0, 7.6, 8.2]) { const x = k * 32 + e * a, z = Z - d; if (s.insideAt(x, z) > 0.5 && T.free(x, z, 0.3) && Math.abs(z - (s.at(x, z).cz * 32 + s.at(x, z).alley)) > 3) walk.push(red(x, W.sampleGroundY(x, z), z)); }
+        for (const a of [1.2, 2.4, 3.6]) { const x = k * 32 + e * a, z = Z - d; if (T.free(x, z, 0.3)) road.push(red(x, 0, z)); }
+      }
+      const a = mid(walk), b = mid(road);
+      if (a !== null && b !== null) out.places.push({ at: `${weather} ${k * 32},${z0}`, walk: a, road: b, n: walk.length });
+      // And along the whole front of every house, whatever the picture holds.
+      for (const H of T.homes.values()) {
+        if (!H.p.doors.length || !s.at(H.x, H.z)) continue;
+        out.houses++;
+        const q = {};
+        for (let t = -0.5; t <= 0.5; t += 0.125) { W.props.buildings.place(H.p, H.x, H.z, H.yaw, t * H.p.w, H.p.d / 2 + 0.25, q); if (s.insideAt(q.x, q.z) < 0.6) out.bare.push(`${q.x.toFixed(1)},${q.z.toFixed(1)}`); }
+      }
+    }
+    return out;
+  });
+  const seen = r.places.filter((p) => p.walk > p.road * 1.15);
+  ok('brick to both sides and a grey road between, at forty places in four cities and two levels', r.places.length >= 32 && seen.length === r.places.length, `${seen.length} of ${r.places.length}; ${r.places.filter((p) => !seen.includes(p)).slice(0, 4).map((p) => `${p.at}: ${f2(p.walk)} to ${f2(p.road)}`).join('; ') || `brick at least ${f2(Math.min(...r.places.map((p) => p.walk / p.road)))} times as red`}`);
+  ok('the sidewalk goes right up to every house, along all of its front', r.houses > 200 && !r.bare.length, `${r.houses} houses; ${r.bare.slice(0, 4).join(' ') || 'none without'}`);
+}
+
+if (part('under the hand')) {
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, W = E.world, T = window.__T, P = S.player;
+    const out = { runs: 0, stuck: [], air: 0, sunk: 0, slow: 9, off: 0, looks: 0, rise: 0 };
+    const g = W.streets.mesh.geometry, ray = new E.ctx.THREE.Raycaster(), from = new E.ctx.THREE.Vector3(), down = new E.ctx.THREE.Vector3(0, -1, 0);
+    for (const z0 of T.cities) {
+      T.fresh(0, z0, 'clear', 'day');
+      let n = 0;
+      for (let t = 0; t < 400 && n < 26; t++) {
+        const e = T.rnd() < 0.5 ? -1 : 1, avenue = Math.round((T.rnd() - 0.5) * 2) * 32, z = z0 + (T.rnd() - 0.5) * 50, a = (T.rnd() - 0.5) * 1.9, out_ = T.rnd() < 0.5;
+        // From the road onto the sidewalk or off it, at any slant.
+        const near = avenue + e * 4.2, far = avenue + e * 7.7, x0 = out_ ? far : near, x1 = out_ ? near : far, z1 = z + Math.tan(a) * 3.5;
+        if (!W.streets.at(near + e * 4, z) || !W.streets.at(near + e * 4, z1) || W.streets.insideAt(far, z) < 1 || W.streets.insideAt(far, z1) < 1 || !T.clear(x0, z, x1, z1, 0.75)) continue;
+        n++; out.runs++;
+        P.pos.set(x0, W.sampleGroundY(x0, z), z); P.vel.set(0, 0, 0); P.grounded = true;
+        const L = Math.hypot(x1 - x0, z1 - z), ux = (x1 - x0) / L, uz = (z1 - z) / L;
+        T.stick(ux, -uz);
+        let there = false, top = 0;
+        T.sim(2.5, [E.player], (sec) => {
+          T.away();
+          const gone = (P.pos.x - x0) * ux + (P.pos.z - z) * uz;
+          if (!P.grounded) out.air++;
+          const gy = W.sampleGroundY(P.pos.x, P.pos.z);
+          if (P.pos.y < gy - 0.02) out.sunk++;
+          const v = Math.hypot(P.vel.x, P.vel.z); top = Math.max(top, v);
+          if (sec > 0.5 && gone < L) out.slow = Math.min(out.slow, v / Math.max(1, top));
+          // What the picture shows right there.
+          if (W.streets.insideAt(P.pos.x, P.pos.z) > 0.16) {
+            from.set(P.pos.x, 3, P.pos.z); ray.set(from, down);
+            const hit = ray.intersectObject(W.streets.mesh, false)[0];
+            if (hit) { out.looks++; out.off = Math.max(out.off, Math.abs(hit.point.y - gy)); out.rise = Math.max(out.rise, gy); }
+          }
+          if (gone >= L) { there = true; return false; }
+        });
+        if (!there) out.stuck.push(`${x0.toFixed(1)},${z.toFixed(1)}`);
+      }
+    }
+    T.stick(0, 0); void g;
+    return out;
+  });
+  ok('the hand crosses a kerb a hundred times and is never held up', r.runs >= 100 && !r.stuck.length && r.slow > 0.85, `${r.runs} times, ${r.stuck.length} stuck ${r.stuck.slice(0, 3).join(' ')}, never under ${Math.round(r.slow * 100)}% of its pace`);
+  ok('it is not thrown into the air by it and does not sink in', r.air === 0 && r.sunk === 0, `${r.air} and ${r.sunk}`);
+  ok('the height of the sidewalk is what the picture shows, to two centimetres', r.looks > 1000 && r.off < 0.02 && r.rise > 0.149, `${f3(r.off)} m off at worst in ${r.looks} looks; ${f2(r.rise)} m high`);
+}
+
+if (part('the Protector')) {
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, W = E.world, T = window.__T, P = S.player, M = S.monster;
+    const out = { runs: 0, late: [], off: 0, hang: 0 };
+    for (const z0 of T.cities) {
+      T.fresh(0, z0, 'clear', 'day');
+      let n = 0;
+      for (let t = 0; t < 600 && n < 26; t++) {
+        const e = T.rnd() < 0.5 ? -1 : 1, avenue = Math.round((T.rnd() - 0.5) * 2) * 32, z = z0 + (T.rnd() - 0.5) * 50, dz = (T.rnd() - 0.5) * 6, up = T.rnd() < 0.5;
+        const a = avenue + e * 2.4, b = avenue + e * 7.9, hx = up ? b : a, mx = up ? a : b, r_ = 0.62 * M.scale + 0.1;
+        if (!W.streets.at(b, z) || W.streets.insideAt(b, z) < 1 || W.streets.insideAt(b, z + dz) < 1 || !T.clear(mx, z, hx, z + dz, r_)) continue;
+        n++; out.runs++;
+        P.pos.set(hx, W.sampleGroundY(hx, z + dz), z + dz); P.vel.set(0, 0, 0);
+        M.pos.set(mx, W.sampleGroundY(mx, z), z); M.vel.set(0, 0, 0); M.stunT = 0;
+        const L = Math.hypot(hx - mx, dz);
+        let still = 0;
+        const sec = T.sim(6, [E.monster], () => {
+          const gy = W.sampleGroundY(M.pos.x, M.pos.z);
+          out.off = Math.max(out.off, Math.abs(M.pos.y - gy));
+          const d = Math.hypot(M.pos.x - hx, M.pos.z - z - dz);
+          still = Math.hypot(M.vel.x, M.vel.z) < 0.4 * M.speed ? still + 1 / 120 : 0; out.hang = Math.max(out.hang, d > 2.4 ? still : 0);
+          return d > 1.9 * M.scale + 0.4;
+        });
+        if (sec > (L / M.speed) * 1.8 + 1.2) out.late.push(`${mx.toFixed(1)},${z.toFixed(1)}: ${sec.toFixed(1)} s`);
+        if (S.phase !== 'playing') T.fresh(0, z0, 'clear', 'day');
+      }
+    }
+    return out;
+  });
+  ok('he crosses it a hundred times and is never held up', r.runs >= 100 && !r.late.length, `${r.runs} times; ${r.late.slice(0, 4).join('; ') || 'never late'}; ${f2(r.hang)} s the longest he was slow`);
+  ok('his feet are on it', r.off < 0.06, `${f3(r.off)} m off at worst`);
+}
+
+if (part('the people')) {
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, W = E.world, T = window.__T, P = S.player;
+    const out = { over: 0, off: 0, in: 0, looks: 0, still: 0 };
+    for (const z0 of [...T.cities, ...T.cities]) {
+      if (out.over > 130) break;
+      T.fresh(0, z0 + 34, 'clear', 'day');
+      E.friends.call(true);
+      const was = new Map();
+      for (let i = 0; i < 30 * 26; i++) {
+        // Up the street and from one side to the other, as people run who look at the shops.
+        T.away();
+        const side = Math.sin(i / 34) * 7.6;
+        T.stick(Math.max(-1, Math.min(1, (side - P.pos.x) * 0.6)), 0.55);
+        T.step(1 / 30);
+        if (S.phase !== 'playing') break;
+        for (const [j, f] of E.friends.info().folk.entries()) {
+          const d = W.streets.insideAt(f.x, f.z), up = d > 0;
+          if (was.has(j) && was.get(j) !== up && Math.abs(d) < 1) out.over++;
+          was.set(j, up);
+          if (d < -50) continue;
+          const gy = W.sampleGroundY(f.x, f.z);
+          out.looks++; if (Math.abs(f.y - gy) > 0.12) out.off++;
+          for (const o of f.feet) if (!o.air && Math.abs(o.gy - W.sampleGroundY(o.x, o.z)) > 0.05) out.in++;
+        }
+      }
+    }
+    T.stick(0, 0);
+    return out;
+  });
+  ok('the people cross it a hundred times', r.over >= 100, `${r.over} times in ${r.looks} looks`);
+  ok('and walk on it, not in it or over it', r.off < r.looks * 0.01 && r.in < r.looks * 0.02, `${r.off} and ${r.in} of ${r.looks}`);
+}
+
+if (part('the cars')) {
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, W = E.world, T = window.__T, P = S.player;
+    const out = { runs: 0, stuck: [], crashes: 0, slow: 9, jolts: 0, tilt: 0, on: 0, cars: 0, kerbside: 0 };
+    let hits = 0; E.bus.on('crash', () => hits++);
+    for (const z0 of T.cities) {
+      T.fresh(4, z0 + 8, 'clear', 'day'); E.cars.scan();
+      // Where they are parked: all four wheels on the road, and the kerb beside them.
+      for (const c of E.cars.pool) { if (!c.key || W.streets.insideAt(c.x, c.z) < -50) continue; out.cars++; const s = Math.sin(c.yaw), k = Math.cos(c.yaw); let d = -9; for (const a of [-2, 2]) for (const b of [-0.86, 0.86]) d = Math.max(d, W.streets.insideAt(c.x - s * a + k * b, c.z - k * a - s * b)); if (d > -0.02) out.on++; else if (d > -0.6) out.kerbside++; }
+      E.cars.still = true;
+      const c = E.cars.pool.find((q) => q.key);
+      if (!c) continue;
+      let n = 0;
+      for (let t = 0; t < 1500 && n < 26; t++) {
+        const e = T.rnd() < 0.5 ? -1 : 1, avenue = Math.round((T.rnd() - 0.5) * 2) * 32, z = z0 + (T.rnd() - 0.5) * 56, slant = 0.35 + T.rnd() * 0.45, v0 = 5 + T.rnd() * 7;
+        // Up the avenue, over the kerb, a stretch along the sidewalk.
+        const x0 = avenue + e * 3.4, x1 = avenue + e * 8.0, z1 = z - 4.6 / Math.tan(slant);
+        if (!W.streets.at(x1, z1) || W.streets.insideAt(x1, z1) < 1 || !T.clear(x0, z, x1, z1, 1.45) || !T.clear(x0, z + 2.3, x0, z, 1.3) || !T.free(x1 + e * 0.2, z1 - 2, 1.45)) continue;
+        n++; out.runs++;
+        const yaw = -e * slant;
+        E.cars.place(E.cars.pool.indexOf(c), x0, z, yaw);
+        if (P.car !== 1) { P.pos.set(x0, 0, z); T.stick(0, 0); T.sim(0.05, [E.player]); }
+        if (P.car !== 1) { n--; out.runs--; continue; }
+        P.fuel = 1; c.v = v0; c.yaw = yaw; hits = 0;
+        T.stick(-Math.sin(yaw), Math.cos(yaw));
+        const L = Math.hypot(x1 - x0, z1 - z);
+        let there = false, jolt = 0;
+        T.sim(3, [E.player], () => {
+          T.away(); jolt = Math.max(jolt, c.bump);
+          const gone = (c.x - x0) * ((x1 - x0) / L) + (c.z - z) * ((z1 - z) / L);
+          out.slow = Math.min(out.slow, c.v / v0);
+          if (gone > L) { there = true; return false; }
+        });
+        out.crashes += hits; if (jolt > 0.2) out.jolts++;
+        if (!there) out.stuck.push(`${x0.toFixed(1)},${z.toFixed(1)}`);
+      }
+    }
+    E.cars.still = false; T.stick(0, 0);
+    return out;
+  });
+  ok('a car drives up it a hundred times', r.runs >= 100 && !r.stuck.length && r.crashes === 0 && r.slow > 0.8, `${r.runs} times, ${r.stuck.length} stuck ${r.stuck.slice(0, 3).join(' ')}, ${r.crashes} crashes, never under ${Math.round(r.slow * 100)}% of what it came with`);
+  ok('and you feel it, softly', r.jolts > r.runs * 0.95, `${r.jolts} jolts`);
+  ok('parked ones stand on the road with the kerb beside them', r.cars > 8 && r.on === 0 && r.kerbside === r.cars, `${r.kerbside} of ${r.cars}, ${r.on} with a wheel on the sidewalk`);
+}
+
+if (part('what stands along it')) {
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, W = E.world, T = window.__T, B = W.props.buildings;
+    const out = { lamps: 0, things: 0, trees: 0, kinds: {}, alley: [], door: [], wall: [], kerb: [], car: [], crowd: 0, blocks: 0, climb: [], seen: new Set() };
+    for (const weather of ['clear', 'seasons']) for (const z0 of T.cities) for (const k of [-3, 0, 3]) {
+      T.fresh(k * 32 + 1, z0, weather, 'day');
+      const doors = [];
+      for (const H of T.homes.values()) for (const d of H.p.doors) { const q = {}, o = {}; B.place(H.p, H.x, H.z, H.yaw, d.x, H.p.d / 2, q); B.place(H.p, H.x, H.z, H.yaw, d.x, H.p.d / 2 + 1, o); doors.push({ x: q.x, z: q.z, nx: o.x - q.x, nz: o.z - q.z, w: d.w }); }
+      for (const c of T.chunks) {
+        const s = W.streets.at(c.cx * 32 + 16, c.cz * 32 + 16);
+        if (!s) continue;
+        out.blocks++;
+        let few = 0;
+        for (const b of c.colliders) {
+          const x = (b.min.x + b.max.x) / 2, z = (b.min.z + b.max.z) / 2, lamp = Math.abs(b.max.x - b.min.x - 0.38) < 0.01 && b.max.y > 5;
+          if (!b.kerb && !lamp && !(b.max.x - b.min.x < 0.27 && b.max.y > 5)) continue;
+          const at = `${x.toFixed(1)},${z.toFixed(1)}`, hx = (b.max.x - b.min.x) / 2, hz = (b.max.z - b.min.z) / 2, r_ = Math.max(hx, hz);
+          if (lamp) out.lamps++; else if (b.kerb) { few++; out.things++; } else out.trees++;
+          if (s.alley && Math.abs(z - c.cz * 32 - s.alley) < 2.5 + hz) out.alley.push(at);
+          const d = W.streets.insideAt(x, z); if (d - hx < 0.17 || d > 1.2) out.kerb.push(`${at}: ${d.toFixed(2)}`);
+          // From the door straight to the road: nobody has to walk round it with less than a hand's width to spare.
+          for (const q of doors) { const a = (x - q.x) * q.nx + (z - q.z) * q.nz, t = Math.abs((x - q.x) * q.nz - (z - q.z) * q.nx); if (a > 0 && a < 1.7 && t < q.w / 2 + r_) out.door.push(at); }
+          if (!T.free(x - Math.sign(x - c.cx * 32 - 16) * (hx + 0.5), z, 0.42)) out.wall.push(at);
+        }
+        out.crowd = Math.max(out.crowd, few);
+        for (const it of c.items) if (T.fence(it)) out.kinds[it.p.shape] = (out.kinds[it.p.shape] || 0) + 1;
+      }
+    }
+    return { ...out, seen: 0 };
+  });
+  ok('lamps stand in line along the kerb', r.lamps > r.blocks, `${r.lamps} by ${r.blocks} blocks`);
+  ok('a few other things do: trees, boxes, hydrants, bicycles', r.trees > 20 && r.things > 20 && ['letter', 'papers', 'cycle', 'trunk'].every((k) => r.kinds[k] > 1), `${r.trees} trees, ${r.things} others: ${JSON.stringify(r.kinds)}`);
+  ok('and few they are', r.crowd <= 2 && r.things < r.blocks * 1.6, `${r.crowd} to a block at most, ${f2(r.things / r.blocks)} on the average`);
+  ok('none stands in the mouth of an alley', !r.alley.length, r.alley.slice(0, 4).join(' '));
+  ok('none before a door', !r.door.length, r.door.slice(0, 4).join(' '));
+  ok('all on the sidewalk, close to the kerb', !r.kerb.length, r.kerb.slice(0, 4).join(' '));
+  ok('and between it and the houses there is room to walk', !r.wall.length, r.wall.slice(0, 6).join(' '));
+}
+
+if (part('twenty restarts')) {
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, W = E.world, T = window.__T, R = E.engine.renderer, out = [];
+    for (let i = 0; i < 21; i++) {
+      T.fresh(0, i % 2 ? -760 : -376, 'clear', 'day'); T.step(1 / 60, i === 0 || i === 1 || i > 18);
+      const s = W.streets; if (i > 0) out.push([R.info.memory.geometries, R.info.memory.textures, R.info.programs.length, s.plans().length + s.left(), T.chunks.length, W.colliders.length]);
+    }
+    T.fresh(0, 0, 'clear', 'day');
+    return { out, forest: W.streets.plans().length, words: W.streets.mesh.visible };
+  });
+  const a = r.out[1], b = r.out[19];
+  ok('leave nothing behind', [0, 1, 2, 3, 4].every((i) => a[i] === b[i]) && r.out.every((o) => o[3] === 64), `${a.join(' ')} then ${b.join(' ')}`);
+  ok('and in the forest there is no sidewalk', r.forest === 0 && !r.words, `${r.forest}`);
+}
+await page.close();
+
+if (part('every level builds its shaders')) {
+  for (const q of [0, 1, 2, 3, 4]) {
+    const p = await open(`q=${q}`, { width: 420, height: 200 });
+    const bad = await p.evaluate(() => { const T = window.__T, bad = []; for (const [w, t] of [['clear', 'day'], ['rain', 'night'], ['snow', 'dusk']]) { T.fresh(0, -376, w, t); for (let i = 0; i < 3; i++) T.step(1 / 30, true); bad.push(...T.broken()); } return [...new Set(bad)]; });
+    ok(`at q=${q}, by day, in rain by night and in snow`, !bad.length, bad.join(' | '));
+    await p.close();
+  }
+}
+
+if (part('what it costs')) {
+  for (const [w, h] of [[844, 390], [1280, 720]]) for (const q of [0, 1, 2]) {
+    const p = await open(`q=${q}`, { width: w, height: h });
+    const r = await p.evaluate(() => {
+      const E = window.__EMEEM__, W = E.world, T = window.__T, out = [];
+      const look = () => { W.refreshProps(); T.away(); T.step(1 / 60, true); return [E.engine.gpu.calls, E.engine.gpu.triangles]; };
+      for (const [x, z] of [[0, -360], [0, -376], [32, -745]]) {
+        T.fresh(x, z, 'clear', 'day'); for (let i = 0; i < 2; i++) T.step(1 / 60, true);
+        E.emeems.group.visible = false;
+        const on = look();
+        // The same street without any of it: no slabs, no trees in squares, no boxes. Its lamps were there before.
+        const leaves = new Set(); for (const c of T.chunks) for (const it of c.items) if (T.fence(it) && it.p.shape === 'trunk') leaves.add(`${Math.round(it.x)},${Math.round(it.z)}`);
+        T.leave = (it) => T.fence(it) || (it.m && it.m[13] > 2.9 && it.r === 1.7);
+        const own = W.streets.fill; W.streets.fill = () => { W.streets.mesh.visible = false; };
+        const fill = W.streets.mesh; const was = Object.getOwnPropertyDescriptor(fill, 'visible'); Object.defineProperty(fill, 'visible', { get: () => false, set: () => {}, configurable: true });
+        const off = look();
+        Object.defineProperty(fill, 'visible', was); W.streets.fill = own; T.leave = null; E.emeems.group.visible = true;
+        out.push({ on, off });
+      }
+      return out;
+    });
+    const calls = Math.max(...r.map((o) => o.on[0])), tris = Math.max(...r.map((o) => o.on[1])), dc = Math.max(...r.map((o) => o.on[0] - o.off[0])), dt = Math.max(...r.map((o) => o.on[1] - o.off[1]));
+    ok(`${w}x${h} at q=${q}: no more than 6 calls and 25,000 triangles for all of it`, dc <= 6 && dt <= 25000, `${dc} calls, ${dt} triangles more`);
+    ok(`${w}x${h} at q=${q}: the whole picture within its limits`, calls < 320 && tris < 400000, `${calls} calls, ${tris} triangles`);
+    await p.close();
+  }
+}
+
+ok('no errors on the page', errors.length === 0, errors.slice(0, 3).join(' | '));
+await browser.close();
+console.log(fails.length ? `\n${fails.length} of ${checks} FAILED:\n - ${fails.join('\n - ')}` : `\nall ${checks} passed`);
+process.exit(fails.length ? 1 : 0);

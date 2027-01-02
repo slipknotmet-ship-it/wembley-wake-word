@@ -88,8 +88,8 @@ if (part('look')) {
   console.log('\n== what it does to the picture ==');
   for (const [n, x, z] of PLACES.slice(0, 4)) {
     const r = await page.evaluate(({ x, z }) => { const T = window.__T; T.stand(x, z); return { v: T.without(() => { T.L.group.visible = false; }, () => { T.L.group.visible = true; }), things: T.L.stats.things, tris: T.L.stats.triangles, kinds: new Set(T.drawn().map((d) => d[0])).size }; }, { x, z });
-    // (A street is swept: no leaves, those are for the wood. What is left are pebbles, rubbish and what grows in the joints.)
-    ok(`${n}: things lie on the ground`, r.v > (n === 'city' ? 0.2 : 1.5) && r.things > (n === 'city' ? 60 : 300) && r.kinds >= 6, `${r.v}% of the picture, ${r.things} things of ${r.kinds} kinds, ${r.tris} triangles`);
+    // (A street is swept: no leaves, those are for the wood. What is left are pebbles, rubbish and what grows in the joints, and hardly any of it on the sidewalks.)
+    ok(`${n}: things lie on the ground`, r.v > (n === 'city' ? 0.1 : 1.5) && r.things > (n === 'city' ? 60 : 300) && r.kinds >= 6, `${r.v}% of the picture, ${r.things} things of ${r.kinds} kinds, ${r.tris} triangles`);
   }
   const rel = await page.evaluate(() => {
     const T = window.__T, E = window.__EMEEM__; T.stand(-22, -165);

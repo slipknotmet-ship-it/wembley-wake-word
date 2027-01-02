@@ -1420,7 +1420,7 @@ export function createWorld(ctx) {
       // Counted again after each, and only what stands in this chunk: a crate can turn out too small, and a house leans over its neighbour's line.
       const low = (most) => bucket.filter((c) => { const x = (c.min.x + c.max.x) / 2 - originX, z = (c.min.z + c.max.z) / 2 - originZ; return x >= 0 && x < CS && z >= 0 && z < CS && c.max.y >= PERCH_TOP_MIN && c.max.y <= most && c.max.x - c.min.x >= PERCH_HALF_MIN * 2 && c.max.z - c.min.z >= PERCH_HALF_MIN * 2; }).length;
       // Between cars, houses and their way out it can take a few tries to find room for one.
-      for (let tries = 0; tries < 40 && (low(PERCH_TOP_MAX) < 4 * town || low(1) < 2 * town); tries++) placeStreetSlab(spare, originX, originZ, bucket, true);
+      for (let tries = 0; tries < 90 && (low(PERCH_TOP_MAX) < 4 * town || low(1) < 2 * town); tries++) placeStreetSlab(spare, originX, originZ, bucket, true);
       biomeNow = bi;
     }
 
@@ -1565,7 +1565,7 @@ export function createWorld(ctx) {
       for (let i = 0; i < bucket.length; i++) {
         const c = bucket[i];
         colliders.push(c);
-        const top = c.max.y;
+        const top = c.max.y - (c.on || 0);      // as high as it is from where you stand before it
         if (top < PERCH_TOP_MIN || top > PERCH_TOP_MAX || c.home || c.kerb) continue;
         const hx = (c.max.x - c.min.x) * 0.5;
         const hz = (c.max.z - c.min.z) * 0.5;
