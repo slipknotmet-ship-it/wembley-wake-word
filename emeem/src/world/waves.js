@@ -2,6 +2,7 @@ import { Vector4 } from 'three';
 import { gustAt } from '../engine/matter.js';
 import { LAKE_HALF_X, LAKE_HALF_Z } from './biome.js';
 import { FIELD } from './ground.js';
+import { COVE_HALF, SWING } from './coast.js';
 
 /**
  * world/waves.js - how high the water stands, everywhere, now.
@@ -109,14 +110,23 @@ const out = { h: 0, sx: 0, sz: 0 };
  */
 export function seaAt(x, z, cut = 0) {
   out.h = out.sx = out.sz = 0;
-  const L = FIELD.uLake.value;
-  const qx = x - L.x, qz = z - L.y;
-  const hz = LAKE_HALF_Z + Math.sin(qx / 19) * 4 + Math.sin(qx / 7 + 1.7) * 2;
-  const hd = Math.cos(qx / 19) * (4 / 19) + Math.cos(qx / 7 + 1.7) * (2 / 7);
-  const near = hz - qz, lip = hz + qz, side = LAKE_HALF_X - Math.abs(qx);
+  const L = FIELD.uLake.value, turned = FIELD.uCove.value;
+  // In the lake's own measure, which for the sea is turned by a quarter: lakeTurn() in ground.js.
+  const qx = turned ? turned * (z - L.y) : x - L.x, qz = turned ? -turned * (x - L.x) : z - L.y;
+  const wave = Math.sin(qx / 19) * 4 + Math.sin(qx / 7 + 1.7) * 2;
+  let hd = Math.cos(qx / 19) * (4 / 19) + Math.cos(qx / 7 + 1.7) * (2 / 7);
+  let near = LAKE_HALF_Z + wave - qz, lip = LAKE_HALF_Z + wave + qz, side = LAKE_HALF_X - Math.abs(qx), nk = 1;
+  if (turned) {
+    const a = Math.max(0, -turned * qx - SWING.on), b = Math.max(0, turned * qx - SWING.back);
+    const k = 2 * (a * SWING.onBy + b * SWING.backBy);
+    nk = 1 / Math.sqrt(1 + k * k);
+    near = (COVE_HALF + wave - a * a * SWING.onBy - b * b * SWING.backBy - qz) * nk;
+    hd += 2 * turned * (a * SWING.onBy - b * SWING.backBy);
+    lip = COVE_HALF + qz; side = 1e3;
+  }
   if (Math.min(near, lip, side) <= 0) return out;
   // The nearest land. The lip of the falls is none.
-  let f = near, gx = hd, gz = -1;
+  let f = near, gx = hd * nk, gz = -nk;
   if (L.z < 0.5 && lip < f) { f = lip; gz = 1; }
   if (side < f) { f = side; gx = -Math.sign(qx); gz = 0; }
 
@@ -167,6 +177,7 @@ export function seaAt(x, z, cut = 0) {
     out.sx += dp * ((-w / v) * hd + 1.5 * 0.42 * Math.cos(qx * 0.42 + 1)) + dq * 1.27;
     out.sz += (dp * -w) / v;
   }
+  if (turned) { const sx = out.sx; out.sx = -turned * out.sz; out.sz = turned * sx; }
   return out;
 }
 
@@ -201,13 +212,14 @@ vec3 shoreTurn( vec2 q, float fs ) {
 }
 Sea seaAt( vec2 p, float cut ) {
 	Sea o;
-	vec2 q = p - uLake.xy;
-	float hz = ${f(LAKE_HALF_Z)} + sin( q.x / 19.0 ) * 4.0 + sin( q.x / 7.0 + 1.7 ) * 2.0;
+	vec2 q = lakeTurn( p - uLake.xy );
+	vec3 e = lakeEdge( q.x );
 	float hd = cos( q.x / 19.0 ) * 0.210526 + cos( q.x / 7.0 + 1.7 ) * 0.285714;
-	float side = ${f(LAKE_HALF_X)} - abs( q.x );
-	o.lip = hz + q.y;
-	o.f = hz - q.y;
-	vec2 g = vec2( hd, - 1.0 );
+	float side = uCove == 0.0 ? ${f(LAKE_HALF_X)} - abs( q.x ) : 1e3;
+	if ( uCove != 0.0 ) hd += 2.0 * uCove * ( max( 0.0, - uCove * q.x - ${f(SWING.on)} ) * ${f(SWING.onBy)} - max( 0.0, uCove * q.x - ${f(SWING.back)} ) * ${f(SWING.backBy)} );
+	o.lip = e.y + q.y;
+	o.f = ( e.x - q.y ) * e.z;
+	vec2 g = vec2( hd, - 1.0 ) * e.z;
 	if ( uLake.z < 0.5 && o.lip < o.f ) { o.f = o.lip; g.y = 1.0; }
 	if ( side < o.f ) { o.f = side; g = vec2( - sign( q.x ), 0.0 ); }
 	float dry = step( min( o.f, o.lip ), 0.0 );
@@ -248,6 +260,7 @@ Sea seaAt( vec2 p, float cut ) {
 		float dp = - sin( p1 ) * S1 * R1 * A2, dq = - 0.55 * sin( 2.0 * q1 ) * S1 * A2, kv = - ${f(TAU / RUN.beat)} / o.v;
 		o.s += vec2( dp * ( kv * hd + 0.63 * cos( q.x * 0.42 + 1.0 ) ) + dq * 1.27, dp * kv );
 	}
+	o.s = lakeBack( o.s );
 	return o;
 }
 /**

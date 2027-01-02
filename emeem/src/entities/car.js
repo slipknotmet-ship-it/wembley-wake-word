@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import {
-  cityIndex, carSpot, CAR_PITCH, fallsLipZ, inFallsVoid, waterAt, biomeMix, CITY,
+  cityIndex, carSpot, CAR_PITCH, fallsLipZ, inFallsVoid, biomeMix, CITY,
 } from '../world/biome.js';
+import { wetOrIce, shoreNear, onRoad } from '../world/coast.js';
+import { riseAt } from '../world/way.js';
 import { NIGHT } from '../world/props.js';
 import { createCarArt, HELM_TURN, WHEEL_R } from './carBody.js';
 
@@ -71,6 +73,8 @@ const _hit = { depth: 0, nx: 0, nz: 0, at: 0, soft: false };
 
 export function createCars(ctx) {
   const { state, bus } = ctx;
+  /** Lakes and the sea are walls to a car, and so is ice. */
+  const waterAt = (x, z) => wetOrIce(x, z, state.env);
   const group = new THREE.Group();
   group.name = 'cars';
   const art = createCarArt(ctx, group);
@@ -204,6 +208,7 @@ export function createCars(ctx) {
       for (let k = at - 2; k <= at + 2; k++) {
         carSpot(n, row, k, _spot);
         if (Math.hypot(_spot.x - p.x, _spot.z - p.z) > SHOW) continue;
+        if (shoreNear(_spot.x, _spot.z, 5, state.env)) continue;       // where the sea comes round to the first streets
         const key = keyOf(n, row, k);
         if (taken.has(key)) continue;
         let free = null;
@@ -247,6 +252,7 @@ export function createCars(ctx) {
     p.pos.x = c.x; p.pos.z = c.z;
     p.vel.set(0, 0, 0);
     p.yaw = c.yaw;
+    tailX = c.x; tailZ = c.z; driven = pace = 0;
     stats.drives++;
     bus.emit('drive', { times: stats.drives });
     bus.emit('shake', { amount: 0.12 });
@@ -418,6 +424,12 @@ export function createCars(ctx) {
   /** Low things go under the wheels with a jolt. */
   function overBumps(c) {
     if (Math.abs(c.v) < 1.5) return;
+    // The sea wall and the rail of the park: over it goes, and you feel it.
+    const lead = c.v < 0 ? -1.6 : 1.6;
+    if (c.bump <= 0 && onRoad(state.env) && riseAt(c.x - Math.sin(c.yaw) * lead, c.z - Math.cos(c.yaw) * lead) > 0.25) {
+      c.bump = 1; c.v *= 0.8;
+      if (c === cur) bus.emit('shake', { amount: 0.3 });
+    }
     _lo.set(c.x - 0.8, GY + 0.04, c.z - 0.8);
     _hi.set(c.x + 0.8, GY + C.bump, c.z + 0.8);
     ctx.world.queryAABB(_lo, _hi, _hits);
@@ -772,6 +784,23 @@ export function createCars(ctx) {
   let aimT = 0;
   /** Seconds you have been driving about under his nose. See chase(). */
   let nerve = 0;
+  /** The pace you have been making lately, m/s. */
+  let pace = 0;
+  /** Where you were the last few seconds, and how many metres you have driven since: see leaving(). */
+  let tailX = 0, tailZ = 0, driven = 0;
+  const TAIL = 8;
+  /**
+   * How much of what you drove lately has taken you away from him. Measured: 1 down a
+   * straight road with him behind you, 0.9 swinging from side to side on it, and 0.3
+   * to 0.5 round and round him, however wide, because he comes along.
+   */
+  function leaving(m, p, gap, dt) {
+    const k = Math.min(1, dt / TAIL);
+    tailX += (p.x - tailX) * k; tailZ += (p.z - tailZ) * k;
+    driven += Math.abs(cur.v) * dt - driven * k;
+    if (driven < 0.5 || gap < 0.1) return 0;
+    return ((p.x - tailX) * (p.x - m.pos.x) + (p.z - tailZ) * (p.z - m.pos.z)) / (gap * driven);
+  }
   /**
    * WHERE HE GOES WHILE YOU DRIVE. monster.js asks every step; null on foot.
    *
@@ -787,20 +816,30 @@ export function createCars(ctx) {
    * lasts: nothing slower than a car can. So being teased makes him run. It takes
    * a few seconds to start and it is gone as soon as you really leave. Only speed
    * counts as teasing: stuck, backing out of an alley or wallowing over grass you
-   * are slower than you would be on foot, and that is trouble enough.
+   * are slower than you would be on foot, and that is trouble enough. And leaving
+   * is not teasing: whoever drives away from him is doing what a car is for, and
+   * used to be run down for it after six seconds all the same.
+   *
+   * Far behind he goes by the pace you are REALLY making, not by what the car could
+   * do. Against a wall or in the grass you lose what you have won at his own pace,
+   * which you can see coming, and not at thirteen metres a second.
    */
   function chase(m, dt) {
     const p = state.player.pos;
     const gap = Math.hypot(p.x - m.pos.x, p.z - m.pos.z);
-    nerve = cur && gap < C.tease
-      ? Math.min(20, nerve + dt * clamp((Math.abs(cur.v) - 6) / 4, 0, 1))
+    if (!cur) { pace = driven = 0; tailX = p.x; tailZ = p.z; }
+    const away = cur ? leaving(m, p, gap, dt) : 0;
+    const round = clamp((C.leaving - away) / 0.15, 0, 1);
+    nerve = cur && gap < C.tease && round > 0
+      ? Math.min(20, nerve + dt * round * clamp((Math.abs(cur.v) - 6) / 4, 0, 1))
       : Math.max(0, nerve - dt * 2);
     if (!cur) return null;
-    const t = clamp((gap - 24) / (C.leash - 24), 0, 1);
+    pace += (Math.abs(cur.v) - pace) * Math.min(1, dt * 2.5);
+    const t = clamp((gap - C.leashFrom) / (C.leash - C.leashFrom), 0, 1);
     // The slowest he will go: his own pace while he is near you, and yours by the
     // end of the leash.
     _aim.least = Math.max(
-      t * t * (3 - 2 * t) * C.speed * 1.02,
+      t * t * (3 - 2 * t) * pace * 1.02,
       Math.min(C.speed * 0.95, (state.level.speed || CONFIG.monster.baseSpeed) + (nerve - C.teaseAfter) * C.teaseRate),
     );
     _aim.extra = C.grabExtra;
@@ -899,7 +938,11 @@ export function createCars(ctx) {
         if (!mine) c.steer = damp(c.steer, 0, 2, dt);
         const nose = ctx.world.sampleGroundY(c.x - s * 1.2, c.z - k * 1.2);
         const tail = ctx.world.sampleGroundY(c.x + s * 1.2, c.z + k * 1.2);
-        c.y = damp(c.y, (nose + tail) * 0.5, 14, dt);
+        // What it drives over is narrower than it is long, so the highest thing under it holds it up.
+        let rise = 0;
+        if (onRoad(state.env)) for (let a = -2.2; a < 2.3; a += 1.1) rise = Math.max(rise, riseAt(c.x - s * a, c.z - k * a));
+        const lie = Math.max((nose + tail) * 0.5, GY + rise);
+        c.y = damp(c.y, lie, rise > 0 && lie > c.y ? 40 : 14, dt);
         c.slope = damp(c.slope, Math.atan2(nose - tail, 2.4), 10, dt);
       }
       c.sx = c.x + (-s * c.v + k * c.s) * ahead;
@@ -927,6 +970,7 @@ export function createCars(ctx) {
   function reset() {
     const was = cur;
     cur = null;
+    nerve = 0;
     aboardT = stun = crashCool = scrapeT = steamT = wallT = pinned = shunt = 0;
     backing = false;
     gas = braking = 0;

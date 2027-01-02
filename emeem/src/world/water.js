@@ -7,6 +7,7 @@ import { createRipples, RIPPLE_TIME } from './ripples.js';
 import { CUT, RUN, SEA, SHORE, SURFACE, WAVE_PARS } from './waves.js';
 import { LIFT } from './wakes.js';
 import { FOAM_PARS, SHADE_PARS, shadeUniforms } from './foam.js';
+import { MIST } from './brim.js';
 
 /**
  * world/water.js - the lake surface: what the waves of waves.js look like.
@@ -82,11 +83,12 @@ uniform vec3 uFan;
 vec3 fanAt( vec2 at, out float ahead ) {
 	ahead = at.y;
 	vec2 to = uSeaEye.zw, side = vec2( - to.y, to.x );
-	vec2 q = uSeaEye.xy + side * at.x * max( uFan.x, at.y * uFan.y ) + to * at.y - uLake.xy;
+	vec2 q = lakeTurn( uSeaEye.xy + side * at.x * max( uFan.x, at.y * uFan.y ) + to * at.y - uLake.xy );
 	q.x = clamp( q.x, - ${(LAKE_HALF_X + RUNUP).toFixed(2)}, ${(LAKE_HALF_X + RUNUP).toFixed(2)} );
-	float hz = 36.0 + sin( q.x / 19.0 ) * 4.0 + sin( q.x / 7.0 + 1.7 ) * 2.0;
-	q.y = clamp( q.y, - hz - ${RUNUP.toFixed(2)} * ( 1.0 - uLake.z ), hz + ${RUNUP.toFixed(2)} );
-	return vec3( q + uLake.xy, 0.0 );
+	vec3 e = lakeEdge( q.x );
+	float low = - e.y - ${RUNUP.toFixed(2)} * ( 1.0 - uLake.z );
+	q.y = clamp( q.y, low, max( low, e.x + ${RUNUP.toFixed(2)} / e.z ) );
+	return vec3( lakeBack( q ) + uLake.xy, 0.0 );
 }
 `;
 
@@ -110,6 +112,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
     uSun: { value: new THREE.Vector3().copy(sunDir) },
     uSunC: { value: new THREE.Color(1, 1, 1) },
     uLight: { value: 1 },
+    uMistC: MIST,
     uHull: { value: new THREE.Matrix4() },                 // into the nearest canoe
     uHullOn: { value: 0 },
     uFeet: { value: [new THREE.Vector4(), new THREE.Vector4()] },   // you and him, if you stand in it: x, z, how wide, how much you stir
@@ -170,7 +173,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
       uniform highp sampler2DArray tRip;
       uniform sampler2D tFoam;
       uniform vec3 uRip, uRip2, uSun, uSunC;
-      uniform float uLight;
+      uniform float uLight; uniform vec3 uMistC;
       uniform mat4 uHull;
       uniform float uHullOn;
       uniform vec4 uFeet[ 2 ];
@@ -198,7 +201,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
       ${FOAM_PARS}
       void main() {
         vec2 p = vW.xz;
-        vec2 q = p - uLake.xy;
+        vec2 q = lakeTurn( p - uLake.xy );
         // No water in the canoe. What you would see of the lake through her side is not there.
         float hull = 9.0, dark = 1.0;           // dark: what stands in the water keeps the sky from it
         if ( uHullOn > 0.0 ) {
@@ -213,8 +216,9 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         vec3 v = cameraPosition - vW;
         float dist = length( v );
         v /= dist;
-        float lip = 36.0 + sin( q.x / 19.0 ) * 4.0 + sin( q.x / 7.0 + 1.7 ) * 2.0 + q.y;
-        float near = lip - 2.0 * q.y;
+        vec3 edge = lakeEdge( q.x );
+        float lip = edge.y + q.y;
+        float near = ( edge.x - q.y ) * edge.z;
         float flow = uLake.z * smoothstep( 30.0, 2.0, lip );
         if ( uLake.z > 0.5 ) f = min( near, ${LAKE_HALF_X.toFixed(1)} - abs( q.x ) );
         float ruffle = vG;
@@ -402,11 +406,13 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         // ---- the land
         float a = smoothstep( 0.0, 0.5, f ) * mix( 0.42, 0.985, smoothstep( 0.0, 7.0, f ) );
         a = max( a, fr * step( 0.0, f ) );
-        if ( f < 9.0 ) {
+        // The sea has come a longer way than the waves of a lake, and breaks farther out and for longer.
+        float open_ = abs( uCove );
+        if ( f < 9.0 + 7.0 * open_ ) {
           // It breaks when it is as tall as the water under it, the tall ones farther out.
           vec2 w = brokeAt( q, max( f, 0.0 ) );
-          float out_ = mix( 1.4, 5.2, smoothstep( 0.40, 0.95, w.y ) );
-          float kb = smoothstep( 0.0, 0.8, f ) * smoothstep( out_ + 1.6, out_ - 0.6, f ) * smoothstep( 0.0, 0.12, w.x ) * exp( - w.x * mix( 0.95, 0.55, smoothstep( 3.0, 0.0, f ) ) ) * ( 0.55 + 0.5 * w.y );
+          float out_ = mix( 1.4, 5.2, smoothstep( 0.40, 0.95, w.y ) ) * ( 1.0 + 1.1 * open_ );
+          float kb = smoothstep( 0.0, 0.8, f ) * smoothstep( out_ + 1.6, out_ - 0.6, f ) * smoothstep( 0.0, 0.12, w.x ) * exp( - w.x * mix( 0.95, 0.55, smoothstep( 3.0, 0.0, f ) ) * ( 1.0 - 0.4 * open_ ) ) * ( 0.55 + 0.5 * w.y );
           // and what is left of it runs up the sand, thin, with a torn edge
           vec2 r = f > 0.8 ? vec2( 9.0, 0.5 ) : brokeAt( q, 0.0 );
           float reach = ( 0.35 + 2.45 * smoothstep( 0.36, 1.0, r.y ) ) * ( 0.78 + 0.16 * sin( q.x * 0.83 + r.y * 23.0 ) + 0.10 * sin( q.x * 2.1 + r.y * 41.0 ) + 0.05 * sin( q.x * 5.3 + r.y * 67.0 ) );
@@ -418,7 +424,7 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
           float sheet = smoothstep( 0.0, 0.05, deepness );
           float turned = clamp( ( e - 0.5 ) * 2.0, 0.0, 1.0 );
           float kr = f > 0.8 ? 0.0 : sheet * rollAt( deepness, na, nb, smoothstep( 0.55, 0.12, e ), turned ) * ( 1.0 - smoothstep( 0.1, 0.8, f ) );
-          vec2 at_ = vec2( ( abs( q.x ) > ${(LAKE_HALF_X - 5).toFixed(1)} ? q.y : q.x ) + 0.5 * na, drawnOut( deepness, turned ) + r.y * 9.0 );
+          vec2 at_ = vec2( ( uCove == 0.0 && abs( q.x ) > ${(LAKE_HALF_X - 5).toFixed(1)} ? q.y : q.x ) + 0.5 * na, drawnOut( deepness, turned ) + r.y * 9.0 );
           // The lake's own edge is a ruled line on the map. So the wash does not begin there: over
           // the last steps the one turns into the other, or you would see where they are sewn up.
           if ( f < 0.8 ) {
@@ -483,10 +489,12 @@ export function createWater(assets, sunDir, tier, ctx = {}) {
         a = max( a, foam );
 
         // ---- the far edge has no edge: it goes up into the spray that hangs over the falls
-        if ( uLake.z > 0.5 && lip < 39.0 && dist > 12.0 ) {
+        if ( uLake.z > 0.5 && lip < 39.0 ) {
+          // It creeps toward you in tongues, and is the colour of the cloud it comes from.
           float drift = 9.0 * ( noise2( vec2( q.x * 0.10 + uTime * 0.05, uTime * 0.09 ) ) - 0.5 );
+          drift += 5.0 * ( noise2( vec2( q.x * 0.31 + uTime * 0.11, q.y * 0.09 + uTime * 0.13 ) ) - 0.5 );
           float veil = smoothstep( mix( 16.0, 34.0, far ), 2.0, lip + drift ) * smoothstep( 12.0, 40.0, dist );
-          col = mix( col, skyGrade( vec3( 0.70, 0.74, 0.79 ) ), veil * veil * 0.92 );
+          col = mix( col, uMistC, max( veil * veil * 0.96, smoothstep( 6.5, 0.5, lip + drift * 0.28 ) ) );
         }
         a = clamp( a, 0.0, 1.0 );
         if ( a < 0.004 ) discard;

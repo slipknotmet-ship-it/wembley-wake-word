@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import {
-  waterAt, waterNear, lakeIndex, lakeCentreX, lakeCentreZ,
+  lakeCentreX, lakeCentreZ,
   LAKE_HALF_X, LAKE_HALF_Z, LAKE_Z0, LAKE_PERIOD, SHORE_WARP_MAX,
-  inFallsVoid, carKeep,
+  inFallsVoid, fallsLipZ, carKeep,
   BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_COUNT, BIOME_WARP_A, BIOME_WARP_K,
   biomeAt, biomeMix, BIOME_NAMES,
 } from './biome.js';
@@ -14,10 +14,15 @@ import { createWakes } from './wakes.js';
 import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
 import { createMotes } from './motes.js';
+import { createLeaves } from './leaves.js';
 import { lampsAt } from '../engine/look.js';
 import { createProps, NIGHT, duneHeight } from './props.js';
 import { treeLook } from './trees.js';
-import { lakeFrozen, iceAt } from '../core/seasons.js';      // [ice]
+import { iceAt } from '../core/seasons.js';      // [ice]
+import { wetAt as seaAndLake, wetOrIce, shoreNear, waterBy, reachOf, onRoad } from './coast.js';
+import { createSeams } from './seams.js';            // [seams] the borders on the road: wall, park, last rocks
+import { placeAt, riseAt } from './way.js';
+import { createSkyline } from './skyline.js';
 import { createIce } from './ice.js';
 
 /**
@@ -412,6 +417,39 @@ export function createWorld(ctx) {
   const groundMaterial = createGroundMaterial(assets);
   const props = createProps(ctx, assets, groundMaterial);
   group.add(props.group);
+  // [seams] What it needs of this file: the same things the placers use, for a place it has chosen itself.
+  const seams = createSeams(ctx, props, {
+    items: () => items,
+    contact: (x, z, rx, rz, yaw) => contact(x, z, rx, rz, yaw),
+    solid(x, z, hx, hz, top) { pushCollider(bucketNow, x, z, hx, hz, top); addFoot(x, z, Math.max(hx, hz) + 0.5); },
+    lamp(x, z, yaw) {
+      props.put(items, 'lamp', x, W.groundY, z, 1.45, 1.45, 1.45, yaw, 1);
+      contact(x, z, 0.7, 0.7, 0);
+      props.put(items, 'pool', x, W.groundY + 0.05, z, 5.5, 1, 5.5, 0, 5.5);
+      pushCollider(bucketNow, x, z, 0.24, 0.24, 5.4);
+      addFoot(x, z, 1.1);
+    },
+    tree(x, z, h, trunkR, rng) {
+      const half = trunkR * TRUNK_COLLIDER_SPREAD + TRUNK_COLLIDER_PAD;
+      const foot = trunkR * 0.86;
+      const tree = treeLook(0, h, trunkR, { x, y: W.groundY - 0.05, z, yaw: rng() * TAU, foot, lean: rng() * 0.05, leanDir: rng() * TAU, tint: tint(rng, 1.04, 0.14, 0.05) });
+      pushCollider(bucketNow, x, z, half, half, h);
+      props.trees.put(items, tree);
+      contact(x, z, foot * 4.8, foot * 4.8, 0);
+      addFoot(x, z, 3.2);
+    },
+    stone(x, z, radius, h, rng) {
+      biomeNow = 1;
+      emitStone(rng, x, z, radius, h, true, bucketNow, FLAT_ROCKS[1], 0.34);
+      addFoot(x, z, Math.max(radius, spacingFor(radius * ROCK_COLLIDER_SHRINK)));
+    },
+    dune(x, z, yaw, sx, sy, sz) {
+      dunesNow.push({ x, z, ax: Math.cos(yaw), az: -Math.sin(yaw), sx, sy, sz, r: Math.max(sx, sz) });
+      props.put(items, 'dune', x, W.groundY - 0.03, z, sx, sy, sz, yaw, sx * 1.1);
+    },
+  });
+  const skyline = createSkyline(ctx, NIGHT);
+  group.add(skyline.mesh);
   const FALLS_Z = lakeCentreZ(0) - LAKE_HALF_Z;
   const litter = createLitter(ctx, assets, { solids, sampleGroundY });
   /**
@@ -430,6 +468,9 @@ export function createWorld(ctx) {
   group.add(weather.mesh);
   const motes = createMotes(ctx.engine ? ctx.engine.level : 2);
   group.add(motes.air, motes.puffs);
+  const leaves = createLeaves(assets);                         // [leaves] what the trees let go of
+  leaves.setTier(ctx.engine ? ctx.engine.level : 2, !!(ctx.engine && ctx.engine.studio));
+  group.add(leaves.group);
 
   // ----------------------------------------------------------------- ground
   // A single plane that follows the player, snapped to whole chunks, instead of
@@ -475,14 +516,29 @@ export function createWorld(ctx) {
   // ------------------------------------------------------------------ [ice]
   // Every second lake is frozen over (core/seasons.js). Ice is ground to everybody:
   // this is the one place that says so, and all who ask how wet it is ask here.
+  const anyWater = (x, z) => wetOrIce(x, z, ctx.state.env);
   const iceHere = (x, z) => iceAt(x, z, ctx.state.env);
-  const wetAt = (x, z) => (lakeFrozen(lakeIndex(z), ctx.state.env) ? 0 : waterAt(x, z));
+  const wetAt = (x, z) => seaAndLake(x, z, ctx.state.env);
+  /** Might a disc of this size touch any water there is, frozen or not? */
+  const wetNear = (x, z, r) => shoreNear(x, z, r, ctx.state.env);
+  const _by = { x: 0, z: 0, n: 0, r: 0, side: 0 };
   const ice = createIce(ctx);
   group.add(ice.group);
 
   /** Puts the water plane on the nearest lake, or hides it if none is close. */
   function placeWater(px, pz) {
-    const n = lakeIndex(pz);
+    const by = waterBy(pz, ctx.state.env, _by);
+    const n = by.n;
+    FIELD.uCove.value = by.side;
+    FIELD.uRoad.value = onRoad(ctx.state.env) ? 1 : 0;
+    if (by.side) {
+      // The sea beside the road: coast.js.
+      ice.place(-1, px, pz);
+      FIELD.uLake.value.set(by.x, by.z, 0, 0);
+      waterMesh.visible = Math.abs(pz - by.z) < W.fogFar + reachOf(by.side);
+      waterMesh.position.set(by.x, W.groundY, by.z);
+      return;
+    }
     if (ice.place(n, px, pz)) { waterMesh.visible = false; FIELD.uLake.value.set(lakeCentreX(n), lakeCentreZ(n), 0, 1); return; }
     if (n < 0) { waterMesh.visible = false; FIELD.uLake.value.set(0, 1e6, 0, 0); return; }
     const cz = lakeCentreZ(n);
@@ -511,7 +567,8 @@ export function createWorld(ctx) {
    * circle rather than a box because rocks and canopies are rotated.
    */
   const FOOT_CAP = Math.max(8, Math.ceil(W.obstaclesPerChunkMax) + 2);
-  const _foot = new Float64Array(FOOT_CAP * 3);
+  const FOOT_ROOM = FOOT_CAP + 40;       // [seams] what stands on a border comes on top
+  const _foot = new Float64Array(FOOT_ROOM * 3);
   let footCount = 0;
   let spotX = 0;
   let spotZ = 0;
@@ -534,6 +591,10 @@ export function createWorld(ctx) {
   /** The chunk list being filled. Placers push into it. */
   let items = [];
   let biomeNow = 0;
+  /** [seams] What places that chunk has in it, and what is being placed. null in a level and wherever there is no road. */
+  let planNow = null;
+  let kindNow = '';
+  let bucketNow = [];
   let lastGroundX = NaN;
   let lastGroundZ = NaN;
 
@@ -581,7 +642,7 @@ export function createWorld(ctx) {
   }
 
   function addFoot(x, z, r) {
-    if (footCount >= FOOT_CAP) return;
+    if (footCount >= (planNow ? FOOT_ROOM : FOOT_CAP)) return;
     const i = footCount * 3;
     _foot[i] = x;
     _foot[i + 1] = z;
@@ -652,7 +713,7 @@ export function createWorld(ctx) {
       // one: a slab can be 1.75m in radius, so a centre just outside the
       // shoreline still puts most of its collider in the water - a boulder in
       // the lake for the boat to hit.
-      if (waterNear(px, pz, visualR)) continue;
+      if (wetNear(px, pz, visualR)) continue;
       // Nothing in the strip between the first lake's lip and the cloud bank
       // beyond it. Anything standing there is a thing you can see across the
       // drop, and seeing across the drop is what stops it reading as a drop.
@@ -660,6 +721,8 @@ export function createWorld(ctx) {
       // [cars] Nor where a car is parked, nor in its way out of there.
       if (carKeep(px, pz, visualR)) continue;
       if (overlapsPlaced(px, pz, spacing)) continue;
+      // [seams] Nor in the next country, nor in the strip between the two.
+      if (planNow) { const may = seams.allows(biomeNow, kindNow, px, pz, visualR, rng); if (may < 0) continue; if (may === 0) return false; }
       spotX = px;
       spotZ = pz;
       return true;
@@ -759,6 +822,7 @@ export function createWorld(ctx) {
     const pz = spotZ;
     addFoot(px, pz, spacing);
     pushCollider(bucket, px, pz, colliderHalf, colliderHalf, h);
+    const low = planNow ? seams.tall(px, pz) : 1;      // [seams] a wood gets low before it ends
 
     // A city's dead poles are street lamps, still standing.
     if (biomeNow === 3 && bare) {
@@ -772,7 +836,7 @@ export function createWorld(ctx) {
     const yaw = rng() * TAU;
     const colour = tint(rng, 1.0, 0.16, 0.05);
     const foot = trunkR * 0.86;
-    const tree = treeLook(biomeNow, h, trunkR, { x: px, y: W.groundY - 0.05, z: pz, yaw, foot, lean: lean * 0.35, leanDir, tint: colour });
+    const tree = treeLook(biomeNow, h * low, trunkR * low, { x: px, y: W.groundY - 0.05, z: pz, yaw, foot, lean: lean * 0.35, leanDir, tint: colour });
     if (bare) {
       tree.snag = true;
       tree.H = h * range(rng, 0.75, 1.5);
@@ -813,12 +877,11 @@ export function createWorld(ctx) {
    * plateau and then a few higher knobs, and the baker measured where the
    * plateau is. The stone is scaled so that plateau lands exactly on `h`.
    */
-  function emitStone(rng, px, pz, radius, h, wantCollider, bucket, list) {
+  function emitStone(rng, px, pz, radius, h, wantCollider, bucket, list, bury = 0.10) {
     const key = oneOf(rng, list || SMALL_ROCKS[biomeNow]);
     const R = props.info[key];
     const aspect = range(rng, 0.70, 1.0);
     const yaw = rng() * TAU;
-    const bury = 0.10;
     const H = h / Math.max(0.3, R.top - bury);
     props.put(items, key, px, W.groundY - bury * H, pz, radius, H, radius * aspect, yaw, radius,
       { tint: tint(rng, ROCK_TONE[biomeNow], 0.13, 0.03) });
@@ -1213,9 +1276,8 @@ export function createWorld(ctx) {
   }
 
   function buildChunk(cx, cz, level) {
-    const rng = mulberry32(hashChunk(cx, cz));
-    const bi = chunkBiome(cx, cz, rng);
-    const B = BUNDLES[bi];
+    let rng = mulberry32(hashChunk(cx, cz));
+    let bi = chunkBiome(cx, cz, rng);
     const count = obstacleCountFor(level, rng);
     const originX = cx * CS;
     const originZ = cz * CS;
@@ -1225,17 +1287,35 @@ export function createWorld(ctx) {
     footCount = 0;
     items = [];
     biomeNow = bi;
+    bucketNow = bucket;
 
-    for (let i = 0; i < count; i++) {
-      const roll = rng() * B.total;
-      const c = B.cum;
-      if (roll < c[0]) placeTree(rng, originX, originZ, bucket, B);
-      else if (roll < c[1]) placeRock(rng, originX, originZ, bucket, B);
-      else if (roll < c[2]) placeBush(rng, originX, originZ, B);
-      else if (roll < c[3]) placeFallen(rng, originX, originZ, bucket, B);
-      else if (roll < c[4]) placeDune(rng, originX, originZ, bucket, B);
-      else placePylon(rng, originX, originZ, bucket, B);
+    // [seams] On the road a block that lies on a border is filled once for each place that has
+    // a part of it, and keeps to that part. What stands on the border itself goes in first.
+    // Every filling has dice of its own, so that one more bush in the wood moves no house.
+    planNow = seams.plan(cx, cz);
+    if (planNow) {
+      bi = planNow[0].place;
+      seams.furnish(cx, cz, mulberry32(hashChunk(cx, cz) ^ 0x5ea3));
     }
+    for (let q = 0; q < (planNow ? planNow.length : 1); q++) {
+      if (planNow && planNow.length > 1) rng = mulberry32(hashChunk(cx, cz) ^ (0x1f3d * (planNow[q].place + 1)));
+      biomeNow = planNow ? planNow[q].place : bi;
+      const B = BUNDLES[biomeNow];
+      const many = planNow ? Math.max(1, Math.round(count * planNow[q].share)) : count;
+      for (let i = 0; i < many; i++) {
+        const roll = rng() * B.total;
+        const c = B.cum;
+        kindNow = roll < c[0] ? 'tree' : roll < c[1] ? 'rock' : roll < c[2] ? 'bush' : roll < c[3] ? 'fallen' : roll < c[4] ? 'dune' : 'pylon';
+        if (roll < c[0]) placeTree(rng, originX, originZ, bucket, B);
+        else if (roll < c[1]) placeRock(rng, originX, originZ, bucket, B);
+        else if (roll < c[2]) placeBush(rng, originX, originZ, B);
+        else if (roll < c[3]) placeFallen(rng, originX, originZ, bucket, B);
+        else if (roll < c[4]) placeDune(rng, originX, originZ, bucket, B);
+        else placePylon(rng, originX, originZ, bucket, B);
+      }
+    }
+    biomeNow = bi;
+    const B = BUNDLES[bi];
 
     // What lies about on the ground and grows out of it - stones you can kick,
     // twigs, ferns, flowers - is litter.js's, by the square metre and not by the
@@ -1246,7 +1326,8 @@ export function createWorld(ctx) {
       const px = originX + rng() * CS;
       const pz = originZ + rng() * CS;
       const what = pick(rng, 3);
-      if (nearSpawn(px, pz, W.spawnClearRadius) || waterAt(px, pz) > 0 || inFallsVoid(px, pz, 0.8) || carKeep(px, pz, 0.2, false)) continue;
+      if (planNow && (placeAt(px, pz) !== 2 || riseAt(px, pz) > 0)) continue;
+      if (nearSpawn(px, pz, W.spawnClearRadius) || anyWater(px, pz) > 0 || inFallsVoid(px, pz, 0.8) || carKeep(px, pz, 0.2, false)) continue;
       if (what === 0) props.put(items, 'buoy', px, W.groundY - 0.40, pz, 1, 1, 1, rng() * TAU, 0.6, { lean: range(rng, -0.5, 0.5), leanDir: rng() * TAU });
       else if (what === 1) props.put(items, 'crate', px, W.groundY - 0.24, pz, 1.1, 1.1, 1.1, rng() * TAU, 0.8, { lean: 0.22, leanDir: rng() * TAU, tint: [1.25, 1.2, 1.1] });
       else props.put(items, 'roots', px, W.groundY - 0.22, pz, 0.42, 0.42, 0.42, rng() * TAU, 0.9, { tint: [1.7, 1.6, 1.45] });
@@ -1425,7 +1506,9 @@ export function createWorld(ctx) {
    * dropped, the player has moved a few metres, or the camera has left its
    * fixed heading and may now be looking anywhere.
    */
-  const cityHides = () => (centreZ > FALLS_Z - 4 && !(ctx.falls && ctx.falls.used()) ? FALLS_Z - 2 : -Infinity);
+  // Whoever it is that fills a list asks fallsLipZ() as well, for the edge is not a straight line: this is its
+  // nearest point. It holds to the very moment you go over, wherever you do. (falls.js lets a jump of twelve metres by.)
+  const cityHides = () => (centreZ > fallsLipZ(centreX) - 12 && !(ctx.falls && ctx.falls.used()) ? FALLS_Z + SHORE_WARP_MAX : -Infinity);
   let fillX = 1e9;
   let fillZ = 1e9;
   let fillFree = false;
@@ -1521,11 +1604,13 @@ export function createWorld(ctx) {
     wade(water.uniforms.uFeet.value[1], s.monster, 0.55 * ((s.monster && s.monster.scale) || 1));
     wakes.update(dt, s, Math.min(1, 0.25 + 0.8 * water.uniforms.uLight.value));
     litter.update(dt, s, L, cityHides());
+    if (p) skyline.update(p.x, p.z, L);
     ice.update(dt, s, L);
     weather.update(clock, L, ctx.camera);
     if (ctx.camera) {
       ctx.camera.getWorldDirection(_facing);
-      motes.update(dt, clock, s, L, ctx.camera.position, _facing, waterAt);
+      motes.update(dt, clock, s, L, ctx.camera.position, _facing, anyWater);
+      leaves.update(s, L, ctx.camera.position, _facing);
     }
   }
 
@@ -1638,7 +1723,8 @@ export function createWorld(ctx) {
         }
       }
     }
-    return y;
+    // [seams] The sea wall and the rail of the park are humps in the floor, and only on the road.
+    return onRoad(ctx.state.env) ? Math.max(y, W.groundY + riseAt(x, z)) : y;
   }
 
   /** Diagnostics for the suites: which biome is a point in, by name. */
@@ -1687,7 +1773,8 @@ export function createWorld(ctx) {
     /** Wind, water and weather. Runs every frame, whatever the phase. */
     animate,
     stir: motes.stir,                                          // [learn]
-    refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); weather.setTier(ctx.engine ? ctx.engine.level : 2); },
+    leaves,
+    refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); leaves.setTier(ctx.engine ? ctx.engine.level : 2, !!(ctx.engine && ctx.engine.studio)); weather.setTier(ctx.engine ? ctx.engine.level : 2); },
     /** [litter] The tier has changed: as much ground as it can afford. Or say how much. */
     setGrass: () => setDetail(),
     setDetail,
@@ -1707,6 +1794,7 @@ export function createWorld(ctx) {
     extras,
     /** 0 on land, 1 in open water. The single source of truth for wetness. */
     waterAt: wetAt,
+    waterNear: wetNear,
     /** [ice] 0 on land, 1 on the clear ice of a frozen lake. */
     iceAt: iceHere,
     ice,

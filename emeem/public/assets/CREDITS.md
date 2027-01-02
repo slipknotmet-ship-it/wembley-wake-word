@@ -7,6 +7,7 @@ credit is required; it is given gladly.
 - **Skies**: misty_pines, lago_disola, spiaggia_di_mondello, potsdamer_platz, neuer_zollhof, and overcast_soil_puresky for the storms
 - **Ground**: dry_decay_leaves, rock_ground_02, aerial_beach_01, asphalt_02, coast_sand_rocks_02, mud_forest, gray_rocks, ganges_river_pebbles, mossy_cobblestone. Their heights are packed beside the colour, and the shadow every pebble throws was worked out from those.
 - **What lies and grows on it** (`ground/leaf_d.webp`, `ground/litter*`): fern_02, celandine_01, dandelion_01, periwinkle_plant, moss_01, grass_medium_01, namaqualand_stones_01, bark_debris_01, lambis_shell, dead_quiver_branch_01, dead_quiver_branch_02. The fallen leaves, mushroom, pebbles, paper and tins among them were drawn for this game.
+- **The leaves that fall** (`ground/fall_d.webp`, `ground/fall_n.webp`): ten real ones, maple, oak, beech, birch and cherry, cut out of the 8K maps of forest_floor, stony_dirt_path and mud_forest, and the four of `ground/leaf_d.webp`. Colour, relief, roughness, and how much light comes through (`tools/bake-leaves.py`).
 - **Trees** (`tree/`): fir_tree_01, pine_tree_01, fir_sapling_medium, pine_sapling_medium. Their boughs, their bark and whole trees from eight sides were photographed from the scans, and the shapes worked out from them, by `tools/trees/bake.mjs`
 - **Rocks, logs, roots, plants, flowers, street things, crates, lifebuoy, facades, concrete and cliff**: scans, simplified for phones
 - **Light**: the same six skies' HDR originals, as small light maps (`sky/*_light.webp`)
@@ -24,6 +25,8 @@ They were resized, colour-corrected and re-packed for this game.
 The car (`car/`) is this project's own work: `tools/car/bake.mjs` builds it from numbers, and nothing in it was downloaded.
 
 The water of the waterfall (`falls.webp`: its ropes, its foam and its spray) is this project's own work too: `tools/bake-falls.py` works it out, and nothing in it was photographed or downloaded.
+
+The cloud over its edge (`cloud.webp`, `cloud_s.webp`) is this project's own work as well: `tools/bake-clouds.py` grows it and sends light through it, and nothing in it was photographed or downloaded.
 
 The three people in `people/` are made from the core assets of
 [MakeHuman](http://www.makehumancommunity.org), which its team shares under

@@ -153,8 +153,23 @@ export const coverAt = (env, x, z) => (!env ? 0 : env.weather === SEASONS ? snow
 
 /* ------------------------------------------------------------------ the sky */
 
-/** How far either side of a border one photograph takes to become the next. */
-const DISSOLVE = 0.36;
+/**
+ * WHEN THE HORIZON CHANGES. What stands on it has to be what you are coming to, not what is
+ * under your feet: trunks as tall as mountains behind the first scree, or a headland with
+ * street lamps in front of it, are a picture that somebody forgot to change. So the next
+ * country is there by the time you come out of this one, and the change is over the last of
+ * the trees, the rocks or the houses, and there is nothing but haze between the two
+ * (engine/atmosphere.js). Only the town has to be reached first: a sea front stands under
+ * the sky of its beach, and its own sky belongs behind its own house fronts.
+ *
+ * Metres from the border to the middle of the change, by what begins there, and half of how
+ * long it takes: as long as there is room for, or a dark mountain turns into a bright sea
+ * before your eyes. (Everybody asks for a place 12 m ahead of you, so it is that much sooner.)
+ */
+const TURN = [-20, -20, -20, 25];
+const TURN_HALF = [22, 33, 33, 23];
+/** The border behind the falls: nobody sees what is behind it before he has gone over, see keepCityHidden(). */
+const FALLS_EDGE = 3;
 
 export const newSky = () => ({
   /** Weights, each four adding up to one: see HOURS and WEATHERS. */
@@ -167,7 +182,9 @@ export const newSky = () => ({
   wind: 1,
   /** Photographs: of the country behind, of the country ahead, and how far over. '' is the place's own. */
   road: false, skyA: '', skyB: '', w: 0, biomeA: 0, biomeB: 0,
-  /** They take longer over a border than the ground does. Until the weather begins they do not. */
+  /** And which two bands those are: the sea has to lie on the same side in both, see coast.js. */
+  bandA: 0, bandB: 0,
+  /** They change before the ground does, and take longer over it. At the falls, and in a level, they do not. */
   slow: false,
 });
 
@@ -192,7 +209,7 @@ export function skyOver(env, x, z, out) {
     out.wet = (env && LEVEL_WET[env.weather]) || 0;
     out.cover = A[2];
     out.wind = 1;
-    out.road = out.slow = false; out.skyA = out.skyB = ''; out.w = 0;
+    out.road = out.slow = false; out.skyA = out.skyB = ''; out.w = 0; out.bandA = out.bandB = 0;
     return out;
   }
   const u = Math.max(0, bandsIn(roadAt(x, z)) - 0.5);
@@ -216,29 +233,34 @@ export function skyOver(env, x, z, out) {
   if (named > 0) H[named] = 1;
   else { H[k & 3] = 1 - (h - k); H[(k + 1) & 3] += h - k; }
 
-  // The photographs change at the border itself, and take most of a band over it.
+  // The photographs change before the border, all but the town's: see TURN.
   out.road = true;
   const v = bandsIn(roadAt(x, z));
-  const edge = Math.round(v);
-  const s = v - edge;
-  // Before the weather begins they change where and as fast as they always did.
-  const half = edge <= FINE - 1 ? 0 : DISSOLVE;
-  out.slow = half > 0;
-  if (half && Math.abs(s) < half) {
-    const q = (s + half) / (2 * half);
-    out.w = q * 0.65 + ease(q) * 0.35;            // flatter in the middle, where a bright sky meets a black one
-    out.skyA = bandRow(edge - 1).sky; out.skyB = bandRow(edge).sky;
-    out.biomeA = (edge - 1) % BIOME_COUNT; out.biomeB = edge % BIOME_COUNT;
-  } else if (half) {
-    const n = Math.floor(v);
-    out.w = 0;
-    out.skyA = out.skyB = bandRow(n).sky;
-    out.biomeA = out.biomeB = n % BIOME_COUNT;
-  } else {
-    biomeMix(x, z, _m);
-    out.w = _m.w; out.skyA = out.skyB = '';
-    out.biomeA = _m.a; out.biomeB = _m.b;
+  const n = Math.max(0, Math.floor(v));
+  // Of the border behind you and the one ahead, the one whose change you have begun last.
+  let band = n;
+  let q = 0;
+  for (let edge = n; edge <= n + 1; edge++) {
+    if (edge < 1) continue;
+    const half = TURN_HALF[edge % BIOME_COUNT];
+    const s = (v - edge) * BIOME_BAND - TURN[edge % BIOME_COUNT] + half;
+    if (s <= 0) { if (edge === n) band = n - 1; break; }
+    band = edge;
+    q = Math.min(1, s / (2 * half));
   }
+  if (Math.abs(v - FALLS_EDGE) < 0.5) {
+    biomeMix(x, z, _m);
+    out.slow = false;
+    out.w = _m.w; out.skyA = out.skyB = '';
+    out.biomeA = _m.a; out.biomeB = _m.b; out.bandA = out.bandB = FALLS_EDGE - 1;
+    return out;
+  }
+  out.slow = true;
+  const from = q > 0 && q < 1 ? band - 1 : band;
+  out.w = q > 0 && q < 1 ? q : 0;              // at one even pace: see skyBankOf() in engine/atmosphere.js
+  out.bandA = from; out.bandB = band;
+  out.skyA = bandRow(from).sky; out.skyB = bandRow(band).sky;
+  out.biomeA = from % BIOME_COUNT; out.biomeB = band % BIOME_COUNT;
   return out;
 }
 const _m = { a: 0, b: 0, w: 0 };

@@ -6,6 +6,7 @@ import { LYING } from '../engine/field.js';
 import { settle, SNOW_ON, BURY_PARS } from './snow.js';
 import { giveMatter, giveLeaf, grain, WIND_PARS } from '../engine/matter.js';
 import { createTrees } from './trees.js';
+import { fallsLipZ } from './biome.js';
 
 /**
  * world/props.js - everything standing in the world, drawn by instancing.
@@ -171,6 +172,18 @@ function buildMaterials(assets) {
     });
   }
   M.concrete = patch(lambert({ map: T.concrete_d, normalMap: T.concrete_n, color: 0xc9c6c0 }), { key: 'concrete', grain: 3.1, grit: 1.5, ...triplanar(0.42), ao: 0.45, aoH: 0.8 });
+  // [seams] What the sea wall and the gate posts are cut from, and what the rails are made of.
+  M.granite = patch(lambert({ map: T.concrete_d, normalMap: T.concrete_n, color: 0xd6d1cb }), {
+    key: 'granite', grain: 3.1, grit: 0.6, ...triplanar(0.33), ao: 0.5, aoH: 0.4, snow: 0.55,
+    afterMap: `{
+      // Every stone is a little different, and up close it is grains: pale, grey, pink and black.
+      vec3 gc = floor( vPW * 140.0 );
+      float g1 = fract( sin( dot( gc, vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
+      float near = clamp( 1.6 - length( fwidth( vPW ) ) * 90.0, 0.0, 1.0 );
+      diffuseColor.rgb *= mix( vec3( 1.0 ), g1 > 0.86 ? vec3( 0.45, 0.45, 0.48 ) : g1 > 0.62 ? vec3( 1.20, 1.10, 1.03 ) : vec3( 1.0 ), near * 0.8 );
+    }`,
+  });
+  M.iron = patch(lambert({ color: 0x1d2022 }), { key: 'iron', ao: 0, snow: 0.5, grain: 5.0, grit: 0.5 });
   M.lamp = patch(lambert({ map: T.lamp_d, normalMap: T.lamp_n }), {
     key: 'lamp', ao: 0.5, uniforms: { uNightP: NIGHT },
     fragmentPars: 'uniform float uNightP;',
@@ -504,7 +517,7 @@ export function createProps(ctx, assets, groundMaterial) {
    * @param {number} pz player z
    * @param {{near:number, far:number, tan:number, free:boolean}} view
    *   tan  - tangent of half the horizontal field of view
-   *   cutZ - nothing further on than this is drawn
+   *   cutZ - further on than this, nothing past the edge of the falls is drawn
    *   free - the camera may be pointing anywhere: do not cull by heading
    */
   /** A stone this small for its distance is a pixel or two in the haze, and costs as much as a boulder. */
@@ -517,7 +530,7 @@ export function createProps(ctx, assets, groundMaterial) {
       const items = chunk.items;
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
-        if (it.z < view.cutZ) continue;
+        if (it.z < view.cutZ && it.z < fallsLipZ(it.x)) continue;
         const k = it.k;
         const dx = it.x - px;
         const dz = it.z - pz;
@@ -556,5 +569,5 @@ export function createProps(ctx, assets, groundMaterial) {
     trees.done();
   }
 
-  return { group, kinds, put, fill, footprint, trees, info: G, materials: M };
+  return { group, kinds, kind, put, fill, footprint, trees, info: G, materials: M };
 }

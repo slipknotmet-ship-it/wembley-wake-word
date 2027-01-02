@@ -31,7 +31,10 @@
  */
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { createFallsSet, createCloudBank } from './fallsSet.js';
+import { createFallsSet } from './fallsSet.js';
+import { createCloudBank } from './fallsClouds.js';
+import { VEILED } from '../world/brim.js';
+import { BUILD } from '../engine/matter.js';
 import { createSurf } from '../world/surf.js';
 import { createWreck } from './wreck.js';
 import {
@@ -93,7 +96,7 @@ export function createFalls(ctx) {
   group.add(set.group);
   // The bank lives beside the set, not inside it: it has to be visible for the
   // whole approach, and the set is hidden until you are already falling.
-  const bank = createCloudBank(ctx.engine.sunDir);
+  const bank = createCloudBank(ctx.engine.renderer, { page: ctx.assets.tex.cloudP, lean: BUILD.lean });
   const bankGroup = bank.group;
   // These two outlive the set: they are on the beach with you when it is gone.
   const wreck = createWreck(ctx, ctx.boats.parts);
@@ -448,8 +451,8 @@ export function createFalls(ctx) {
       bankGroup.visible = false;
       return;
     }
-    // It is as wide as the picture and not as the lake: toward the sides it comes along.
-    bankGroup.position.set(Math.sign(p.x) * Math.max(0, Math.abs(p.x) - 30), GY, lip);
+    // It stands where the edge is, and comes round on itself for whoever walks along it: see there.
+    bankGroup.position.set(0, GY, 0);
     bankGroup.visible = true;
   }
 
@@ -458,7 +461,8 @@ export function createFalls(ctx) {
   function update(dt, c) {
     const s = (c && c.state) || state;
     placeBank(s);
-    bank.uT.value += dt;
+    VEILED.value = bankGroup.visible ? 1 : 0;
+    if (bankGroup.visible) bank.run(dt, s.player.pos, ctx.engine.look);
     if (mode !== 'off') {
       // Real water does not know it is in slow motion, but this water is.
       const slow = dt * (mode === 'falling' ? 0.56 : SLOW), L = ctx.engine.look;
@@ -553,6 +557,7 @@ export function createFalls(ctx) {
     gorge: () => set.gorge,
     /** The cloud bank. Lives in the scene beside `group`, not inside it. */
     bankGroup,
+    cloud: () => bank,
     /** What is left of the boat, and the wave that brought it. Beside `group` as well. */
     wreck,
     wash: wash.mesh,

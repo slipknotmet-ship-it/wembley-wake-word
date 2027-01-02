@@ -2,14 +2,14 @@
 // others (scratchpad/gorge and scratchpad/pool). Leave this file as it is; the lake, the river up to
 // the lip, the canoe, the wreck and the surf stay with the lake's builder. Say so in your report.
 import * as THREE from 'three';
-import { SKY, SKY_PARS } from '../engine/atmosphere.js';
+import { SKY } from '../engine/atmosphere.js';
 import { createCliffMaterial, createScanMaterial } from '../world/props.js';
 import { createGorge } from './gorge.js';
 import { createFallsWater } from './fallsWater.js';
 
 /**
  * entities/fallsSet.js - the scenery of the waterfall: the gorge, the water, the
- * pool, the spray, and the bank of cloud that hides what is beyond the lip.
+ * pool and the spray. The bank of cloud that hides what is beyond the lip is in fallsClouds.js.
  *
  * falls.js directs the shot; this file only builds what it is pointed at. The
  * camera lives inside the gorge looking back up at the lip, so everything here
@@ -274,109 +274,4 @@ export function createWash(tex) {
     },
     off() { mesh.visible = false; },
   };
-}
-
-/* ================================================================== clouds */
-
-/**
- * WHAT YOU SEE INSTEAD OF WHAT IS NEXT.
- *
- * A bank of cumulus standing on the lip. It has one real job, which is to hide
- * everything past the drop, so its core is solid: a row of puffs with no
- * sideways jitter, spaced at three quarters of their radius, so there is never a
- * gap to see through. The rest is looks. Edges fade with the angle you see them
- * at, broken up by noise, and form comes from the sun: warm white where it
- * strikes, blue-grey underneath where only the sky does.
- */
-export function createCloudBank(sunDir) {
-  const group = new THREE.Group();
-  group.name = 'falls-cloud';
-  group.visible = false;
-  const ico = new THREE.IcosahedronGeometry(1, 2);
-  const src = ico.attributes.position.array;
-  const P = [];
-  const N = [];
-  const K = [];
-  const w = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
-  const blob = (cx, cy, cz, rx, ry, rz, solid) => {
-    for (let i = 0; i < src.length; i += 3) {
-      P.push(cx + src[i] * rx, cy + src[i + 1] * ry, cz + src[i + 2] * rz);
-      const nx = src[i] / rx;
-      const ny = src[i + 1] / ry;
-      const nz = src[i + 2] / rz;
-      const l = Math.hypot(nx, ny, nz) || 1;
-      N.push(nx / l, ny / l, nz / l);
-      K.push(solid);
-    }
-  };
-  // Far to near: one mesh draws in the order it was written, and soft edges only
-  // blend properly over what is already behind them.
-  const rows = [
-    { z: -66, n: 8, rx: 21, ry: 8.5, y: 8.4 },
-    { z: -34, n: 10, rx: 15, ry: 6.4, y: 5.8 },
-    { z: -10, n: 13, rx: 11.5, ry: 4.9, y: 4.0 },
-  ];
-  rows.forEach((row, r) => {
-    for (let i = 0; i < row.n; i++) {
-      const f = (i / (row.n - 1)) * 2 - 1;
-      const a = w(i, r);
-      const b = w(i + 31, r);
-      const c = w(i + 57, r);
-      const rx = row.rx * (0.76 + a * 0.55);
-      const ry = row.ry * (0.72 + b * 0.62);
-      const x = f * 108 + (a - 0.5) * 16;
-      const y = row.y + ry * 0.4;
-      const z = row.z + (b - 0.5) * 10;
-      blob(x, y, z, rx, ry, rx * 0.8, 0);
-      blob(x + (c - 0.5) * rx * 1.1, y + ry * 0.62, z + 2, rx * (0.42 + c * 0.24), ry * (0.46 + a * 0.26), rx * 0.4, 0);
-    }
-  });
-  const SILL = 25;
-  for (let i = 0; i < SILL; i++) {
-    const f = (i / (SILL - 1)) * 2 - 1;
-    const j = w(i, 9);
-    blob(f * 108, -1.2 + j * 2.2, 1.5 - j * 4, 13, 7.4 + j * 1.8, 8, 1);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  g.setAttribute('aSolid', new THREE.Float32BufferAttribute(K, 1));
-  const uT = { value: 0 };
-  const m = new THREE.ShaderMaterial({
-    name: 'falls-cloud',
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...SKY, uT, uSun: { value: sunDir.clone() } },
-    vertexShader: /* glsl */`
-      attribute float aSolid; varying vec3 vW2; varying vec3 vN2; varying float vK;
-      #include <fog_pars_vertex>
-      void main() { vN2 = normal; vK = aSolid; vec4 w = modelMatrix * vec4( position, 1.0 ); vW2 = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
-        #include <fog_vertex>
-      }`,
-    fragmentShader: /* glsl */`
-      varying vec3 vW2; varying vec3 vN2; varying float vK; uniform float uT; uniform vec3 uSun;
-      #include <fog_pars_fragment>
-      ${NOISE}
-      void main() {
-        vec3 v = normalize( cameraPosition - vW2 );
-        vec3 n = normalize( vN2 );
-        vec3 q = vW2 * 0.20 + vec3( uT * 0.03, 0.0, 0.0 );
-        float b = vn( q ) * 0.55 + vn( q * 2.6 + 7.0 ) * 0.30 + vn( q * 6.1 + 3.0 ) * 0.15;
-        float nv = abs( dot( n, v ) );
-        float a = smoothstep( 0.16, 0.62 - vK * 0.22, nv + ( b - 0.5 ) * 0.85 );
-        if ( a < 0.01 ) discard;
-        // Billows: push the shading normal about with the same noise.
-        float lit = dot( normalize( n + ( b - 0.5 ) * vec3( 1.4, 1.8, 1.4 ) ), uSun ) * 0.5 + 0.5;
-        lit = smoothstep( 0.38, 1.05, lit + ( b - 0.5 ) * 0.55 );
-        lit *= mix( 0.62, 1.0, smoothstep( - 2.0, 7.0, vW2.y ) );
-        vec3 col = mix( vec3( 0.50, 0.58, 0.70 ), vec3( 0.97, 0.955, 0.925 ), lit );
-        gl_FragColor = vec4( skyGrade( col ), a );
-        #include <fog_fragment>
-      }`,
-    transparent: true, depthWrite: false, toneMapped: false, fog: true,
-  });
-  const bank = new THREE.Mesh(g, m);
-  bank.name = 'falls-cloud-mesh';
-  bank.frustumCulled = false;
-  bank.renderOrder = 6;
-  group.add(bank);
-  return { group, uT };
 }

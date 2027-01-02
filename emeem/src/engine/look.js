@@ -3,6 +3,7 @@ import { biomeMix, keepCityHidden } from '../world/biome.js';
 import { SKY } from './atmosphere.js';
 import { HOURS, WEATHERS, newSky, skyOver, knots, roadAt, snowLies, wetLies } from '../core/seasons.js';
 import { LYING } from './field.js';
+import { coveSide } from '../world/coast.js';
 
 /**
  * engine/look.js
@@ -83,6 +84,9 @@ const DREAD = { tint: [0.52, 0.27, 0.25], sat: 0.62, gamma: 1.32, sun: [0.46, 0.
 /** Windows and street lamps: mostly on by dusk, all of them by night, and never switched at one blow. */
 export const lampsAt = (night) => (night < 0.12 ? night * 5 : Math.min(1, 0.6 + (night - 0.12) / 2.2));
 
+/** -1 where the sea lies to the left of the road: see world/coast.js. */
+const seaSide = (band) => (band % 4 === 2 && coveSide((band - 2) / 4) < 0 ? -1 : 1);
+
 const SKY_LOOKAHEAD = 12;
 const mix = (a, b, t) => a + (b - a) * t;
 const _m = { a: 0, b: 0, w: 0 };
@@ -144,7 +148,8 @@ export function createLook(skies) {
     out.biomeB = _m.b;
     out.w01 = w;
     out.biome = w > 0.5 ? _m.b : _m.a;
-    // On the road the light takes longer over a border than the ground does.
+    // On the road the light goes with the horizon, which is ahead of the ground: TURN in core/seasons.js.
+    const ga = _m.a, gb = _m.b, gw = w;
     if (S.slow) { _m.a = S.biomeA; _m.b = S.biomeB; w = S.w; }
     // The waterfall has a sky of its own: mountains over the rim, and turned
     // round, because that shot is the only one that looks back the way you came.
@@ -174,7 +179,8 @@ export function createLook(skies) {
     SKY.skySat.value = mix(pa.sat, pb.sat, w) * mix(1, DREAD.sat, dt);
     SKY.skyGamma.value = mix(pa.gamma, pb.gamma, w) * mix(1, DREAD.gamma, dt);
     SKY.skyMix.value = out.w;
-    SKY.skyVeil.value = S.road && !gorge ? 1 : 0;
+    // The bay in the picture opens to the right. Where the sea is on your left it is seen from its other side.
+    SKY.skyFlip.value.set(S.road && !gorge ? seaSide(S.bandA) : 1, S.road && !gorge ? seaSide(S.bandB) : 1);
 
     const ha = skies[sa].horizon;
     const hb = skies[sb].horizon;
@@ -266,7 +272,8 @@ export function createLook(skies) {
     const ref = mix(A.amb, B.amb, w) * Math.pow(Wt('tint'), 2.2);
     out.skyL.set(ref * _t[0], ref * _t[1], ref * _t[2]);
     out.cloud = gorge ? 0 : mix(A.cloud, B.cloud, w) * Wt('cloud') * (1 - 0.7 * out.night);
-    out.canopy = gorge ? 0 : mix(A.canopy || 0, B.canopy || 0, w) * (1 - 0.5 * Wt('wet')) * (1 - 0.4 * out.night);
+    // Shade of leaves falls where the leaves are, whatever the sky is doing.
+    out.canopy = gorge ? 0 : mix(BIOME[ga].canopy || 0, BIOME[gb].canopy || 0, gw) * (1 - 0.5 * Wt('wet')) * (1 - 0.4 * out.night);
     out.wind = mix(A.wind, B.wind, w) * Wt('wind') * S.wind;
     return out;
   }

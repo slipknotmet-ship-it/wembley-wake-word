@@ -229,11 +229,18 @@ export async function loadAssets(o) {
     Promise.all([json('tree/trees.json'), binary('tree/trees.bin')]).then(([j, b]) => { trees = { json: j, bin: b }; }, () => { lost++; }),
     // [litter] What lies on the ground: cut-out plants, hard things, and five scanned stones.
     put('leafD', texture('ground/leaf_d.webp', { srgb: true, cap: maxProp, fallback: NO_LEAF })),
+    // [leaves] The ones that fall. A phone that holds no more than this has none, and does not ask.
+    ...(max > 512 ? [
+      put('fallD', texture('ground/fall_d.webp', { srgb: true, fallback: NO_LEAF })),
+      put('fallN', texture('ground/fall_n.webp', { fallback: [128, 128, 150, 0.8] })),
+    ] : []),
     put('litterD', texture('ground/litter_d.webp', { srgb: true, flipY: false, cap: maxProp })),
     put('litterN', texture('ground/litter_n.webp', { flipY: false, cap: maxProp, fallback: NORMAL })),
     Promise.all([json('ground/litter.json'), binary('ground/litter.bin')]).then(([j, b]) => { litter = { json: j, bin: b }; }, () => { lost++; }),
     put('hullD', texture('prop/hull_d.webp', { srgb: true, repeat: true, cap: maxProp, fallback: [150, 40, 30] })),
     put('woodD', texture('prop/wood_d.webp', { repeat: true, cap: maxProp })),
+    // The cloud that hides what is behind the falls. Grey, and four pictures in one: entities/fallsClouds.js.
+    put('cloudP', texture(`cloud${less}.webp`, { mips: false, cap: 4096, fallback: [0, 0, 0] })),
     put('waterN', texture('prop/water_n.webp', { repeat: true, fallback: NORMAL })),
     ...['fac0', 'fac1', 'concrete', 'cliff'].flatMap((n) => [
       put(`${n}_d`, texture(`prop/${n}_d.webp`, { srgb: true, repeat: true })),
