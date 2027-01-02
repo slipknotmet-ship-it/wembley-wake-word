@@ -25,6 +25,8 @@ import { FACE, ringAt, trackAt, tickFace, clearFace, faceInfo } from './puddleFa
 
 const _m = { a: 0, b: 0, w: 0, front: 0, lawn: 0 };
 const TAU = Math.PI * 2;
+/** How long (x, z) is. Math.hypot says the same, but makes a little array of its two numbers every time it is asked. */
+const long = (x, z) => Math.sqrt(x * x + z * z);
 /** How far from the eye anybody's feet are still worth a splash. */
 const FAR = 30;
 
@@ -104,7 +106,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
    * @param {number} high  more than 1 throws it higher
    */
   function stomp(x, z, vx, vz, r, hard, sheets, beads, mist, what = SHEET, high = 1) {
-    const few = splash.few, v = Math.hypot(vx, vz);
+    const few = splash.few, v = long(vx, vz);
     const n = Math.max(1, Math.round(sheets * few)), a0 = rnd() * TAU;
     for (let i = 0; i < n; i++) {
       const a = a0 + (i / n) * TAU + (rnd() - 0.5) * 0.5, c = Math.cos(a), s = Math.sin(a);
@@ -138,12 +140,12 @@ export function createPuddles(ctx, place, tier, most = tier) {
   function hand(dt, p) {
     you.since += dt;
     const on = p.grounded && !p.boat && !p.car && p.pos.y - (p.groundY || 0) < 0.35 && p.pos.y < 0.9;
-    const d = Math.hypot(p.pos.x - you.x, p.pos.z - you.z);
+    const d = long(p.pos.x - you.x, p.pos.z - you.z);
     you.x = p.pos.x; you.z = p.pos.z;
     if (d > 2) { you.gone = 0; return; }
     if (!on) return;
     you.gone += d;
-    const v = Math.hypot(p.vel.x, p.vel.z);
+    const v = long(p.vel.x, p.vel.z);
     // It runs in threes. Nobody can see every finger: every stride is one slap of the palm.
     if (you.gone < Math.max(0.55, v * 0.13) || v < 0.4) return;
     you.gone = 0;
@@ -174,7 +176,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
   const him = { beat: -1, since: 9 };
   function protector(dt, m) {
     him.since += dt;
-    const v = Math.hypot(m.vel.x, m.vel.z);
+    const v = long(m.vel.x, m.vel.z);
     // His legs go by a clock of their own, and a foot comes down where it is farthest forward.
     const beat = Math.floor(((m.gait || 0) / TAU + 0.25) * 2) % 2;
     if (beat === him.beat) return;
@@ -210,7 +212,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
         if (!came || o.gy > 0.05 || !near(o.x, o.z)) continue;
         const h = standsAt(o.x, o.z);
         if (h <= 0) continue;
-        const far = Math.hypot(o.x - o.fx, o.z - o.fz), v = Math.min(5, far * 2.2), hard = deepness(h) * Math.min(0.85, 0.22 + v * 0.13);
+        const far = long(o.x - o.fx, o.z - o.fz), v = Math.min(5, far * 2.2), hard = deepness(h) * Math.min(0.85, 0.22 + v * 0.13);
         count.friend++;
         const c = far > 0.05 ? (o.x - o.fx) / far : 0, s = far > 0.05 ? (o.z - o.fz) / far : 0;
         stomp(o.x, o.z, c * v, s * v, 0.12, hard, 4, 3, 0);
@@ -223,10 +225,10 @@ export function createPuddles(ctx, place, tier, most = tier) {
   const ride = { gone: 0, mist: 0, mark: 0, x: 0, z: 0, wet: false, open: false };
   const SIDE = [1, -1, 1, -1], WHEEL_X = [WHEEL_XF, WHEEL_XF, WHEEL_XR, WHEEL_XR], WHEEL_Z = [AXLE_F, AXLE_F, AXLE_R, AXLE_R];
   function wheels(dt, c) {
-    const v = Math.hypot(c.v, c.s), go = c.v < 0 ? -1 : 1;
+    const v = long(c.v, c.s), go = c.v < 0 ? -1 : 1;
     const s = Math.sin(c.syaw), k = Math.cos(c.syaw);
     const step = v * dt;
-    if (Math.hypot(c.sx - ride.x, c.sz - ride.z) > 3) { ride.open = false; ride.gone = 0; }
+    if (long(c.sx - ride.x, c.sz - ride.z) > 3) { ride.open = false; ride.gone = 0; }
     ride.x = c.sx; ride.z = c.sz;
     if (c.y > 0.3) return;
     // Over the ground it goes this way, and that is the way everything it throws is carried.
@@ -316,14 +318,16 @@ export function createPuddles(ctx, place, tier, most = tier) {
     // sky of this town is violet, and water that flies about before grey houses is not.
     const k0 = 0.25 * (1 - 0.48 * L.night), a = L.sh[0], h = L.haze;
     const k1 = 0.7 * k0 * (a.x * 0.30 + a.y * 0.59 + a.z * 0.11) / Math.max(0.0005, h.r * 0.30 + h.g * 0.59 + h.b * 0.11), k2 = 0.3 * k0;
-    U.uHigh.value.setRGB(a.x * k2 + h.r * k1, a.y * k2 + h.g * k1, a.z * k2 + h.b * k1);
+    const up = U.uHigh.value, sun = U.uSunC.value, e = ctx.camera.matrixWorldInverse.elements;
+    up.r = a.x * k2 + h.r * k1; up.g = a.y * k2 + h.g * k1; up.b = a.z * k2 + h.b * k1;
     U.uLow.value.copy(U.uHigh.value).multiplyScalar(0.5).lerp(h, 0.5);
     // Behind rain clouds there is a sun, but no rays of it.
     const k = Math.min(0.9, L.sunI * 0.22) * (1 - L.night) * (1 - 0.85 * Math.min(1, L.rain));
-    U.uSunC.value.setRGB(L.sun.r * k, L.sun.g * k, L.sun.b * k);
+    sun.r = L.sun.r * k; sun.g = L.sun.g * k; sun.b = L.sun.b * k;
     if (ctx.engine && ctx.engine.sunDir) U.uSunD.value.copy(ctx.engine.sunDir).normalize();
     U.uReach.value.set(L.near, L.far);
-    U.uUp.value.set(0, 1, 0).transformDirection(ctx.camera.matrixWorldInverse);
+    // Straight up, as the eye sees it: that is the second column, and no sum is needed for it.
+    const u = U.uUp.value; u.x = e[4]; u.y = e[5]; u.z = e[6];
   }
 
   /* -------------------------------------------------------------- every frame */
