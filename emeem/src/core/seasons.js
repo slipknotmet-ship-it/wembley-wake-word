@@ -257,7 +257,7 @@ export function skyOver(env, x, z, out) {
   }
   out.slow = true;
   const from = q > 0 && q < 1 ? band - 1 : band;
-  out.w = q > 0 && q < 1 ? q * 0.85 + ease(q) * 0.15 : 0;
+  out.w = q > 0 && q < 1 ? q : 0;              // at one even pace: see skyBankOf() in engine/atmosphere.js
   out.bandA = from; out.bandB = band;
   out.skyA = bandRow(from).sky; out.skyB = bandRow(band).sky;
   out.biomeA = from % BIOME_COUNT; out.biomeB = band % BIOME_COUNT;

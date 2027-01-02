@@ -63,7 +63,7 @@ float skySoft( float y ) { return 1.0 - smoothstep( -0.012, 0.040, y ); }
 // tall as mountains stand in the sky and you look through them at snow. So the two are never
 // both there. The old one goes into haze until nothing of it is left to recognise, and then
 // the new one comes out of the same haze. How thick it is, 0 to 1:
-float skyBank() { return min( 1.0, 1.10 * ( 1.0 - abs( skyMix * 2.0 - 1.0 ) ) ); }
+float skyBank() { return min( 1.0, 1.05 * ( 1.0 - abs( skyMix * 2.0 - 1.0 ) ) ); }
 // AND NO FLASH. Haze of one colour for all of it turned a dark mountain white and back again
 // in a second. This is what the two skies have in this direction on the whole, half and half:
 // so every part of the sky goes from what it was to what it will be at one even pace.
