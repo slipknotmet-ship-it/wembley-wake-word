@@ -652,6 +652,8 @@ export function createGroundMaterial(assets) {
             // Light adds up as light, not as the numbers a screen is sent.
             amt *= have > 0.0 ? 1.0 : 0.0;
             see /= max( have, 0.001 );
+            // Without a mirror there is only sky in it, and a whole street of that is wet cement.
+            if ( ! MATTER_ON ) amt *= 0.45;
             // The wet ground has shone with the whole sky (matter.js). Where a house stands in the water
             // there is no sky: left in, its blue lies over the lit windows and makes them pale paper.
             gl_FragColor.rgb *= 1.0 - 0.7 * deep * mi.a;

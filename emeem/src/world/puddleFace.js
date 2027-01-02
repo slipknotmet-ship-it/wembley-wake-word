@@ -102,7 +102,9 @@ vec4 puddleFace( vec2 p, float stand, float foot ) {
 	float gust = smoothstep( 0.42, 0.95, textureLod( tNoise, p * ${(1 / 74).toFixed(6)} - uWind.xy, 0.0 ).a ) * uWind.z;
 	vec2 go = vec2( 0.932, 0.361 ) * uTime;
 	float fine = 1.0 - smoothstep( 0.03, 0.09, foot );
-	if ( uWind.z > 0.0 ) s += ( textureLod( tNoise, p * 0.31 - go * 0.085, 0.0 ).rg + textureLod( tNoise, p.yx * 0.19 - go.yx * 0.040, 0.0 ).gr - 1.0 ) * ( 0.025 + 0.10 * gust ) * fine;
+	// No finer than three pixels: waves as small as a pixel do not bend what lies in the water, they grind it to sand.
+	if ( uWind.z > 0.0 ) s += ( textureLod( tNoise, p * 0.31 - go * 0.085, max( 1.6, log2( foot * 79.0 ) + 1.6 ) ).rg
+		+ textureLod( tNoise, p.yx * 0.19 - go.yx * 0.040, max( 1.3, log2( foot * 49.0 ) + 1.6 ) ).gr - 1.0 ) * ( 0.030 + 0.12 * gust ) * fine;
 	lost += gust * ( 1.0 - fine ) * 0.3;
 	#endif
 	s *= free;
@@ -156,7 +158,10 @@ export const MIRROR_RAY_PARS = /* glsl */`
 vec4 mirrorRay( vec3 w, vec3 r, float far, float lod ) {
 	if ( ! MIRROR_ON ) return vec4( 0.0 );
 	vec4 q = uMirror * vec4( w.x + r.x * far, max( r.y, 0.02 ) * far, w.z + r.z * far, 1.0 );
-	return textureLod( tMirror, q.xy / q.w, lod ) * uMirrorOn;
+	// Where the face of the water turns fast, one pixel sees a wide piece of it all at once.
+	vec2 u = q.xy / q.w, z = vec2( textureSize( tMirror, 0 ) ), a = dFdx( u ) * z, b = dFdy( u ) * z;
+	lod = max( lod, clamp( 0.5 * log2( max( dot( a, a ), dot( b, b ) ) + 1e-4 ) - 0.5, 0.0, 3.0 ) );
+	return textureLod( tMirror, u, lod ) * uMirrorOn;
 }
 `;
 
