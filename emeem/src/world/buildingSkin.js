@@ -1,3 +1,4 @@
+import { EDGE } from './farTown.js';
 import * as THREE from 'three';
 import { SKY, SKY_PARS } from '../engine/atmosphere.js';
 import { giveMatter, grain, WIND_DIR } from '../engine/matter.js';
@@ -174,6 +175,7 @@ const FADE = /* glsl */`
 	#ifdef USE_FOG
 	{
 		float lo = mix( 0.45, 0.84, uTown ), fz = ( smoothstep( fogNear, fogFar, length( vFogDir ) ) - lo ) / ( mix( 0.86, 1.0, uTown ) - lo );
+		fz = max( fz, ( length( vFogDir ) / uEdge - 0.84 ) / 0.16 );      // nor does one stand behind the town across the sand: farTown.js
 		if ( fz > 0.0 ) {
 			float fn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * uSeeTurn, vec2( 0.06711056, 0.00583715 ) ) ) );
 			#if defined( texture ) || ! defined( ALPHA_TO_COVERAGE )
@@ -288,6 +290,7 @@ const FRAG_PARS = /* glsl */`
 	varying vec3 vPW; varying vec3 vPN; varying vec2 vU; varying vec4 vDirt; varying float vLip;
 	flat varying vec4 vTint; flat varying vec4 vWin; flat varying vec4 vWho; flat varying vec2 vFade;
 	uniform float uTown;           // how much of the sky over it is the town's own
+	uniform float uEdge;           // and how far off the painted one begins
 	uniform float uTime; uniform float uWet; uniform float uSnow; uniform float uNightP;
 	uniform float uThru;           // light that comes THROUGH cloth and leaves; 0 only when a check wants to see what it does
 	vec3 gGlow = vec3( 0.0 );      // light that comes out of it
@@ -736,7 +739,7 @@ export function createSkin(tex, looks, night) {
   table.magFilter = table.minFilter = THREE.NearestFilter;
   table.needsUpdate = true;
   const since = { value: 9 }, town = { value: 1 };
-  const uniforms = { ...FIELD, ...SKY, uThru: { value: 1 }, uNightP: night, uSince: since, uTown: town, tLook: { value: table }, tWallD: { value: tex.wallD }, tWallN: { value: tex.wallN }, tBitsD: { value: tex.bitsD }, tBitsN: { value: tex.bitsN }, tShops: { value: tex.shops } };
+  const uniforms = { ...FIELD, ...SKY, uThru: { value: 1 }, uNightP: night, uSince: since, uTown: town, uEdge: EDGE, tLook: { value: table }, tWallD: { value: tex.wallD }, tWallN: { value: tex.wallN }, tBitsD: { value: tex.bitsD }, tBitsN: { value: tex.bitsN }, tShops: { value: tex.shops } };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader

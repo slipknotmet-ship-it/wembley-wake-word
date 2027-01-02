@@ -75,12 +75,14 @@ vec3 skyBankOf( vec2 a, vec2 b ) {
 		+ textureLod( skyPB, b + o, 4.7 ).rgb + textureLod( skyPB, b - o * vec2( 1.0, 0.3 ), 4.7 ).rgb
 		+ textureLod( skyPB, b + q, 4.7 ).rgb + textureLod( skyPB, b - q * vec2( 1.0, 0.3 ), 4.7 ).rgb );
 }
+// Which side of a photograph: 1 as it is, -1 from behind, 2 its right half on both sides.
+float skySide( float x, float f ) { return f > 1.5 ? abs( x ) : x * f; }
 vec3 skyAt( vec3 d, float lod ) {
 	lod = max( lod, 4.8 * skySoft( d.y ) );
 	d.y = max( d.y, 0.012 );
 	vec2 uv = skyUv( d );
 	bool two = skyMix > 0.5;
-	vec2 a = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.x, uv.y ), b = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.y, uv.y );
+	vec2 a = vec2( 0.5 + skySide( uv.x - 0.5, skyFlip.x ), uv.y ), b = vec2( 0.5 + skySide( uv.x - 0.5, skyFlip.y ), uv.y );
 	vec3 c = two ? textureLod( skyPB, b, lod ).rgb : textureLod( skyPA, a, lod ).rgb;
 	if ( skyMix > 0.001 ) c = mix( c, skyBankOf( a, b ), skyBank() );
 	return skyGrade( skyMist( c, d.y ) );
@@ -194,7 +196,7 @@ export function createSkyDome(info) {
         d.y = max( d.y, 0.012 );
         vec2 uv = skyUv( d );
         bool two = skyMix > 0.5;
-        vec2 atA = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.x, uv.y ), atB = vec2( 0.5 + ( uv.x - 0.5 ) * skyFlip.y, uv.y );
+        vec2 atA = vec2( 0.5 + skySide( uv.x - 0.5, skyFlip.x ), uv.y ), atB = vec2( 0.5 + skySide( uv.x - 0.5, skyFlip.y ), uv.y );
         vec2 at = two ? atB : atA;
         vec2 f = vec2( ( at.x - 0.5 ) * ${(360 / az).toFixed(5)} + 0.5, ( ( uv.y - 0.5 ) * 180.0 - ${el0.toFixed(1)} ) / ${(el1 - el0).toFixed(1)} );
         float e = smoothstep( 0.0, 0.08, f.x ) * smoothstep( 0.0, 0.08, 1.0 - f.x ) * ( 1.0 - smoothstep( 0.86, 0.99, f.y ) ) * ( 1.0 - soft );

@@ -84,8 +84,11 @@ const DREAD = { tint: [0.52, 0.27, 0.25], sat: 0.62, gamma: 1.32, sun: [0.46, 0.
 /** Windows and street lamps: mostly on by dusk, all of them by night, and never switched at one blow. */
 export const lampsAt = (night) => (night < 0.12 ? night * 5 : Math.min(1, 0.6 + (night - 0.12) / 2.2));
 
-/** -1 where the sea lies to the left of the road: see world/coast.js. */
-const seaSide = (band) => (band % 4 === 2 && coveSide((band - 2) / 4) < 0 ? -1 : 1);
+/**
+ * -1 where the sea lies to the left of the road: see world/coast.js. And 2 at the first lake, where there is
+ * open water right across: no headland then, or a piece of it stands over the clouds at the falls.
+ */
+const seaSide = (band) => (band === 2 ? 2 : band % 4 === 2 && coveSide((band - 2) / 4) < 0 ? -1 : 1);
 
 const SKY_LOOKAHEAD = 12;
 const mix = (a, b, t) => a + (b - a) * t;
