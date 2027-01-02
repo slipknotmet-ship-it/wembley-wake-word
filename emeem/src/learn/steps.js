@@ -158,7 +158,7 @@ export const STEPS = {
     S(3, 'affix', 'un-, re-, -ful, -less', 4, 11, list('affix', AFFIX)),               // 3.L.4b
     S(3, 'same', 'The same meaning', 4, 10, list('same', SAME)),                       // 3.L.5
     S(3, 'short', "Short for: don't", 4, 10, list('short', SHORT)),                    // 2.L.2c
-    S(4, 'chunks', 'Long words out of parts', 2, 12, list('chunks', CHUNKS)),          // 4.RF.3
+    S(4, 'chunks', 'Long words out of parts', 2, 14, list('chunks', CHUNKS)),          // 4.RF.3
     S(4, 'tricky', 'Tricky spots', 4, 12, list('tricky', TRICKY)),                     // 4.L.2d
     S(4, 'strong', 'Stronger words', 4, 10.5, list('strong', STRONG)),                 // 4.L.5c
     S(5, 'roots', 'What the parts mean', 4, 11, turns(list('root', ROOTS), list('parts', PARTS))), // 5.L.4b

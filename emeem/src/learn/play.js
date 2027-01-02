@@ -199,7 +199,10 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     // The shield the power-ups have is exactly what is wanted: he is thrown back
     // and sits there, and nothing ends. So you always carry one.
     state.power.shield = 1;
+    // By himself he would go at one pace all day. When he has far to come he may go faster than that, and back it goes.
+    const pace = state.level.speed; state.level.speed = Math.max(pace, cap * 1.1);
     own(dt, c);
+    state.level.speed = pace;
     if (state.power.shield < 1) gotYou();
     state.power.shield = 0;
     const d = m.distanceToPlayer, p = state.player.pos;
@@ -211,7 +214,8 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     const v = state.player.vel; moves += ((Math.hypot(v.x, v.z) < 0.6 ? 0 : 1) - moves) * (1 - Math.exp(-4 * dt));
     if (stage === 'play' || stage === 'ready') {
       if (moves < 0.5) left = Math.max(0, left - dt);
-      const there = Math.min(FASTEST, (d - REACH) / Math.max(0.3, left - m.stunT)), run = Math.min(RUN_MOST, there * ON_THE_RUN);
+      // From far behind he may hurry, and the last stretch he walks.
+      const there = Math.min(FASTEST + (KEEP_UP - FASTEST) * Math.max(0, Math.min(1, (d - 14) / 12)), (d - REACH) / Math.max(0.3, left - m.stunT)), run = Math.min(RUN_MOST, there * ON_THE_RUN);
       const k = Math.max(0, Math.min(1, (d - FAR_BEHIND) / 8)) * moves;
       cap = Math.max(SLOWEST, there + (run - there) * moves); cap += (KEEP_UP - cap) * k;
     } else cap = SLOWEST;                            // between two questions there is nothing to be in time for
@@ -228,7 +232,8 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   function pushBack(metres, seconds) {
     const m = state.monster, p = state.player.pos, dx = m.pos.x - p.x, dz = m.pos.z - p.z, d = Math.hypot(dx, dz) || 1;
     if (d > 34) return;
-    shove(dx / d, dz / d, metres, seconds);
+    // Six stones of one question are six pushes, and he would be too far off to be in time for the next one.
+    shove(dx / d, dz / d, Math.min(metres, Math.max(0, START_OFF - d)), seconds);
   }
   /** How far off he is now, from where he stops. */
   const off = () => Math.hypot(state.monster.pos.x - state.player.pos.x, state.monster.pos.z - state.player.pos.z);
