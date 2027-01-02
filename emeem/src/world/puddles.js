@@ -276,12 +276,15 @@ export function createPuddles(ctx, place, tier, most = tier) {
     // And the two tracks, which close again behind it.
     if (v > 0.6) {
       ride.mark += step;
-      const fresh = ride.mark > 1.9 || !ride.open;
-      if (any > 0 || ride.open) {
-        trackAt(clock, c.sx, c.sz, any > 0 ? (0.35 + 0.65 * fast) * any : 0, fresh);
+      if (any > 0) {
+        const str = (0.35 + 0.65 * fast) * any, fresh = ride.mark > 1.9 || !ride.open;
+        // A track runs between two spots. So it starts with two where the water starts, and one of no strength
+        // before them parts it from the last puddle's. And it ends where the last one lies.
+        if (!ride.open) { trackAt(clock, c.sx, c.sz, 0, true); trackAt(clock, c.sx, c.sz, str, true); }
+        trackAt(clock, c.sx, c.sz, str, fresh);
         if (fresh) ride.mark = 0;
-        ride.open = any > 0;
       }
+      ride.open = any > 0;
     }
   }
 

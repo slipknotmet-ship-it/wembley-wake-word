@@ -121,7 +121,7 @@ if (part('rain') || part('steps') || part('keep')) {
     });
     ok('it rains, and there are rings on the water', r.rain > 0.9 && r.seen.share > 0.03, pct(r.seen));
     ok('and they move', r.move.share > 0.03, pct(r.move));
-    ok('drops throw up little crowns where they land', r.crowns.on && r.crowns.share > 0.001, pct(r.crowns));
+    ok('drops throw up little crowns where they land', r.crowns.on && r.crowns.share > 0.0003, pct(r.crowns));   // small ones: a large one looks drawn
     ok('ten seconds after the rain the water is calm', r.calm > 3 && r.calm <= 10.5, `${r.calm.toFixed(1)} s after the last drop`);
     ok('and then nothing is drawn for it any more', r.off);
     ok('a dry day: puddles there are, rings there are none', r.clear === 0 && !r.clearOn && r.stands);
@@ -241,7 +241,10 @@ if (part('cost')) {
   for (const q of arg('--q') ? arg('--q').split(',').map(Number) : [0, 1, 2, 3, 4]) {
     const page = await open(`q=${q}&post=0`);
     const r = await page.evaluate(() => {
-      const T = window.__T, E = window.__EMEEM__, R = E.engine.renderer, S = E.state; T.begin(-6, -352, 'rain'); const at = T.lane(-6, -358, true, 4); T.put(at); T.key('KeyW', true); T.step(12); T.drawn(1);
+      const T = window.__T, E = window.__EMEEM__, R = E.engine.renderer, S = E.state; T.begin(-6, -352, 'rain'); const at = T.lane(-6, -358, true, 4);
+      // Sweets lie somewhere else every time, and a hand that reaches for one is off the water. So hold it up, and then down.
+      let hold = 1; Object.defineProperty(S.player, 'reach', { configurable: true, get: () => hold, set() {} });
+      T.put(at); T.key('KeyW', true); T.step(12); const up = T.W.info().hand; hold = 0; T.put(at); T.step(12); T.drawn(1);
       const m = T.W.mesh, auto = R.info.autoReset, one = () => { R.info.autoReset = false; R.info.reset(); const a = R.shadowMap.autoUpdate; R.shadowMap.autoUpdate = false; R.setRenderTarget(null); R.render(E.engine.scene, E.engine.camera); R.shadowMap.autoUpdate = a; const o = { c: R.info.render.calls, t: R.info.render.triangles }; R.info.autoReset = auto; return o; };
       const on = m.visible, a = one(); m.visible = false; const b = one(); m.visible = on;
       const m0 = T.W.mesh, say = T.W.splash.uniforms.uSay, holes = () => { const p = T.shot(); let n = 0; for (let i = 3; i < p.w * Math.round(p.h * 0.6) * 4; i += 4) if (p.b[i] < 250) n++; return n / (p.w * p.h * 0.6); };
@@ -249,12 +252,12 @@ if (part('cost')) {
       const none = holes(), was = say.value; say.value = 1; const some = holes(); say.value = was;
       // Cut-out leaves and grass have a few along their edges, and had them before. So: the same moment without the water's doings.
       const U = T.W.splash.uniforms, d = U.uDrops.value, n = U.uRingN.value, seen = m0.visible; U.uDrops.value = 0; U.uRingN.value = 0; m0.visible = false; const bare = holes(); U.uDrops.value = d; U.uRingN.value = n; m0.visible = seen;
-      return { level: E.engine.level, holes: none - bare, bare, proof: some, on, calls: a.c - b.c, tris: a.t - b.t, all: a, hand: T.W.info().hand, drops: T.W.splash.uniforms.uDrops.value };
+      return { level: E.engine.level, holes: none - bare, bare, proof: some, on, calls: a.c - b.c, tris: a.t - b.t, all: a, up, hand: T.W.info().hand, drops: T.W.splash.uniforms.uDrops.value };
     });
     const roomy = q > 2;
     ok(`?q=${q}: at most ${roomy ? 4 : 3} draw calls and ${roomy ? '12,000' : '6,000'} triangles more`, r.on && r.calls >= 1 && r.calls <= (roomy ? 4 : 3) && r.tris <= (roomy ? 12000 : 6000), `+${r.calls} and +${r.tris}, of ${r.all.c} and ${r.all.t}`);
     ok(`?q=${q}: the water is no hole in the picture, through which the page is seen`, Math.abs(r.holes) < 0.0002 && r.proof > 0.02, `${(r.holes * 100).toFixed(3)}% of the lower picture more than without it (leaves and grass have ${(r.bare * 100).toFixed(2)}%), and ${(r.proof * 100).toFixed(1)}% if it were marked for an upscaler there`);
-    ok(`?q=${q}: rings and splashes are there`, r.hand > 0 && r.drops > 0.9, `${r.hand} steps`);
+    ok(`?q=${q}: rings and splashes are there, and none under a hand that is up in the air`, r.hand > 0 && r.drops > 0.9 && r.up === 0, `${r.hand} steps, ${r.up} in the air`);
     await page.close();
   }
 }

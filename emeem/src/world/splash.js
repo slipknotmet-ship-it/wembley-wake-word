@@ -376,9 +376,9 @@ export function createSplash(tier, most, body) {
             size = late ? vec2( 0.095, 0.125 * ( 0.35 + 2.6 * v * ( 1.0 - v ) ) ) : vec2( 0.050 + 0.060 * sqrt( v ), 0.045 + 0.092 * sin( v * 2.2 + 0.35 ) );
             // Hardly any of them is a whole crown. Most are lopsided, low, or torn from the start.
             float odd = fract( luck * 31.7 );
-            tile = late ? 2.0 : odd < 0.12 ? 0.0 : odd < 0.30 ? 1.0 : 6.0;
+            tile = late ? 2.0 : odd < 0.15 ? 0.0 : odd < 0.40 ? 1.0 : 6.0;
             torn = late ? 0.25 + 0.60 * v * v : 0.10 + 0.22 * fract( luck * 57.3 ) + 0.55 * v * v;
-            size *= 0.6 * big * vec2( 0.80 + 0.55 * fract( luck * 17.9 ), 0.62 + 0.55 * fract( luck * 41.3 ) );
+            size *= 0.8 * big * vec2( 0.80 + 0.55 * fract( luck * 17.9 ), 0.62 + 0.55 * fract( luck * 41.3 ) );
             go.xz = ( vec2( fract( luck * 23.1 ), fract( luck * 67.9 ) ) - 0.5 ) * 0.7;
           } else {
             // Hard ground: it bursts, low and quick.
