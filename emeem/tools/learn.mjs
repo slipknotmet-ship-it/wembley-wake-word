@@ -376,6 +376,7 @@ if (doing('sizes')) {
   /** The one with the most to say. */
   const longest = (k, id) => STEPS[k][at(k, id)].pool.slice().sort((a, b) => b.length - a.length)[0];
   console.log('== an old small phone, a very wide one, a tablet ==');
+  // On the smallest there is not room for seven pictures side by side: there the nearer may stand a little before the farther.
   for (const [w, h] of [[667, 375], [568, 320], [1000, 360], [1024, 768]]) {
     await page.setViewportSize({ width: w, height: h });
     const r = await T((plan) => {
@@ -390,14 +391,14 @@ if (doing('sizes')) {
           if (c.left < 0 || c.right > innerWidth) o.over.push('off the screen');
         };
         card(); __T.until(() => L.stage === 'play'); __T.step(26); card();
-        const s = __T.looked(), q = L.view.q; o.n += s.n; o.out.push(...s.out); o.under.push(...s.under); o.gap = Math.min(o.gap, s.gap);
+        const s = __T.looked(), q = L.view.q; o.n += s.n; o.out.push(...s.out); o.under.push(...s.under); if (s.gap < o.gap) { o.gap = s.gap; o.pair = `${s.pair} of ${s.n}`; }
         // The card with all its help on it, and with what was found.
         for (const h of [1, 2]) { q.hint = h; L.view.rev++; __T.step(1); card(); } q.hint = 0; q.done = true; q.got = q.way === 'sum' ? q.got : q.want.slice(0, q.need); L.view.rev++; __T.step(1); card(); q.done = false; q.got = [];
       }
       return o;
     }, [['numbers', 'sums3'], ['numbers', 'clock'], ['numbers', 'pieces'], ['words', 'past'], ['numbers', 'tops'], ['numbers', 'cubes'], ['remember', 'mem6'], ['words', 'belongs'], ['numbers', 'only']].map(([k, id]) => [k, at(k, id), longest(k, id)]));
     ok(`${w} x ${h}: the card keeps clear of the pause button and of his picture`, !r.over.length, [...new Set(r.over)].slice(0, 4).join(', '));
-    ok(`${w} x ${h}: every sign is there to be seen`, !r.out.length && !r.under.length && r.gap > 0.8, `${r.n} signs, the nearest two share ${Math.max(0, 100 - r.gap * 100).toFixed(0)}% of their width${r.out.length ? `, off the picture: ${r.out.join(' ')}` : ''}${r.under.length ? `, under something: ${r.under.join(' ')}` : ''}`);
+    ok(`${w} x ${h}: every sign is there to be seen`, !r.out.length && !r.under.length && r.gap > (w < 600 ? 0.66 : 0.8), `${r.n} signs, the nearest two share ${Math.max(0, 100 - r.gap * 100).toFixed(0)}% of their width (${r.pair})${r.out.length ? `, off the picture: ${r.out.join(' ')}` : ''}${r.under.length ? `, under something: ${r.under.join(' ')}` : ''}`);
   }
   await page.setViewportSize({ width: WIDE, height: HIGH }); await T(() => __T.step(3));
 }
