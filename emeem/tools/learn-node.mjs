@@ -360,6 +360,58 @@ section('being caught, and the break');
   ok('something to ask at the table, out of what was practised', asks.size > 60 && !odd.length, odd.length ? some(odd) : [...asks].filter((_, i) => i % 9 === 0).slice(0, 9).join('   '));
 }
 
+/* ------------------------------------------ 6b. is it as hard as it says? */
+section('whether it is as hard as it says, and no harder');
+{
+  /** A child with a chance of its own of being right the first time, and what it was asked. */
+  const child = (seed, kind, knows, { grade = 2, rounds = 60, room = 1.67, until = () => false } = {}) => {
+    const L = makeLearn({ seed, now: () => 1.8e12 }), log = []; let d = seed * 7919 + 1; const r = () => (d = (d * 48271) % 2147483647) / 2147483647;
+    L.room = room; L.setGrade(grade); L.start(kind);
+    for (let n = 0; n < rounds && !until(L); n++) {
+      L.nextRound(); const from = L.data.step[kind], asked = [];
+      for (let q = L.ask(); q; q = L.ask()) { const k = r() < knows(q); let g = 0; while (!q.done && g++ < 60) { const f = L.fits(q), no = q.field.filter((x) => !f.includes(x)); L.take(k || q.misses || !no.length ? f[0] : no[Math.floor(r() * no.length)]); } asked.push([q.id, q.step, q.misses]); }
+      L.endRound(); log.push({ from, to: L.data.step[kind], asked });
+    }
+    return { L, log };
+  };
+  const mid = (l) => [...l].sort((a, b) => a - b)[l.length >> 1];
+
+  // The harder part of a step lies at the back of its list, and three in a row go up.
+  const skipped = {}, gone = {};
+  for (const kind of KINDS) for (const grade of GRADES) for (let c = 1; c <= 60; c++) {
+    const { log } = child(c * 17 + grade, kind, () => 0.95, { grade, rounds: 40 }), met = {}; let top = log[0].from;
+    for (const l of log) { for (const [id, step] of l.asked) { const n = STEPS[kind][step].pool.length; const at = STEPS[kind][step].pool.indexOf(id); (met[step] ||= new Set()).add(at < Math.floor(n / 3) ? 0 : at < Math.floor(n * 2 / 3) ? 1 : 2); } if (l.to > l.from && l.to > top) { top = l.to; if (STEPS[kind][l.from].pool.length >= 18) { const id = STEPS[kind][l.from].id; gone[id] = (gone[id] || 0) + 1; if (met[l.from].size < 3) skipped[id] = (skipped[id] || 0) + 1; } } }
+  }
+  const part = Object.keys(gone).map((id) => [id, (skipped[id] || 0) / gone[id]]).sort((a, b) => b[1] - a[1]);
+  ok('whoever is right 95 times of 100 has met the easy, the middle and the hard third of a step before the next one', part.length > 45 && part[0][1] < 0.1, `${part.length} steps; most often without one of them: ${part.slice(0, 3).map(([id, v]) => `${id} ${(v * 100).toFixed(0)}%`).join(', ')}`);
+
+  // Nobody should find the right number by where it stands among the others.
+  const L = makeLearn({ seed: 3 }), rows = []; L.room = 1.56;
+  for (const s of STEPS.numbers) { const at = { low: 0, mid: 0, high: 0 }; let n = 0, chance = 0; for (const id of s.pool) for (let k = 0; k < Math.ceil(700 / s.pool.length); k++) { const q = L.question(id); if (q.way !== 'row' || q.want.length !== 1 || q.what === 'most') continue; const v = (x) => { const [a, b] = worth(x) || [+x.replace(':', '.'), 1]; return a / b; }, l = q.field.map(v).sort((a, b) => a - b), i = l.indexOf(v(q.want[0])); n++; chance += 1 / l.length; at.low += i === 0; at.high += i === l.length - 1; at.mid += l.length % 2 ? i === l.length >> 1 : (i === l.length / 2 || i === l.length / 2 - 1) / 2; } if (n) rows.push([s.id, Math.max(...Object.values(at)) / n, chance / n, Object.keys(at).find((k) => at[k] === Math.max(...Object.values(at)))]); }
+  rows.sort((a, b) => b[1] - b[2] - a[1] + a[2]);
+  ok('always the smallest, always the middle or always the largest number is hardly better than guessing', rows.length > 20 && rows.every((x) => x[1] < 0.5 && x[1] - x[2] < 0.25), rows.slice(0, 4).map(([id, v, c, w]) => `${id}: the ${w} one is right ${(v * 100).toFixed(0)}%, guessing ${(c * 100).toFixed(0)}%`).join(', '));
+  const lazy = KINDS.slice(0, 1).flatMap(() => ['plus100', 'coins', 'times10'].map((id) => { const i = STEPS.numbers.findIndex((s) => s.id === id); let up = 0; for (let c = 1; c <= 60; c++) { const M = makeLearn({ seed: c, now: () => 1.8e12 }); M.room = 1.67; M.start('numbers'); M.data.step.numbers = i; for (let n = 0; n < 15 && M.data.step.numbers === i; n++) { M.nextRound(); for (let q = M.ask(); q; q = M.ask()) { let g = 0; while (!q.done && g++ < 60) M.take(g === 1 && q.field.every((x) => worth(x)) ? [...q.field].sort((a, b) => worth(a)[0] / worth(a)[1] - worth(b)[0] / worth(b)[1])[q.field.length >> 1] : M.fits(q)[0]); } M.endRound(); } up += M.data.step.numbers > i; } return [id, up / 60]; }));
+  ok('and nobody gets to the next step by always taking the one in the middle', lazy.every((x) => x[1] < 0.2), lazy.map(([id, v]) => `${id} ${(v * 100).toFixed(0)}%`).join(', '));
+
+  // A grade that is too high, and back to where it can be done.
+  const able = STEPS.numbers.findIndex((s) => s.id === 'minus100'), back = [3, 4, 5].map((grade) => mid(Array.from({ length: 60 }, (_, c) => child(c * 13 + 5, 'numbers', (q) => (q.step <= able ? 0.95 : 0.3), { grade, rounds: 200, until: (M) => M.data.step.numbers <= able + 1 }).log.length)));
+  ok('whoever picked too high a grade is soon back where it can be done', back[0] <= 10 && back[1] <= 28 && back[2] <= 42, `can do grade 2 as far as "${STEPS.numbers[able].name}", picks 3, 4, 5: after ${back.join(', ')} rounds`);
+
+  // And when there is no next step.
+  const most = KINDS.map((kind) => { const n = {}; let all = 0; for (let c = 1; c <= 30; c++) { const { log } = child(c * 29, kind, () => 0.95, { grade: 5, rounds: 60 }), i = log.findIndex((l) => l.from === STEPS[kind].length - 1); if (i >= 0) for (const l of log.slice(i)) for (const [, step] of l.asked) { n[step] = (n[step] || 0) + 1; all++; } } return [kind, Math.max(...Object.values(n)) / all, Object.keys(n).length]; });
+  ok('at the end of the ladder there is more than one kind of question', most.every((x) => x[1] < 0.6) && most[0][1] < 0.3, most.map(([k, v]) => `${k}: no step has more than ${(v * 100).toFixed(0)}%`).join(', '));
+
+  // What was missed.
+  let missed = 0, soon = 0;
+  for (let c = 1; c <= 40; c++) { const { log } = child(c * 31, 'numbers', () => 0.8, { grade: 2 + c % 4, rounds: 60 }); log.forEach((l, n) => { if (n < 50) for (const [id, , m] of l.asked) if (m && !log.slice(Math.max(0, n - 12), n).some((x) => x.asked.some((y) => y[0] === id))) { missed++; soon += log.slice(n + 1, n + 4).some((x) => x.asked.some((y) => y[0] === id)); } }); }
+  ok('of a child who is right 80 times of 100 most of what is missed comes back after two rounds', soon / missed > 0.6, `${(soon / missed * 100).toFixed(0)}% of ${missed}`);
+
+  // A finger that only tried the others.
+  const F = child(4, 'numbers', () => 1, { rounds: 8 }).L, stood = F.data.step.numbers; F.setGrade(3); const there = F.data.step.numbers; F.setGrade(2);
+  ok('another grade and back again, and it goes on where it was', stood > 2 && there === startOf('numbers', 3) && F.data.step.numbers === stood, `step ${stood}`);
+  ok('a meddled save does not stop the page for parents', (() => { const M = makeLearn({ storage: shelf({ [LEARN_KEY]: JSON.stringify({ v: 2, log: { facts: [3, 1101] } }) }) }); return M.report().length > 50; })());
+}
+
 /* --------------------------------------------------------------- 9. kept */
 section('what is kept');
 {

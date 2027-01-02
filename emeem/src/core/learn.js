@@ -77,7 +77,7 @@ export function tidy(raw) {
     if (raw.tried && raw.tried[k] === true) o.tried[k] = true;
     for (const s of STEPS[k]) {
       const l = raw.log && raw.log[s.id];
-      if (Array.isArray(l)) o.log[s.id] = [whole(l[0], 0, 1e7, 0), /^[01]{0,10}$/.test(l[1]) ? l[1] : ''];
+      if (Array.isArray(l)) o.log[s.id] = [whole(l[0], 0, 1e7, 0), /^[01]{0,10}$/.test(l[1]) ? String(l[1]) : ''];
     }
   }
   if (raw.tried && raw.tried.mix === true) o.tried.mix = true;
@@ -133,14 +133,14 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
 
   /* ---------------------------------------------------------- what is asked */
   const recent = (kind) => { const l = STEPS[kind].map((st) => data.log[st.id]).filter(Boolean).map((x) => x[1]).join(''); return l; };
-  let form = {}, streak = {}, slips = {};                    // since the step last moved
-  const fresh = (kind) => { streak[kind] = 0; slips[kind] = 0; };
+  let form = {}, streak = {}, slips = {}, part = {};         // since the step last moved
+  const fresh = (kind) => { streak[kind] = 0; slips[kind] = 0; part[kind] = 0; };
   for (const k of KINDS) { form[k] = []; fresh(k); }
 
   const known = (id) => { const f = data.facts[id]; return f ? (f[1] + 1) / (f[0] + 2) : 0.5; };
   /** Something from a step: those never asked come in a few at a time, and what goes badly comes oftener. */
-  function from(kind, i, not, easy) {
-    const st = STEPS[kind][i], seen = st.pool.filter((id) => data.facts[id]).length, some = st.pool.slice(0, Math.max(6, seen + 3));
+  function from(kind, i, not, easy, third = -1) {
+    const all = STEPS[kind][i].pool, n = all.length, pool = third < 0 || n < 18 ? all : all.slice(Math.floor(n * third / 3), Math.floor(n * (third + 1) / 3)), seen = pool.filter((id) => data.facts[id]).length, some = third > 0 ? pool : pool.slice(0, Math.max(6, seen + 3));
     // What was missed has a time of its own to come back, and does not turn up before that.
     const list = [some.filter((id) => !not.has(id) && !data.due[id]), some.filter((id) => !not.has(id)), some].find((l) => l.length);
     const score = (id) => (easy ? known(id) : 1.15 - known(id)) + (data.facts[id] ? 0 : easy ? 0 : 0.25);
@@ -152,7 +152,7 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
   const easier = (kind, i, not) => from(kind, Math.max(0, i - 1 - Math.floor(rnd() * 2)), not, true);
   /** What is due to come back. What is far above the grade that was chosen waits until it is reached again. */
   function owed(kind, round) {
-    return Object.keys(data.due).filter((id) => homeOf(id).kind === kind && (data.due[id][0] < AGAIN.length ? data.due[id][1] <= round : data.due[id][2] <= today()) && homeOf(id).i <= data.step[kind] + 1).sort(by((id) => data.due[id][1]));
+    return Object.keys(data.due).filter((id) => homeOf(id).kind === kind && (data.due[id][0] < AGAIN.length ? data.due[id][1] <= round : data.due[id][2] <= today()) && homeOf(id).i <= data.step[kind] + 1).sort(by((id) => data.due[id][0] * 1e7 - data.due[id][1]));   // the first time it comes back matters most, and the newest of those
   }
 
   let choice = 'numbers', turn = 0, R = null, room = 9;
@@ -164,17 +164,20 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
   function nextRound() {
     const kind = choice === 'mix' ? KINDS[turn++ % 3] : choice;
     R = { kind, mode: choice, step: data.step[kind], ids: [], asked: 0, q: null, missed: 0, caught: 0, clean: 0, brave: [], over: false };
-    const i = R.step, n = STEPS[kind][i].n, not = new Set();
+    const i = R.step, n = STEPS[kind][i].n, not = new Set(), end = STEPS[kind].length - 1, rise = [];
+    // Three in a row go up, so of any three one is out of each third of the step: with a ten to carry, too, and the clock to five minutes.
+    // Past the last step there is nothing, so there it is everything of that grade.
+    const where = () => { const a = startOf(kind, STEPS[kind][end].grade); return i < end ? i : a + Math.floor(rnd() * (end - a + 1)); };
     // First whatever is due to come back, but never a whole round of it.
     const f = form[kind], share = f.length ? f.reduce((a, b) => a + b, 0) / f.length : 0.8;
     for (const id of owed(kind, data.rounds + 1).slice(0, share < 0.8 ? 1 : Math.max(1, n - 2))) { R.ids.push(id); not.add(id); }
     while (R.ids.length < n) {
       // About four out of five should go right. Below that, more of what is known.
       const ease = i > 0 && rnd() < Math.max(0, Math.min(EASE[2], (EASE[0] - share) * EASE[1]));
-      const id = ease ? easier(kind, i, not) : from(kind, i, not, false);
-      R.ids.push(id); not.add(id);
+      const id = ease ? easier(kind, i, not) : from(kind, where(), not, false, part[kind]++ % 3);
+      R.ids.push(id); not.add(id); if (!ease) rise.push(id);
     }
-    R.ids = mix(R.ids);
+    let k = 0; R.ids = mix(R.ids).map((id) => (rise.includes(id) ? rise[k++] ?? id : id));
     return R;
   }
 
@@ -213,7 +216,8 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
     logged(q, right); schedule(q, right);
     if (right) R.clean++;
     if (q.rule) data.rule = true;
-    if (q.step !== R.step) return;                           // what came back, or was put in to be easy, moves nothing
+    // What was put in to be easy and was missed all the same says it loudest: this is too high up. What came back, or went right down there, moves nothing.
+    if (q.step !== R.step) { if (!right && q.step < R.step && q.first) slips[q.kind]++; return; }
     if (right) { streak[q.kind]++; } else { streak[q.kind] = 0; slips[q.kind]++; }
   }
 
@@ -271,6 +275,17 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
     const left = q.want.slice(q.got.length), lying = q.field.filter((x) => x === f).length;
     return left.filter((x) => x === f).length >= lying && left.includes(f);
   }
+  /**
+   * They come up again where there is less room than before: without one or two that are not
+   * wanted, and of a row that is, the last ones wait until it is their turn (see take()).
+   * Never fewer than three, and `keep` stays.
+   */
+  function fewer(q, width, keep) {
+    for (const f of [...q.more.filter((x) => !useful(q, x)), ...(q.way === 'row' ? q.want.slice(q.got.length + 1) : [])].reverse().sort(by((x) => q.want.includes(x)))) {
+      if (q.field.length <= 3 || roomFor(q.field, q.dress) <= width) return;
+      if (f !== keep && f !== q.want[q.got.length] && q.field.includes(f)) q.field.splice(q.field.indexOf(f), 1);
+    }
+  }
   /** What would be right to take next, for the help on the card and for whoever tests this. */
   function fits(q = R && R.q) {
     if (!q || q.done) return [];
@@ -280,8 +295,8 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
   }
 
   function brave(why) { if (!R.brave.includes(why)) R.brave.push(why); }
-  /** He had you, and you got away. Going on after that is brave. */
-  function caught() { if (R) { R.caught++; R.freed = true; } }
+  /** He had you, and you got away. Going on after that is brave. And whoever stands there and does not know it gets the first help, which is not a miss. */
+  function caught() { if (!R) return; R.caught++; R.freed = true; const q = R.q; if (q && !q.done) q.hint = Math.max(q.hint, 1); }
 
   const TRIED = ['You kept trying!', 'You kept going!', 'You tried again!'];
   const FOUND = ['You worked hard!', 'You worked it out!', 'You thought hard!', 'You looked with care!'];
@@ -306,7 +321,7 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
   const REST = 1800e3;                                       // half an hour away from it is a break, too
   if (now() - data.at > REST) data.played = 0;
   let lastOne = false, told = null;
-  function tick(dt) { if (now() - data.at > REST && data.at) data.played = 0; data.played += dt; data.at = now(); }
+  function tick(dt) { if (now() - data.at > REST && data.at) { data.played = 0; lastOne = false; } data.played += dt; data.at = now(); }
   const breakDue = () => lastOne || (data.minutes > 0 && data.played >= data.minutes * 60);
   /** One more round, once. */
   function oneMore() { if (lastOne) return false; lastOne = true; return true; }
@@ -320,10 +335,11 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
 
   /* ------------------------------------------------------------- the grade */
   /** Another grade: all three begin at the first step of it. What was learnt stays. */
+  let stood = {};                                            // where each grade was left, for a finger that only tried the others
   function setGrade(g) {
     if (!GRADES.includes(g) || g === data.grade) return false;
-    data.grade = g;
-    for (const k of KINDS) { data.step[k] = startOf(k, g); form[k] = []; fresh(k); }
+    stood[data.grade] = { ...data.step }; data.grade = g;
+    for (const k of KINDS) { data.step[k] = stood[g] ? stood[g][k] : startOf(k, g); form[k] = []; fresh(k); }
     R = null; keep();
     return true;
   }
@@ -337,11 +353,11 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
     });
     return o;
   }
-  function startOver() { const m = data.minutes, g = data.grade; data = blank(); data.minutes = m; data.grade = g; for (const k of KINDS) { data.step[k] = startOf(k, g); form[k] = []; fresh(k); } R = null; lastOne = false; keep(); }
+  function startOver() { stood = {}; const m = data.minutes, g = data.grade; data = blank(); data.minutes = m; data.grade = g; for (const k of KINDS) { data.step[k] = startOf(k, g); form[k] = []; fresh(k); } R = null; lastOne = false; keep(); }
 
   return {
     get data() { return data; }, get round() { return R; }, get choice() { return choice; },
-    start, nextRound, ask, take, fits, caught, endRound, question, recent, row,
+    start, nextRound, ask, take, fits, fewer, caught, endRound, question, recent, row,
     tick, breakDue, oneMore, rested, get isLast() { return lastOne; },
     dinner, report, startOver, keep,
     /** How much of the picture there is for the stones to stand in, side by side, as the camera sees it. */

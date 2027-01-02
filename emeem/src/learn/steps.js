@@ -204,7 +204,13 @@ function beside(q, n, traps, near, D, ok = () => true) {
 }
 /** Numbers near this one, nearer ones first, but never twice in the same order. */
 const around = (r, D, by = [1, -1, 10, -10, 2, -2, 11, -11, 5, -5, 9, -9, 3, -3, 4, 6, 7, 8, 12, 13]) => [...D.mix(by.slice(0, 6)), ...D.mix(by.slice(6))].map((d) => r + d);
-const one = (q, r, n, traps, D, near = around(+r, D)) => { q.want = [String(r)]; q.more = beside(q, n, traps, near, D); };
+const one = (q, r, n, traps, D, near = around(+r, D)) => {
+  q.want = [String(r)];
+  // How many of them are less than the right one is thrown every time, or it would nearly always be the one in the middle.
+  const [worst, ...rest] = traps.filter((v) => fit(v)), all = [...new Set([...D.mix(rest), ...near])].filter((v) => fit(v) && v !== worst && v !== +r);
+  const k = Math.max(0, Math.floor(D.rnd() * (n + 1)) - (worst < r)), lo = all.filter((v) => v < r).slice(0, k);
+  q.more = beside(q, n, [worst], [...lo, ...all.filter((v) => v > r).slice(0, n - 1 - lo.length), ...all], D);
+};
 /** 52 - 27 by somebody who takes the small figure from the big one in every column. */
 const column = (a, b, f) => +digits(a).map((x, i, l) => { const k = l.length - 1 - i, y = Math.floor(b / 10 ** k) % 10; return f(x, y); }).join('');
 const frac = (s) => s.split('/').map(Number);
@@ -213,7 +219,7 @@ const signs = (f) => f.replace('x', ` ${TIMES} `).replace('+', ' + ').replace('-
 const sum = (q, a, b, D) => {
   const r = a + b, c1 = ones(a) + ones(b) > 9, c2 = tens(a) + tens(b) + c1 > 9;
   if (r <= 20) one(q, r, 4, [r - 1, r + 1, Math.abs(a - b), r + 2, r - 2, r + 10], D);
-  else if (r <= 100) one(q, r, 4, c1 ? [r - 10, r - 1, r + 10, r + 1] : [r + 10, r - 10, r + 1, r - 1], D);
+  else if (r <= 100) one(q, r, 4, [...(c1 ? [r - 10, r + 10] : [r + 10, r - 10]), r + 1, r - 1, r - 11, r + 11, r - 20, r + 20], D);
   else one(q, r, 3, [c1 || c2 ? column(Math.max(a, b), Math.min(a, b), (x, y) => (x + y) % 10) : r + 100, c1 ? r - 10 : r + 10, c2 ? r - 100 : r + 100, r + 1, r - 1], D);
 };
 const less = (q, a, b, D) => {
@@ -331,7 +337,7 @@ const ASK = {
   two(q, D, w) { const e = TWO.get(w); q.title = 'Two words in one'; q.word = w; q.want = [...e.parts]; q.more = [...e.beside]; },
   opposite(q, D, w) { word(q, `The opposite of ${quotes(w)}`, OPPOSITE.get(w), D); },
   plural(q, D, w) { word(q, `one ${w}, two ?`, PLURAL.get(w), D); },
-  past(q, D, w) { word(q, `Today I ${w}. Yesterday I ___.`, PAST.get(w), D); },
+  past(q, D, w) { const e = PAST.get(w); word(q, `Today I ${w}. Yesterday I ___.`, { right: e.right, beside: [...e.beside, w] }, D); },
   sound(q, D, w, i) { const e = SOUND.get(`${w}:${i}`); word(q, e.text, e, D); },
   affix(q, D, w) { const e = AFFIX.get(w); word(q, e.clue, { right: w, beside: e.beside }, D); },
   same(q, D, a, b) { b === undefined ? word(q, `Means the same as ${quotes(a)}`, SAME.get(a), D) : SAMEFRAC(q, D, a, b); },
@@ -480,7 +486,7 @@ export function hintOf(q) {
     case 'gapplus': return `How far from ${a} to ${b}?`;
     case 'gapfrom': return `How far from ${b} to ${a}?`;
     case 'gaptake': return `Put the ${a} back again`;
-    case 'order': return 'Hundreds first, then the tens';
+    case 'order': return 'Small to big: hundreds first';
     case 'clock': return `Short hand: ${b >= 30 ? `not yet ${a % 12 + 1}` : `past ${a}`}. Long hand: count by 5s`;
     case 'coins': return 'Start with the coins worth the most';
     case 'times': if (b > 10) return `${a} ${TIMES} ${b - ones(b)}, then ${a} ${TIMES} ${ones(b)}`; if (a > 10) return `${a - ones(a)} ${TIMES} ${b}, then ${ones(a)} ${TIMES} ${b}`; return b > 2 ? `${a} ${TIMES} ${b - 1} is ${a * (b - 1)}, and ${a} more` : `${a} + ${a}`;
