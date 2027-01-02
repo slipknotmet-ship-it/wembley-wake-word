@@ -20,7 +20,7 @@ import { makeLearn, tidy, homeOf, factOf, sayOf, hintOf, STEPS, GRADES, startOf,
 import * as W from '../src/learn/words.js';
 import { lay, inkAt, svgOf, turns, picture, SHAPE_NAMES, PEN } from '../src/learn/glyphs.js';
 import { pose } from '../src/learn/steps.js';
-import { stoneOf, dressOf, roomFor, figures, DISH, ROUND, FIGURE, LETTER } from '../src/learn/stones.js';
+import { stoneOf, dressOf, roomFor, figures, DISH, ROUND } from '../src/learn/stones.js';
 import { cardOf } from '../src/ui/learnHelp.js';
 import { answer, holds, work, prime, untrue, near, worth, same, meaning, WEAKER } from './learn-answers.mjs';
 
@@ -194,7 +194,7 @@ section('the card');
       const t = bare(h); for (const u of untrue(t)) tell(q, how, `"${u}"`);
       for (const [, x, y] of all(h, /<small>([^<]+)<\/small>(\d+)<\/span>/g)) if (!same(work(x), worth(y))) tell(q, how, `${x} is not ${y}`);
       const next = /emln-next">(.*?)<\/div>/.exec(h); if (next && !same(work(bare(next[1]).replace(/ = .*/, '')), worth(want))) tell(q, how, `next ${bare(next[1])}`);
-      if (what === 'parts' && how === 'one miss' && !say) { const [k, m] = hintOf(q).split(': '); if (meaning(k) !== m || !(q.title.includes(m) || (m === 'small' && /tiny/.test(q.title)))) tell(q, how, `"${k}: ${m}" is no help for "${q.title}"`); }
+      if (what === 'parts' && how === 'one miss' && !say) { const [k, m] = hintOf(q).split(': '); if (meaning(k) !== m || !(q.title.includes(m) || (m === 'small' && /tiny/.test(q.title)))) tell(q, how, `"${k}: ${m}" is no help for "${q.title}"`); const shown = all(h, /<small>([^<]+)<\/small>/g).map((m) => m[1]).join(), should = base.want.map(meaning).filter(Boolean).join(); if (shown !== should) tell(q, how, `says ${shown} for ${should}`); }
       const only = /Only the (ones|tens|hundreds) go (up|down) by 1/.exec(t), at = only && { ones: 1, tens: 10, hundreds: 100 }[only[1]];
       if (only && +want - A[0] !== (only[2] === 'up' ? at : -at)) tell(q, how, t); else if (only) for (const k of [1, 10, 100]) if (k !== at && Math.floor(A[0] / k) % 10 !== Math.floor(want / k) % 10) tell(q, how, `${t} but the ${k}s change too`);
       const no = /(\d+) is \d+ \u00d7 \d+: not prime/.exec(t); if (no && prime(+no[1])) tell(q, how, t);

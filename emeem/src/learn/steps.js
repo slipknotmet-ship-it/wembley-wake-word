@@ -429,6 +429,9 @@ export function sayOf(q, sign) {
   return `${sign} is too ${valueOf(sign) > valueOf(q.want[0]) ? 'much' : 'little'}`;
 }
 
+/** The part of a word that has a meaning in this one: ["tele", ...]. The longest that fits, or biology would begin with two. */
+export const rootOf = (part) => [...ROOTS].filter(([k]) => part.startsWith(k)).sort((x, y) => y[0].length - x[0].length)[0];
+
 /** The first help after a miss: the step that was missed, in a few words. The second is a picture of it: ui/learnHelp.js. */
 export function hintOf(q) {
   const [what, ...s] = q.id.split(':'), n = s.map(Number), [a, b, c] = n, r = q.want[0];
@@ -493,8 +496,8 @@ export function hintOf(q) {
     case 'strong': return 'Which one is the most?';
     case 'root': return `Think of ${quotes(ROOTS.get(s[0]).words[1])}`;
     case 'parts': {
-      // The longest that fits, or biology would begin with two; and of the two parts the one that is asked for.
-      const e = PARTS.get(s[0]), l = e.parts.map((p) => [...ROOTS].filter(([k]) => p.startsWith(k)).sort((x, y) => y[0].length - x[0].length)[0]).filter(Boolean), k = l.find(([, x]) => e.clue.includes(x.means)) || l[0];
+      // Of the two parts the one that is asked for.
+      const e = PARTS.get(s[0]), l = e.parts.map(rootOf).filter(Boolean), k = l.find(([, x]) => e.clue.includes(x.means)) || l[0];
       return k && e.parts[0] !== 're' ? `${k[0]}: ${k[1].means}` : 're: again';
     }
     case 'belongs': return { its: "it's is short for it is", "it's": "it's is short for it is", your: "you're is short for you are", "you're": "you're is short for you are", whose: "who's is short for who is", "who's": "who's is short for who is" }[s[0]] || "they're is short for they are";

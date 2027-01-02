@@ -1,6 +1,6 @@
 import { svgOf } from '../learn/glyphs.js';
 import { GLOSS, ROOTS } from '../learn/words.js';
-import { factOf, hintOf } from '../learn/steps.js';
+import { factOf, hintOf, rootOf } from '../learn/steps.js';
 import { pictureOf } from './learnPictures.js';
 
 /**
@@ -256,7 +256,7 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
     case 'two': return `<div class="${PRE}-pic">${pictureOf(q.word)}</div>` + main(title(q.title), chips(q.want.map((c, i) => (i < got ? [glyph(c, 27), i === got - 1 ? 'new' : ''] : [glyph(c, 27, `rgba(236,231,222,${i === got && q.hint ? 0.5 : 0})`), `empty${i === got ? ' here' : ''}`])), '', '<em>+</em>'));
     case 'parts': {
       // Every part has a meaning of its own; after a miss that is what the empty places say.
-      const means = (p) => (p === 're' ? 'again' : ([...ROOTS].find(([k]) => p.startsWith(k)) || [0, { means: '' }])[1].means);
+      const means = (p) => (p === 're' ? 'again' : (rootOf(p) || [0, { means: '' }])[1].means);
       return main(title(q.title, q.title.length > 31 ? 'small' : ''), chips(q.want.map((c, i) => (i < got ? [glyph(c, 27), i === got - 1 ? 'new' : ''] : [i === got && q.hint >= 2 ? glyph(c, 27, 'rgba(236,231,222,.5)') : q.hint && means(c) ? `<small>${means(c)}</small>` : '<s style="width:60px"></s>', `empty${i === got ? ' here' : ''}`])), '', '<em>+</em>'));
     }
     case 'opposite': return pair(s[0], '\u2194', 'The opposite');
