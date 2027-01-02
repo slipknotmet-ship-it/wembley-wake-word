@@ -265,6 +265,34 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     }
     return true;
   }
+  /** Does the way from the camera to there lead through this box, or as good as through, past its very corner? */
+  const CORNER = 0.3;
+  function across(cx, cy, cz, x, y, z, b) {
+    let t0 = 0, t1 = 1;
+    for (let i = 0; i < 3; i++) {
+      const a = i === 0 ? cx : i === 1 ? cy : cz, d = (i === 0 ? x : i === 1 ? y : z) - a, lo = (i === 0 ? b.min.x : i === 1 ? b.min.y : b.min.z) - CORNER, hi = (i === 0 ? b.max.x : i === 1 ? b.max.y : b.max.z) + CORNER;
+      if (Math.abs(d) < 1e-6) { if (a < lo || a > hi) return false; continue; }
+      const u = (lo - a) / d, v = (hi - a) / d;
+      t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+    }
+    return t0 <= t1;
+  }
+  /**
+   * Is a house, or its front steps, in front of any of it? You see past a tree, and round
+   * a crate in a step or two, but what is behind a corner of a house is simply not there.
+   * Nor may one stand between the hand and the middle of it: it is run to in a straight line.
+   */
+  function housed(x, z, half) {
+    const cx = state.player.pos.x, cy = CONFIG.camera.height, cz = camZ();
+    _lo.x = Math.min(cx, x - half) - 0.3; _hi.x = Math.max(cx, x + half) + 0.3; _lo.y = 0.05; _hi.y = cy; _lo.z = z - 0.3; _hi.z = cz;
+    ctx.world.queryAABB(_lo, _hi, _hits);
+    for (const b of _hits) {
+      if (!b.home) continue;
+      if (across(cx, 0.5, state.player.pos.z, x, 0.5, z, b)) return true;
+      for (let k = -3; k <= 3; k++) if (across(cx, cy, cz, x + k / 3 * half, 0.8, z, b)) return true;      // a bay window is a metre wide
+    }
+    return false;
+  }
   const sides = [0, 0];
   let thumb = -1;
   /** Where the arrows end, if there are any. Asked once, and again when the phone is turned. */
@@ -305,7 +333,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
    * A place ahead of you for one more: in the picture, clear of your thumbs and
    * of everything solid, not behind another sign and not so close to one that
    * you would take both. What cannot be had is given up from the back of that
-   * list, so there always is a place.
+   * list, so there always is a place. Behind a house is the very last of it.
    *
    * `row` is the strips of the picture when they all go down at once, and `slot`
    * which of them this one should be in, and then none can hide another.
@@ -313,7 +341,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   function spot(at, lead, half, row = null, slot = 0) {
     const p = state.player.pos, v = state.player.vel, n = Math.max(0, Math.ceil((half - 1.1) / 0.9));
     if (!row) picture(1.2);
-    let best = -1;
+    let best = -99;
     for (let i = 0; i < 120; i++) {
       const loose = !row || i > 80;
       // Neighbours are not the same distance away, so there is a way between any two of them.
@@ -333,16 +361,24 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       let score = 1 + Math.min(1, by / 2) * 5 + Math.max(0, Math.min(1, 1 + (apart - 0.012) / 0.08)) * 4;
       if (inSight(x, z)) score += 3;
       const out = Math.abs(x - laneX(z)) - (lane.w - 1); if (out > 0) score -= Math.min(2, out * 0.3);
+      if (score > best && housed(x, z, half)) score -= 20;
       if (score > best) { best = score; at.x = x; at.z = z; }
       if (score >= 12.99) break;
     }
-    if (best < 0) { at.x = p.x + (rnd() - 0.4) * 8; at.z = p.z - 11 - lead; }
+    // Not one place where nothing stands. In a street that is no place for a round, see lay().
+    if (best < -50 && !town()) { at.x = p.x + (rnd() - 0.4) * 8; at.z = p.z - 11 - lead; }
     return best;
   }
   const _at = { x: 0, z: 0 };
+  const town = () => view.place === 'city';
+  /**
+   * Puts one down. Whoever has run round the corner into the next block has a row of houses
+   * in front of them, and no stone there could be seen. That is nobody's fault either: the
+   * same question in another street, as at the river.
+   */
   function lay(text, wait = 0, from = null, lead = 0, row = null, slot = 0) {
     const dress = view.q.dress, half = stoneOf(text, dress).half[0];
-    spot(_at, lead, half, row, slot);
+    if (spot(_at, lead, half, row, slot) < -5 && town()) { if (stage !== 'veil') veil(shiftOver); return null; }
     const o = { text, x: _at.x, z: _at.z, half, key: signs.put(text, _at.x, _at.z, wait, from, dress), age: 0, lost: 0 };
     lying.push(o);
     return o;
@@ -356,7 +392,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   /** All of them in front of you, each in a strip of the picture of its own; but not those that lie there already. */
   function layAll(f = view.q.field) {
     const row = strips(f, view.q.dress), there = lying.map((o) => o.text);
-    f.forEach((s, i) => { const k = there.indexOf(s); if (k < 0) lay(s, i * 0.09, null, lead(), row, i); else there.splice(k, 1); });
+    f.forEach((s, i) => { if (stage === 'veil') return; const k = there.indexOf(s); if (k < 0) lay(s, i * 0.09, null, lead(), row, i); else there.splice(k, 1); });
     nudge();
   }
   /**
@@ -379,7 +415,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     } });
     later.push({ t: BREATH, run: () => { if (on()) layAll(f || q.field); } });
   }
-  function pull(o) { lying.splice(lying.indexOf(o), 1); }
+  function pull(o) { const i = lying.indexOf(o); if (i >= 0) lying.splice(i, 1); }
 
   /* ---------------------------------------------------------------- a sign */
   function taken(o) {
@@ -400,7 +436,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       view.say = a.say; view.sayT = 2.2; view.good = false;
       if (q.what === 'mem' || q.what === 'back') view.peek = 1.6 + 0.2 * Math.max(0, q.look.length - 4);
     }
-    if (a.ok) for (const s of a.add) lay(s, 0.1, null, lead());
+    if (a.ok && !a.done) for (const s of a.add) if (stage === 'play') lay(s, 0.1, null, lead());
     nudge();
     told();
     if (a.done) { for (const l of lying) signs.sink(l.key); lying = []; view.good = true; go('done'); }
@@ -414,7 +450,8 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     core.tick(stage === 'sleep' || stage === 'card' ? 0 : dt);
     if (view.sayT > 0) { view.sayT -= dt; if (view.sayT <= 0) { view.say = ''; told(); } }
     if (view.peek > 0) { view.peek -= dt; if (view.peek <= 0) told(); }
-    for (let i = later.length - 1; i >= 0; i--) { later[i].t -= dt; if (later[i].t <= 0) { const f = later[i]; later.splice(i, 1); f.run(); } }
+    // What is run may throw the whole list away, when it is off to another street.
+    for (let i = later.length - 1, all = later; i >= 0 && all === later; i--) { later[i].t -= dt; if (later[i].t <= 0) { const f = later[i]; later.splice(i, 1); f.run(); } }
     if (hop > 0) {
       // Three quick twists and a little jump ahead.
       if (hop === 0.55) { p.vel.y = Math.max(p.vel.y, 5.2); p.vel.z -= 4; p.grounded = false; }
@@ -442,7 +479,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       if (one && Math.min(n - 1, Math.floor(t / ONE_TIME)) !== view.show) { view.show++; told(); }
       if (t >= (one ? n * ONE_TIME : LOOK_TIME + LOOK_MORE * Math.max(0, n - 3))) go('ready');
     }
-    else if (stage === 'ready') { if (t >= TIMES.ready && (view.ready || t > 5)) { lying = []; layAll(); go('play'); } }
+    else if (stage === 'ready') { if (t >= TIMES.ready && (view.ready || t > 5)) { lying = []; layAll(); if (stage !== 'veil') go('play'); } }
     else if (stage === 'play') roam(dt);
     else if (stage === 'done') { if (t >= TIMES.next) go('next'); }
     else if (stage === 'cheer') { if (t >= TIMES.cheer) { if (core.breakDue()) veil(toBed); else if (here >= ROUNDS_HERE || (view.place !== 'forest' && p.pos.z < state.spawn.z - 34)) veil(moveOn); else go('round'); } }
@@ -470,9 +507,12 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     const s = o.half > 1.1 ? signs.find(o.key) : null, c = s ? Math.cos(s.yaw) : 1, n = s ? Math.sin(s.yaw) : 0;
     return Math.hypot(Math.max(0, Math.abs(dx * c - dz * n) - Math.max(0, o.half - 1.1)), dx * n + dz * c);
   }
+  let looked = 0;
   function roam(dt) {
     const p = state.player.pos, v = state.player.vel;
     let near = null, dist = 1e9;
+    // Behind the corner of a house by now? One of them is asked every frame, in turn.
+    const turn = looked = (looked + 1) % Math.max(1, lying.length);
     // Out of the picture, or beside you and under one of your thumbs.
     const edge = Math.min(1.15, 0.92 / ctx.camera.projectionMatrix.elements[0]);
     for (let i = lying.length - 1; i >= 0; i--) {
@@ -481,8 +521,10 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       if (d < dist) { dist = d; near = o; }
       // Behind you, or out of the picture for a while: it comes up again in front.
       const off = camZ() - o.z, side = (o.x - p.x) / Math.max(1, off);
-      o.lost = Math.abs(side) > edge || dz < -26 || (off < 10.5 && (side < -0.72 || side > 0.95)) ? o.lost + dt : 0;
-      if (dz > 1.4 || o.lost > 0.9) { signs.sink(o.key); pull(o); later.push({ t: 0.15, run: again(o.text, view.q) }); }
+      if (i === turn) o.hid = town() && housed(o.x, o.z, o.half * 0.5);
+      o.lost = o.hid || Math.abs(side) > edge || dz < -26 || (off < 10.5 && (side < -0.72 || side > 0.95)) ? o.lost + dt : 0;
+      // Not the one that is being taken in this very frame.
+      if (d >= TAKE && (dz > 1.4 || o.lost > 0.9)) { signs.sink(o.key); pull(o); later.push({ t: 0.15, run: again(o.text, view.q) }); }
     }
     // What the claw opens for: see player.js.
     const s = state.player;
