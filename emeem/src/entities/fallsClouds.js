@@ -150,7 +150,8 @@ void main() {
 	} else col = mix( footAt( vP.y ), uLit, 0.35 + 0.65 * smoothstep( 0.1, 0.8, c.a ) );
 	gl_FragColor = vec4( col, a );
 	${HAZE}
-	if ( uMirrored > 0.5 ) gl_FragColor.a *= vKeep.w;
+	// (In the water only the low ones, and they thin out upward: where they stopped, the lake had a torn edge at your feet.)
+	if ( uMirrored > 0.5 ) gl_FragColor.a *= vKeep.w * ( 1.0 - smoothstep( 0.06, 0.34, normalize( vP - cameraPosition ).y ) );
 	else if ( vKeep.w < 0.998 ) gl_FragColor.rgb = mix( skyAt( vFogDir / fogDist, 1.0 ), gl_FragColor.rgb, vKeep.w );
 }`;
 
@@ -186,7 +187,7 @@ void main() {
 	${HAZE}
 	// Solid things have an edge. This one's is painted with the sky that is behind it, and so there is none.
 	float gone = max( smoothstep( uFar.y - 16.0, uFar.y + 50.0, cameraPosition.z - vP.z - vD ), smoothstep( 17.0, 30.0, vP.y + ( n.b - 0.5 ) * 8.0 ) );
-	if ( uMirrored > 0.5 ) gl_FragColor *= 1.0 - gone;
+	if ( uMirrored > 0.5 ) gl_FragColor *= ( 1.0 - gone ) * ( 1.0 - smoothstep( 0.06, 0.34, normalize( vP - cameraPosition ).y ) );
 	else if ( gone > 0.002 ) gl_FragColor.rgb = mix( gl_FragColor.rgb, skyAt( vFogDir / fogDist, 0.0 ), gone );
 }`;
 

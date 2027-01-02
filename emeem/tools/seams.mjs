@@ -16,7 +16,7 @@ import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
 import { FIELD_PARS } from '../src/world/ground.js';
 import { COVE_HALF, beachIndex, coveAt, coveField, wetAt, waterBy } from '../src/world/coast.js';
-import { WAY_PARS, FRONT, PARK_AT, pathHalf, pathX, placeAt, wayAt } from '../src/world/way.js';
+import { WAY_PARS, FRONT, GATES, GATE_HALF, PARK_AT, pathHalf, pathX, placeAt, wayAt } from '../src/world/way.js';
 
 const arg = (n) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : ''; };
 const URL_ = arg('--url') || 'http://127.0.0.1:4199/';
@@ -151,11 +151,11 @@ if (part('sky')) {
     }
     return out;
   }, EDGES.filter((e, i) => [0, 1, 2, 3, 4, 8].includes(i)));
-  // The grain of the film alone makes 1.0 to 1.5 of it; a horizon with something on it 2.5 to 8. (The
+  // The grain of the film alone makes 1.0 to 1.7 of it; a horizon with something on it 2.5 to 8. (The
   // storm has none: its clouds are as soft as the mist, so it can't be measured against its own.)
-  const MIST = 1.7;
+  const MIST = 1.9;
   for (const e of r) {
-    const mid = e.at.filter((a) => a[1] >= 0.40 && a[1] <= 0.60), m = mid.length ? Math.max(...mid.map((a) => a[2])) : NaN;
+    const m = [...e.at].filter((a) => a[1] > 0).sort((a, b) => Math.abs(a[1] - 0.5) - Math.abs(b[1] - 0.5))[0][2];
     ok(`${e.name} at ${e.z}: between the one and the other there is nothing in the sky but haze`, m < MIST, `${m}; on the way ${e.at.map((a) => `${a[0]}:${a[1]}/${a[2]}`).join(' ')}`);
   }
 }
@@ -168,27 +168,38 @@ if (part('stand')) {
     for (const [, z] of EDGES) {
       T.stand(0, z + 20, 'seasons', 'day', 40);
       const seen = [];
-      T.named('props').traverse((m) => { if (!m.isInstancedMesh || !m.count) return; const k = m.name.split(' ')[0]; if (!/^(bld|wall|post|rail|dune|lamp|bench)/.test(k)) return; const a = m.instanceMatrix.array; for (let i = 0; i < m.count; i++) seen.push([k, a[i * 16 + 12], a[i * 16 + 14], Math.hypot(a[i * 16], a[i * 16 + 2])]); });
+      T.named('props').traverse((m) => { if (!m.isInstancedMesh || !m.count) return; const k = m.name.split(' ')[0]; if (!/^(wall|post|rail|dune|lamp|bench)/.test(k)) return; const a = m.instanceMatrix.array; for (let i = 0; i < m.count; i++) seen.push([k, a[i * 16 + 12], a[i * 16 + 14], Math.hypot(a[i * 16], a[i * 16 + 2])]); });
+      // A house is where you run into one (world/buildings.js draws them all as one thing): its corners, and its middle.
+      for (const c of E.world.colliders) if (c.home) for (const [x, z] of [[c.min.x, c.min.z], [c.max.x, c.min.z], [c.min.x, c.max.z], [c.max.x, c.max.z]]) seen.push(['home', x, z]);
       const tall = E.world.colliders.filter((c) => c.max.y > 4).map((c) => [(c.min.x + c.max.x) / 2, (c.min.z + c.max.z) / 2, (c.max.x - c.min.x) / 2]);
-      out.push({ z, seen, tall });
+      // Where a bench is there is something to run into, and a street cover lies in a street.
+      const bench = seen.filter((a) => a[0] === 'bench' && Math.hypot(a[1] - E.state.player.pos.x, a[2] - E.state.player.pos.z) < 40)
+        .map(([, x, z]) => [x, z, E.world.colliders.some((c) => c.min.x < x && c.max.x > x && c.min.z < z && c.max.z > z && c.max.y > 0.5)]);
+      E.state.levelIndex = 9; for (let i = 0; i < 20; i++) { T.him(); T.step(); }      // the covers only come further into a run
+      const vents = E.hazards.spots.filter((s) => s.active && s.kind === 'vents').map((s) => [s.x, s.z]);
+      out.push({ z, seen, tall, bench, vents });
     }
     return out;
   }, EDGES);
-  const w = {}; let houses = 0, lost = 0, wet = 0, front = 0, walls = 0, offWall = 0, rails = 0;
+  const w = {}; let houses = 0, lost = 0, wet = 0, front = 0, walls = 0, offWall = 0, rails = 0, seats = 0, ghosts = 0, vents = 0, astray = 0;
   for (const e of r) {
     for (const [k, x, z] of e.seen) {
       wayAt(x, z, w);
-      if (k.startsWith('bld')) { houses++; if (placeAt(x, z) !== 3 || w.town < FRONT + 3 || w.park > -3) lost++; }
+      if (k === 'home') { houses++; if (placeAt(x, z) !== 3 || w.town < FRONT + 3 || w.park > -3) lost++; }
       if (k !== 'dune' && wetAt(x, z, road) > 0) wet++;
       if (k === 'wall') { walls++; if (Math.abs(w.town - 0.36) > 0.6) offWall++; }
       if (k === 'rail') rails++;
       if (k === 'lamp' && w.town > 0 && w.town < FRONT) front++;
     }
     for (const [x, z] of e.tall) if (wetAt(x, z, road) > 0) wet++;
+    for (const [x, z, solid] of e.bench) { wayAt(x, z, w); if (w.town > 0 && w.town < FRONT || w.park > 0) { seats++; if (!solid) ghosts++; } }
+    for (const [x, z] of e.vents) { vents++; if (placeAt(x, z) !== 3) astray++; }
   }
-  ok('no house outside the town, and none on its front', houses > 30 && lost === 0, `${houses} houses`);
+  ok('no house outside the town, and none on its front', houses > 30 && lost === 0, `${houses} corners of houses`);
   ok('nothing stands in the water', wet === 0);
   ok('the wall runs where the floor rises, all along the sand', walls > 200 && offWall === 0, `${walls} pieces, ${rails} of the rail, ${front} lamps on the front`);
+  ok('a bench on the front or in the park is there when you run into it', seats > 3 && ghosts === 0, `${seats} benches, ${ghosts} of them air`);
+  ok('a steaming street cover lies in a street, never in the lawn or the sand', vents > 3 && astray === 0, `${vents} covers, ${astray} astray`);
 }
 
 /* ------------------------------------------------------ nobody is ever stopped */
@@ -211,8 +222,10 @@ if (part('run')) {
   }, EDGES);
   const held = r.filter((a) => !a.through), w = {};
   ok('you get through every border, whatever line you take', held.length === 0, held.map((a) => `${a.name} at x ${a.x}: ${a.held.at(-1)?.map((v) => v.toFixed(1))}`).join('; ') || `${r.length} runs, ${Math.max(...r.map((a) => a.t))} s the slowest for 64 m`);
-  const atLine = r.flatMap((a) => a.held.filter(([x, z]) => { wayAt(x, z, w); return Math.abs(w.town - 0.4) < 1.6 || Math.abs(w.park - 1.3) < 1.3; }).map(([x, z]) => `${a.name} ${x.toFixed(1)}, ${z.toFixed(1)}`));
-  ok('and neither the sea wall nor the rail of the park ever holds you', atLine.length === 0, atLine.join('; '));
+  // (The stone posts of the gates are solid, like a tree: 0.84 m, two every 28 m.)
+  const line = r.flatMap((a) => a.held.filter(([x, z]) => { wayAt(x, z, w); return Math.abs(w.town - 0.4) < 1.6 || Math.abs(w.park - 1.3) < 1.3; }).map(([x, z]) => ({ a, x, z, post: w.on > 40 && Math.abs(Math.abs(x - Math.round(x / GATES) * GATES) - GATE_HALF - 0.35) < 0.95 })));
+  const atLine = line.filter((h) => !h.post).map((h) => `${h.a.name} ${h.x.toFixed(1)}, ${h.z.toFixed(1)}`);
+  ok('and neither the sea wall nor the rail of the park ever holds you', atLine.length === 0, atLine.join('; ') || `${line.length} times in ${r.length} it was the post of a gate`);
 }
 if (part('car')) {
   console.log('\n== out of the town in a car ==');
@@ -222,14 +235,19 @@ if (part('car')) {
     for (const [name, z] of EDGES) for (let x = -14; x < 14; x += 2) {
       T.stand(x, z + 12, 'seasons', 'day', 4);
       E.cars.scan(); const c = E.cars.pool.find((q) => q.key && q.mode === 'parked'); if (!c) { out.push({ name, z, x, none: true }); continue; }
-      E.cars.place(E.cars.pool.indexOf(c), x, z + 12, 0); P.pos.set(x, P.pos.y, z + 12); T.step();
-      const was = Math.floor(P.pos.z); let t = 0, side = x > 0 ? 'KeyA' : 'KeyD', aside = 0, tries = 0; const held = []; T.keys('KeyW');
-      while (P.pos.z > z - 34 && t < 45 && P.car) {
-        const a = [P.pos.x, P.pos.z]; for (let i = 0; i < 15; i++) { T.him(); P.fuel = 1; T.step(); } t += 0.5;
-        if (aside > 0) { if (--aside === 0) T.keys('KeyW'); continue; }
-        if (Math.hypot(a[0] - P.pos.x, a[1] - P.pos.z) < 0.5) {
-          const near = E.world.colliders.map((b) => [Math.hypot(Math.max(b.min.x - P.pos.x, 0, P.pos.x - b.max.x), Math.max(b.min.z - P.pos.z, 0, P.pos.z - b.max.z)), ((b.min.x + b.max.x) / 2).toFixed(1), ((b.min.z + b.max.z) / 2).toFixed(1), (b.max.x - b.min.x).toFixed(1), b.max.y.toFixed(1)]).sort((m, n) => m[0] - n[0])[0];
-          held.push([+P.pos.x.toFixed(1), +P.pos.z.toFixed(1), near ? near.slice(1).join(' ') : '', +near?.[0].toFixed(1)]); T.keys(side); aside = 2 + tries; if (tries++) side = side === 'KeyA' ? 'KeyD' : 'KeyA'; }
+      E.cars.place(E.cars.pool.indexOf(c), x, z + 12, 0); P.pos.set(x, P.pos.y, z + 12); for (let i = 0; i < 20 && !P.car; i++) T.step();
+      // Who is held looks where there is room, and drives there: the nearest lane with nothing in it for ten metres.
+      const open = (at) => !E.world.colliders.some((b) => b.max.y > 0.5 && b.max.x > at - 1.25 && b.min.x < at + 1.25 && b.max.z > P.pos.z - 12 && b.min.z < P.pos.z + 1);
+      let t = 0, to = null; const held = [], slow = []; T.keys('KeyW');
+      while (P.pos.z > z - 34 && t < 30 && P.car) {
+        const a = [P.pos.x, P.pos.z]; for (let i = 0; i < 6; i++) { T.him(); P.fuel = 1; T.step(); } t += 0.2;
+        if (to !== null && Math.abs(P.pos.x - to) < 0.7) { to = null; T.keys('KeyW'); }
+        slow.push(Math.hypot(a[0] - P.pos.x, a[1] - P.pos.z)); if (slow.length > 4) slow.shift();
+        if (slow.length === 4 && slow.reduce((m, n) => m + n) < 0.5) {
+          slow.length = 0; held.push([+P.pos.x.toFixed(1), +P.pos.z.toFixed(1)]); to = null;
+          for (let k = 1; k < 24 && to === null; k++) for (const o of x > 0 ? [-k, k] : [k, -k]) if (open(P.pos.x + o * 0.7)) { to = P.pos.x + o * 0.7; break; }
+          if (to !== null) T.keys(to < P.pos.x ? 'KeyA' : 'KeyD');
+        }
       }
       T.keys(); out.push({ name, z, x, t, held, car: !!P.car, through: P.pos.z <= z - 34, at: [+P.pos.x.toFixed(1), +P.pos.z.toFixed(1)] });
       if (P.car) E.cars.leave();
@@ -239,6 +257,23 @@ if (part('car')) {
   if (process.env.SEE) for (const a of r) console.log('  ', JSON.stringify(a));
   const bad = r.filter((a) => !a.through), drove = r.filter((a) => !a.none);
   ok('in a car too you come out of the town wherever you drive', bad.length === 0 && drove.length > 20, bad.slice(0, 6).map((a) => `${a.z} x ${a.x}: ${a.none ? 'no car' : a.at}`).join('; ') || `${drove.length} drives, ${Math.max(...drove.map((a) => a.t))} s the slowest for 46 m`);
+  // Over the wall and over the rail, away from the gates: up it goes, with a jolt, and it pays for it.
+  const over = await page.evaluate(() => {
+    const T = window.__T, E = window.__EMEEM__, S = E.state, P = S.player, out = [];
+    for (const [what, x, z, yaw] of [['wall', 4, -724, Math.PI], ['rail', -14, -786, 0], ['rail', 12, -1170, 0]]) {
+      T.stand(x, z, 'seasons', 'day', 4); E.cars.scan(); const c = E.cars.pool.find((q) => q.key && q.mode === 'parked'); if (!c) { out.push({ what, none: true }); continue; }
+      const i = E.cars.pool.indexOf(c); E.cars.place(i, x, z, yaw); P.pos.set(x, P.pos.y, z); T.step(); T.keys(yaw ? 'KeyS' : 'KeyW');
+      let high = 0, sunk = 0, bump = 0, slow = 99, top = 0;
+      for (let k = 0; k < 200 && P.car; k++) {
+        T.him(); P.fuel = 1; T.step(1 / 60); const g = (a) => E.world.sampleGroundY(c.x - Math.sin(c.yaw) * a, c.z - Math.cos(c.yaw) * a);
+        const under = Math.max(g(-1.8), g(-0.9), g(0), g(0.9), g(1.8)); if (under > 0.3) { high = Math.max(high, c.y); sunk = Math.max(sunk, under - c.y); slow = Math.min(slow, Math.abs(c.v)); }
+        bump = Math.max(bump, c.bump); top = Math.max(top, Math.abs(c.v));
+      }
+      T.keys(); out.push({ what, high: +high.toFixed(2), sunk: +sunk.toFixed(2), bump: +bump.toFixed(2), slow: +slow.toFixed(1), top: +top.toFixed(1), z: +c.z.toFixed(1) }); if (P.car) E.cars.leave();
+    }
+    return out;
+  });
+  ok('over the sea wall or the rail it is lifted, and you feel it', over.every((a) => a.high > 0.3 && a.sunk < 0.2 && a.bump > 0.5 && a.slow > 2), JSON.stringify(over).replace(/"/g, ''));
 }
 if (part('him')) {
   console.log('\n== and he comes after you ==');
@@ -262,7 +297,7 @@ if (part('falls')) {
   console.log('\n== nothing of the town before the falls ==');
   const r = await page.evaluate(() => {
     const T = window.__T, E = window.__EMEEM__, out = [];
-    for (const z of [-120, -200, -240, -290, -310, -650]) { T.stand(0, z, 'seasons', 'day', 30); const n = { z, bld: 0, seam: 0, line: T.named('skyline').visible }; T.named('props').traverse((m) => { if (!m.isInstancedMesh || !m.count) return; if (/^bld/.test(m.name)) n.bld += m.count; if (/^(wall|post|rail) /.test(m.name)) n.seam += m.count; }); out.push(n); }
+    for (const z of [-120, -200, -240, -290, -310, -650]) { T.stand(0, z, 'seasons', 'day', 30); const B = E.world.props.buildings.mesh, n = { z, bld: B.visible ? B.main.n + B.sun.n + B.pool.n : 0, seam: 0, line: T.named('skyline').visible }; T.named('props').traverse((m) => { if (!m.isInstancedMesh || !m.count) return; if (/^(wall|post|rail) /.test(m.name)) n.seam += m.count; }); out.push(n); }
     return out;
   });
   ok('no house, no wall and no roofs in the haze on the way to the falls', r.slice(0, 5).every((a) => !a.bld && !a.seam && !a.line), r.map((a) => `${a.z}: ${a.bld}/${a.seam}/${a.line}`).join(' '));

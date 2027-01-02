@@ -203,6 +203,7 @@ function frame(env, x, z, names) {
 }
 {
   // The same four places a level stands in, against the table look.js had before.
+  // (The haze of the city was written down again when its skies were painted over brick rows; nothing else was.)
   const gold = JSON.parse(fs.readFileSync(new URL('./data/levels-light.json', import.meta.url)));
   let worst = 0, where = '';
   for (const g of gold) {

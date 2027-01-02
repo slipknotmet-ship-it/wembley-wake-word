@@ -10,7 +10,6 @@ import { FIELD, FIELD_PARS } from './ground.js';
  *
  *   forest    pollen, bright only where a sunbeam finds it
  *   mountain  nothing, and the beach neither: out there the air is clear
- *   city      steam rising out of the street
  *   the lake  mist lying on the water
  *
  * The leaves that fall are in world/leaves.js: they are things, with a shape, and not motes.
@@ -98,9 +97,8 @@ export function createMotes(tier = 2) {
         } else if ( place < 3 ) {
           // Nothing on the mountain and the beach. Spindrift and blown sand were
           // here, and to whoever played it they were lights crossing the floor.
-        } else if ( r1 >= 0.76 ) {
-          // Ash and blown paper were here too, grey and sliding along the street: gone for the same reason.
-          size = vec2( 1.5, 2.4 ) * ( 0.8 + 0.5 * r2 ); kind = 3.0; rise = 0.55; high = 4.2; low = 0.2; col = vec3( 0.80, 0.82, 0.86 ); alpha = 0.34; soft = 0.9;
+          // The street neither: ash and paper slid along it, and its steam rose where no grating was. What the city
+          // breathes comes out of its houses (buildingBreath.js).
         }
         vec2 box = vec2( ${BOX}.0 );
         vec2 at = mod( aSeed.xz * box + go * t - uAt, box ) - box * 0.5;

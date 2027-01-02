@@ -282,6 +282,8 @@ if (doing('fright')) {
           T.tame(); if (!got && d < 9 && nearest(at[0], at[1]) > 12) continue;
           // (Nor is it plain sight any more if he has walked behind a post meanwhile.)
           if (!got && into === o.open && !F.info().folk.some((g) => Math.hypot(g.x - at[0], g.z - at[1]) < d + 0.6 && sees(at[0], at[1], g))) continue;
+          // (And whoever has strolled round the corner meanwhile is not behind a house any more.)
+          if (got && into === o.wall && F.info().folk.some((g) => (g.mode === 'startle' || g.mode === 'flee') && sees(at[0], at[1], g))) continue;
           into[0]++; if (!got && into === o.open) o.why2 = `; ${F.info().folk.map((g, k) => `${g.kind} ${g.mode}, ${g.near.toFixed(1)} m off, moved ${Math.hypot(g.x - was[k].x, g.z - was[k].z).toFixed(1)}`).join(', ')}`;
           if (got && into === o.wall) { const g = F.info().folk.find((q) => q.mode === 'startle' || q.mode === 'flee'); o.why = `, the ${g.kind} ${Math.hypot(g.x - at[0], g.z - at[1]).toFixed(1)} m off after ${t.toFixed(2)} s, doing ${g.v.toFixed(1)} m/s`; }
           if (got) { into[1]++; if (into === o.open) o.took = Math.max(o.took, t); }
@@ -300,17 +302,17 @@ if (doing('fright')) {
 // --------------------------------------------------------------- never caught
 if (doing('chase')) {
   console.log('\n== never caught ==');
-  const sum = { n: 0, ran: 0, worst: 99, at: '', hit: 0, wet: 0, kid: 0, alone: 0, scared: 0, top: 0, legs: 0 };
+  const sum = { n: 0, ran: 0, held: 0, worst: 99, at: '', hit: 0, wet: 0, kid: 0, alone: 0, scared: 0, top: 0, legs: 0 };
   for (const [name, spots] of [['forest', [[0, 0], [20, -40], [-40, -60]]], ['mountain', [[0, -165], [25, -110], [10, -226]]], ['beach', [[0, -640], [30, -600], [-20, -680]]], ['city', [[0, -345], [30, -380], [-25, -420]]]]) {
     const r = await page.evaluate(({ spots }) => {
-      const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, M = S.monster, L = E.CONFIG.levels, o = { n: 0, ran: 0, worst: 99, at: '', hit: 0, wet: 0, kid: 0, alone: 0, scared: 0, top: 0 };
+      const E = window.__EMEEM__, S = E.state, F = E.friends, T = window.__T, M = S.monster, L = E.CONFIG.levels, o = { n: 0, ran: 0, held: 0, worst: 99, at: '', hit: 0, wet: 0, kid: 0, alone: 0, scared: 0, top: 0 };
       for (let r = 0; r < 14; r++) {
         const [x, z] = spots[r % 3]; T.fresh(x + (r * 7) % 13, z); T.wait(40 + (r * 37) % 160); if (!F.info().on) continue;      // no room for them there
         // Every size it has with the speed that goes with it, and the worst one often.
         const lv = r % 2 ? L[L.length - 1] : L[(r / 2) % L.length], i = F.info(), who = i.folk[r % 3], d = r % 5 === 4 ? 11.5 + 1.3 * lv.scale : 17; let a = r * 2.399;
         for (let k = 0; k < 40 && !i.folk.every((f) => Math.hypot(f.x - who.x - Math.sin(a) * d, f.z - who.z - Math.cos(a) * d) > d - 0.1); k++) a += 0.4;
         M.pos.x = who.x + Math.sin(a) * d; M.pos.z = who.z + Math.cos(a) * d; M.scale = lv.scale; T.hunt(lv.speed, lv.scale, r % 4 < 2);
-        let ran = false; const t0 = S.time; o.n++;
+        let ran = false, met = false; const t0 = S.time; o.n++;
         while (S.time - t0 < 10) {
           T.safe(); const j = F.info(), kid = j.folk[2];
           for (const f of j.folk) {
@@ -318,19 +320,22 @@ if (doing('chase')) {
             if (gap < o.worst) { o.worst = gap; o.at = `the ${f.kind}, size ${lv.scale} at ${lv.speed} m/s`; }
             if (T.inSomething(f)) o.hit++; if (E.world.waterAt(f.x, f.z) > 0) o.wet++;
             if (f.mode === 'flee') { ran = true; o.top = Math.max(o.top, f.v); }
+            // Near enough to feel the ground shake, or in plain sight of one of them?
+            else if (!ran && !met) { const d = gap + T.reach(); met = d < 9 || (d < 13 && T.clear(M.pos.x, 1.9, M.pos.z, f.x, f.y + 1.1, f.z)); }
           }
           if (kid.mode === 'flee') { o.scared++; const near = Math.min(...j.folk.slice(0, 2).map((f) => Math.hypot(f.x - kid.x, f.z - kid.z))); o.kid = Math.max(o.kid, near); if (near > 9) o.alone++; }
         }
-        T.tame(); if (ran) o.ran++;
+        // A row of houses can hold it up for all of the ten seconds. Then there is nothing to run from.
+        T.tame(); if (ran) o.ran++; else if (!met) o.held++;
       }
       return o;
     }, { spots });
     console.log(`        ${name}: ${r.n} chases, its hands never nearer than ${r.worst.toFixed(1)} m (${r.at})`);
-    for (const k of ['n', 'ran', 'hit', 'wet', 'alone', 'scared']) sum[k] += r[k];
+    for (const k of ['n', 'ran', 'held', 'hit', 'wet', 'alone', 'scared']) sum[k] += r[k];
     if (r.worst < sum.worst) { sum.worst = r.worst; sum.at = `${name}, ${r.at}`; } sum.kid = Math.max(sum.kid, r.kid); sum.top = Math.max(sum.top, r.top);
   }
   ok('driven straight at them, its hands never come within a metre of anybody', sum.n >= 40 && sum.worst > 1, `${sum.n} chases of ten seconds, nearest ${sum.worst.toFixed(2)} m: ${sum.at}`);
-  ok('they run for it, no faster than people in a cartoon do', sum.ran >= sum.n - 2 && sum.n >= 44 && sum.top < 11.5, `${sum.ran} of ${sum.n}, up to ${sum.top.toFixed(1)} m/s`);
+  ok('they run for it, no faster than people in a cartoon do', sum.ran >= sum.n - sum.held - 2 && sum.held <= 5 && sum.n >= 44 && sum.top < 11.5, `${sum.ran} of ${sum.n} (${sum.held} where walls kept it away from them), up to ${sum.top.toFixed(1)} m/s`);
   ok('and not into anything, nor into the lake', sum.hit === 0 && sum.wet === 0, `${sum.hit} frames in something, ${sum.wet} in the wet`);
   ok('the kid is never left on his own', sum.alone <= sum.scared * 0.03 && sum.kid < 20, `a grown-up within 9 m for ${(100 - (100 * sum.alone) / sum.scared).toFixed(1)}% of the time he is running, never more than ${sum.kid.toFixed(0)} m off`);
 

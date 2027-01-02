@@ -1097,6 +1097,8 @@ export function createRenderer(canvasEl, quality) {
     },
     /** Direction toward the sun, for anything that wants a glint. */
     sunDir: SUN_DIR,
+    /** What of the world its shadow map covers: half its width, and how far ahead of you its middle lies. Read only. */
+    get sunBox() { return box; },
     /** The resolved light: wetness, snow, night, fog range. Read only. */
     get look() { return look ? look.out : null; },
     get tier() { return tier; },
