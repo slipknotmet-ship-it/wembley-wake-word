@@ -168,7 +168,9 @@ if (part('stand')) {
     for (const [, z] of EDGES) {
       T.stand(0, z + 20, 'seasons', 'day', 40);
       const seen = [];
-      T.named('props').traverse((m) => { if (!m.isInstancedMesh || !m.count) return; const k = m.name.split(' ')[0]; if (!/^(bld|wall|post|rail|dune|lamp|bench)/.test(k)) return; const a = m.instanceMatrix.array; for (let i = 0; i < m.count; i++) seen.push([k, a[i * 16 + 12], a[i * 16 + 14], Math.hypot(a[i * 16], a[i * 16 + 2])]); });
+      T.named('props').traverse((m) => { if (!m.isInstancedMesh || !m.count) return; const k = m.name.split(' ')[0]; if (!/^(wall|post|rail|dune|lamp|bench)/.test(k)) return; const a = m.instanceMatrix.array; for (let i = 0; i < m.count; i++) seen.push([k, a[i * 16 + 12], a[i * 16 + 14], Math.hypot(a[i * 16], a[i * 16 + 2])]); });
+      // A house is where you run into one (world/buildings.js draws them all as one thing): its corners, and its middle.
+      for (const c of E.world.colliders) if (c.home) for (const [x, z] of [[c.min.x, c.min.z], [c.max.x, c.min.z], [c.min.x, c.max.z], [c.max.x, c.max.z]]) seen.push(['home', x, z]);
       const tall = E.world.colliders.filter((c) => c.max.y > 4).map((c) => [(c.min.x + c.max.x) / 2, (c.min.z + c.max.z) / 2, (c.max.x - c.min.x) / 2]);
       // Where a bench is there is something to run into, and a street cover lies in a street.
       const bench = seen.filter((a) => a[0] === 'bench' && Math.hypot(a[1] - E.state.player.pos.x, a[2] - E.state.player.pos.z) < 40)
@@ -183,7 +185,7 @@ if (part('stand')) {
   for (const e of r) {
     for (const [k, x, z] of e.seen) {
       wayAt(x, z, w);
-      if (k.startsWith('bld')) { houses++; if (placeAt(x, z) !== 3 || w.town < FRONT + 3 || w.park > -3) lost++; }
+      if (k === 'home') { houses++; if (placeAt(x, z) !== 3 || w.town < FRONT + 3 || w.park > -3) lost++; }
       if (k !== 'dune' && wetAt(x, z, road) > 0) wet++;
       if (k === 'wall') { walls++; if (Math.abs(w.town - 0.36) > 0.6) offWall++; }
       if (k === 'rail') rails++;
@@ -193,7 +195,7 @@ if (part('stand')) {
     for (const [x, z, solid] of e.bench) { wayAt(x, z, w); if (w.town > 0 && w.town < FRONT || w.park > 0) { seats++; if (!solid) ghosts++; } }
     for (const [x, z] of e.vents) { vents++; if (placeAt(x, z) !== 3) astray++; }
   }
-  ok('no house outside the town, and none on its front', houses > 30 && lost === 0, `${houses} houses`);
+  ok('no house outside the town, and none on its front', houses > 30 && lost === 0, `${houses} corners of houses`);
   ok('nothing stands in the water', wet === 0);
   ok('the wall runs where the floor rises, all along the sand', walls > 200 && offWall === 0, `${walls} pieces, ${rails} of the rail, ${front} lamps on the front`);
   ok('a bench on the front or in the park is there when you run into it', seats > 3 && ghosts === 0, `${seats} benches, ${ghosts} of them air`);
@@ -295,7 +297,7 @@ if (part('falls')) {
   console.log('\n== nothing of the town before the falls ==');
   const r = await page.evaluate(() => {
     const T = window.__T, E = window.__EMEEM__, out = [];
-    for (const z of [-120, -200, -240, -290, -310, -650]) { T.stand(0, z, 'seasons', 'day', 30); const n = { z, bld: 0, seam: 0, line: T.named('skyline').visible }; T.named('props').traverse((m) => { if (!m.isInstancedMesh || !m.count) return; if (/^bld/.test(m.name)) n.bld += m.count; if (/^(wall|post|rail) /.test(m.name)) n.seam += m.count; }); out.push(n); }
+    for (const z of [-120, -200, -240, -290, -310, -650]) { T.stand(0, z, 'seasons', 'day', 30); const B = E.world.props.buildings.mesh, n = { z, bld: B.visible ? B.main.n + B.sun.n + B.pool.n : 0, seam: 0, line: T.named('skyline').visible }; T.named('props').traverse((m) => { if (!m.isInstancedMesh || !m.count) return; if (/^(wall|post|rail) /.test(m.name)) n.seam += m.count; }); out.push(n); }
     return out;
   });
   ok('no house, no wall and no roofs in the haze on the way to the falls', r.slice(0, 5).every((a) => !a.bld && !a.seam && !a.line), r.map((a) => `${a.z}: ${a.bld}/${a.seam}/${a.line}`).join(' '));

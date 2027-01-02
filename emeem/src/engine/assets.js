@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadCity } from '../world/buildingSkin.js';
 import { fresh } from './fresh.js';
 
 /**
@@ -242,7 +243,8 @@ export async function loadAssets(o) {
     // The cloud that hides what is behind the falls. Grey, and four pictures in one: entities/fallsClouds.js.
     put('cloudP', texture(`cloud${less}.webp`, { mips: false, cap: 4096, fallback: [0, 0, 0] })),
     put('waterN', texture('prop/water_n.webp', { repeat: true, fallback: NORMAL })),
-    ...['fac0', 'fac1', 'concrete', 'cliff'].flatMap((n) => [
+    put('city', loadCity({ image, renderer, max, anisotropy: aniso })),
+    ...['concrete', 'cliff'].flatMap((n) => [
       put(`${n}_d`, texture(`prop/${n}_d.webp`, { srgb: true, repeat: true })),
       put(`${n}_n`, texture(`prop/${n}_n.webp`, { repeat: true, fallback: NORMAL })),
     ]),

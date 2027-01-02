@@ -1,4 +1,5 @@
 import { seeThrough } from '../engine/see.js';
+import { wayRound } from './wayRound.js';
 import * as THREE from 'three';
 import { buildFace } from './monsterFace.js';
 import { CONFIG } from '../core/config.js';
@@ -357,6 +358,8 @@ export function createMonster(ctx) {
   let heading = 0;          // rate-limited actual heading (== state.monster.yaw)
   let desiredHeading = 0;   // what the last plan tick asked for
   let planTimer = 0;
+  const _aim = { x: 0, z: 0 };
+  const detour = { on: false, x: 0, z: 0, t: 0, best: 1e9, idle: 0, after: 0 };      // round a row of houses: wayRound.js
   let clearAhead = PROBE_MAX; // clearance along the chosen heading, metres
   let directClear = PROBE_MAX; // clearance along the straight line to the player
   // The probe length those two were measured against. It shrinks to the range
@@ -508,6 +511,20 @@ export function createMonster(ctx) {
     const scale = m.scale;
     const r = BODY_RADIUS * scale;
     const floorY = m.pos.y + STEP_OVER * scale;
+    // For two seconds no nearer to you, and a row of houses in between? Then to the corner of it first.
+    if (dist < detour.best - 1) { detour.best = dist; detour.idle = 0; } else { if (dist > detour.best + 8) { detour.best = dist; detour.idle = 0; } detour.idle += PLAN_INTERVAL; }
+    if (detour.on && (Math.hypot(detour.x - m.pos.x, detour.z - m.pos.z) < 1.3 || (detour.t += PLAN_INTERVAL) > 6)) {
+      detour.on = false; detour.best = dist; detour.idle = detour.t > 6 ? 0 : 1.9;      // and straight on to the next, if you are not to be seen from here
+    }
+    if (!detour.on && detour.idle > 2) {
+      detour.best = dist; detour.idle = 0; detour.t = 0;
+      // Whatever it is he is after: you, the car you sit in, or a lantern.
+      _aim.x = m.pos.x - Math.sin(toPlayerHeading) * dist; _aim.z = m.pos.z - Math.cos(toPlayerHeading) * dist;
+      _qMin.set(Math.min(m.pos.x, _aim.x) - 20, floorY, Math.min(m.pos.z, _aim.z) - 20);
+      _qMax.set(Math.max(m.pos.x, _aim.x) + 20, floorY + BODY_HEIGHT * scale, Math.max(m.pos.z, _aim.z) + 20);
+      if (dist < 45) detour.on = wayRound(world.queryAABB(_qMin, _qMax, _plan), m.pos, _aim, r, detour);
+    }
+    if (detour.on) { toPlayerHeading = dirToHeading(detour.x - m.pos.x, detour.z - m.pos.z); dist = Math.hypot(detour.x - m.pos.x, detour.z - m.pos.z); }
 
     let probe = m.speed * PROBE_PER_SPEED;
     if (probe < PROBE_MIN) probe = PROBE_MIN;
@@ -640,6 +657,8 @@ export function createMonster(ctx) {
     // [cars] And when you are at the wheel he goes where you are going to be:
     // running at where you are never catches anything twice his speed.
     const hunt = !lured && ctx.cars ? ctx.cars.chase(m, dt) : null;
+    const after = lured ? 2 : hunt ? 1 : 0;
+    if (after !== detour.after) { detour.after = after; detour.on = false; detour.best = 1e9; detour.idle = 0; }      // after something else now
     const tx = lured ? pw.decoyX : hunt ? hunt.x : p.x;
     const tz = lured ? pw.decoyZ : hunt ? hunt.z : p.z;
 
@@ -1035,6 +1054,7 @@ export function createMonster(ctx) {
     caught = false;
     perchTime = 0;
     tired = sure = 0;
+    detour.on = false; detour.best = 1e9; detour.idle = 0;
     scraping = false;
     stuckTimer = 0;
     unstickTimer = 0;

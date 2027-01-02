@@ -951,6 +951,8 @@ export function createCars(ctx) {
       const dist = Math.hypot(c.x - p.x, c.z - p.z);
       // Behind the camera, and the camera never turns round in play.
       if (!anywhere && c.z > camZ + 3) continue;
+      // Nor round the corner: with room for its shadow, which may come out from behind the house.
+      if (!anywhere && !mine && dist > 14 && ctx.world.outOfSight(c.x, c.z, 4.5, 2.6)) continue;
       _view.near = dist < NEAR; _view.dist = dist;
       _view.mine = mine; _view.gas = mine ? gas : 0;
       _view.clock = clock; _view.dark = dark;

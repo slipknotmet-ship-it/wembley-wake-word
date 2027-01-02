@@ -1,6 +1,6 @@
 {
   "name": "emeem",
-  "version": "3.7.1",
+  "version": "3.8.0",
   "private": true,
   "type": "module",
   "description": "Emeem - a 3D chase-and-collect game for Android",
