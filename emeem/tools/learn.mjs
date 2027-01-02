@@ -411,7 +411,7 @@ if (doing('sizes')) {
   /** The one with the most to say. */
   const longest = (k, id) => STEPS[k][at(k, id)].pool.slice().sort((a, b) => b.length - a.length)[0];
   console.log('== an old small phone, a very wide one, a tablet ==');
-  // On the smallest there is not room for seven pictures side by side: there the nearer may stand a little before the farther.
+  // On the smallest there is not room for seven pictures side by side: there it is five or six, a little further off.
   for (const [w, h] of [[667, 375], [568, 320], [1000, 360], [1024, 768]]) {
     await page.setViewportSize({ width: w, height: h });
     const r = await T((plan) => {
