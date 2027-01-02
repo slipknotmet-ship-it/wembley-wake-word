@@ -70,7 +70,7 @@ const ctx = { THREE, CONFIG, state, bus, scene: new THREE.Scene(), camera, rende
 let laid = [], key = 0;
 globalThis.signs = {
   group: new THREE.Group(), all: [], swatch() {}, clear() { laid = []; }, give(k) { laid = laid.filter((s) => s.key !== k); }, sink(k) { laid = laid.filter((s) => s.key !== k); }, nudge() {}, shower() {}, update() {}, find: () => null,
-  put(text, x, z, wait, from, dress) { const s = { key: ++key, text, x, z, half: stoneOf(text, dress).half }; laid.push(s); look(s, 'when it comes up'); seen++; return s.key; },
+  put(text, x, z, wait, from, dress) { const s = { key: ++key, text, x, z, half: stoneOf(text, dress).half }; beside(s); laid.push(s); look(s, 'when it comes up'); seen++; return s.key; },
 };
 resetState();
 ctx.world = createWorld(ctx);
@@ -86,6 +86,13 @@ const around = (x0, x1, y0, y1, z0, z1) => { lo.set(Math.min(x0, x1), y0, Math.m
 /** Does the line from a to b go through this box? */
 function through(a, b, c) { let t0 = 0, t1 = 1; for (const k of ['x', 'y', 'z']) { const d = b[k] - a[k]; if (Math.abs(d) < 1e-9) { if (a[k] < c.min[k] || a[k] > c.max[k]) return false; continue; } const u = (c.min[k] - a[k]) / d, v = (c.max[k] - a[k]) / d; t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v)); } return t0 <= t1; }
 const lane = (z) => state.spawn.x + Math.sin((z - state.spawn.z) / 34) * 5;
+/** How many points of the picture are free between this one and the next, as it comes up. Less than none: one hides the edge of the other. */
+const gaps = {};
+function beside(s) {
+  const p = state.player.pos, px = camera.projectionMatrix.elements[0] * innerWidth / 2, eye = p.z + CONFIG.camera.distance; let least = 999;
+  for (const o of laid) { const a = eye - s.z, b = eye - o.z; if (a > 8 && b > 8) least = Math.min(least, (Math.abs((s.x - p.x) / a - (o.x - p.x) / b) - s.half[0] / a - o.half[0] / b) * px); }
+  if (least < 999) (gaps[innerWidth] ||= []).push([least, learn.view.q.field.length]);
+}
 function look(s, when) {
   const p = state.player.pos, [hx, hy] = s.half, say = (c) => `${s.text} at ${s.x.toFixed(1)}, ${s.z.toFixed(1)}, ${when}: ${(c.max.x - c.min.x).toFixed(1)} by ${(c.max.z - c.min.z).toFixed(1)}, ${c.max.y.toFixed(1)} high, from ${c.min.x.toFixed(1)}, ${c.min.z.toFixed(1)}; you at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}, ${Math.abs(p.x - lane(p.z)).toFixed(1)} m beside the lane that begins at ${state.spawn.x}`;
   for (const c of around(s.x - hx, s.x + hx, 0.05, hy * 2, s.z - 0.45, s.z + 0.45)) (c.home ? bad.in : bad.other).push(say(c));
@@ -140,6 +147,8 @@ ok('whoever stays in the street is never taken to another one', !bad.moved.lengt
 ok('no house between the hand and any of them', !bad.hand.length, some(bad.hand));
 ok(`nobody begins in a house, in ${runs} beginnings`, !bad.who.length, some(bad.who));
 ok('nor does a stone stand in anything else that is solid', !bad.other.length, some(bad.other));
+const close = (l, n) => l.filter((g) => g[0] < n).length / l.length * 100;
+ok('in the picture hardly any hides the edge of another, on a screen of 832 and up', Object.entries(gaps).every(([w, l]) => +w < 800 || close(l, 0) < 7), Object.entries(gaps).map(([w, l]) => `${w} wide: ${close(l, 0).toFixed(1)}% of ${l.length}, ${close(l, 8).toFixed(1)}% nearer than 8 points`).join('; '));
 slow.sort((a, b) => a - b); console.log(`  a frame of play.js here: ${slow[slow.length >> 1].toFixed(3)} ms, one in a hundred ${slow[Math.floor(slow.length * 0.99)].toFixed(2)}, the longest ${slow.at(-1).toFixed(1)}`);
 console.log(`\n${count} checks, ${fails.length} failed`);
 process.exit(fails.length ? 1 : 0);

@@ -48,7 +48,7 @@ body.${PRE}-open #edition{ visibility:hidden; }
 .${PRE}-chip.${PRE}-here{ box-shadow:inset 0 0 0 3px var(--amber); }
 .${PRE}-chip.${PRE}-new{ animation:${PRE}-pop .35s ease; }
 .${PRE}-shape{ min-width:48px; height:48px; }
-.${PRE}-line{ width:min(330px,38vw); }
+.${PRE}-line{ width:min(330px,38vw); overflow:visible; }
 .${PRE}-line text{ font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; text-anchor:middle; fill:var(--bone); font-variant-numeric:tabular-nums; }
 .${PRE}-dots{ flex:none; display:grid; gap:3px; padding:6px; border-radius:9px; background:${PAPER}; }
 .${PRE}-dots i{ border-radius:50%; background:${INK}; }

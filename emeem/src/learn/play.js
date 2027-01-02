@@ -343,32 +343,40 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   function spot(at, lead, half, row = null, slot = 0) {
     const p = state.player.pos, v = state.player.vel, n = Math.max(0, Math.ceil((half - 1.1) / 0.9));
     if (!row) picture(1.2);
+    const wish = row ? Math.max(0.012, Math.min(0.035, row[slot].air * 0.4)) : 0.02;
     let best = -99;
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 160; i++) {
       const loose = !row || i > 80;
-      // Neighbours are not the same distance away, so there is a way between any two of them.
-      const dz = (!row || i > 40 ? 8.5 + rnd() * 7 : (slot % 2 ? 8.5 : 11) + rnd() * 2.5) + lead, deep = dz + CONFIG.camera.distance, w = half / deep;
-      const side = loose ? sides[0] + w + Math.max(0, sides[1] - sides[0] - 2 * w) * rnd() : row[slot].c + (rnd() - 0.5) * (i > 40 ? 0.10 + row[slot].air : row[slot].air * 0.6);
-      const cx = p.x + Math.max(-2, Math.min(2, v.x * 0.3)), x = cx + side * deep, z = p.z - dz;
+      let dz = 0, deep = 1, w = 0, side = 0, cx = 0, x = 0, z = 0, apart = 9, by = 99;
+      // A gap in the picture costs nothing to look for, and to ask what stands there does. So first the gap.
+      for (let j = i % 4 ? 0 : 19; j < 20; j++) {          // now and then just anywhere, or there is no choice left
+        // Neighbours are not the same distance away, so there is a way between any two of them.
+        dz = (!row || i > 40 ? 8.5 + rnd() * 7 : (slot % 2 ? 8.5 : 11) + rnd() * 2.5) + lead; deep = dz + CONFIG.camera.distance; w = half / deep;
+        side = loose ? sides[0] + w + Math.max(0, sides[1] - sides[0] - 2 * w) * rnd() : row[slot].c + (rnd() - 0.5) * (i > 40 ? 0.10 + row[slot].air : row[slot].air * 0.6);
+        cx = p.x + Math.max(-2, Math.min(2, v.x * 0.3)); x = cx + side * deep; z = p.z - dz;
+        apart = 9; by = 99;
+        for (const o of lying) {
+          const far = Math.max(4, camZ() - o.z);
+          apart = Math.min(apart, Math.abs((o.x - cx) / far - side) - o.half / far - w); by = Math.min(by, Math.hypot(Math.max(0, Math.abs(o.x - x) - o.half - half), o.z - z));
+        }
+        // Those still to come have their strips too.
+        if (row && loose) for (let k = slot + 1; k < row.length; k++) apart = Math.min(apart, Math.abs(row[k].c - side) - row[k].w / 2 - w);
+        if (apart >= wish) break;
+      }
       // Nothing may stand in it, from one end to the other.
       let clear = true; for (let k = -n; clear && k <= n; k++) clear = spotClear(ctx.world, x + (n ? k / n * (half - 1.1) : 0), z, 1.15);
       if (!clear) continue;
-      let apart = 9, by = 99;
-      for (const o of lying) {
-        const far = Math.max(4, camZ() - o.z);
-        apart = Math.min(apart, Math.abs((o.x - cx) / far - side) - o.half / far - w); by = Math.min(by, Math.hypot(Math.max(0, Math.abs(o.x - x) - o.half - half), o.z - z));
-      }
-      // Those still to come have their strips too.
-      if (row && loose) row.forEach((s, k) => { if (k > slot) apart = Math.min(apart, Math.abs(s.c - side) - s.w / 2 - w); });
-      let score = 1 + Math.min(1, by / 2) * 5 + Math.max(0, Math.min(1, 1 + (apart - 0.012) / 0.08)) * 4;
+      // In the picture there is to be air between them, where there is any to be had; and the last thing
+      // that is given up, but for a house, is that no stone hides the edge of another.
+      let score = 1 + Math.min(1, by / 2) * 5 + Math.max(0, Math.min(1, 1 + (apart - wish) / 0.08)) * 4 - Math.min(6, Math.max(0, -apart) * 300);
       if (inSight(x, z)) score += 3;
       const out = Math.abs(x - laneX(z)) - (lane.w - 1); if (out > 0) score -= Math.min(2, out * 0.3);
-      if (score > best && housed(x, z, half)) score -= 20;
+      if (score > best && housed(x, z, half)) score -= 40;
       if (score > best) { best = score; at.x = x; at.z = z; }
       if (score >= 12.99) break;
     }
     // Not one place where nothing stands. In a street that is no place for a round, see lay().
-    if (best < -50 && !town()) { at.x = p.x + (rnd() - 0.4) * 8; at.z = p.z - 11 - lead; }
+    if (best < -90 && !town()) { at.x = p.x + (rnd() - 0.4) * 8; at.z = p.z - 11 - lead; }
     return best;
   }
   const _at = { x: 0, z: 0 };
@@ -380,7 +388,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
    */
   function lay(text, wait = 0, from = null, lead = 0, row = null, slot = 0) {
     const dress = view.q.dress, half = stoneOf(text, dress).half[0];
-    if (spot(_at, lead, half, row, slot) < -5 && town()) { if (stage !== 'veil') veil(shiftOver); return null; }
+    if (spot(_at, lead, half, row, slot) < -10 && town()) { if (stage !== 'veil') veil(shiftOver); return null; }
     const o = { text, x: _at.x, z: _at.z, half, key: signs.put(text, _at.x, _at.z, wait, from, dress), age: 0, lost: 0 };
     lying.push(o);
     return o;
