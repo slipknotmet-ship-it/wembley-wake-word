@@ -93,7 +93,7 @@ export function createMotion(renderer, camera, common) {
    * @param {() => (THREE.Object3D|null)} get  a thing that moves. Every solid mesh in it is
    *   followed, point by point, from the first frame it is there. An instanced mesh may
    *   name stand-ins for some of its copies in `userData.followed`: bare Object3Ds whose
-   *   `matrixWorld` and `visible` it keeps.
+   *   `matrixWorld` and `visible` it keeps, with a `geometry` of its own if it is not shaped like the rest.
    * @returns {() => void} call it to stop
    */
   function add(get) {
@@ -114,7 +114,7 @@ export function createMotion(renderer, camera, common) {
       const m = Array.isArray(o.material) ? o.material[0] : o.material;
       if (!o.isMesh || !m || !m.depthWrite) return;
       // Many copies in one draw: only the copies somebody stands in for are followed.
-      if (o.isInstancedMesh) { for (const g of o.userData.followed || []) double(b, g, o.geometry); return; }
+      if (o.isInstancedMesh) { for (const g of o.userData.followed || []) double(b, g, g.geometry || o.geometry); return; }
       double(b, o, o.geometry);
     });
   }
