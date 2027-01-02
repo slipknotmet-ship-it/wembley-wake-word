@@ -396,12 +396,14 @@ export const CONFIG = {
       bump: 0.35,         // m. Lower things than this are driven over.
       /** Gap at which the Protector runs as fast as the car does: he is left
        *  behind, but never for good. See chase() in entities/car.js. */
-      leash: 42,
+      leashFrom: 34, leash: 56,
       /** How far round a bend he looks when he cuts you off, seconds. */
       foresight: 6,
       /** Drive about within this many metres of him for longer than this many
        *  seconds, at speed, and he starts to run, this much faster every second. */
       tease: 32, teaseAfter: 6, teaseRate: 0.7,
+      /** With this much of your way leading away from him you are leaving, not teasing. */
+      leaving: 0.88,
       /** How much longer his arms are against something you are sitting IN. */
       grabExtra: 0.55,
     },

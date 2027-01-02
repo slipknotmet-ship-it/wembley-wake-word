@@ -251,6 +251,7 @@ export function createCars(ctx) {
     p.pos.x = c.x; p.pos.z = c.z;
     p.vel.set(0, 0, 0);
     p.yaw = c.yaw;
+    tailX = c.x; tailZ = c.z; driven = pace = 0;
     stats.drives++;
     bus.emit('drive', { times: stats.drives });
     bus.emit('shake', { amount: 0.12 });
@@ -776,6 +777,23 @@ export function createCars(ctx) {
   let aimT = 0;
   /** Seconds you have been driving about under his nose. See chase(). */
   let nerve = 0;
+  /** The pace you have been making lately, m/s. */
+  let pace = 0;
+  /** Where you were the last few seconds, and how many metres you have driven since: see leaving(). */
+  let tailX = 0, tailZ = 0, driven = 0;
+  const TAIL = 8;
+  /**
+   * How much of what you drove lately has taken you away from him. Measured: 1 down a
+   * straight road with him behind you, 0.9 swinging from side to side on it, and 0.3
+   * to 0.5 round and round him, however wide, because he comes along.
+   */
+  function leaving(m, p, gap, dt) {
+    const k = Math.min(1, dt / TAIL);
+    tailX += (p.x - tailX) * k; tailZ += (p.z - tailZ) * k;
+    driven += Math.abs(cur.v) * dt - driven * k;
+    if (driven < 0.5 || gap < 0.1) return 0;
+    return ((p.x - tailX) * (p.x - m.pos.x) + (p.z - tailZ) * (p.z - m.pos.z)) / (gap * driven);
+  }
   /**
    * WHERE HE GOES WHILE YOU DRIVE. monster.js asks every step; null on foot.
    *
@@ -791,20 +809,30 @@ export function createCars(ctx) {
    * lasts: nothing slower than a car can. So being teased makes him run. It takes
    * a few seconds to start and it is gone as soon as you really leave. Only speed
    * counts as teasing: stuck, backing out of an alley or wallowing over grass you
-   * are slower than you would be on foot, and that is trouble enough.
+   * are slower than you would be on foot, and that is trouble enough. And leaving
+   * is not teasing: whoever drives away from him is doing what a car is for, and
+   * used to be run down for it after six seconds all the same.
+   *
+   * Far behind he goes by the pace you are REALLY making, not by what the car could
+   * do. Against a wall or in the grass you lose what you have won at his own pace,
+   * which you can see coming, and not at thirteen metres a second.
    */
   function chase(m, dt) {
     const p = state.player.pos;
     const gap = Math.hypot(p.x - m.pos.x, p.z - m.pos.z);
-    nerve = cur && gap < C.tease
-      ? Math.min(20, nerve + dt * clamp((Math.abs(cur.v) - 6) / 4, 0, 1))
+    if (!cur) { pace = driven = 0; tailX = p.x; tailZ = p.z; }
+    const away = cur ? leaving(m, p, gap, dt) : 0;
+    const round = clamp((C.leaving - away) / 0.15, 0, 1);
+    nerve = cur && gap < C.tease && round > 0
+      ? Math.min(20, nerve + dt * round * clamp((Math.abs(cur.v) - 6) / 4, 0, 1))
       : Math.max(0, nerve - dt * 2);
     if (!cur) return null;
-    const t = clamp((gap - 24) / (C.leash - 24), 0, 1);
+    pace += (Math.abs(cur.v) - pace) * Math.min(1, dt * 2.5);
+    const t = clamp((gap - C.leashFrom) / (C.leash - C.leashFrom), 0, 1);
     // The slowest he will go: his own pace while he is near you, and yours by the
     // end of the leash.
     _aim.least = Math.max(
-      t * t * (3 - 2 * t) * C.speed * 1.02,
+      t * t * (3 - 2 * t) * pace * 1.02,
       Math.min(C.speed * 0.95, (state.level.speed || CONFIG.monster.baseSpeed) + (nerve - C.teaseAfter) * C.teaseRate),
     );
     _aim.extra = C.grabExtra;
@@ -931,6 +959,7 @@ export function createCars(ctx) {
   function reset() {
     const was = cur;
     cur = null;
+    nerve = 0;
     aboardT = stun = crashCool = scrapeT = steamT = wallT = pinned = shunt = 0;
     backing = false;
     gas = braking = 0;
