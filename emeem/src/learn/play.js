@@ -433,7 +433,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       // Out of the hand again and off over the grass.
       ctx.audio.jump({});
       shuffle(o, q); left = Math.max(left, time() * AGAIN);
-      view.say = a.say; view.sayT = 2.2; view.good = false;
+      view.say = a.say; view.sayT = 2.2 + Math.max(0, a.say.length - 18) * 0.06; view.good = false;
       if (q.what === 'mem' || q.what === 'back') view.peek = 1.6 + 0.2 * Math.max(0, q.look.length - 4);
     }
     if (a.ok && !a.done) for (const s of a.add) if (stage === 'play') lay(s, 0.1, null, lead());

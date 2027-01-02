@@ -1,6 +1,6 @@
 import { svgOf } from '../learn/glyphs.js';
 import { GLOSS, ROOTS } from '../learn/words.js';
-import { factOf, hintOf, rootOf } from '../learn/steps.js';
+import { factOf, hintOf, rootOf, tied, easy } from '../learn/steps.js';
 import { pictureOf } from './learnPictures.js';
 
 /**
@@ -147,6 +147,21 @@ const column = (x, y, op) => { const cells = (s) => { const [w, f] = s.split('.'
 /** What every figure is worth before it moves. */
 const places = (x, by, up) => { const [w, f = ''] = x.split('.'), d = [...w.padStart(3, ' ').slice(-3), ...f.padEnd(2, ' ')]; return `<div class="${PRE}-places"><span>${['100', '10', '1', '.1', '.01'].map((t, i) => `<i><small>${t}</small>${d[i].trim() || '&nbsp;'}</i>`).join('')}</span><b>${up ? '\u2190' : '\u2192'} ${by === 10 ? 1 : 2}</b></div>`; };
 
+/**
+ * A word with its letters there and a short line for every one that has to be found: "box__",
+ * "f__t". What stays of the first word stands there, and as much more as it takes so that
+ * nothing that lies beside it would go in as well.
+ */
+export function blanks(from, to, others = []) {
+  let p = 0, e = 0; while (p < from.length && from[p] === to[p]) p++;
+  while (e < Math.min(from.length, to.length) - p && from.at(-1 - e) === to.at(-1 - e)) e++;
+  const show = [...to].map((_, i) => i < Math.max(1, p) || i >= to.length - e);
+  if (show.every(Boolean)) show[Math.max(1, p - 1)] = false;         // feed, fed: all of it was there before
+  for (const o of others) { const at = [...to].findIndex((c, i) => o[i] !== c); if (o.length === to.length && ![...to].some((c, i) => show[i] && o[i] !== c)) show[at] = true; }
+  if (show.every(Boolean)) show[to.length - 1] = false;              // swam beside swum: the a tells, so the end is left to find
+  return [...to].map((c, i) => (show[i] ? c : '_'));
+}
+
 /* ------------------------------------------------------------- the card itself */
 /** The card for a question, as it stands now. */
 export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {}) {
@@ -161,7 +176,7 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
   /** The line under the title: what belongs to the question, or after a miss a few words, or after two of them a picture of it. */
   const card = (plain, drawn, left = '') => left + main(ask(head, size(head)), pill || (!done && q.hint === 1) ? pill || `<div class="${PRE}-hint">${write(hintOf(q))}</div>` : help && drawn ? drawn : plain);
   /** The same with the drawing beside it, where the title is high or the drawing is, and both stay. */
-  const beside = (plain, drawn, sub = '') => (q.dress.sort === 'tall' ? ask(head, size(head)) + main(help && drawn ? drawn : plain, pill || (!done && q.hint && what !== 'same' ? note(hintOf(q)) : '')) : main(ask(head, size(head)), pill ? pill : !done && q.hint ? `<div class="${PRE}-hint">${write(hintOf(q))}</div>` : sub) + (help && drawn ? drawn : plain));
+  const beside = (plain, drawn, sub = '') => (q.dress.sort === 'tall' ? ask(head, size(head)) + main(help && drawn ? drawn : plain, pill || (!done && q.hint ? note(hintOf(q)) : '')) : main(ask(head, size(head)), pill ? pill : !done && q.hint ? `<div class="${PRE}-hint">${write(hintOf(q))}</div>` : sub) + (help && drawn ? drawn : plain));
   const note = (t) => `<div class="${PRE}-hint">${write(t)}</div>`, hint = (t = hintOf(q)) => pill || (!done && q.hint ? note(t) : '');
   /** Jumps, with the first number there and a question at the last. */
   const jump = (from, by, sg) => leapLine(leaps(from, by, sg), (v, i, last) => (last ? ['', 'ask'] : i ? null : [v, 'on']));
@@ -192,7 +207,7 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
     case 'gaptake': return card(numberLine(0, 100, 10, [...ends(100), [B, B, 'on'], ...(done ? [[R, R, 'on']] : [])].filter((m) => m[2] || Math.abs(B - m[0]) > 8)), jump(B, A, 1));
     case 'order': return main(title(!done && q.hint ? hintOf(q) : q.title), chips(list(4, (i) => (i < got ? [glyph(q.got[i], 28), i === got - 1 ? 'new' : ''] : [i === got && q.hint >= 2 ? glyph(q.want[i], 28, 'rgba(236,231,222,.5)') : '<s style="width:38px"></s>', `empty${i === got ? ' here' : ''}`])), '', '<em>&lt;</em>'));
     case 'clock': return `<div class="${PRE}-hang">${clockFace(A, B, { marks: q.hint >= 2 && !done })}</div>` + main(ask(head, done ? 'sum' : ''), done ? '' : pill ? pill : q.hint ? `<div class="${PRE}-hint">${hintOf(q).replace('. ', '.<br>')}</div>` : `<div class="${PRE}-hint">Short hand first</div>`);
-    case 'coins': return main(title(!done && q.hint ? hintOf(q) : head, done ? 'sum' : ''), coinRow(s.map(Number), { sums: help }));
+    case 'coins': return main(title(!done && q.hint ? hintOf(q) : head, done ? 'sum' : q.hint ? 'small' : ''), coinRow(s.map(Number), { sums: help }));
 
     case 'groups': case 'again': case 'times': {
       const [a, b] = [A, B], p = a * b;
@@ -206,7 +221,7 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
     }
     case 'divide': {
       if (R <= 10) return card(numberLine(0, A, B, [[0, 0, ''], [A, A, 'on']]), numberLine(0, A, B, [...list(R - 1, (i) => [(i + 1) * B, (i + 1) * B, '']), [A, A, 'on']], { jumps: list(R, (i) => [i * B, i * B + B]) }));
-      return card(numberLine(0, A, A, [[0, 0, ''], [A, A, 'on']]), split([[`${B * 10} \u00f7 ${B}`, 10, 10], [`${A - B * 10} \u00f7 ${B}`, '?', R - 10]]));
+      return card(numberLine(0, A, A, [[0, 0, ''], [A, A, 'on']]), split([[`${B * easy(R)} \u00f7 ${B}`, easy(R), 10], [`${A - B * easy(R)} \u00f7 ${B}`, '?', R > 20 ? 7 : R - 10]]));
     }
     case 'hole': case 'holeleft': return card(numberLine(0, B, A, [[0, 0, ''], [B, B, 'on']]), numberLine(0, B, A, [...list(R - 1, (i) => [(i + 1) * A, (i + 1) * A, '']), [B, B, 'on']], { jumps: list(R, (i) => [i * A, i * A + A]) }));
     case 'only': { const top = (B + 6) * A; return (done ? '' : slots(3)) + main(ask(head), !done && (pill || q.hint === 1) ? hint() : numberLine(0, top, A, [...list(help ? 6 : 3, (i) => [(i + 1) * A, (i + 1) * A, '']), ...q.got.map((v) => [+v, v, 'on'])].filter((m) => m[0] <= top))); }
@@ -220,12 +235,16 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
       // The stones of this one are tall, and the card has to stay above them.
       if (/\//.test(s[0])) return main(ask(head, help && !pill ? 'small' : ''), pill || (done ? '' : q.hint === 1 ? note(hintOf(q)) : help ? compare(s) : '')) + (done ? compare([r]) : q.hint || pill ? '' : `<div class="${PRE}-short">${numberLine(0, 1, 0.5, [[0, 0, ''], [0.5, '\u00bd', ''], [1, 1, '']], { wide: 200 })}</div>`);
       const lo = Math.floor(+s[0]), rest = [[lo, lo, ''], [lo + 1, lo + 1, '']];
-      return card(numberLine(lo, lo + 1, 0.1, [...rest, ...(done ? [[+r, r, 'on']] : [])]), `<div class="${PRE}-tens">${s.map((v) => v.padEnd(4, '0')).map((v) => `<span>${v.slice(0, 2)}<b>${v[2]}</b>${v[3]}</span>`).join('')}</div>`);
+      return card(numberLine(lo, lo + 1, 0.1, [...rest, ...(done ? [[+r, r, 'on']] : [])]), `<div class="${PRE}-tens">${s.map((v) => v.padEnd(4, '0')).map((v) => (tied(s) ? `<span>${v.slice(0, 3)}<b>${v[3]}</b></span>` : `<span>${v.slice(0, 2)}<b>${v[2]}</b>${v[3]}</span>`)).join('')}</div>`);
     }
     case 'same': {
       if (s.length < 2) return pair(s[0], '=', 'The same meaning');
       const [a, d] = s[0].split('/').map(Number), [b, e] = s[1].split('/').map(Number);
-      return beside(bars([bar(d, a)]), bars([bar(d, a), bar(e, b)]));
+      // Two lines of help want the room the bar has; two bars say it without any.
+      const h = hintOf(q), long = h.includes(' by the ');
+      if (help && !pill) return ask(head, size(head)) + main(bars([bar(d, a), bar(e, b)]));
+      if (!done && q.hint && long && !pill) return ask(head, size(head)) + main(note(h).replace(' by the ', '<br>by the '));
+      return beside(bars([bar(d, a)]), '');
     }
     case 'piece': { const [a, d] = s[0].split('/').map(Number), e = B; return beside(bars([bar(d, a), bar(e, done ? R : 0)]), bars([bar(d, a), bar(e, R)])); }
     case 'floor': return card(done ? '' : note(`${A} rows, ${B} in every row`), note(`Count by ${B}s`), squares(A, B, { sums: help }));
@@ -260,13 +279,13 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
       return main(title(q.title, q.title.length > 31 ? 'small' : ''), chips(q.want.map((c, i) => (i < got ? [glyph(c, 27), i === got - 1 ? 'new' : ''] : [i === got && q.hint >= 2 ? glyph(c, 27, 'rgba(236,231,222,.5)') : q.hint && means(c) ? `<small>${means(c)}</small>` : '<s style="width:60px"></s>', `empty${i === got ? ' here' : ''}`])), '', '<em>+</em>'));
     }
     case 'opposite': return pair(s[0], '\u2194', 'The opposite');
-    case 'strong': return pair(s[0], '&lt;', /^Much bigger/.test(q.title) ? 'Much bigger' : 'Much stronger');
+    case 'strong': return s[0] === 'small' ? pair(s[0], '&gt;', 'Much smaller') : pair(s[0], '&lt;', /^Much bigger/.test(q.title) ? 'Much bigger' : 'Much stronger');
     case 'affix': return pair(q.title, '=', 'In one word');
     case 'short': return pair(s[0], '=', 'In one word');
     case 'plural': case 'past': case 'sound': case 'belongs': {
       const t = done ? factOf(q).replace(new RegExp(`(^|\\W)${r}(?=\\W*$|\\W)(?![\\s\\S]*\\W${r}\\W)`), `$1<mark>${r}</mark>`) : q.title;
-      const right = what === 'sound' ? GLOSS.get(r) : what === 'belongs' ? GLOSS.get(r) : `${r[0]}\u2026`;
-      return main(ask(t, t.replace(/<.?mark>/g, '').length > 31 ? 'small' : ''), pill || (done || !q.hint ? '' : note(help ? (what === 'plural' || what === 'past' ? `It begins with ${right}` : `Here it means: ${right}`) : hintOf(q))));
+      const grammar = what === 'plural' || what === 'past', second = () => (!grammar ? note(`Here it means: ${GLOSS.get(r)}`) : r === s[0] ? note('Nothing is added') : chips([[blanks(s[0], r, q.more).map((c) => (c === '_' ? '<b></b>' : glyph(c, 25, INK, false))).join(''), 'empty count']]));
+      return main(ask(t, t.replace(/<.?mark>/g, '').length > 31 ? 'small' : ''), pill || (done || !q.hint ? '' : help ? second() : note(hintOf(q))));
     }
     // How many letters are missing is the first help: a short line for every one of them.
     case 'tricky': case 'hard': return main(title(q.title), `<div class="${PRE}-word">${q.before ? glyph(q.before, 32, BONE) : ''}${chips([done ? [glyph(r, 30), 'new'] : help ? [glyph(r[0], 30, 'rgba(236,231,222,.5)') + `<s style="width:${r.length * 9 - 8}px"></s>`, 'empty here'] : [q.hint ? list(r.length, () => '<b></b>').join('') : `<s style="width:${Math.max(18, r.length * 13)}px"></s>`, `empty here${q.hint ? ' count' : ''}`]])}${q.after ? glyph(q.after, 32, BONE) : ''}</div>`);
@@ -285,6 +304,7 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
 
   /** A word, a sign, and the place for the other one. */
   function pair(a, sign, small = '') {
-    return main(title(!done && q.hint === 1 ? hintOf(q) : small || q.title), `<div class="${PRE}-pair"><span class="${PRE}-big">${a}</span><em>${sign}</em>${word()}</div>`);
+    const t = !done && q.hint === 1 ? hintOf(q) : small || q.title;
+    return main(title(t, t.length > 31 ? 'small' : ''), `<div class="${PRE}-pair"><span class="${PRE}-big">${a}</span><em>${sign}</em>${word()}</div>`);
   }
 }

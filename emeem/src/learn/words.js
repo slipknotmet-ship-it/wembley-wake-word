@@ -31,7 +31,7 @@ const TWO_LIST = `
 rain+bow🌈 wind cloud / sun+flower🌻 star tree / snow+man⛄ ice boy / foot+ball🏈 shoe hat / pan+cake🥞 pot pie / cup+cake🧁 mug pie / sea+shell🐚 sand snail
 pop+corn🍿 sweet seed / tea+cup🍵 milk bowl / basket+ball🏀 bag hoop / base+ball⚾ bat game / lady+bug🐞 girl bee / butter+fly🦋 bread wing / pine+apple🍍 tree pear
 air+plane✈️ sky wing / sail+boat⛵ wind ship / note+book📓 page read / back+pack🎒 front bag / mail+box📫 stamp flag / rain+drop💧 snow splash / snow+flake❄️ ice star
-book+mark🔖 page flag / key+board⌨️ lock type / sun+set🌇 moon sky / bath+tub🛁 soap sink / lap+top💻 knee desk / pea+nut🥜 bean seed / hand+shake🤝 arm hello
+book+mark🔖 page flag / key+board⌨️ lock type / sun+set🌇 moon sky / bath+tub🛁 soap sink / lap+top💻 knee screen / pea+nut🥜 bean seed / hand+shake🤝 arm hello
 water+melon🍉 juice lemon / straw+berry🍓 grass plum / skate+board🛹 wheel plank / snow+board🏂 ice ski / news+paper📰 read page / foot+prints👣 sand track
 sun+glasses🕶️ moon window / neck+tie👔 shirt knot / hand+bag👜 arm sack / suit+case🧳 coat bag / head+phones🎧 hat music / stop+watch⏱️ go clock / clip+board📋 pen list
 flash+light🔦 spark lamp / light+bulb💡 glow lamp / speed+boat🚤 fast ship / motor+bike🏍️ engine wheel / rail+road🛤️ train street / chop+sticks🥢 cut fork
@@ -122,7 +122,7 @@ cat>cats cates caties
 toy>toys toies toyes
 box>boxes boxs boxies
 foot>feet foots feets
-mouse>mice mouses mices
+mouse>mice mices mouse
 tooth>teeth tooths teeths
 child>children childs childrens
 baby>babies babys babyes
@@ -137,8 +137,8 @@ bus>buses buss busies
 wish>wishes wishs wishies
 peach>peaches peachs peachies
 key>keys keies keyes
-leaf>leaves leafs leafes
-deer>deer deers deeres
+leaf>leaves leafes leavs
+deer>deer deeres deer's
 fish>fish fishs fishen
 pony>ponies ponys ponyes
 city>cities citys cityes
@@ -165,7 +165,7 @@ dress>dresses dresss dressies
 class>classes classs classies
 potato>potatoes potatos potaties
 tomato>tomatoes tomatos tomaties
-calf>calves calfs calfes
+calf>calves calfes calvs
 elf>elves elfs elfes
 life>lives lifes livess
 moose>moose mooses meese
@@ -195,7 +195,7 @@ fall>fell falled fallen
 catch>caught catched cought
 ride>rode rided ridden
 write>wrote writed written
-sing>sang singed sung
+sing>sang singed sanged
 swim>swam swimmed swum
 win>won winned wonned
 dig>dug digged dugged
@@ -246,16 +246,16 @@ have>had haved hadded`;
 const SOUND_LIST = `
 pair=two together, pear=a fruit + paper | a ___ of shoes:pair | a ripe yellow ___:pear
 sea=the ocean, see=with your eyes + she | Ships sail on the ___.:sea | I can ___ you.:see
-sun=in the sky, son=a boy of theirs + soon | The ___ shines all day.:sun | a mother and her ___:son
-two=the number 2, to=where you go, too=also | I have ___ shoes.:two | We walk ___ school.:to | I want some, ___.:too
+sun=in the sky, son=a parent's boy + soon | The ___ shines all day.:sun | a mother and her ___:son
+two=the number 2, to=toward, too=also | I have ___ shoes.:two | We walk ___ school.:to | I want some, ___.:too
 know=have it in mind, no=not any + now | Do you ___ my name?:know | I have ___ pencils.:no
 hear=with your ears, here=in this place + her | Come over ___.:here | I ___ a bird singing.:hear
 one=the number 1, won=came first + once | We ___ the game.:won | I have ___ sister.:one
 eight=the number 8, ate=had a meal + at | An octopus has ___ arms.:eight | He ___ his lunch.:ate
 write=with a pencil, right=not left + ride | my left and ___ hand:right | I ___ with a pencil.:write
 blue=a color, blew=what wind did + blob | The wind ___ hard.:blew | a bright ___ sky:blue
-be=exist, bee=it makes honey + bed | A ___ makes honey.:bee | I want to ___ an artist.:be
-four=the number 4, for=meant to get it + far | A dog has ___ legs.:four | This gift is ___ you.:for
+be=become, bee=it makes honey + bed | A ___ makes honey.:bee | I want to ___ an artist.:be
+four=the number 4, for=to be given to + far | A dog has ___ legs.:four | This gift is ___ you.:for
 road=for cars, rode=sat on it + rod | The car is on the ___.:road | I ___ my bike.:rode
 tail=at the end of a dog, tale=a story + tall | The dog wags its ___.:tail | a fairy ___:tale
 meet=say hello, meat=food + met | Nice to ___ you.:meet | Lions eat ___.:meat
@@ -264,7 +264,7 @@ flower=it grows, flour=for baking + floor | Bread is made of ___.:flour | Smell 
 by=next to, buy=pay for, bye=see you | We ___ bread at the store.:buy | Sit ___ me.:by | Wave and say ___.:bye
 hour=sixty minutes, our=it belongs to us + or | sixty minutes in an ___:hour | This is ___ house.:our
 new=not old, knew=had it in mind + now | I ___ the answer.:knew | a ___ pair of shoes:new
-wood=from a tree, would=if I could + word | a table made of ___:wood | I ___ like some milk.:would
+wood=from a tree, would=a polite way to ask + word | a table made of ___:wood | I ___ like some milk.:would
 deer=an animal, dear=loved + deep | a ___ in the forest:deer | my ___ old friend:dear
 bear=an animal, bare=with nothing on it + born | a big brown ___:bear | The tree is ___ in winter.:bare
 plane=it flies, plain=with no pattern + plan | We flew in a ___.:plane | a ___ white shirt:plain
@@ -276,11 +276,11 @@ hole=an empty place, whole=all of it + hold | The rabbit digs a ___.:hole | I at
 nose=you smell with it, knows=has it in mind + noise | She ___ the answer.:knows | a clown with a red ___:nose
 ant=an insect, aunt=in the family + and | My mom's sister is my ___.:aunt | a tiny ___ on a leaf:ant
 sent=mailed, cent=one penny + center | I ___ you a letter.:sent | A penny is one ___.:cent
-threw=with the arm, through=in and out again + though | I ___ the ball.:threw | We walked ___ the tunnel.:through
+threw=with the arm, through=in one side and out the other + though | I ___ the ball.:threw | We walked ___ the tunnel.:through
 wear=have clothes on, where=in which place + were | Do you know ___ it is?:where | I ___ a warm hat.:wear
-stairs=steps, stares=looks and looks + stars | Walk up the ___.:stairs | He ___ out of the window.:stares
+stairs=steps, stares=looks and looks + stars | Walk up the ___.:stairs | He ___ out the window.:stares
 night=it is dark, knight=with a shield + neat | Stars come out at ___.:night | a ___ in shining armor:knight
-some=a few, sum=what it adds up to + same | The ___ of 2 and 3 is 5.:sum | I want ___ juice.:some
+some=a little, sum=what it adds up to + same | The ___ of 2 and 3 is 5.:sum | I want ___ juice.:some
 break=make it crack, brake=it stops a car + brag | Do not ___ the glass.:break | Push the ___ to stop.:brake
 hair=on your head, hare=like a rabbit + here | Brush your ___.:hair | A ___ looks like a rabbit.:hare
 pail=a bucket, pale=with little color + pal | a ___ of water:pail | The moon looks ___.:pale`;
@@ -474,7 +474,7 @@ s{ai}d=told them|e ay ie
 ag{ai}n=one more time|e ie a
 fr{ie}nd=somebody you like|ei e ee
 c{oul}d=was able to|oo ou uo
-bec{au}se=for this reason|aw o ou
+bec{au}se=for the reason that|aw o ou
 p{eo}ple=more than one person|ee ea e
 l{augh}=what you do at a joke|aff agh arf
 b{u}sy=with a lot to do|i ui e
@@ -485,7 +485,7 @@ li{st}en=use your ears|s ss sn
 {eigh}t=one more than seven|ai ay a
 en{ough}=as much as you need|uff ugh off
 b{ui}ld=put blocks together|i iu ue
-g{ue}ss=say what you think|e ea eu
+g{ue}ss=say it without being sure|e ea eu
 r{ea}dy=all set to go|e ae ai
 h{ea}vy=hard to lift|e ee ae
 p{ie}ce=one part of it|ei ee e
@@ -494,8 +494,8 @@ c{augh}t=got the ball|ough aw ot
 t{augh}t=helped them learn|ough aw ot
 th{ough}t=had an idea|augh aw ot
 b{ough}t=paid for it|augh aw ot
-thr{ough}=in and out again|oo ue ugh
-alth{ough}=even if|oe ow oo
+thr{ough}=in one side and out the other|oo ue ugh
+alth{ough}=in spite of the fact that|oe ow oo
 b{eau}tiful=very, very pretty|ue ew u
 an{sw}er=it comes after a question|s ss ws
 i{sl}and=land with water around it|l ll ls
@@ -506,7 +506,7 @@ cru{mb}=a tiny bit of bread|m mm me
 autu{mn}=after summer|m mm nm
 n{eigh}bor=lives next door|ay ei ai
 w{eigh}=find out how heavy|ae ai aigh
-str{aigh}t=not bent|eigh ei ate
+str{aigh}t=not bent|eigh ei igh
 d{augh}ter=a girl in the family|ough aw ot
 g{ui}tar=you strum its strings|i ee iu
 qu{ie}t=with no noise|ei ee ea
@@ -543,7 +543,7 @@ simil{ar}=almost the same|er or iar
 temp{era}ture=how hot or cold it is|ra re ura
 lang{ua}ge=English is one|a au we
 know{ledge}=all that you know|lege lige ledg
-h{eigh}t=how tall it is|igh ite ei
+h{eigh}t=how tall it is|igh ie ei
 disa{pp}ear=go out of sight|p ph pb
 di{sa}ppoint=let somebody down|ssa sap se
 envi{ron}ment=land, air and water|ro rone rn
@@ -565,14 +565,14 @@ para{ll}el=lines that never meet|l rl ln
 inte{rr}upt=break in when others talk|r rh re
 i{mm}ediately=right now|m nm mn
 o{pp}ortunity=a good chance|p ph pb
-defin{ite}ly=for sure|ate it ently
+defin{ite}ly=for sure|ate it ent
 espe{ci}ally=most of all|sh ti si
 famil{iar}=well known to you|ier ar ear
 for{eign}=from another country|ien en ain
 stren{gth}=being strong|th nth ght
 twel{fth}=after the eleventh|th vth ft
 light{n}ing=a flash in the sky|in an nin
-jew{el}ry=rings and necklaces|le l al
+je{wel}ry=rings and necklaces|wle wl wal
 l{ei}sure=free time|ie ea ee
 li{cens}e=you need one to drive|sens sins senc
 g{ua}rantee=a promise that it works|a au ue
@@ -585,7 +585,7 @@ mis{chie}vous=full of tricks|chei che chee
 sin{cere}ly=how you end a letter|cer ser sere
 courag{eous}=very brave|ous ious eus
 mi{ss}pell=write it the wrong way|s sp ssp
-y{ach}t=a fancy sailboat|o a atch
+y{ach}t=a big, fancy boat|o a atch
 pi{ge}on=a gray city bird|dg j gi
 colu{mn}=a tall round post|m mm nm
 su{cc}ess=it went well|c x ck`;
@@ -651,7 +651,9 @@ cry>sob sniff laugh sigh`;
 
 /* --------------------------------------------- grade 5: what the parts mean
  * What it means, two words it is in, and behind the '#' the family of its meaning:
- * two of one family never lie together, for the one would do for the other. */
+ * two of one family never lie together, for the one would do for the other. And behind
+ * the '!' what somebody could defend for this word alone: a superstar is one of the
+ * greatest, and what is international goes across, and is many. */
 const ROOT_LIST = `
 tele=far|telescope|telephone#way
 bi=two|bicycle|biplane
@@ -685,11 +687,11 @@ meter=measure|thermometer|speedometer
 kilo=thousand|kilogram|kilometer
 cycle=wheel|bicycle|tricycle#round
 post=after|postpone|postscript#when
-inter=between|international|internet#place
+inter=between|international|intermission#place!across,many
 vis=see|visible|vision#sense
 aud=hear|audience|audio#sense
 spect=look|inspect|spectator#sense
-super=above|superstar|superhero#place
+super=above|superstar|supervisor#place!greatest
 mot=move|motor|motion#move
 circ=round|circle|circus#round
 form=shape|uniform|transform#round
@@ -708,7 +710,7 @@ hexa=six|hexagon|hexagonal
 deca=ten|decade|decathlon
 max=greatest|maximum|maximize#little
 min=least|minimum|minimize#little
-luna=moon|lunar|lunar month#sky
+luna=moon|lunar|lunar eclipse#sky
 terra=land|terrarium|terrace#wet
 aero=air|aerobics|aerosol#sky`;
 const PARTS_LIST = `
@@ -718,7 +720,7 @@ sees tiny things:micro+scope|tele phone
 three corners:tri+angle|bi cycle
 a sound from far away:tele+phone|micro scope
 one wheel:uni+cycle|bi form
-measures heat:thermo+meter|photo cycle
+measures how hot it is:thermo+meter|photo cycle
 three wheels:tri+cycle|bi angle
 a picture made with light:photo+graph|tele meter
 a boat under the sea:sub+marine|trans meter
@@ -801,7 +803,7 @@ A snail carries ___ house.:its
 Stop, ___ too hot!:it's
 What is ___ name?:your
 I think ___ next.:you're
-The team won ___ game.:their
+The players won ___ game.:their
 Once ___ was a king.:there
 Dogs bark when ___ happy.:they're
 See ___ at the door.:who's
@@ -825,13 +827,15 @@ export const TWO = M(lines(TWO_LIST).join(' / ').split(' / ').map((s) => { const
 export const OPPOSITE = M(plain(OPPOSITE_LIST));
 export const PLURAL = M(plain(PLURAL_LIST));
 export const PAST = M(plain(PAST_LIST));
+/** What is no yesterday, but is a word, and goes with "have". Somebody who takes it is half right, and is told so. */
+export const HAVE = new Set('gone seen eaten done given taken fallen ridden written swum flown grown known drawn thrown hidden begun rung blown broken spoken driven worn shaken chosen frozen forgotten'.split(' '));
 export const SAME = M(plain(SAME_LIST));
 export const SHORT = M(plain(SHORT_LIST));
 export const STRONG = M(plain(STRONG_LIST));
 export const AFFIX = M(lines(AFFIX_LIST).map((s) => { const [w, clue, b] = s.split(/[=|]/); return [w, { clue, beside: bits(b) }]; }));
 export const TRICKY = M(gapped(TRICKY_LIST));
 export const HARD = M(gapped(HARD_LIST));
-export const ROOTS = M(lines(ROOT_LIST).map((s) => { const [, w, means, a, b, kin] = s.match(/^(\w+)=(\w+)\|([^|]+)\|([^#]+)(?:#(\w+))?$/); return [w, { means, words: [a, b], kin: kin || means }]; }));
+export const ROOTS = M(lines(ROOT_LIST).map((s) => { const [, w, means, a, b, kin, not] = s.match(/^(\w+)=(\w+)\|([^|]+)\|([^#]+)(?:#(\w+))?(?:!([\w,]+))?$/); return [w, { means, words: [a, b], kin: kin || means, not: (not || '').split(',') }]; }));
 export const PARTS = M(lines(PARTS_LIST).map((s) => { const [, clue, a, b, rest] = s.match(/^(.+):(\w+)\+(\w+)\|(.+)$/); return [a + b, { clue, parts: [a, b], beside: bits(rest) }]; }));
 /** What the words that sound alike mean: what the card says to somebody who took the other one. */
 export const GLOSS = new Map();

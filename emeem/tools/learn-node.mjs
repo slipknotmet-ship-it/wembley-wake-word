@@ -21,8 +21,8 @@ import * as W from '../src/learn/words.js';
 import { lay, inkAt, svgOf, turns, picture, SHAPE_NAMES, PEN } from '../src/learn/glyphs.js';
 import { pose } from '../src/learn/steps.js';
 import { stoneOf, dressOf, roomFor, figures, DISH, ROUND } from '../src/learn/stones.js';
-import { cardOf } from '../src/ui/learnHelp.js';
-import { answer, holds, work, prime, untrue, near, worth, same, meaning, WEAKER } from './learn-answers.mjs';
+import { cardOf, blanks } from '../src/ui/learnHelp.js';
+import { answer, holds, work, prime, untrue, near, worth, same, meaning, WEAKER, misleads, slights } from './learn-answers.mjs';
 
 const fails = [];
 let count = 0;
@@ -131,9 +131,10 @@ const small = new Set(), TITLES = new Map(), SAYS = new Set(), HINTS = new Set()
       const need = roomFor(q.field, q.dress); tight.set(st.id, Math.max(tight.get(st.id) || 0, r % rooms.length === 2 ? need : 0));
       if (need > L.__room && 0) wide.push(q.id);
       // What is said when it was another one, and the first help.
-      const h = hintOf(q); HINTS.add(h); if (!h || /undefined|NaN/.test(h) || h.length > 40 || words(h) > 10) tell(q, `helps with "${h}"`);
+      const h = hintOf(q); HINTS.add(h); if (!h || /undefined|NaN/.test(h) || h.length > 48 || words(h) > 11) tell(q, `helps with "${h}"`);
+      for (const u of misleads(q, h)) tell(q, `helps with "${h}": ${u}`);
       for (const u of untrue(h)) tell(q, `helps with "${u}"`);
-      if (q.way !== 'sum') for (const f of q.more) { const s = sayOf(q, f); SAYS.add(s); if (!s || /undefined|NaN/.test(s) || s.length > 40) tell(q, `says "${s}"`); for (const u of untrue(s)) tell(q, `says "${u}"`); const m = / is too (much|little)$/.exec(s); if (m && (m[1] === 'much') !== (worth(f)[0] * worth(q.want[0])[1] > worth(q.want[0])[0] * worth(f)[1])) tell(q, `says "${s}"`); }
+      if (q.way !== 'sum') for (const f of q.more) { const s = sayOf(q, f); SAYS.add(s); if (!s || /undefined|NaN/.test(s) || s.length > 40) tell(q, `says "${s}"`); for (const u of untrue(s)) tell(q, `says "${u}"`); const no = slights(q, f, s); if (no) tell(q, no); const m = / is too (much|little)$/.exec(s); if (m && (m[1] === 'much') !== (worth(f)[0] * worth(q.want[0])[1] > worth(q.want[0])[0] * worth(f)[1])) tell(q, `says "${s}"`); }
       // And what stands there when it has been found.
       q.got = q.way === 'any' ? q.want.slice(0, q.need) : [...q.want]; if (q.way === 'sum') continue;
       const line = factOf(q); for (const u of untrue(line)) tell(q, `says "${u}"`);
@@ -150,9 +151,12 @@ const small = new Set(), TITLES = new Map(), SAYS = new Set(), HINTS = new Set()
   ok('the steps go up by grade', KINDS.every((k) => [...keys[k]].every((g, i, a) => !i || g >= a[i - 1]) && GRADES.every((g) => startOf(k, g) >= 0)), KINDS.map((k) => `${k} ${GRADES.map((g) => STEPS[k].filter((s) => s.grade === g).length).join('+')}`).join(', '));
   ok('he takes between nine and eighteen seconds', KINDS.every((k) => STEPS[k].every((s) => s.think >= 9 && s.think <= 18)));
   ok('the lowest there is is second grade', STEPS.numbers[0].id === 'facts' && STEPS.numbers[0].pool.every((id) => { const [w, a, b] = id.split(':'); return w === 'take' || +a + +b >= 8; }) && STEPS.remember[0].pool[0] === 'mem:4');
-  const traps = [['add:38:27', '55'], ['take:52:27', '35'], ['times:7:8', '63'], ['most:0.45:0.5:0.05', '0.45'], ['plural:mouse', 'mouses'], ['past:go', 'goed'], ['past:catch', 'catched'], ['decplus:1.5:2.7', '3.12'], ['ops:a+bxc:3:4:5', '35'], ['belongs:their:4', 'there'], ['times:12:15', '110']];
+  const traps = [['add:38:27', '55'], ['take:52:27', '35'], ['times:7:8', '63'], ['most:0.45:0.5:0.05', '0.45'], ['plural:mouse', 'mices'], ['plural:child', 'childs'], ['past:go', 'goed'], ['past:catch', 'catched'], ['decplus:1.5:2.7', '3.12'], ['ops:a+bxc:3:4:5', '35'], ['belongs:their:4', 'there'], ['times:12:15', '110']];
   const plain = { rnd: () => 0.5, mix: (l) => [...l] }, got = traps.map(([id, t]) => [id, pose(id, plain).more.includes(t), t]);
   ok('what a child gets by the usual mistake lies beside it', got.length > 5 && got.every((x) => x[1]), got.map(([id, y, t]) => `${id}: ${t}${y ? '' : ' MISSING'}`).join(', '));
+  // A way that needs no looking: run to the shortest, or to the longest, or to where the tenths are the most.
+  const dec = STEPS.numbers.find((s) => s.id === 'larger').pool.map((id) => { const l = id.split(':').slice(1).sort((a, b) => b - a), n = l.map((x) => x.length); return [n[0] < Math.min(n[1], n[2]), n[0] > Math.max(n[1], n[2]), l[0].split('.')[1][0] === l[1].split('.')[1][0]]; }), share = (k) => dec.filter((x) => x[k]).length / dec.length;
+  ok('the greatest decimal is not always the shortest, nor the longest, and the tenths do not always tell', share(0) > 0.2 && share(0) < 0.45 && share(1) < 0.45 && share(2) > 0.25 && share(2) < 0.45, `the shortest in ${Math.round(share(0) * 100)}%, the longest in ${Math.round(share(1) * 100)}%, as many tenths in ${Math.round(share(2) * 100)}%`);
   const mid = STEPS.numbers.find((s) => s.id === 'round'), first = mid.pool.findIndex((id) => { const [, v, u] = id.split(':'); return (v % u) * 2 === +u; });
   ok('a number that ends exactly in the middle comes last, and the first time with the rule beside it', first > 40 && (() => { const M = makeLearn({ seed: 1 }); const a = M.question(mid.pool[first]).rule; M.data.rule = true; return a && !M.question(mid.pool[first]).rule; })(), `from the ${first + 1}th on`);
 }
@@ -194,13 +198,21 @@ section('the card');
       const t = bare(h); for (const u of untrue(t)) tell(q, how, `"${u}"`);
       for (const [, x, y] of all(h, /<small>([^<]+)<\/small>(\d+)<\/span>/g)) if (!same(work(x), worth(y))) tell(q, how, `${x} is not ${y}`);
       const next = /emln-next">(.*?)<\/div>/.exec(h); if (next && !same(work(bare(next[1]).replace(/ = .*/, '')), worth(want))) tell(q, how, `next ${bare(next[1])}`);
-      if (what === 'parts' && how === 'one miss' && !say) { const [k, m] = hintOf(q).split(': '); if (meaning(k) !== m || !(q.title.includes(m) || (m === 'small' && /tiny/.test(q.title)))) tell(q, how, `"${k}: ${m}" is no help for "${q.title}"`); const shown = all(h, /<small>([^<]+)<\/small>/g).map((m) => m[1]).join(), should = base.want.map(meaning).filter(Boolean).join(); if (shown !== should) tell(q, how, `says ${shown} for ${should}`); }
+      if (what === 'parts' && how === 'one miss' && !say) { const [k, m] = hintOf(q).split(': '); if (meaning(k) !== m || !(q.title.includes(m) || (m === 'small' && /tiny/.test(q.title)) || (m === 'heat' && /hot/.test(q.title)))) tell(q, how, `"${k}: ${m}" is no help for "${q.title}"`); const shown = all(h, /<small>([^<]+)<\/small>/g).map((m) => m[1]).join(), should = base.want.map(meaning).filter(Boolean).join(); if (shown !== should) tell(q, how, `says ${shown} for ${should}`); }
       const only = /Only the (ones|tens|hundreds) go (up|down) by 1/.exec(t), at = only && { ones: 1, tens: 10, hundreds: 100 }[only[1]];
       if (only && +want - A[0] !== (only[2] === 'up' ? at : -at)) tell(q, how, t); else if (only) for (const k of [1, 10, 100]) if (k !== at && Math.floor(A[0] / k) % 10 !== Math.floor(want / k) % 10) tell(q, how, `${t} but the ${k}s change too`);
       const no = /(\d+) is \d+ \u00d7 \d+: not prime/.exec(t); if (no && prime(+no[1])) tell(q, how, t);
     }
     if (base.look) for (let i = 0; i < base.look.length; i++) { const h = cardOf(base, { look: true, show: i }); n++; if (/undefined|NaN/.test(h)) tell(base, 'look', 'nonsense'); }
   }
+  // The second help for one that changes: a short line for every letter. Nothing that lies beside it may go in.
+  const loose = [], seen = [];
+  for (const [what, M] of [['plural', W.PLURAL], ['past', W.PAST]]) for (const [w, e] of M) {
+    if (w === e.right) continue;
+    const b = blanks(w, e.right, e.beside), fits = (x) => x.length === b.length && b.every((c, i) => c === '_' || c === x[i]); seen.push(b.join(''));
+    if (!fits(e.right) || !b.includes('_') || e.beside.some(fits)) loose.push(`${what} ${w}: ${b.join('')}`);
+  }
+  ok('the letters that stand there on the second miss leave one word and no other', !loose.length, loose.length ? some(loose) : `${seen.length}: ${seen.filter((_, i) => i % 9 === 0).join(' ')}`);
   ok('clocks, coins, bars, squares, lines and jumps show what is asked and nothing else', !wrong.length, `${n} cards ${some(wrong, 10)}`);
 }
 

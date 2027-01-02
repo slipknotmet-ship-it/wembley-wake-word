@@ -65,7 +65,7 @@ const shorter = (w) => SHORTER[w] || w.replace(/ not$/, "n't").replace(/ is$/, "
 const AFFIX = [[/^not (\w+)$/, (w) => 'un' + w], [/^(\w+) again$/, (w) => 're' + w], [/^the opposite of (\w+)$/, (w) => 'un' + w], [/^full of (\w+)$/, (w) => ({ thanks: 'thank' }[w] || w) + 'ful'], [/^without an? (\w+)$/, (w) => w + 'less'], [/^without (\w+)$/, (w) => ({ seeds: 'seed', wires: 'wire' }[w] || w) + 'less']];
 /** What a part of a word means, by this list and not by the other. */
 export const meaning = (part) => { if (part === 're') return 'again'; for (let n = part.length; n > 1; n--) if (ROOT.has(part.slice(0, n))) return ROOT.get(part.slice(0, n)); return ''; };
-const DOES = pairs(`telescope:sees_far bicycle:two_wheels microscope:sees_tiny_things triangle:three_corners telephone:a_sound_from_far_away unicycle:one_wheel thermometer:measures_heat tricycle:three_wheels photograph:a_picture_made_with_light submarine:a_boat_under_the_sea semicircle:half_a_circle biology:the_study_of_life astronaut:a_sailor_among_the_stars octagon:eight_sides preview:see_it_before
+const DOES = pairs(`telescope:sees_far bicycle:two_wheels microscope:sees_tiny_things triangle:three_corners telephone:a_sound_from_far_away unicycle:one_wheel thermometer:measures_how_hot_it_is tricycle:three_wheels photograph:a_picture_made_with_light submarine:a_boat_under_the_sea semicircle:half_a_circle biology:the_study_of_life astronaut:a_sailor_among_the_stars octagon:eight_sides preview:see_it_before
   pentagon:five_sides geology:the_study_of_the_earth transport:carry_across review:look_at_it_again autograph:your_name,_written_by_yourself kilometer:a_thousand_meters transform:change_the_shape hexagon:six_sides centimeter:a_hundredth_of_a_meter export:carry_out_of_the_country kilogram:a_thousand_grams zoology:the_study_of_animals predict:say_it_before_it_happens uniform:one_look_for_everybody subway:a_train_under_the_street`);
 /** What has to stand in the gap of a sentence, by what is round the gap. */
 const has = (t, s) => s.some((x) => t.includes(x));
@@ -74,7 +74,7 @@ const PLACE = [
   ["it's", (t) => has(t, ['___ raining', '___ late', '___ snowing', '___ hot', '___ my turn', '___ here somewhere', '___ too hot'])],
   ['your', (t) => has(t, ['this ___ hat', 'on ___ shoes', 'like ___ idea', 'is ___ bike', 'Bring ___ book', 'use ___ pen', 'is ___ name'])],
   ["you're", (t) => has(t, ['hope ___ happy', 'when ___ ready', 'sure ___ right', '___ fast', 'think ___ early', 'if ___ hungry', 'think ___ next'])],
-  ['their', (t) => has(t, ['lost ___ ball', 'ride ___ bikes', 'at ___ house', 'did ___ best', 'love ___ puppy', 'sold ___ toys', 'won ___ game'])],
+  ['their', (t) => has(t, ['lost ___ ball', 'ride ___ bikes', 'at ___ house', 'did ___ best', 'love ___ puppy', 'sold ___ toys', 'players won ___ game'])],
   ['there', (t) => has(t, ['over ___.', '___ is a', 'never been ___', 'Is ___ any', 'be ___ at', 'right ___.', '___ was a'])],
   ["they're", (t) => has(t, ['___ lost', '___ winning', '___ at home', '___ six', '___ asleep', '___ warm', 'when ___ happy'])],
   ["who's", (t) => has(t, ['___ coming', '___ hiding', '___ at the door', '___ ready to go'])],
@@ -83,7 +83,7 @@ const PLACE = [
 const HEARD = new Map(`a ___ of shoes=pair|a ripe yellow ___=pear|Ships sail on the ___.=sea|I can ___ you.=see|The ___ shines all day.=sun|a mother and her ___=son|I have ___ shoes.=two|We walk ___ school.=to|I want some, ___.=too|Do you ___ my name?=know|I have ___ pencils.=no|Come over ___.=here|I ___ a bird singing.=hear|We ___ the game.=won|I have ___ sister.=one|An octopus has ___ arms.=eight|He ___ his lunch.=ate
 my left and ___ hand=right|I ___ with a pencil.=write|The wind ___ hard.=blew|a bright ___ sky=blue|A ___ makes honey.=bee|I want to ___ an artist.=be|A dog has ___ legs.=four|This gift is ___ you.=for|The car is on the ___.=road|I ___ my bike.=rode|The dog wags its ___.=tail|a fairy ___=tale|Nice to ___ you.=meet|Lions eat ___.=meat|seven days in a ___=week|too ___ to lift it=weak|Bread is made of ___.=flour|Smell this red ___.=flower
 We ___ bread at the store.=buy|Sit ___ me.=by|Wave and say ___.=bye|sixty minutes in an ___=hour|This is ___ house.=our|I ___ the answer.=knew|a ___ pair of shoes=new|a table made of ___=wood|I ___ like some milk.=would|a ___ in the forest=deer|my ___ old friend=dear|a big brown ___=bear|The tree is ___ in winter.=bare|We flew in a ___.=plane|a ___ white shirt=plain|Please ___ for me.=wait|the ___ of the heavy box=weight|The boat has a white ___.=sail|Toys are on ___ today.=sale
-two ___ of chairs=rows|a red ___=rose|a ___ of cake=piece|___ and quiet=peace|The rabbit digs a ___.=hole|I ate the ___ pizza.=whole|She ___ the answer.=knows|a clown with a red ___=nose|My mom's sister is my ___.=aunt|a tiny ___ on a leaf=ant|I ___ you a letter.=sent|A penny is one ___.=cent|I ___ the ball.=threw|We walked ___ the tunnel.=through|Do you know ___ it is?=where|I ___ a warm hat.=wear|Walk up the ___.=stairs|He ___ out of the window.=stares
+two ___ of chairs=rows|a red ___=rose|a ___ of cake=piece|___ and quiet=peace|The rabbit digs a ___.=hole|I ate the ___ pizza.=whole|She ___ the answer.=knows|a clown with a red ___=nose|My mom's sister is my ___.=aunt|a tiny ___ on a leaf=ant|I ___ you a letter.=sent|A penny is one ___.=cent|I ___ the ball.=threw|We walked ___ the tunnel.=through|Do you know ___ it is?=where|I ___ a warm hat.=wear|Walk up the ___.=stairs|He ___ out the window.=stares
 Stars come out at ___.=night|a ___ in shining armor=knight|The ___ of 2 and 3 is 5.=sum|I want ___ juice.=some|Do not ___ the glass.=break|Push the ___ to stop.=brake|Brush your ___.=hair|A ___ looks like a rabbit.=hare|a ___ of water=pail|The moon looks ___.=pale`.replace(/\n/g, '|').split('|').map((x) => x.split('=')));
 
 /* -------------------------------------------------------------- the whole question */
@@ -100,9 +100,9 @@ export function answer(q) {
   if ((m = /^Make (\d+)$/.exec(t))) return { sum: +m[1], from: q.start.reduce((a, b) => a + b, 0) };
   if ((m = /^Count by (\d+)s$/.exec(t))) { const o = []; for (let v = q.from + +m[1]; o.length < 3; v += +m[1]) o.push(String(v)); return { row: o }; }
   if (t === 'Small to big') return { row: [...lie].sort((a, b) => big(worth(a), worth(b))) };
-  if (t === 'Which is the most?') { const s = [...lie].sort((a, b) => big(worth(b), worth(a))); return { row: [s[0]], tie: s.length > 1 && same(worth(s[0]), worth(s[1])) }; }
+  if (t === 'Which is the greatest?') { const s = [...lie].sort((a, b) => big(worth(b), worth(a))); return { row: [s[0]], tie: s.length > 1 && same(worth(s[0]), worth(s[1])) }; }
   if ((m = /^Same as (\S+)$/.exec(t))) return { any: pick((f) => same(worth(f), worth(m[1]))), need: 1 };
-  if ((m = /^Find the (\d+)s$/.exec(t))) return { any: pick((f) => { let v = +f; while (v > 0) v -= +m[1]; return v === 0; }), need: 3 };
+  if ((m = /^Count by (\d+)s: which do you hit\?$/.exec(t))) return { any: pick((f) => { let v = +f; while (v > 0) v -= +m[1]; return v === 0; }), need: 3 };
   if ((m = /^Find factors of (\d+)$/.exec(t))) return { any: pick((f) => { let v = +m[1]; while (v > 0) v -= +f; return v === 0; }), need: 3 };
   if (t === 'Find the primes') return { any: pick((f) => prime(+f)), need: 3 };
   if (t === 'Which one is prime?') return { any: pick((f) => prime(+f)), need: 1 };
@@ -117,7 +117,7 @@ export function answer(q) {
   if (['Spell it', 'Two words in one', 'Put it together'].includes(t)) return { spell: q.word, parts: t === 'Two words in one' ? 2 : 0 };
   if ((m = /^The opposite of/.exec(t))) return { row: [OPPOSITE.get(word)], unlike: 1 };
   if ((m = /^Means the same as/.exec(t))) return { row: [SAME.get(word)], unlike: 1, and: word };
-  if (/^Much more than/.test(t)) return { row: [STRONG.get(word)], unlike: 1 };
+  if (/^Much (more|smaller) than/.test(t)) return { row: [STRONG.get(word)], unlike: 1 };
   if ((m = /^Much bigger than a (\w+)$/.exec(t))) return { row: [STRONG.get(m[1])], unlike: 1 };
   if ((m = /^one (\w+), two \?$/.exec(t))) return { row: [plural(m[1])] };
   if ((m = /^Today I (\w+)\. Yesterday I ___\.$/.exec(t))) return { row: [PAST.get(m[1])] };
@@ -139,4 +139,56 @@ export function untrue(line) {
   for (const m of line.matchAll(/^(\d+[./]\d+) = (\d+[./]\d+)$/g)) if (!same(worth(m[1]), worth(m[2]))) bad.push(m[0]);
   for (const m of line.matchAll(/(\d+) \u00f7 (\d+) leaves (\d+)/g)) if (!(m[3] > 0) || m[1] - Math.floor(m[1] / m[2]) * m[2] !== +m[3]) bad.push(m[0]);
   return bad;
+}
+
+/* ------------------------------------------- does the help lead to the right one? */
+/** What a dictionary has beside the word that is taught, or somebody could defend: it may not lie there as if it were wrong. */
+const DEFENDED = { sang: ['sung'], deer: ['deers'], calves: ['calfs'], leaves: ['leafs'], mice: ['mouses'], 'laptop': ['desk', 'table', 'note'], super: ['greatest'], inter: ['across', 'many'] };
+const GONE_WITH_HAVE = new Set('been gone seen eaten done given taken fallen ridden written swum sung flown grown known drawn thrown hidden begun rung blown broken spoken driven worn shaken chosen frozen forgotten drunk'.split(' '));
+const factors = (n) => { let k = 0; for (let i = 1; i <= n; i++) { let v = n; while (v > 0) v -= i; if (v === 0) k++; } return k; };
+const digit = (n, at) => +(String(n).split('').reverse()[at] || 0);
+const less = (x, y) => big(worth(x), worth(y)) < 0;
+/**
+ * Three readers went through all the questions, and nearly everything they found was in the
+ * help: a line that is true of a stone beside the right one as well, or that cannot be done.
+ * Gives back what is the matter with `h`, the help for `q`, as far as that can be worked out.
+ */
+export function misleads(q, h) {
+  const bad = [], t = q.title, want = q.want[0], rest = q.more; let m;
+  if (/^Exactly two factors/.test(h)) { for (const f of rest) if (factors(+f) === 2) bad.push(`${f} has two factors too`); for (const w of q.want) if (factors(+w) !== 2) bad.push(`${w} has not two`); }
+  if (/itself go into/.test(h)) bad.push('is true of 1 as well');
+  if ((m = /^(\d+) or (\d+): which is nearer\?$/.exec(h))) { const n = parseInt(t, 10), [a, b] = [+m[1], +m[2]]; if (!(a < n && n < b) || Math.abs(a - n) === Math.abs(b - n) || String(Math.abs(a - n) < Math.abs(b - n) ? a : b) !== want) bad.push('the nearer one is not it'); }
+  if (/nearer to/.test(h)) bad.push('something beside it may be nearer');
+  if (/^Look at the tenths/.test(h)) for (const f of rest) if ((f.split('.')[1] || '0')[0] >= want.split('.')[1][0]) bad.push(`${f} has as many tenths`);
+  if (/^Same tenths/.test(h) && !rest.some((f) => f.split('.')[1][0] === want.split('.')[1][0])) bad.push('none has the same tenths');
+  if ((m = /^(Multiply|Divide) top and bottom/.exec(h))) { const [a, b] = /(\d+)\/(\d+)/.exec(t).slice(1).map(Number), [c, d] = want.split('/').map(Number); let way = 0; for (let k = 2; k < 13; k++) if (m[1] === 'Multiply' ? a * k === c && b * k === d : c * k === a && d * k === b) way = k; if (!way) bad.push(`no number does that from ${a}/${b} to ${c}/${d}`); }
+  if ((m = /^(\S+) is (\S+)\. Find another (\S+)$/.exec(h)) && !(m[2] === m[3] && same(worth(m[1]), worth(m[2])) && same(worth(m[2]), worth(want)) && t.includes(m[1]))) bad.push('that is not so');
+  if ((m = /^(\d+) \u00d7 (\d+) is (\d+), so (\d+) \u00d7 (\d+) on top$/.exec(h)) && (m[2] !== m[5] || m[4] * m[5] !== +want || t !== `${m[4]}/${m[1]} = ?/${m[3]}`)) bad.push('that is not the top');
+  if ((m = /is (\d+)\. Take that (\d+) times$/.exec(h)) && m[1] * m[2] !== +want) bad.push('that is not the part');
+  if ((m = /^No (tens|ones): put a 0/.exec(h)) && (digit(want, m[1] === 'tens' ? 1 : 0) !== 0 || t.includes(m[1].slice(0, 3)))) bad.push('there are some');
+  if (/^Hundreds, tens, ones: in/.test(h) && want.includes('0')) bad.push('does not say what to do with nothing');
+  const sum = /^(\d+) ([+\u2212]) (\d+) = \?$/.exec(t);
+  if (sum) {
+    const [a, b] = [+sum[1], +sum[3]];
+    if (/break a ten/.test(h) && !digit(a, 1)) bad.push('there is no ten to break');
+    if (/No tens to break/.test(h) && (digit(a, 1) || digit(a, 0) >= digit(b, 0))) bad.push('there are tens, or none is needed');
+    if (/then the tens$/.test(h) && a > 99) bad.push('forgets the hundreds');
+    if (/^(Ones first|Ones, then)/.test(h) && (sum[2] === '+' ? [0, 1, 2].some((k) => digit(a, k) + digit(b, k) > 9) : [0, 1, 2].some((k) => digit(a, k) < digit(b, k)))) bad.push('does not say what to carry or to break');
+  }
+  if ((m = /^(\d+) (more|less) than (\d+)$/.exec(t)) && /a new ten$/.test(h) && digit(want, 1) === 0) bad.push('it is a new hundred');
+  if (/\b1 (tens|ones|hundreds)\b/.test(h)) bad.push('one is not many');
+  if (/^(\d+) more to go/.test(h) && parseInt(h, 10) !== 100 - q.total) bad.push('it is not that many');
+  if (/^Which one is the biggest/.test(h) && !/bigger/.test(t) || /^Which one is the smallest/.test(h) && !/smaller/.test(t) || /^Which one is the most/.test(h) && /bigger|smaller/.test(t)) bad.push('asks for something else than the card');
+  if (q.what === 'belongs' && /^(their|there)$/.test(want) && !/their means/.test(h)) bad.push('does not tell there from their');
+  if (/open a|nearer to|by the same$|Same on top|of those$| dot\b|the \( \)|went$|full of it|turns it round|of its own$|sound the same/.test(h)) bad.push('is said in a way a reader stumbled over');
+  const root = q.what === 'root' ? t.slice(1).split('\u201d')[0] : q.what === 'two' ? q.want.join('') : want;
+  for (const f of DEFENDED[root] || []) if (rest.includes(f)) bad.push(`${f} can be defended`);
+  return bad;
+}
+/** And what is said to somebody who took `sign`. */
+export function slights(q, sign, says) {
+  if (q.what === 'past' && GONE_WITH_HAVE.has(sign) && !/needs have: I have /.test(says)) return `${sign} is a word, and is only called ${says}`;
+  if (q.what === 'round') { const u = +/nearest (\d+)/.exec(q.title)[1], off = digit(sign, 0) || (u === 100 && digit(sign, 1)); if (!!off !== /is not a (ten|hundred)$/.test(says)) return `${sign}: ${says}`; }
+  if (sign === '1' && /prime/.test(q.title) && !/one factor/.test(says)) return 'does not say why 1 is no prime';
+  return '';
 }

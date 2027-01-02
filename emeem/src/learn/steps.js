@@ -1,4 +1,4 @@
-import { SPELL, CHUNKS, TWO, OPPOSITE, PLURAL, PAST, SOUND, AFFIX, SAME, SHORT, TRICKY, HARD, STRONG, ROOTS, PARTS, BELONGS, GLOSS, alike } from './words.js';
+import { SPELL, CHUNKS, TWO, OPPOSITE, PLURAL, PAST, SOUND, AFFIX, SAME, SHORT, TRICKY, HARD, STRONG, ROOTS, PARTS, BELONGS, GLOSS, HAVE, alike } from './words.js';
 import { SHAPE_NAMES } from './glyphs.js';
 
 /**
@@ -29,6 +29,7 @@ export const valueOf = (s) => {
   if ((m = /^(\d+):(\d\d)$/.exec(s))) return m[1] * 60 + +m[2];
   return /^\d+(\.\d+)?$/.test(s) ? +s : NaN;
 };
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const even = (a, b) => a === b || Math.abs(valueOf(a) - valueOf(b)) < 1e-9;
 /** Decimals are counted in hundredths and thousandths, as whole numbers: 0.1 + 0.2 is not to be 0.30000000000000004. */
 const exact = (s, k = 1000) => { const [w, f = ''] = String(s).split('.'); return +w * k + Math.round(+`0.${f || 0}` * k); };
@@ -87,11 +88,19 @@ const LOWEST = [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [1, 5], [2, 5], [3, 5], 
 const PIECES = LOWEST.flatMap(([n, d]) => range(2, 6).filter((k) => d * k <= 24 && !(n === 1 && d < 5 && d * k <= 12)).map((k) => `piece:${n}/${d}:${d * k}`)).sort((a, b) => +a.split(':')[2] - +b.split(':')[2]);
 const TOPS = turns(some(34, 131, (t) => { const d = t.of([4, 5, 6, 8, 9, 10, 12]), a = t.n(1, d - 2), b = t.n(1, d - 1 - a); return `fracplus:${a}/${d}:${b}/${d}`; }), some(30, 132, (t) => { const d = t.of([5, 6, 8, 9, 10, 12]), a = t.n(3, d - 1), b = t.n(1, a - 1); return `fractake:${a}/${d}:${b}/${d}`; }));
 const TENTHS = [...turns(range(1, 9, (n) => `dec:${n}/10`), range(1, 9, (n) => `undec:0.${n}`)), ...turns(some(20, 141, (t) => { const n = t.n(11, 98); return ones(n) && `dec:${n}/100`; }), range(1, 9, (n) => `dec:0${n}/100`.replace(':0', ':')))];
-const LARGER = some(60, 151, (t) => {
-  // The one with fewer figures is the most, and the longest of them only looks it.
-  const w = t.of([0, 0, 0, 1, 2]), a = t.n(3, 9), b = a - 1, l = [`${w}.${a}`, `${w}.${b}${t.n(1, 9)}`, t.of([`${w}.0${t.n(1, 9)}`, `${w}.${t.n(1, b)}${t.n(1, 9)}`])];
+/**
+ * Three to compare, in three kinds, or there would be a way that needs no looking: one place
+ * against two that only look more (0.4, 0.33, 0.04); two places that win by their tenths
+ * (0.52, 0.4, 0.38); and as many tenths, so that it is the hundredths (0.63, 0.6, 0.61).
+ */
+const LARGER = turns(...[0, 1, 2].map((kind) => some(20, 151 + kind, (t) => {
+  const w = t.of([0, 0, 0, 1, 2]), a = t.n(3, 9), b = a - 1, c = t.n(1, 8), l = [
+    () => [`${w}.${a}`, `${w}.${b}${t.n(1, 9)}`, t.of([`${w}.0${t.n(1, 9)}`, `${w}.${t.n(1, b)}${t.n(1, 9)}`])],
+    () => [`${w}.${a}${t.n(1, 9)}`, `${w}.${b}`, t.of([`${w}.0${t.n(1, 9)}`, `${w}.${t.n(1, b)}${t.n(1, 9)}`])],
+    () => [`${w}.${a}${t.n(c + 1, 9)}`, `${w}.${a}`, `${w}.${a}${c}`],
+  ][kind]();
   const k = t.n(0, 2); return new Set(l).size === 3 && `most:${[...l.slice(k), ...l.slice(0, k)].join(':')}`;
-});
+})));
 
 const TIMES3 = sorted(some(60, 161, (t) => { const a = t.n(11, 25), b = t.n(11, 25); return ones(a) && ones(b) && a * b < 500 && `times:${a}:${b}`; }), (a, b) => a * b);
 const FIRST = turns(...['a+bxc', '(a+b)xc', 'axb+c', 'ax(b+c)', 'a-bxc', '(a-b)xc'].map((f, i) => some(11, 170 + i, (t) => { const [a, b, c] = [f[0] === 'a' && f[1] === '-' ? t.n(20, 50) : t.n(2, 9) + (f.includes('a-b') ? 6 : 0), t.n(2, 8), t.n(2, 9)]; return b !== c && (f !== 'a-bxc' || a - b * c > 1) && `ops:${f}:${a}:${b}:${c}`; })));
@@ -130,7 +139,7 @@ export const STEPS = {
     S(3, 'only', 'Find the 3s to the 9s', 2, 11, ONLY),                                // 3.OA.9
     S(3, 'round', 'Round to 10 and 100', 4, 14, ROUND),                                // 3.NBT.1
     S(3, 'sums3', 'Plus and minus to 1000', 3, 16.5, SUMS3),                           // 3.NBT.2
-    S(3, 'most', 'Which fraction is the most', 4, 14, MOST),                           // 3.NF.3d
+    S(3, 'most', 'Which fraction is the greatest', 4, 14, MOST),                       // 3.NF.3d
     S(3, 'alike', 'Fractions that are the same', 4, 14, ALIKES),                       // 3.NF.3b
     S(3, 'floor', 'How big is a floor', 4, 14, FLOORS),                                // 3.MD.7
     S(4, 'times2', `14 ${TIMES} 6`, 4, 15.5, TIMES2),                                  // 4.NBT.5
@@ -140,7 +149,7 @@ export const STEPS = {
     S(4, 'pieces', '2/3 = ?/12', 4, 14, PIECES),                                       // 4.NF.1
     S(4, 'tops', '3/8 + 2/8', 4, 14, TOPS),                                            // 4.NF.3
     S(4, 'tenths', 'Tenths: 7/10 = 0.7', 4, 11, TENTHS),                               // 4.NF.6
-    S(4, 'larger', 'Which decimal is the most', 4, 12, LARGER),                        // 4.NF.7
+    S(4, 'larger', 'Which decimal is the greatest', 4, 12, LARGER),                    // 4.NF.7
     S(5, 'times3', `12 ${TIMES} 15`, 3, 16, TIMES3),                                   // 5.NBT.5
     S(5, 'first', 'First times, then plus', 4, 14, FIRST),                             // 5.OA.1
     S(5, 'decimals', '1.5 + 2.7', 4, 14, DECIMALS),                                    // 5.NBT.7
@@ -258,7 +267,7 @@ const ASK = {
   hole(q, D, a, p) { q.title = `${a} ${TIMES} ? = ${p}`; const r = p / a; one(q, r, 4, [r + 1, r - 1, p - a < 100 ? p - a : 0, a, r + 2], D, around(r, D, [1, -1, 2, -2, 3, -3, 4, 5, 6, 7])); },
   holeleft(q, D, a, p) { ASK.hole(q, D, a, p); q.title = `? ${TIMES} ${a} = ${p}`; },
   only(q, D, k, lo) {
-    q.title = `Find the ${k}s`; q.way = 'any'; q.need = 3; q.from = k; q.want = [];
+    q.title = `Count by ${k}s: which do you hit?`; q.way = 'any'; q.need = 3; q.from = k; q.want = [];
     for (const v of D.mix(range(lo, lo + 5).map((i) => i * k))) if (q.want.length < 3 && !q.want.some((w) => v > 9 && flip(+w) === v)) q.want.push(String(v));
     const not = (v) => v % k && v > 1 && v < 100, w = +q.want[0];
     // 13 is no 3, though it has one in it.
@@ -268,7 +277,7 @@ const ASK = {
     q.title = `${n} to the nearest ${u}`; const lo = Math.floor(n / u) * u, r = n % u * 2 >= u ? lo + u : lo, other = 2 * lo + u - r;
     one(q, r, 3, [other, Math.round(n / (110 - u)) * (110 - u), r + u, r - u], D, [r + 2 * u, r + 3 * u]);
   },
-  most(q, D, ...l) { q.title = 'Which is the most?'; l = [...l].map(String).sort((a, b) => valueOf(b) - valueOf(a)); q.want = [l[0]]; q.more = l.slice(1); q.all = l; },
+  most(q, D, ...l) { q.title = 'Which is the greatest?'; l = [...l].map(String).sort((a, b) => valueOf(b) - valueOf(a)); q.want = [l[0]]; q.more = l.slice(1); q.all = l; },
   same(q, D, a, b) {
     q.title = `Same as ${a}`; const [n, d] = frac(a), [m, e] = frac(b); q.want = [b];
     const sane = ([x, y]) => x > 0 && y > x && y <= 12 && `${x}/${y}`;
@@ -330,9 +339,9 @@ const ASK = {
   chunks(q, D, w) { const e = CHUNKS.get(w), other = D.mix([...CHUNKS.values()]).flatMap((x) => x.parts).filter((p) => p.length > 1 && ![...e.parts, e.trap].some((x) => x.includes(p) || p.includes(x))); q.title = 'Put it together'; q.word = w; q.want = [...e.parts]; q.more = [e.trap, other[0]]; },
   tricky(q, D, w) { gap(q, TRICKY.get(w), D); },
   hard(q, D, w) { gap(q, HARD.get(w), D); },
-  strong(q, D, w) { const e = STRONG.get(w); word(q, e.big ? `Much bigger than a ${w}` : `Much more than ${quotes(w)}`, e, D); },
+  strong(q, D, w) { const e = STRONG.get(w); word(q, e.big ? `Much bigger than a ${w}` : `Much ${w === 'small' ? 'smaller' : 'more'} than ${quotes(w)}`, e, D); },
   root(q, D, w) {
-    const e = ROOTS.get(w), all = [...ROOTS.values()].filter((x) => x.kin !== e.kin);
+    const e = ROOTS.get(w), all = [...ROOTS.values()].filter((x) => x.kin !== e.kin && !e.not.includes(x.means));
     q.title = `${quotes(w)} in \u201c${e.words[0]}\u201d means ?`; q.want = [e.means];
     const more = []; for (const x of D.mix(all)) if (more.length < 3 && !more.some((m) => m.kin === x.kin)) more.push(x); q.more = more.map((x) => x.means);
   },
@@ -388,9 +397,9 @@ export function factOf(q) {
     case 'clock': return `It is ${r}`;
     case 'coins': return `${r} cents`;
     case 'groups': return `${n[0]} groups of ${n[1]} = ${r}`;
-    case 'only': return `${and([...q.got].sort((a, b) => a - b))} are ${q.from}s`;
-    case 'round': return `${q.title}: ${r}`;
-    case 'most': return `${r} is the most`;
+    case 'only': return `${and([...q.got].sort((a, b) => a - b))} are multiples of ${q.from}`;
+    case 'round': return `${q.title} is ${r}`;
+    case 'most': return `${r} is the greatest`;
     case 'same': return s.length > 1 ? `${s[0]} = ${r}` : `${s[0]} and ${r}`;
     case 'piece': return q.title.replace('?', r);
     case 'floor': return `${n[0]} ${TIMES} ${n[1]} = ${r} squares`;
@@ -419,12 +428,14 @@ export function sayOf(q, sign) {
   if (what === 'mem' || what === 'back') return 'Look again';
   if (what === 'only') return leaves(v, q.from);
   if (what === 'factors') return leaves(q.from, v);
-  if (what === 'oneprime' || what === 'primes') { const d = range(2, 9).find((k) => v % k === 0 && v > k); return v === 1 ? '1 is not a prime' : `${v} = ${d} ${TIMES} ${v / d}`; }
-  if (what === 'round') return middle(q.id) ? 'In the middle: go up' : far(s[0], v);
-  if (what === 'most') return 'Another one is more';
+  if (what === 'oneprime' || what === 'primes') { const d = range(2, 9).find((k) => v % k === 0 && v > k); return v === 1 ? '1 has only one factor: not prime' : `${v} = ${d} ${TIMES} ${v / d}`; }
+  if (what === 'round') return v % s[1] ? `${v} is not a ${+s[1] === 100 ? 'hundred' : 'ten'}` : middle(q.id) ? 'In the middle: go up' : far(s[0], v);
+  if (what === 'most') return 'Another one is greater';
   if (what === 'by') return `That is ${v - (q.got.length ? +q.got.at(-1) : q.from)} more`.replace(/ -\d+ more/, ` ${sign}`);
   if (what === 'same' && s.length > 1) return `${sign} is ${valueOf(sign) > valueOf(s[0]) ? 'more' : 'less'}`;
   if ((what === 'sound' || what === 'belongs') && GLOSS.has(sign)) return `${sign}: ${GLOSS.get(sign)}`;
+  // A word that there is, only not for yesterday: what it is for.
+  if (what === 'past' && HAVE.has(sign)) { const l = `${quotes(sign)} needs have: I have ${sign}`; return l.length < 39 ? l : `It needs have: I have ${sign}`; }
   if (what === 'affix' || what === 'short' || what === 'plural' || what === 'past' || !(valueOf(sign) >= 0) || HOW[what]) return `That is ${/\d/.test(sign) ? sign : quotes(sign)}`;
   return `${sign} is too ${valueOf(sign) > valueOf(q.want[0]) ? 'much' : 'little'}`;
 }
@@ -432,6 +443,12 @@ export function sayOf(q, sign) {
 /** The part of a word that has a meaning in this one: ["tele", ...]. The longest that fits, or biology would begin with two. */
 export const rootOf = (part) => [...ROOTS].filter(([k]) => part.startsWith(k)).sort((x, y) => y[0].length - x[0].length)[0];
 
+/** How the line on the card says it, where it is another word than the one that is learned. */
+const SAID = { heat: 'hot', small: 'tiny' };
+/** The round part of a division that is easy to see: 84 is 60 and the rest, and 10 would leave too much of it. */
+export const easy = (r) => (+r > 20 ? 20 : 10);
+/** Do the two that are the most begin alike, 0.63 and 0.61? Then it is not the tenths that tell. */
+export const tied = (l) => { const t = l.map((x) => exact(x, 100)).sort((x, y) => y - x); return tens(t[0]) === tens(t[1]); };
 /** The first help after a miss: the step that was missed, in a few words. The second is a picture of it: ui/learnHelp.js. */
 export function hintOf(q) {
   const [what, ...s] = q.id.split(':'), n = s.map(Number), [a, b, c] = n, r = q.want[0];
@@ -439,20 +456,24 @@ export function hintOf(q) {
     case 'add':
       if (+r <= 20) return +r <= 10 || a === 10 || b === 10 ? `${Math.max(a, b)}, and ${Math.min(a, b)} more` : `${Math.max(a, b)} + ${10 - Math.max(a, b)} is 10, then ${+r - 10} more`;
       if (ones(a) + ones(b) > 9) return `${ones(a)} + ${ones(b)} is ${ones(a) + ones(b)}: carry the 1`;
+      if (a > 99 && tens(a) + tens(b) < 10) return 'Ones, then tens, then hundreds';
       if (+r > 100 && tens(a) + tens(b) > 9) return `${tens(a)} ten${tens(a) === 1 ? '' : 's'} + ${tens(b)} ten${tens(b) === 1 ? '' : 's'}: carry the 1`;
       return 'Ones first, then the tens';
     case 'take':
       if (a <= 20) return a > 10 && +r < 10 && b < 10 ? `${a} ${MINUS} ${a - 10} is 10, then take ${b - a + 10} more` : `${b} and what make ${a}?`;
-      if (ones(a) < ones(b)) return `${ones(a)} is less than ${ones(b)}: open a ten`;
-      if (a > 100 && tens(a) < tens(b)) return `${tens(a)} tens are too few: open a hundred`;
-      return 'Ones first, then the tens';
-    case 'make': return q.total < 90 ? `From ${q.total} to ${Math.floor(q.total / 10) * 10 + 10}, then tens` : `From ${q.total} to 100`;
-    case 'built': return 'Hundreds, tens, ones: in that order';
+      // 402: there is no ten that could be broken.
+      if (ones(a) < ones(b)) return a > 99 && !tens(a) ? 'No tens to break: break a hundred first' : `${ones(a)} is less than ${ones(b)}: break a ten`;
+      if (a > 100 && tens(a) < tens(b)) return `${tens(a)} ten${tens(a) === 1 ? ' is not enough' : 's are too few'}: break a hundred`;
+      return a > 99 ? 'Ones, then tens, then hundreds' : 'Ones first, then the tens';
+    case 'make': { const left = q.goal - q.total; return left > 10 ? `${left} more to go. Which stones make ${left}?` : `${left} more to go`; }
+    case 'built': return b && c ? 'Hundreds, tens, ones: in that order' : `No ${b ? 'ones' : 'tens'}: put a 0 in the ${b ? 'ones' : 'tens'} place`;
     case 'shift': {
       // 10 more than 395: it is not only the tens that change, and the hint must not say so.
       const u = Math.abs(b), w = u === 1 ? 'one' : 'ten', up = u === 1 ? 'ten' : 'hundred', d = Math.floor(a / u) % 10;
+      if (u === 1 && b > 0 && a % 100 === 99) return '99 and 1 more is 100: a new hundred';
+      if (u === 1 && b < 0 && a % 100 === 0) return 'No ones and no tens: break a hundred';
       if (u < 100 && b > 0 && d === 9) return `9 ${w}s and 1 more: a new ${up}`;
-      if (u < 100 && b < 0 && d === 0) return `No ${w}s to take: open a ${up}`;
+      if (u < 100 && b < 0 && d === 0) return `No ${w}s to take: break a ${up}`;
       return `Only the ${{ 1: 'ones', 10: 'tens', 100: 'hundreds' }[Math.abs(b)]} go ${b > 0 ? 'up' : 'down'} by 1`;
     }
     case 'by': return `${a} more every time`;
@@ -460,47 +481,54 @@ export function hintOf(q) {
     case 'gapfrom': return `How far from ${b} to ${a}?`;
     case 'gaptake': return `Put the ${a} back again`;
     case 'order': return 'Hundreds first, then the tens';
-    case 'clock': return `Short hand: ${b >= 30 ? `not yet ${a % 12 + 1}` : `past ${a}`}. Long hand: fives`;
-    case 'coins': return 'Count the big ones first';
+    case 'clock': return `Short hand: ${b >= 30 ? `not yet ${a % 12 + 1}` : `past ${a}`}. Long hand: count by 5s`;
+    case 'coins': return 'Start with the coins worth the most';
     case 'times': if (b > 10) return `${a} ${TIMES} ${b - ones(b)}, then ${a} ${TIMES} ${ones(b)}`; if (a > 10) return `${a - ones(a)} ${TIMES} ${b}, then ${ones(a)} ${TIMES} ${b}`; return b > 2 ? `${a} ${TIMES} ${b - 1} is ${a * (b - 1)}, and ${a} more` : `${a} + ${a}`;
     case 'groups': case 'again': return `Count by ${b}s, ${a} times`;
-    case 'divide': return +r > 10 ? `${b * 10} ${OVER} ${b} is 10. And the rest?` : `${b} times what is ${a}?`;
+    case 'divide': return +r > 10 ? `${b * easy(r)} ${OVER} ${b} is ${easy(r)}. And the rest?` : `${b} times what is ${a}?`;
     case 'hole': case 'holeleft': return `Count by ${a}s to ${b}`;
     case 'only': return `Count by ${a}s: ${a}, ${2 * a}, ${3 * a}\u2026`;
-    case 'round': return middle(q.id) ? 'In the middle: go up' : 'Which one is it nearer to?';
-    case 'most': return /\//.test(s[0]) ? (s[0].split('/')[1] === s[1].split('/')[1] ? 'Same pieces: who has more?' : 'Cut in fewer, the pieces are bigger') : 'Look at the tenths first';
-    case 'same': return s.length > 1 ? 'Top and bottom by the same' : `What else can you say for ${quotes(s[0])}?`;
-    case 'piece': { const [, e] = frac(s[0]); return `${e} ${TIMES} ${b / e} is ${b}. Same on top`; }
+    case 'round': { const lo = Math.floor(a / b) * b; return middle(q.id) ? 'In the middle: go up' : `${lo} or ${lo + b}: which is nearer?`; }
+    case 'most': return /\//.test(s[0]) ? (s[0].split('/')[1] === s[1].split('/')[1] ? 'Same-size pieces: which has more of them?' : 'Fewer pieces means bigger pieces') : tied(s) ? 'Same tenths: look at the hundredths' : 'Look at the tenths first';
+    case 'same': {
+      if (s.length < 2) return `What is another word for ${quotes(s[0])}?`;
+      const [x, y] = frac(s[0]), [z, w] = frac(s[1]), k = gcd(x, y);
+      if (w % y === 0 && z === x * (w / y)) return 'Multiply top and bottom by the same number';
+      if (y % w === 0 && x === z * (y / w)) return 'Divide top and bottom by the same number';
+      // From 3/6 to 4/8 no number goes: both are a half, and that is the way.
+      return `${s[0]} is ${x / k}/${y / k}. Find another ${x / k}/${y / k}`;
+    }
+    case 'piece': { const [d, e] = frac(s[0]); return `${e} ${TIMES} ${b / e} is ${b}, so ${d} ${TIMES} ${b / e} on top`; }
     case 'floor': return `Row by row: ${b}, ${2 * b}, ${3 * b}\u2026`;
     case 'factors': return `What times what is ${a}?`;
-    case 'oneprime': case 'primes': return 'Only 1 and itself go into it';
+    case 'oneprime': case 'primes': return 'Exactly two factors: 1 and itself';
     case 'fracplus': case 'fractake': return `${s[0].split('/')[1]} stays at the bottom`;
-    case 'dec': return s[0].endsWith('/10') ? 'Tenths: first place after the dot' : 'Hundredths: second place after the dot';
-    case 'undec': return 'First place after the dot: tenths';
-    case 'ops': { const f = s[0], [x, y, z] = s.slice(1); return f.includes('(') ? `First the ( ): ${f.startsWith('(') ? `${x} ${f.includes('-') ? MINUS : '+'} ${y}` : `${y} + ${z}`}` : `Times first: ${f.startsWith('ax') ? `${x} ${TIMES} ${y}` : `${y} ${TIMES} ${z}`}`; }
-    case 'decplus': case 'dectake': return 'Dot under dot, then as always';
-    case 'part': { const [x, y] = frac(s[0]); return x > 1 ? `${b} ${OVER} ${y} is ${b / y}. ${x} of those` : `${b} ${OVER} ${y}`; }
+    case 'dec': return s[0].endsWith('/10') ? 'Tenths: first place after the decimal point' : 'Hundredths: second place after the decimal point';
+    case 'undec': return 'After the decimal point: tenths';
+    case 'ops': { const f = s[0], [x, y, z] = s.slice(1); return f.includes('(') ? `Parentheses first: ${f.startsWith('(') ? `${x} ${f.includes('-') ? MINUS : '+'} ${y}` : `${y} + ${z}`}` : `Times first: ${f.startsWith('ax') ? `${x} ${TIMES} ${y}` : `${y} ${TIMES} ${z}`}`; }
+    case 'decplus': case 'dectake': return `Line up the decimal points, then ${what === 'decplus' ? 'add' : 'subtract'}`;
+    case 'part': { const [x, y] = frac(s[0]); return x > 1 ? `${b} ${OVER} ${y} is ${b / y}. Take that ${x} times` : `${b} ${OVER} ${y}`; }
     case 'up': return `Every digit moves ${+s[1] === 10 ? 'one place' : 'two places'} left`;
     case 'down': return `Every digit moves ${+s[1] === 10 ? 'one place' : 'two places'} right`;
     case 'cubes': return `One layer: ${a} ${TIMES} ${b}`;
     case 'spell': return 'Say it slowly';
     case 'two': return 'Say it slowly: two words';
-    case 'opposite': return `What is not ${quotes(s[0])} at all?`;
-    case 'plural': return r === s[0] ? 'This one stays as it is' : /ies$/.test(r) ? 'The y turns into ies' : /ves$/.test(r) ? 'The f turns into v' : /oes$/.test(r) ? 'After this o comes es' : r === 'children' ? 'No s: it has an end of its own' : /es$/.test(r) && !/e$/.test(s[0]) ? 'It needs es, or you cannot say it' : /s$/.test(r) ? 'Only an s' : 'No s: it changes inside';
-    case 'past': return 'This one does not take -ed';
-    case 'sound': return 'They sound the same. What does it mean?';
-    case 'affix': return /^un/.test(s[0]) ? 'un- turns it round' : /^re/.test(s[0]) ? 're- is again' : /ful$/.test(s[0]) ? '-ful is full of it' : '-less is without it';
-    case 'short': return s[0] === 'will not' ? 'This one has a way of its own' : "' stands where letters went";
+    case 'opposite': return 'Opposite: the other way around';
+    case 'plural': return r === s[0] ? 'This one stays as it is' : /ies$/.test(r) ? 'The y turns into ies' : /ves$/.test(r) ? `The ${/fe$/.test(s[0]) ? 'fe' : 'f'} turns into ves` : /oes$/.test(r) ? 'After this o comes es' : r === 'children' ? 'No s: it has its own ending' : /es$/.test(r) && !/e$/.test(s[0]) ? 'It needs es, or you cannot say it' : /s$/.test(r) ? 'Only an s' : 'No s: it changes inside';
+    case 'past': return s[0] === 'feed' ? 'It gets shorter, not longer' : 'No -ed here: the word itself changes';
+    case 'sound': return 'Read every letter. Which word fits?';
+    case 'affix': return /^un/.test(s[0]) ? (/^not /.test(q.title) ? 'un- means not' : 'un- turns it around') : /^re/.test(s[0]) ? 're- means again' : /ful$/.test(s[0]) ? '-ful means full of' : '-less means without';
+    case 'short': return s[0] === 'will not' ? 'Odd one: will turns into wo' : "Put ' where letters are missing";
     case 'chunks': return `Say it slowly. ${q.want.length} parts`;
     case 'tricky': case 'hard': return `${q.part.length === 1 ? 'One letter goes' : `${q.part.length} letters go`} there`;
-    case 'strong': return 'Which one is the most?';
-    case 'root': return `Think of ${quotes(ROOTS.get(s[0]).words[1])}`;
+    case 'strong': return `Which one is the ${/bigger/.test(q.title) ? 'biggest' : /smaller/.test(q.title) ? 'smallest' : 'most'}?`;
+    case 'root': return s[0] === 'hexa' ? 'Count the sides of a hexagon' : `Think of ${quotes(ROOTS.get(s[0]).words[1])}`;
     case 'parts': {
       // Of the two parts the one that is asked for.
-      const e = PARTS.get(s[0]), l = e.parts.map(rootOf).filter(Boolean), k = l.find(([, x]) => e.clue.includes(x.means)) || l[0];
+      const e = PARTS.get(s[0]), l = e.parts.map(rootOf).filter(Boolean), k = l.find(([, x]) => e.clue.includes(x.means) || e.clue.includes(SAID[x.means])) || l[0];
       return k && e.parts[0] !== 're' ? `${k[0]}: ${k[1].means}` : 're: again';
     }
-    case 'belongs': return { its: "it's is short for it is", "it's": "it's is short for it is", your: "you're is short for you are", "you're": "you're is short for you are", whose: "who's is short for who is", "who's": "who's is short for who is" }[s[0]] || "they're is short for they are";
+    case 'belongs': return { its: "it's is short for it is", "it's": "it's is short for it is", your: "you're is short for you are", "you're": "you're is short for you are", whose: "who's is short for who is", "who's": "who's is short for who is" }[s[0]] || (s[0] === "they're" ? "they're is short for they are" : 'their means it belongs to them');
     case 'mem': return 'Say the names';
     case 'back': return 'The last one first';
     case 'tally': return `${s[0]} + ${s[1]} is ${a + b}\u2026`;
@@ -519,7 +547,7 @@ export function dinnerOf(q) {
     case 'by': return { ask: `Count by ${a}s from ${b}` };
     case 'only': return { ask: `Count by ${a}s to ${a * 10}` };
     case 'round': return { ask: `${s[0]}: nearest ${s[1]}?` };
-    case 'most': return { ask: `Most: ${s.join(', ')}?` };
+    case 'most': return { ask: `The greatest: ${s.join(', ')}?` };
     case 'floor': return { ask: `${a} rows of ${b}?` };
     case 'factors': return { ask: `What goes into ${a}?` };
     case 'oneprime': case 'primes': return { ask: 'Who knows six primes?' };
