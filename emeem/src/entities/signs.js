@@ -276,7 +276,7 @@ export function createSigns(ctx, sweets) {
 
   const all = Array.from({ length: MANY }, (_, i) => ({
     key: 0, text: '', x: 0, z: 0, y: 0, mode: 'off', t: 0, wait: 0, layer: -1, em: 1, tall: 1, k: 1, half: [1, 1], unit: [1, 1], more: [0, 0], lean: BACK, yaw: 0, size: 1, up: 0, nudge: 0, spin: i * 2.1, tone: i % tones.length,
-    sweet: 'off', st: 0, at: new THREE.Vector3(), from: new THREE.Vector3(), vel: new THREE.Vector3(), top: new THREE.Vector3(), copy: copies[i], ball: balls[i],
+    sweet: 'off', st: 0, hold: 0, at: new THREE.Vector3(), from: new THREE.Vector3(), vel: new THREE.Vector3(), top: new THREE.Vector3(), copy: copies[i], ball: balls[i],
   }));
   let keys = 0, next = 0;
 
@@ -320,8 +320,8 @@ export function createSigns(ctx, sweets) {
     }
   }
   const find = (key) => all.find((a) => a.key === key && a.mode !== 'off');
-  /** The emeem jumps into the hand and the stone goes under. */
-  function give(key) { const o = find(key); if (!o) return; o.mode = 'down'; o.dusty = false; o.t = 0; o.sweet = 'hand'; o.st = 0; o.from.copy(o.at); }
+  /** The emeem jumps into the hand and the stone goes under. One that is not wanted is held for a moment, until it jumps out again. */
+  function give(key, hold = 0) { const o = find(key); if (!o) return; o.hold = hold; o.mode = 'down'; o.dusty = false; o.t = 0; o.sweet = 'hand'; o.st = 0; o.from.copy(o.at); }
   /** The stone and its emeem go under, with nobody having touched them. */
   function sink(key) { const o = find(key); if (!o || o.mode === 'down') return; o.mode = 'down'; o.dusty = false; o.t = 0; }
   function clear(now) { for (const o of all) { if (now) { o.mode = o.sweet = 'off'; o.key = 0; o.ball.visible = o.copy.visible = false; } else if (o.mode !== 'off') sink(o.key); } }
@@ -390,7 +390,7 @@ export function createSigns(ctx, sweets) {
         const t = clamp01(o.st / JUMP_TIME);
         s.lerpVectors(o.from, hand, t); s.y += Math.sin(t * Math.PI) * 0.35;
         k = SWEET * size * (1 - t) + 0.9 * t;
-        if (t >= 1) o.sweet = 'off';
+        if (t >= 1 && o.st >= o.hold) o.sweet = 'off';
       } else if (o.sweet === 'over') {
         // Out of the hand again in two hops over the grass, and up on to its stone.
         const t = clamp01(o.st / 0.85), two = t < 0.55 ? t / 0.55 : (t - 0.55) / 0.45;

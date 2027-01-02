@@ -215,7 +215,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     }
     const v = state.player.vel; moves += ((Math.hypot(v.x, v.z) < 0.6 ? 0 : 1) - moves) * (1 - Math.exp(-4 * dt));
     if (stage === 'play' || stage === 'ready') {
-      if (moves < 0.5) left = Math.max(0, left - dt);
+      if (moves < 0.5 && (stage === 'play' || view.ready)) left = Math.max(0, left - dt);
       // From far behind he may hurry, and the last stretch he walks.
       const there = Math.min(FASTEST + (KEEP_UP - FASTEST) * Math.max(0, Math.min(1, (d - 14) / 12)), (d - REACH) / Math.max(0.3, left - m.stunT)), run = Math.min(RUN_MOST, there * ON_THE_RUN);
       const k = Math.max(0, Math.min(1, (d - FAR_BEHIND) / 8)) * moves;
@@ -241,10 +241,26 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   const off = () => Math.hypot(state.monster.pos.x - state.player.pos.x, state.monster.pos.z - state.player.pos.z);
   /** All of the time there is for this question, or for the next stone of it. */
   const time = () => (view.q ? view.q.think * Math.min(LONGEST, 1 + had * LONGER) : 12);
+  /**
+   * Which way the hand hops when it has wriggled free: on, unless the stones begin there; then
+   * back, if nothing is in the way; or else straight up. Whoever stands in front of them and is
+   * still reading has not answered yet.
+   */
+  function wayOut() {
+    const p = state.player.pos; let on = true, back = spotClear(ctx.world, p.x, p.z + 2.2, 0.8);
+    for (const o of lying) {
+      const dx = Math.max(0, Math.abs(o.x - p.x) - Math.max(0, o.half - 1.1)), dz = o.z - p.z;
+      if (Math.hypot(dx, dz) < 6.5) on = false;
+      if (Math.hypot(dx, dz - Math.max(0, Math.min(2.6, dz))) < TAKE + 0.4) back = false;
+    }
+    return on ? -1 : back ? 1 : 0;
+  }
   /** He had you. The hand wriggles out from under him, and he lands on his bottom beside the path. */
   function gotYou() {
     const m = state.monster, p = state.player.pos;
     core.caught();
+    // Whoever has forgotten them and stands there would never see them again, but for a wrong one taken on purpose.
+    const q = view.q; if (q && !q.done && (q.what === 'mem' || q.what === 'back')) view.peek = LOOK_TIME + LOOK_MORE * Math.max(0, q.look.length - 3);
     const room = (s) => { let n = 0; for (let d = 1.5; d <= 6; d += 1.5) if (spotClear(ctx.world, p.x + s * d, p.z - d * 0.5, 0.9)) n++; else break; return n; };
     const s = room(1) >= room(-1) ? 1 : -1;
     // He sits there as long as it takes, so that at his slowest he is not back before the time is up.
@@ -306,6 +322,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   }
   window.addEventListener('resize', () => { thumb = -1; });
   /** What is left of the picture between the arrows and his own. */
+  let mid = 0;                                               // where the middle of the lane is in it
   function free() {
     const whole = 1 / ctx.camera.projectionMatrix.elements[0], half = whole - 0.14, px = 2 * whole / (window.innerWidth || 844), pad = thumbs();
     sides[0] = Math.max(SIDE[0], -half, pad ? (pad + CLEAR[window.innerHeight < 384 ? 1 : 0]) * px - whole : -9); sides[1] = Math.min(SIDE[1], half, whole - CLEAR[2] * px);
@@ -314,7 +331,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     free();
     const p = state.player.pos;
     // And no wider than the glade, past which there are trees and houses, as long as there is room for all of them.
-    const mid = (laneX(p.z - 12) - p.x) / 17.5, wide = (lane.w - 1) / 17.5, a = Math.max(sides[0], mid - wide), b = Math.min(sides[1], mid + wide);
+    mid = (laneX(p.z - 12) - p.x) / 17.5; const wide = (lane.w - 1) / 17.5, a = Math.max(sides[0], mid - wide), b = Math.min(sides[1], mid + wide);
     // When there is not, a little past it, and a word needs more than a figure.
     need = Math.min(sides[1] - sides[0], need); const more = Math.max(0, need - (b - a)) / 2, edge = Math.max(sides[0], Math.min(a - more, sides[1] - need));
     sides[1] = Math.min(sides[1], Math.max(b + more, edge + need)); sides[0] = edge;
@@ -326,9 +343,10 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   const AIR = 0.10;
   function strips(texts, dress) {
     const w = texts.map((s) => roomOf(s, dress)), need = w.reduce((x, y) => x + y, 0);
-    picture(need + AIR * (texts.length - 1));
+    // Past the lane are houses. For air between them it does not go there, only for what has to be had.
+    picture(need * 0.95 + AIR / 2 * (texts.length - 1));
     const have = sides[1] - sides[0], tight = Math.min(1, have / need), air = texts.length > 1 ? Math.min(AIR, Math.max(0, have - need) / (texts.length - 1)) : 0;
-    const all = need * tight + air * (texts.length - 1); let x = Math.max(sides[0], Math.min(sides[1] - all, (sides[0] + sides[1]) / 2 - all / 2));
+    const all = need * tight + air * (texts.length - 1); let x = Math.max(sides[0], Math.min(sides[1] - all, mid - all / 2));
     // Where there is not enough room they come up a step or two further off, and are smaller.
     const back = Math.min(3, AWAY * (1 / tight - 1));
     return w.map((v) => { const s = { c: x + v * tight / 2, w: v * tight, air, back }; x += v * tight + air; return s; });
@@ -352,8 +370,9 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       let dz = 0, deep = 1, w = 0, side = 0, cx = 0, x = 0, z = 0, apart = 9, by = 99;
       // A gap in the picture costs nothing to look for, and to ask what stands there does. So first the gap.
       for (let j = i % 4 ? 0 : 19; j < 20; j++) {          // now and then just anywhere, or there is no choice left
-        // Neighbours are not the same distance away, so there is a way between any two of them.
-        dz = (!row || i > 40 ? 8.5 + rnd() * 7 : (slot % 2 ? 8.5 : 11) + rnd() * 2.5) + (row ? row[slot].back : 0) + lead; deep = dz + CONFIG.camera.distance; w = half / deep;
+        // Neighbours are not the same distance away, so there is a way between any two of them. The outermost
+        // are on the nearer line, or whoever ran to one of them would stand in front of the houses.
+        dz = (!row || i > 40 ? 8.5 + rnd() * (row && i > 80 ? 12 : 7) : (Math.min(slot, row.length - 1 - slot) % 2 ? 11 : 8.5) + rnd() * 2.5) + (row ? row[slot].back : 0) + lead; deep = dz + CONFIG.camera.distance; w = half / deep;
         side = loose ? sides[0] + w + Math.max(0, sides[1] - sides[0] - 2 * w) * rnd() : row[slot].c + (rnd() - 0.5) * (i > 40 ? 0.10 + row[slot].air : row[slot].air * 0.6);
         cx = p.x + Math.max(-2, Math.min(2, v.x * 0.3)); x = cx + side * deep; z = p.z - dz;
         apart = 9; by = 99;
@@ -370,7 +389,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       if (!clear) continue;
       // In the picture there is to be air between them, where there is any to be had; and the last thing
       // that is given up, but for a house, is that no stone hides the edge of another.
-      let score = 1 + Math.min(1, by / 2) * 5 + Math.max(0, Math.min(1, 1 + (apart - wish) / 0.08)) * 4 - Math.min(6, Math.max(0, -apart) * 300);
+      let score = 1 + Math.min(1, by / 2) * 5 + Math.max(0, Math.min(1, 1 + (apart - wish) / 0.08)) * 4 - Math.min(6, Math.max(0, -apart) * 300) - Math.max(0, -apart) * 60;
       if (inSight(x, z)) score += 3;
       const out = Math.abs(x - laneX(z)) - (lane.w - 1); if (out > 0) score -= Math.min(2, out * 0.3);
       if (score > best && housed(x, z, half)) score -= 40;
@@ -402,30 +421,31 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     for (const o of lying) signs.nudge(o.key, fits.includes(o.text));
   }
   /** All of them in front of you, each in a strip of the picture of its own; but not those that lie there already. */
-  function layAll(f = view.q.field) {
+  function layAll(f = view.q.field, out = '', hand = null) {
     const row = strips(f, view.q.dress), there = lying.map((o) => o.text);
-    f.forEach((s, i) => { if (stage === 'veil') return; const k = there.indexOf(s); if (k < 0) lay(s, i * 0.09, null, lead(), row, i); else there.splice(k, 1); });
+    // `out` is the one you had: its sweet jumps out of the hand, and its stone is the first.
+    f.forEach((s, i) => { if (stage === 'veil') return; const k = there.indexOf(s), had = hand && s === out; if (k < 0) lay(s, had ? 0 : i * 0.09, had ? hand : null, lead(), row, i); else there.splice(k, 1); if (had) hand = null; });
     nudge();
   }
   /**
    * After one that was not wanted. All of them go under for a breath, so that there is
    * nothing to look at but the card, and come up again in front of you, in another
    * order. What was beside you would be under your thumb by now; and whoever just runs
-   * along the row finds that there is no row. The one in the hand hops out on to its
-   * new place first.
+   * along the row finds that there is no row. The sweet in the hand hops out on to
+   * its new place.
    */
   function shuffle(o, q) {
     for (const l of lying) signs.sink(l.key);
     lying = []; later = [];
-    const stone = signs.all.find((x) => x.key === o.key), on = () => view.q === q && !q.done && stage === 'play';
-    let f = null;
-    later.push({ t: 0.2, run: () => {
-      if (!on()) return;
-      f = core.row(q.field);
-      const g = state.player.grabPoint, i = f.indexOf(o.text);
-      if (i >= 0) lay(o.text, 0, { x: g.x, y: g.y, z: g.z, tone: stone && stone.tone }, lead() + Math.max(0, -state.player.vel.z) * (BREATH - 0.2), strips(f, q.dress), i);
+    const stone = signs.all.find((x) => x.key === o.key), tone = stone && stone.tone, g = state.player.grabPoint;
+    // All of them at the same moment, from where you are by then. One that comes before the others is
+    // laid by a guess of where you will be, and where that was wrong it lies in front of another.
+    later.push({ t: BREATH, run: () => {
+      if (view.q !== q || q.done || stage !== 'play') return;
+      // Whoever ran to the outermost one stands before the houses, and has half a street in the picture.
+      picture(0); core.fewer(q, (sides[1] - sides[0]) / 0.8, o.text);
+      layAll(core.row(q.field), o.text, { x: g.x, y: g.y, z: g.z, tone });
     } });
-    later.push({ t: BREATH, run: () => { if (on()) layAll(f || q.field); } });
   }
   function pull(o) { const i = lying.indexOf(o); if (i >= 0) lying.splice(i, 1); }
 
@@ -433,7 +453,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   function taken(o) {
     known = true;
     const q = view.q, p = state.player.pos, a = core.take(o.text);
-    signs.give(o.key); pull(o);
+    signs.give(o.key, a.ok ? 0 : BREATH); pull(o);
     if (a.ok) {
       // The ordinary sound and the ordinary snap of the fingers.
       const s = signs.all.find((x) => x.key === o.key);
@@ -446,7 +466,8 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       ctx.audio.jump({});
       shuffle(o, q); left = Math.max(left, time() * AGAIN);
       view.say = a.say; view.sayT = 2.2 + Math.max(0, a.say.length - 18) * 0.06; view.good = false;
-      if (q.what === 'mem' || q.what === 'back') view.peek = 1.6 + 0.2 * Math.max(0, q.look.length - 4);
+      // The eye is down in the grass just then, and "Look again" must never stand over empty boxes.
+      if (q.what === 'mem' || q.what === 'back') view.peek = view.sayT = 3 + 0.4 * Math.max(0, q.look.length - 4);
     }
     if (a.ok && !a.done) for (const s of a.add) if (stage === 'play') lay(s, 0.1, null, lead());
     nudge();
@@ -465,8 +486,8 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     // What is run may throw the whole list away, when it is off to another street.
     for (let i = later.length - 1, all = later; i >= 0 && all === later; i--) { later[i].t -= dt; if (later[i].t <= 0) { const f = later[i]; later.splice(i, 1); f.run(); } }
     if (hop > 0) {
-      // Three quick twists and a little jump ahead.
-      if (hop === 0.55) { p.vel.y = Math.max(p.vel.y, 5.2); p.vel.z -= 4; p.grounded = false; }
+      // Three quick twists and a little jump, out of his way and never on to a stone.
+      if (hop === 0.55) { p.vel.y = Math.max(p.vel.y, 5.2); p.vel.z += 4 * wayOut(); p.grounded = false; }
       hop = Math.max(0, hop - dt);
       p.yaw += Math.sin(hop * 34) * 0.16;
     }
