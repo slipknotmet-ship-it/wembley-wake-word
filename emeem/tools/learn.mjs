@@ -109,8 +109,12 @@ await page.evaluate(() => {
       r.time = T.time - t0; r.stage = L.stage; r.brave = L.view.cheer && L.view.cheer.brave.slice(); r.line = L.view.cheer && L.view.cheer.line;
       return r;
     },
-    /** Puts somebody at a step, by its place in the list, with nothing that has to come back. */
-    at(kind, step) { L.core.data.step[kind] = step; L.core.data.due = {}; },
+    /**
+     * Puts somebody at a step, by its place in the list, with nothing that has to come back. Another grade
+     * and back again, so that what went wrong in the step before is forgotten: after two of those something
+     * easier is asked, and it is another step that is looked at.
+     */
+    at(kind, step) { const C = L.core, g = C.data.grade; C.setGrade(g === 2 ? 3 : 2); C.setGrade(g); C.data.step[kind] = step; C.data.due = {}; },
     /** The same round with just these questions in it, or as the game would have it again. */
     asks: null,
     only(...ids) { const C = L.core; if (!T.round) { T.round = C.nextRound; C.nextRound = () => { const R = T.round(); if (T.asks) R.ids = T.asks.slice(); return R; }; } T.asks = ids.length ? ids : null; },
@@ -329,14 +333,15 @@ if (doing('time')) {
       const E = __EMEEM__, S = E.state, L = E.learn; __T.halt(); __T.at(kind, i); __T.only(ask, ask); L.start(kind, place);
       // From the moment the question can be answered: what has to be remembered has been looked at by then.
       const begun = () => __T.until(() => L.stage === 'ready' || L.stage === 'play', 600), had = () => { const n = L.core.round.caught, t = __T.time; __T.until(() => L.core.round.caught > n, 1500); return __T.time - t; };
-      begun(); const first = had(), again = had();
+      begun(); const ids = [L.view.q.id], first = had(), again = had();
       // The same again for a question that comes after a right answer, when he starts from where he was thrown.
-      __T.until(() => L.stage === 'play'); const q = L.view.q; for (let k = 0; k < 900 && L.view.q === q && L.stage !== 'cheer'; k++) { if (L.stage === 'play') __T.fetch(L.fits()[0]); else __T.step(); } begun(); const after = L.view.q && L.view.q !== q ? had() : 0;
-      __T.only(); return { first, again, after };
+      __T.until(() => L.stage === 'play'); const q = L.view.q; for (let k = 0; k < 900 && L.view.q === q && L.stage !== 'cheer'; k++) { if (L.stage === 'play') __T.fetch(L.fits()[0]); else __T.step(); } begun(); ids.push(L.view.q && L.view.q.id); const after = L.view.q && L.view.q !== q ? had() : 0;
+      __T.only(); return { first, again, after, other: ids.filter((x) => x !== ask) };
     }, [kind, i, STEPS[kind][i].pool[3 % STEPS[kind][i].pool.length], ['forest', 'beach', 'city'][i % 3]]);
     rows.push(`grade ${grade} ${kind} ${id}: ${think} s set, ${r.first.toFixed(1)} s, after a right answer ${r.after.toFixed(1)} s, and once he has had you ${r.again.toFixed(1)} s`);
     console.log(`        ${rows[rows.length - 1]}`);
     for (const [v, want, what] of [[r.first, think, 'first'], [r.after, think, 'after one'], [r.again, think * 4 / 3, 'again']]) if (Math.abs(v - want) > 1.5) off.push(`${id} ${what}: ${v.toFixed(1)} for ${want.toFixed(1)}`);
+    if (r.other.length) off.push(`${id}: ${r.other.join(', ')} was asked instead`);
   }
   ok('in every step he is there within a second and a half of when he should be', !off.length, `${rows.length} steps ${off.join('; ')}`);
 }
