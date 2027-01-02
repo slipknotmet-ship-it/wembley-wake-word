@@ -896,6 +896,7 @@ export function createFriends(ctx) {
       speed = w.dodgeV; grip = 0.75; jog = speed > 3 ? 1 : 0.6;
       if (w.dodgeFor <= 0) { w.mode = 'calm'; w.t = 0; w.waveIn = Math.min(w.waveIn, 0.3); aim(w, m.x, m.z); if (b.mode === 'stay') b.until = Math.min(b.until, b.t + 2.5); }
     } else if (w.mode === 'calm') {
+      if (m.v > 2.5) grip = 0.25;      // just out of the way with a jump: he catches himself, and does not glide on for three seconds
       if (w.planIn <= 0) {
         w.planIn = 0.14 + 0.01 * w.i;
         if (Math.hypot(P.pos.x - m.x, P.pos.z - m.z) < 28) dodge(w, p);
