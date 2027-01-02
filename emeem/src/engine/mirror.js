@@ -42,14 +42,18 @@ const FADE = 2.6;
  */
 export const PUDDLE = { size: 33, broad: 0.76 };
 export const PUDDLE_PARS = /* glsl */`
+float gStand = 0.0;         // how far the water stands over the ground, in the same measure as open
 vec2 puddleAt( vec2 p, float open ) {
 	vec2 n = textureLod( tNoise, p * ${(1 / PUDDLE.size).toFixed(6)}, 0.0 ).ba;
 	float h = n.x * ${PUDDLE.broad.toFixed(2)} + n.y * ${(1 - PUDDLE.broad).toFixed(2)} - ( 1.0 - open );
+	gStand = h;
 	return vec2( smoothstep( 0.0, 0.012, h ), smoothstep( - 0.055, 0.004, h ) );
 }
 `;
-/** The same for the CPU: true where the ground holds water. */
-export const puddleHere = (x, z, open) => noiseAt(x / PUDDLE.size, z / PUDDLE.size, 2) * PUDDLE.broad + noiseAt(x / PUDDLE.size, z / PUDDLE.size, 3) * (1 - PUDDLE.broad) > 1 - open;
+/** The same for the CPU: how far the water stands over the ground, less than nothing where there is none. */
+export const puddleStands = (x, z, open) => noiseAt(x / PUDDLE.size, z / PUDDLE.size, 2) * PUDDLE.broad + noiseAt(x / PUDDLE.size, z / PUDDLE.size, 3) * (1 - PUDDLE.broad) - (1 - open);
+/** True where the ground holds water. */
+export const puddleHere = (x, z, open) => puddleStands(x, z, open) > 0;
 /** Share of the ground under water: a city street dry and wet, and open country in the rain. */
 export const PUDDLES = { dry: 0.20, wet: 0.40, wild: 0.16 };
 

@@ -667,6 +667,7 @@ export function buildFace(T = THREE_NS, C = DEFAULT_CONFIG) {
     const walk = clamp01(gaitSpeed / 1.8);
     gait += TAU * (0.55 + gaitSpeed / STRIDE_LENGTH) * step;
     if (gait > TAU) gait -= TAU * Math.floor(gait / TAU);
+    group.userData.gait = gait;                      // his feet come down by this: world/puddles.js
 
     const swing = Math.sin(gait);
     const legAmp = (0.30 + 0.26 * walk) * (0.35 + 0.65 * walk);

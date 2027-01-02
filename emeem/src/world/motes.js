@@ -263,6 +263,7 @@ export function createMotes(tier = 2) {
     // Off snow it is snow, whatever lies under it.
     const d = L.snow > 0.45 ? POWDER : DUST[L.biome] || DUST[0];
     const wet = L.wet > 0.5 && L.snow < 0.45;
+    if (wet && api.spare && api.spare(x, z)) return;       // [puddles] somebody else does that now
     const n = wet ? 3 : 2;
     for (let i = 0; i < n; i++) {
       const j = Math.random() - 0.5;
@@ -274,9 +275,11 @@ export function createMotes(tier = 2) {
 
   const feet = { hand: 0, him: 0, down: true };
   const _t = new THREE.Color();
-  return {
+  const api = {
     air,
     puffs,
+    /** [puddles] Says where nothing is to be kicked up, because there is water. */
+    spare: null,
     /** [learn] The ground opens here. */
     stir(x, z, size, much) { if (on && seen) kick(x, z, 0, 0, size, much, seen); },
     setTier(level) { geo.instanceCount = COUNT[level] || 0; on = level > 0; },
@@ -324,4 +327,5 @@ export function createMotes(tier = 2) {
       }
     },
   };
+  return api;
 }

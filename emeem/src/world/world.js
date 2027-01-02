@@ -11,6 +11,7 @@ import { isComputer } from '../engine/quality.js';
 import { createWater } from './water.js';
 import { tickWaves, waterHeight } from './waves.js';
 import { createWakes } from './wakes.js';
+import { createPuddles } from './puddles.js';
 import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
 import { createMotes } from './motes.js';
@@ -507,9 +508,12 @@ export function createWorld(ctx) {
   const wakes = createWakes(ctx, ctx.engine ? ctx.engine.level : 2);
   water.uniforms.uTrail = wakes.uMap;
   water.uniforms.tTrail.value = wakes.target.texture;
+  // [puddles] What is thrown up off a wet street, and by whom.
+  const puddles = createPuddles(ctx, { sampleGroundY, waterAt: (x, z) => wetAt(x, z), iceAt: (x, z) => iceHere(x, z), lamps: () => props.kinds.lamp }, ctx.engine ? ctx.engine.level : 2);
+  motes.spare = (x, z) => puddles.standsAt(x, z) > 0;     // in a puddle it is water that flies, and not a puff
   // Two megabytes of ripples go to the card now, not when you first see the lake.
   if (ctx.engine && ctx.engine.renderer) for (const t of [water.uniforms.tRip, water.uniforms.tFoam]) ctx.engine.renderer.initTexture(t.value);
-  group.add(waterMesh, wakes.spray);
+  group.add(waterMesh, wakes.spray, puddles.mesh);
   /** Whatever floats is asked to, once a frame and in every phase, when the water has moved. */
   const floaters = [];
 
@@ -1691,6 +1695,7 @@ export function createWorld(ctx) {
     wade(water.uniforms.uFeet.value[0], s.player, 0.22);
     wade(water.uniforms.uFeet.value[1], s.monster, 0.55 * ((s.monster && s.monster.scale) || 1));
     wakes.update(dt, s, Math.min(1, 0.25 + 0.8 * water.uniforms.uLight.value));
+    puddles.update(dt, s, L, clock);
     litter.update(dt, s, L, cityHides());
     if (p) skyline.update(p.x, p.z, L);
     ice.update(dt, s, L);
@@ -1841,6 +1846,7 @@ export function createWorld(ctx) {
     drawProps();
     litter.reset(centreX, centreZ);
     wakes.reset();
+    puddles.reset();
   }
 
   // main.js never adds the world group itself, so we do it here. ctx.scene is
@@ -1862,7 +1868,7 @@ export function createWorld(ctx) {
     animate,
     stir: motes.stir,                                          // [learn]
     leaves,
-    refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); leaves.setTier(ctx.engine ? ctx.engine.level : 2, !!(ctx.engine && ctx.engine.studio)); weather.setTier(ctx.engine ? ctx.engine.level : 2); },
+    refreshProps: () => { propsDirty = true; drawProps(); motes.setTier(ctx.engine ? ctx.engine.level : 2); puddles.setTier(ctx.engine ? ctx.engine.level : 2); leaves.setTier(ctx.engine ? ctx.engine.level : 2, !!(ctx.engine && ctx.engine.studio)); weather.setTier(ctx.engine ? ctx.engine.level : 2); },
     /** [litter] The tier has changed: as much ground as it can afford. Or say how much. */
     setGrass: () => setDetail(),
     setDetail,
@@ -1870,6 +1876,7 @@ export function createWorld(ctx) {
     props,
     water,
     wakes,
+    puddles,
     floaters,
     /** The water by hand, for the suites: move it on, and ask how high it stands. */
     tickWaves, waterHeight,
