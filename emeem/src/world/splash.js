@@ -34,8 +34,11 @@ const RAIN = 10, ROOF = 11;
 /** By quality: cards to throw, raindrops that land, and how many of those on the car. */
 const THROWN = [200, 420, 760, 1400], LANDS = [0, 820, 1560, 3200], ON_CAR = [0, 40, 90, 160];
 const STEP = 12;             // numbers to a card
-/** Squares of rings, along one side, in which the crowns go up: 1.13 m and 0.78 m each. */
-const RINGED = [14, 18];
+/** Squares of rings, along one side, in which the crowns go up, for each size of ring. */
+const RINGED = [14, 18, 24];
+/** And where in the pool each size begins. The third comes after all that a small phone has, and so
+ *  when the quality is turned down there are still drops for hard ground among what is left. */
+const BEGINS = [0, 196, LANDS[1]];
 
 /* ------------------------------------------------------------ the picture */
 
@@ -159,10 +162,10 @@ export function paint(cell) {
       // Some of the strings are strong and some are hardly there.
       const string = (1 - soft(0, 0.30, d2 - d1)) * soft(0.12, 0.62, wavy(wx * 1.3 + 5, wy * 1.3)), knot = 1 - soft(0.02, 0.36, d3 - d1);
       const env = soft(0, 0.10, t) * (1 - 0.80 * soft(0.35, 1, t)) * (1 - soft(0.72, 1.2, Math.abs(u)));
-      const film = 0.26 + 0.42 * wavy(u * 5 + seed2, up * 5) + 0.14 * (wavy(u * 17, up * 13 + seed2) - 0.5);
+      const film = 0.40 + 0.46 * wavy(u * 3.2 + seed2, up * 3.4) + 0.10 * (wavy(u * 11, up * 8 + seed2) - 0.5);
       const k = (oy + py) * W + ox + px;
-      last[k] = Math.min(1, env * Math.max(film, film * 0.4 + 0.72 * string, knot * 1.05));
-      high[k] = (0.020 + 0.022 * string + 0.050 * knot * knot + 0.075 * wavy(u * 7 + 1.5 * wavy(x * 5, y * 5), up * 3.2 + seed2) + 0.016 * wavy(u * 19, up * 9 + seed2)) * soft(0, 0.35, env);
+      last[k] = Math.min(1, env * Math.max(film, film * 0.62 + 0.42 * string, knot * 1.05));
+      high[k] = (0.020 + 0.014 * string + 0.040 * knot * knot + 0.085 * wavy(u * 4.5 + 1.5 * wavy(x * 4, y * 4), up * 2.6 + seed2) + 0.010 * wavy(u * 13, up * 7 + seed2)) * soft(0, 0.35, env);
     }
     // Five or six strings that got away from it, each with a bead on its end.
     for (let k = 0; k < 6; k++) {
@@ -179,9 +182,9 @@ export function paint(cell) {
       if (rnd() < 0.3) dab(x - Math.cos(a) * r, y - Math.sin(a) * r, r * 0.75, 1, 0.8);
     }
   };
-  sheet(T.sheetA, 0.30, 0.66, 1.70, 5.0, 3.1);
-  sheet(T.sheetB, 0.42, 0.56, 1.45, 6.0, 17.7);
-  sheet(T.low, 0.66, 0.46, 0.98, 7.5, 41.3);
+  sheet(T.sheetA, 0.30, 0.66, 1.70, 3.3, 3.1);
+  sheet(T.sheetB, 0.42, 0.56, 1.45, 3.9, 17.7);
+  sheet(T.low, 0.66, 0.46, 0.98, 5.2, 41.3);
 
   // AND MIST: no drops to be seen in it any more, only that it is thicker here than there.
   tile(T.mist);
@@ -248,12 +251,13 @@ export function createSplash(tier, most, body) {
     data[o + 8] = 0.75 + 0.6 * rnd() * rnd();
     data[o + 9] = car ? ROOF : RAIN;
     data[o + 10] = rnd();
-    // The first of them belong to the rings in the puddles, one to each square of the two
-    // largest sizes: where such a ring begins, its crown goes up. See LAYERS in puddleFace.js.
-    const j = i - C, one = RINGED[0] ** 2, all = one + RINGED[1] ** 2;
-    if (j < 0 || j >= all) continue;
-    const second = j >= one, n = RINGED[second ? 1 : 0], q = second ? j - one : j;
-    data[o] = q % n; data[o + 1] = Math.floor(q / n); data[o + 4] = n; data[o + 7] = second ? 2 : 1;
+    // Some of them belong to the rings in the puddles, one to each square: where such a ring
+    // begins, its crown goes up. See LAYERS in puddleFace.js.
+    for (let k = 0; k < 3; k++) {
+      const n = RINGED[k], q = i - C - BEGINS[k];
+      if (q < 0 || q >= n * n || BEGINS[k] + n * n > K) continue;
+      data[o] = q % n; data[o + 1] = Math.floor(q / n); data[o + 4] = n; data[o + 7] = k + 1;
+    }
   }
   // Nothing has been thrown yet.
   for (let i = 0; i < M; i++) data[i * STEP + 3] = -99;
@@ -302,9 +306,9 @@ export function createSplash(tier, most, body) {
       ${HASH3}
       ${LYING_PARS}
       ${PUDDLE_PARS}
-      const vec3 LAMP = vec3( 1.0, 0.66, 0.32 );
-      const vec4 RING_A = vec4( ${LAYERS[0].slice(0, 3).map(f).join(', ')}, 0.0 ), RING_B = vec4( ${LAYERS[1].slice(0, 3).map(f).join(', ')}, 0.0 );
-      const vec2 TURN_A = vec2( ${LAYERS[0].slice(3).map(f).join(', ')} ), TURN_B = vec2( ${LAYERS[1].slice(3).map(f).join(', ')} );
+      const vec3 LAMP = vec3( 1.0, 0.80, 0.56 );
+      const vec4 RING_A = vec4( ${LAYERS[0].slice(0, 3).map(f).join(', ')}, 0.0 ), RING_B = vec4( ${LAYERS[1].slice(0, 3).map(f).join(', ')}, 0.0 ), RING_C = vec4( ${LAYERS[2].slice(0, 3).map(f).join(', ')}, 0.0 );
+      const vec2 TURN_A = vec2( ${LAYERS[0].slice(3).map(f).join(', ')} ), TURN_B = vec2( ${LAYERS[1].slice(3).map(f).join(', ')} ), TURN_C = vec2( ${LAYERS[2].slice(3).map(f).join(', ')} );
       void main() {
         gl_Position = vec4( 0.0, 0.0, 2.0, 1.0 );
         vUv = vTurn = vec2( 0.0 ); vK = vLamp = vec4( 0.0 ); vLampD = vec3( 0.0 ); vFoot = vec2( 1.0 );
@@ -322,12 +326,12 @@ export function createSplash(tier, most, body) {
           vec2 at;
           if ( ring ) {
             // The same sum as dropRings() in puddleFace.js.
-            vec4 k = aB.w < 1.5 ? RING_A : RING_B;
-            vec2 turn = aB.w < 1.5 ? TURN_A : TURN_B;
+            vec4 k = aB.w < 1.5 ? RING_A : aB.w < 2.5 ? RING_B : RING_C;
+            vec2 turn = aB.w < 1.5 ? TURN_A : aB.w < 2.5 ? TURN_B : TURN_C;
             mat2 m = mat2( turn.x, turn.y, - turn.y, turn.x );
             vec2 c = aA.xy + aB.x * floor( ( m * uAt / k.x + k.z - aA.xy ) / aB.x + 0.5 );
             t = uTime * k.y + hash2( c + k.z ) * 13.0; n = floor( t );
-            u = ( t - n ) / ( 0.34 * k.y );
+            u = ( t - n ) / ( 0.42 * k.y );
             if ( u >= 1.0 ) return;
             vec3 r = hash3( c + mod( n, 89.0 ) * vec2( 3.71, 7.13 ) );
             if ( uDrops * 1.1 - r.z < 0.05 ) return;
@@ -365,20 +369,21 @@ export function createSplash(tier, most, body) {
             // A crown that opens, tears and falls back, and then the finger out of the middle of it.
             bool late = u > 0.52;
             float v = late ? ( u - 0.52 ) / 0.48 : u / 0.52;
-            size = late ? vec2( 0.066, 0.085 * ( 0.35 + 2.6 * v * ( 1.0 - v ) ) ) : vec2( 0.034 + 0.040 * sqrt( v ), 0.030 + 0.062 * sin( v * 2.2 + 0.35 ) );
+            size = late ? vec2( 0.095, 0.125 * ( 0.35 + 2.6 * v * ( 1.0 - v ) ) ) : vec2( 0.050 + 0.060 * sqrt( v ), 0.045 + 0.092 * sin( v * 2.2 + 0.35 ) );
             tile = late ? 2.0 : luck < 0.6 ? 0.0 : 1.0;
             torn = late ? 0.25 + 0.60 * v * v : 0.06 + 0.66 * v * v;
             size *= big;
           } else {
             // Hard ground: it bursts, low and quick.
             u = u * 2.0; if ( u >= 1.0 ) return;
-            size = ( roof ? vec2( 0.030, 0.036 ) : vec2( 0.034, 0.030 ) ) * big * ( 0.45 + 0.85 * sqrt( u ) );
+            size = ( roof ? vec2( 0.032, 0.040 ) : vec2( 0.046, 0.042 ) ) * big * ( 0.45 + 0.85 * sqrt( u ) );
             tile = luck < 0.5 ? 1.0 : 0.0;
             torn = 0.25 + 0.55 * u;
             some = 0.85;
           }
           w.y += size.y * 0.62;
-          solid = 0.75;
+          // So small a thing is all rim and glint.
+          solid = 1.6;
           // Far off they are fewer, and smaller than a pixel in the end.
           some *= 1.0 - smoothstep( 0.55, 1.0, length( w.xz - uAt ) / ( ring ? 7.0 : aB.x * 0.5 ) ) * 0.9;
         } else {
@@ -469,7 +474,7 @@ export function createSplash(tier, most, body) {
           free *= mix( smoothstep( - 0.16, - 0.02, gap ), smoothstep( 0.0, 0.5, gap ), vK.w );
         }
         vec4 t = texture2D( tDrops, vUv );
-        float a = vK.w > 0.5 ? t.b * 0.34 : smoothstep( vK.x, vK.x + 0.10 + 0.10 * vK.x, t.b );
+        float a = vK.w > 0.5 ? t.b * 0.34 : smoothstep( vK.x, vK.x + 0.16 + 0.12 * vK.x, t.b );
         a *= vK.y * free;
         if ( a < 0.006 ) discard;
         vec2 n = t.rg * 2.0 - 1.0, up = vTurn;
@@ -478,14 +483,14 @@ export function createSplash(tier, most, body) {
         float nz = sqrt( max( 1.0 - dot( n, n ), 0.0 ) );
         vec3 N = vec3( n, nz ), R = vec3( 2.0 * nz * n, 2.0 * nz * nz - 1.0 );
         vec3 col, L = normalize( vLampD );
-        if ( vK.w > 0.5 ) col = mix( uLow, uHigh, 0.45 ) * 0.85 + vLamp.rgb * 0.30;
+        if ( vK.w > 0.5 ) col = mix( uLow, uHigh, 0.75 ) * 1.05 + vLamp.rgb * 0.30;
         else {
           float rim = 1.0 - nz, F = 0.05 + 0.95 * rim * rim * rim;
           // What it mirrors, and what you see through it, which a drop shows upside down.
           vec3 off = mix( uLow * 0.55, uHigh, smoothstep( - 0.6, 0.9, dot( R, uUp ) ) );
           vec3 thru = mix( uHigh, uLow * 0.45, smoothstep( - 0.55, 0.45, dot( N, uUp ) ) );
           float shine = pow( max( dot( R, L ), 0.0 ), 14.0 ), glow = 0.25 + 0.75 * rim;
-          col = off * F * 1.3 + thru * ( 1.0 - F ) * 0.50 + vLamp.rgb * ( shine * 3.0 + glow * 0.55 ) + uHigh * pow( max( dot( R, uUp ), 0.0 ), 8.0 ) * 1.5;
+          col = off * F * 1.3 + thru * ( 1.0 - F ) * 0.60 + uHigh * 0.34 + vLamp.rgb * ( shine * 3.0 + glow * 0.45 ) + uHigh * pow( max( dot( R, uUp ), 0.0 ), 8.0 ) * 1.6;
           // Thin film is nearly nothing, a thread is glass, and a bead is all rim and glint.
           a *= mix( clamp( 0.15 + t.a * 0.62 + F, 0.0, 0.94 ), clamp( 0.45 + F, 0.0, 0.95 ), vK.z * 0.5 );
         }

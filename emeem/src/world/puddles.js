@@ -165,15 +165,18 @@ export function createPuddles(ctx, place, tier, most = tier) {
   if (ctx.bus) ctx.bus.on('land', land);
 
   /* ---------------------------------------------------------- the Protector */
-  const him = { beat: -1 };
-  function protector(m) {
+  const him = { beat: -1, since: 9 };
+  function protector(dt, m) {
+    him.since += dt;
     const v = Math.hypot(m.vel.x, m.vel.z);
     // His legs go by a clock of their own, and a foot comes down where it is farthest forward.
     const beat = Math.floor(((m.gait || 0) / TAU + 0.25) * 2) % 2;
     if (beat === him.beat) return;
     const first = him.beat < 0;
     him.beat = beat;
-    if (first || v < 0.8 || m.pos.y > 0.5 || !near(m.pos.x, m.pos.z)) return;
+    // At full speed his legs whirl. More than seven splashes a second are one long smear.
+    if (first || him.since < 0.14 || v < 0.8 || m.pos.y > 0.5 || !near(m.pos.x, m.pos.z)) return;
+    him.since = 0;
     const big = Math.max(0.6, m.scale || 1), side = beat ? -1 : 1, s = Math.sin(m.yaw), k = Math.cos(m.yaw);
     const fx = side * HIP_X * big, fz = -0.34 * big * Math.min(1, v / 4);
     const x = m.pos.x + k * fx + s * fz, z = m.pos.z - s * fx + k * fz;
@@ -181,8 +184,8 @@ export function createPuddles(ctx, place, tier, most = tier) {
     if (h <= 0) return;
     const hard = deepness(h) * Math.min(1.25, 0.55 + v * 0.07);
     count.him++;
-    stomp(x, z, m.vel.x, m.vel.z, 0.36 * big, hard, 10, 22, 4, SHEET, 1.35);
-    stomp(x, z, m.vel.x * 0.6, m.vel.z * 0.6, 0.34 * big, hard * 0.7, 6, 6, 0, LOW);
+    stomp(x, z, m.vel.x, m.vel.z, 0.40 * big, hard, 7, 20, 3, SHEET, 1.35);
+    stomp(x, z, m.vel.x * 0.6, m.vel.z * 0.6, 0.38 * big, hard * 0.7, 4, 6, 0, LOW);
     ringAt(clock, x, z, 0.95, 0.24 * big, 0.34 * big, reachOf(x, z, 3.5), 0.95);
   }
 
@@ -210,7 +213,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
 
   /* ---------------------------------------------------------------- the car */
   const ride = { gone: 0, mist: 0, mark: 0, x: 0, z: 0, wet: false, open: false };
-  const WHEELS = [[1, WHEEL_XF, AXLE_F], [-1, WHEEL_XF, AXLE_F], [1, WHEEL_XR, AXLE_R], [-1, WHEEL_XR, AXLE_R]];
+  const SIDE = [1, -1, 1, -1], WHEEL_X = [WHEEL_XF, WHEEL_XF, WHEEL_XR, WHEEL_XR], WHEEL_Z = [AXLE_F, AXLE_F, AXLE_R, AXLE_R];
   function wheels(dt, c) {
     const v = Math.hypot(c.v, c.s), go = c.v < 0 ? -1 : 1;
     const s = Math.sin(c.syaw), k = Math.cos(c.syaw);
@@ -224,7 +227,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
     const fast = Math.min(1, v / 14), beat = ride.gone > 0.36, hang = ride.mist > 0.45;
     let any = 0;
     for (let i = 0; i < 4; i++) {
-      const [side, x0, z0] = WHEELS[i];
+      const side = SIDE[i], x0 = WHEEL_X[i], z0 = WHEEL_Z[i];
       const x = c.sx + k * side * x0 + s * z0, z = c.sz - s * side * x0 + k * z0;
       const h = standsAt(x, z), rear = i > 1;
       if (h > 0) {
@@ -236,9 +239,9 @@ export function createPuddles(ctx, place, tier, most = tier) {
         const ox = k * side, oz = -s * side;
         const n = 1 + (rnd() < few * 0.8 ? 1 : 0);
         for (let j = 0; j < n; j++) {
-          const out = (0.9 + 3.6 * fast * d) * (0.75 + 0.5 * rnd()), up = (0.7 + 3.7 * fast * d) * (0.7 + 0.6 * rnd());
+          const out = (0.9 + 3.6 * fast * d) * (0.75 + 0.5 * rnd()), up = (0.8 + 4.6 * fast * d) * (0.7 + 0.6 * rnd());
           const at = rnd() * step * 2;
-          add(rnd() < 0.7 ? SHEET : LOW, x + ox * 0.12 - wx / Math.max(v, 1) * at, 0, z + oz * 0.12 - wz / Math.max(v, 1) * at, ox * out + wx * 0.48, up, oz * out + wz * 0.48, 0.34 + 0.42 * fast, (0.22 + 0.62 * fast * d) * (0.8 + 0.5 * rnd()));
+          add(rnd() < 0.7 ? SHEET : LOW, x + ox * 0.12 - wx / Math.max(v, 1) * at, 0, z + oz * 0.12 - wz / Math.max(v, 1) * at, ox * out + wx * 0.48, up, oz * out + wz * 0.48, 0.34 + 0.42 * fast, (0.24 + 0.78 * fast * d) * (0.8 + 0.5 * rnd()));
         }
         // Inside the wing it is so fine that it is white: that is what gives it a body.
         if (!rear) add(MIST, x + ox * 0.2, 0.12, z + oz * 0.2, ox * (1.5 + 4.5 * fast * d) + wx * 0.55, 1.2 + 4.2 * fast * d, oz * (1.5 + 4.5 * fast * d) + wz * 0.55, 0.5 + 0.3 * fast, 0.30 + 0.55 * fast * d);
@@ -252,7 +255,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
         const damp = dampAt(x, z), full = h > 0;
         if (!full && (damp < 0.4 || place.waterAt(x, z) > 0 || place.sampleGroundY(x, z) > 0.05)) continue;
         count.mist++;
-        const size = full ? 0.55 + 0.75 * fast : 0.28 + 0.34 * fast, up = full ? 0.9 + 1.6 * fast : 0.35 + 0.7 * fast;
+        const size = full ? 0.42 + 0.50 * fast : 0.28 + 0.34 * fast, up = full ? 0.9 + 1.6 * fast : 0.35 + 0.7 * fast;
         add(MIST, x + s * go * 0.35 + (rnd() - 0.5) * 0.3, 0.10 + 0.25 * rnd() * (full ? 1 : 0.3), z + k * go * 0.35 + (rnd() - 0.5) * 0.3, wx * 0.42 + (rnd() - 0.5) * 0.8 + k * side * 0.3, up, wz * 0.42 + (rnd() - 0.5) * 0.8 - s * side * 0.3, (full ? 1.1 : 0.55) + 0.5 * rnd(), size * (0.8 + 0.5 * rnd()));
         if (!full && level > 0) for (let j = 0; j < 2; j++) add(BEADS, x + s * go * 0.2, 0.06, z + k * go * 0.2, wx * 0.35 + (rnd() - 0.5) * 0.7, 0.9 + 1.5 * fast * rnd(), wz * 0.35 + (rnd() - 0.5) * 0.7, 0.4, 0.035 + 0.03 * rnd());
       }
@@ -285,8 +288,8 @@ export function createPuddles(ctx, place, tier, most = tier) {
     lampT = 0.35;
     best.fill(1e9); lamps.fill(0);
     const kind = place.lamps();
-    for (const b of kind ? [kind.near, kind.far] : []) {
-      const a = b.mesh.instanceMatrix.array;
+    for (let w = 0; kind && w < 2; w++) {
+      const b = w ? kind.far : kind.near, a = b.mesh.instanceMatrix.array;
       for (let i = 0; i < b.mesh.count; i++) {
         const x = a[i * 16 + 12], z = a[i * 16 + 14], d = (x - p.x) ** 2 + (z - p.z + 5) ** 2;
         for (let j = 0; j < 4; j++) {
@@ -301,10 +304,11 @@ export function createPuddles(ctx, place, tier, most = tier) {
   }
   function light() {
     // Overhead it is what the ground is lit by, low down half of that and half the haze.
-    const k0 = 0.23 * (1 - 0.66 * L.night), a = L.sh[0];
+    const k0 = 0.25 * (1 - 0.48 * L.night), a = L.sh[0];
     U.uHigh.value.setRGB(a.x * k0, a.y * k0, a.z * k0);
     U.uLow.value.setRGB(a.x * k0 * 0.5, a.y * k0 * 0.5, a.z * k0 * 0.5).lerp(L.haze, 0.5);
-    const k = Math.min(0.9, L.sunI * 0.22) * (1 - L.night);
+    // Behind rain clouds there is a sun, but no rays of it.
+    const k = Math.min(0.9, L.sunI * 0.22) * (1 - L.night) * (1 - 0.85 * Math.min(1, L.rain));
     U.uSunC.value.setRGB(L.sun.r * k, L.sun.g * k, L.sun.b * k);
     if (ctx.engine && ctx.engine.sunDir) U.uSunD.value.copy(ctx.engine.sunDir).normalize();
     U.uReach.value.set(L.near, L.far);
@@ -330,8 +334,9 @@ export function createPuddles(ctx, place, tier, most = tier) {
       const live = s.phase === 'playing' || s.phase === 'dead' || s.phase === 'won';
       if (live) {
         hand(dt, p);
-        if (s.monster) protector(s.monster);
-        const cur = p.car && ctx.cars ? ctx.cars.pool.find(driven) : null;
+        if (s.monster) protector(dt, s.monster);
+        let cur = null;
+        if (p.car && ctx.cars) for (const c of ctx.cars.pool) if (c.mode === 'driven') { cur = c; break; }
         if (cur) wheels(dt, cur); else ride.open = false;
       }
       if (ctx.friends && ctx.friends.people) folk(ctx.friends.people);
@@ -351,12 +356,11 @@ export function createPuddles(ctx, place, tier, most = tier) {
     }
     if (c) { U.uCar.value.set(c.mode === 'driven' ? c.sx : c.x, c.mode === 'driven' ? c.sz : c.z, c.mode === 'driven' ? c.syaw : c.yaw, 1); U.uCarY.value = c.y; } else U.uCar.value.w = 0;
   }
-  const driven = (c) => c.mode === 'driven';
 
   function reset() {
     splash.reset();
     clearFace();
-    you.x = 1e9; you.gone = 0; him.beat = -1; ride.open = false; ride.gone = ride.mist = ride.mark = 0; lampT = 0;
+    you.x = 1e9; you.gone = 0; him.beat = -1; him.since = 9; ride.open = false; ride.gone = ride.mist = ride.mark = 0; lampT = 0;
     was.clear();
   }
 
