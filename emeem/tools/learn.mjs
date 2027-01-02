@@ -566,7 +566,7 @@ if (doing('thirteen')) {
     // A surface with one thing taken out of its shader, by name.
     const cut = (mesh, pairs, least) => { const old = mesh.material, m = old.clone(); m.onBeforeCompile = (sh, r2) => { old.onBeforeCompile(sh, r2); for (const [a, b] of pairs) { if (!sh.fragmentShader.includes(a)) throw new Error(`no ${a}`); sh.fragmentShader = sh.fragmentShader.split(a).join(b); } }; m.customProgramCacheKey = () => pairs.map((x) => x.join()).join('|'); const v = without(() => { mesh.material = m; }, () => { mesh.material = old; m.dispose(); }, least); return v; };
     out.noise = cut(stone, [['textureLod( tNoise,', 'quiet('], ['uniform highp sampler2DArray tSign;', 'uniform highp sampler2DArray tSign; vec4 quiet( vec2 p, float l ) { return vec4( 0.5 ); }'], ['0.55 * smoothstep( 0.965', '0.0 * smoothstep( 0.965']], 5);
-    out.normal = cut(stone, [['ln + bend * 0.55', 'ln + bend * 0.0'], ['ln.xy -= g * 55.0', 'ln.xy -= g * 0.0']]);
+    out.normal = cut(stone, [['ln + bend * 0.55', 'ln + bend * 0.0'], ['ln.xy -= g * ( 34.0', 'ln.xy -= g * ( 0.0']]);
     out.rough = cut(stone, [['mix( 0.34 + 0.42 * ro.x, 0.17, enamel )', '0.62'], ['gRough = mix( gRough, 0.28, ink );', '']], 6);
     out.occ = cut(stone, [['mix( ro.y, 1.0, max( enamel, 0.4 ) )', '1.0'], ['gOcc *= mix( 0.45, 1.0', 'gOcc *= mix( 1.0, 1.0']], 5);
     around(1.25); out.foot = without(() => { foot.visible = false; }, () => { foot.visible = true; }); around();
