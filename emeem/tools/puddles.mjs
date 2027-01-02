@@ -83,7 +83,7 @@ async function open(query) {
           let wet = false; for (let a = 0; a < 9 && !wet; a++) wet = W.standsAt(data[q] + (a ? Math.cos(a) * 0.45 : 0), data[q + 2] + (a ? Math.sin(a) * 0.45 : 0)) > 0;
           // Tyres raise fine mist and a few beads off any wet street. A sheet of water only comes out of a puddle.
           const sheet = data[q + 9] === 1 || data[q + 9] === 4; if (sheet) o.sheets++;
-          if (!wet) { o.beside++; if (sheet) o.sheetsBeside++; if (o.spots.length < 3) o.spots.push([+data[q].toFixed(1), +data[q + 2].toFixed(1), data[q + 9]]); }
+          if (!wet) { o.beside++; if (sheet) o.sheetsBeside++; if (o.spots.length < 3 || sheet) o.spots[Math.min(o.spots.length, 3)] = [+data[q].toFixed(1), +data[q + 2].toFixed(1), data[q + 9]]; }
         }
         o.rings = i.rings; o.tracks = i.tracks;
         return o;
@@ -166,7 +166,7 @@ if (part('rain') || part('steps') || part('keep')) {
       const say = (o, k) => `${o[k][k]} times, ${o[k].cards} cards${o[k].who && o[k].who !== k ? ` (by ${o[k].who})` : ''}`;
       for (const [k, name] of [['hand', 'a palm'], ['land', 'a landing'], ['him', 'his foot'], ['friend', 'a walker\'s shoe'], ['car', 'the car']]) {
         ok(`${name} splashes in a puddle, and leaves rings or tracks`, r.wet[k][k] > 0 && r.wet[k].cards > 3 && (r.wet[k].rings > 0 || r.wet[k].tracks > 1), say(r.wet, k));
-        if (k === 'car') ok('the car: no sheet of water but out of the water', r.wet.car.sheets > 10 && r.wet.car.sheetsBeside === 0 && r.dry.car.sheets === 0, `${r.wet.car.sheets} sheets, ${r.wet.car.sheetsBeside} beside it, ${r.dry.car.sheets} on dry ground`);
+        if (k === 'car') ok('the car: no sheet of water but out of the water', r.wet.car.sheets > 10 && r.wet.car.sheetsBeside === 0 && r.dry.car.sheets === 0, `${r.wet.car.sheets} sheets, ${r.wet.car.sheetsBeside} beside it, ${r.dry.car.sheets} on dry ground ${JSON.stringify(r.wet.car.spots)}`);
         else ok(`${name}: nothing flies but out of the water`, r.wet[k].beside === 0 && r.dry[k].beside === 0, `${r.wet[k].beside} cards beside it, and ${r.dry[k].beside} ${JSON.stringify(r.dry[k].spots)}`);
         ok(`${name} on dry ground: none`, r.dry[k][k] === 0, say(r.dry, k));
       }
@@ -208,7 +208,7 @@ if (part('rain') || part('steps') || part('keep')) {
       const look = E.engine.look, L = { ...look, rain: 1, wet: 1 }, mem = () => performance.memory.usedJSHeapSize;
       // A number with a fraction that goes from one function to another is put in a box of some twelve bytes by the
       // browser, and no care in the world prevents that. Objects, lists and closures are another matter. So: in a frame
-      // in which nobody steps there is room for three such boxes (the time and the clock are two), and a step, which asks
+      // in which nobody steps there is room for four such boxes (the time and the clock are two, how near the kerb he stands is one), and a step, which asks
       // some fifty times where the water ends, may leave four kilobytes of them. And when it is swept, nothing stays.
       const ride = (n, go, extra) => { let t = 500; const c = T.W.count, k = c.hand + c.him; for (let i = 0; i < n; i++) { t += 1 / 60; S.player.pos.z = at.z - (go ? (i % 60) * 0.06 : 0); S.player.pos.x = at.x; S.player.vel.set(0, 0, go ? -6 : 0); S.monster.pos.set(at.x, 0, at.z - 1); S.monster.vel.set(0, 0, go ? -5 : 0); S.monster.gait = go ? i * 0.3 : 0; T.W.update(1 / 60, S, L, t); if (extra) window.__sink = [i, 1, 2, 3]; } return c.hand + c.him - k; };
       out.gc = !!window.gc; if (out.gc) {
@@ -225,7 +225,7 @@ if (part('rain') || part('steps') || part('keep')) {
       return out;
     });
     ok('the pool never grows', r.pool.same && r.pool.most <= r.pool.room && r.pool.thrown > r.pool.room / 4, `${r.pool.room} cards, ${r.pool.thrown} thrown in half a minute`);
-    ok('a frame in which nobody steps allocates nothing but a number or two', r.gc && r.still < 40 && r.control > r.still + 16, `${(r.still || 0).toFixed(1)} bytes; with one small array a frame it would be ${(r.control || 0).toFixed(1)}`);
+    ok('a frame in which nobody steps allocates nothing but a number or two', r.gc && r.still < 52 && r.control > r.still + 16, `${(r.still || 0).toFixed(1)} bytes; with one small array a frame it would be ${(r.control || 0).toFixed(1)}`);
     ok('a step allocates no objects, only numbers', r.gc && r.steps > 100 && r.aStep < 4096, `${Math.round(r.aStep || 0)} bytes a step, ${r.steps} steps`);
     ok('and none of it stays', r.gc && r.left < 4, `${(r.left || 0).toFixed(2)} bytes a frame after 24000`);
     ok('twenty new runs leave nothing behind', r.after.g <= r.before.g && r.after.t <= r.before.t && r.after.p <= r.before.p, JSON.stringify([r.before, r.after]));
@@ -320,7 +320,7 @@ if (part('thirteen')) {
   seen('5', '5 HDRI sky: what nothing stands over mirrors the sky of the place');
   seen('5b', '5 and so do the drops in the air', 0.0002);
   seen('7', '7 planar reflection: houses and lamps stand on their heads in it');
-  { const { now, was } = r.lamplight, say = (v) => v.gone || `windows ${v.lit}, walls ${v.dark}`, warm = (v) => !v.gone && v.lit[0] > v.lit[2], dark = (v) => !v.gone && v.dark[2] < 50;
+  { const { now, was } = r.lamplight, say = (v) => v.gone || `windows ${v.lit}, walls ${v.dark}`, warm = (v) => !v.gone && v.lit[0] > v.lit[2] * 1.1, dark = (v) => !v.gone && v.dark[2] < 50;
     ok('7 and at night lit windows are warm in it', now.n > 0.01 && warm(now) && !warm(was), `${say(now)}; with the sky left in ${say(was)}`);
     ok('7 and a dark house is dark in it', dark(now) && !dark(was), `on ${((now.n || 0) * 100).toFixed(1)}% of the picture`);
     ok('7 and nothing in it is brighter than before', !now.gone && !was.gone && now.lit.every((v, k) => v <= was.lit[k] + 1)); }

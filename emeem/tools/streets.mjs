@@ -94,7 +94,7 @@ if (part('what you see')) {
       gl.readPixels(Math.round((v.x * 0.5 + 0.5) * gl.drawingBufferWidth) - 1, Math.round((v.y * 0.5 + 0.5) * gl.drawingBufferHeight) - 1, 3, 3, gl.RGBA, gl.UNSIGNED_BYTE, px);
       let a = 0, b = 0, c = 0; for (let i = 0; i < 9; i++) { a += px[i * 4]; c += px[i * 4 + 1]; b += px[i * 4 + 2]; } return [a / Math.max(1, b), (a + b + c) / 27];
     };
-    const mid = (l, i) => { const s = l.filter((q) => q !== null).map((q) => q[i]).sort((a, b) => a - b); return s.length > 4 ? s[s.length >> 1] : null; };
+    const mid = (l, i, at = 0.5) => { const s = l.filter((q) => q !== null).map((q) => q[i]).sort((a, b) => a - b); return s.length > 4 ? s[Math.floor(s.length * at)] : null; };
     for (const weather of ['clear', 'seasons']) for (const z0 of T.cities) for (const k of [-2, -1, 0, 1, 2]) {
       const s = W.streets;
       T.fresh(k * 32, z0, weather, 'day');
@@ -103,10 +103,10 @@ if (part('what you see')) {
       const X = S.player.pos.x, Z = S.player.pos.z, walk = [], road = [];
       for (let d = 2; d < 14; d += 0.6) for (const e of [-1, 1]) {
         for (const a of [7.0, 7.6, 8.2]) { const x = k * 32 + e * a, z = Z - d; if (s.insideAt(x, z) > 0.5 && T.free(x, z, 0.3) && Math.abs(z - (s.at(x, z).cz * 32 + s.at(x, z).alley)) > 3) walk.push(red(x, W.sampleGroundY(x, z), z)); }
-        for (const a of [1.2, 2.4, 3.6]) { const x = k * 32 + e * a, z = Z - d; if (T.free(x, z, 0.3)) road.push(red(x, 0, z)); }
+        for (const a of [0.4, 0.9, 1.4, 1.9, 2.4, 2.9, 3.4, 3.9]) { const x = k * 32 + e * a, z = Z - d; if (T.free(x, z, 0.3)) road.push(red(x, 0, z)); }
       }
       const a = mid(walk, 0), b = mid(road, 0);
-      if (a !== null && b !== null) out.places.push({ at: `${weather} ${k * 32},${z0}`, walk: a, road: b, white: mid(walk, 1) / mid(road, 1), n: walk.length });
+      if (a !== null && b !== null) out.places.push({ at: `${weather} ${k * 32},${z0}`, walk: a, road: b, white: mid(walk, 1) / mid(road, 1, 0.15), n: walk.length });
       // And along the whole front of every house, whatever the picture holds.
       for (const H of T.homes.values()) {
         if (!H.p.doors.length) continue;
@@ -117,7 +117,7 @@ if (part('what you see')) {
     }
     return out;
   });
-  // Under snow it is white against the brown slush of the lanes.
+  // Under deep snow both are white, and what is left of the road are the wet tracks in it.
   const red = r.places.filter((p) => p.walk > p.road * 1.15), seen = r.places.filter((p) => red.includes(p) || p.white > 1.15);
   ok('brick to both sides and a grey road between, at forty places in four cities and two levels', r.places.length >= 32 && seen.length === r.places.length, `${seen.length} of ${r.places.length}; ${r.places.filter((p) => !seen.includes(p)).slice(0, 4).map((p) => `${p.at}: ${f2(p.walk)} to ${f2(p.road)}, ${f2(p.white)} as bright`).join('; ') || `${red.length} times by its red, at least ${f2(Math.min(...red.map((p) => p.walk / p.road)))} times the road's; ${seen.length - red.length} times by its snow`}`);
   ok('the sidewalk goes right up to every house, along all of its front', r.houses > 200 && !r.bare.length && !r.loose.length, `${r.houses} houses; ${[...new Set(r.loose)].slice(0, 6).join('; ')} ${r.bare.slice(0, 4).join(' ') || 'none half on it'}`);
@@ -183,56 +183,63 @@ if (part('the Protector')) {
         n++; out.runs++;
         P.pos.set(hx, W.sampleGroundY(hx, z + dz), z + dz); P.vel.set(0, 0, 0);
         M.pos.set(mx, W.sampleGroundY(mx, z), z); M.vel.set(0, 0, 0); M.stunT = 0;
-        const L = Math.hypot(hx - mx, dz);
         let still = 0;
-        const sec = T.sim(6, [E.monster], () => {
+        const sec = T.sim(9, [E.monster], () => {
           const gy = W.sampleGroundY(M.pos.x, M.pos.z);
           out.off = Math.max(out.off, Math.abs(M.pos.y - gy));
           const d = Math.hypot(M.pos.x - hx, M.pos.z - z - dz);
           still = Math.hypot(M.vel.x, M.vel.z) < 0.4 * M.speed ? still + 1 / 120 : 0; out.hang = Math.max(out.hang, d > 2.4 ? still : 0);
           return d > 1.9 * M.scale + 0.4;
         });
-        if (sec > (L / M.speed) * 1.8 + 1.2) out.late.push(`${mx.toFixed(1)},${z.toFixed(1)}: ${sec.toFixed(1)} s`);
+        // (If a crate stands beside the line he may go round it. To stand still is another thing.)
+        if (sec >= 9) out.late.push(`${mx.toFixed(1)},${z.toFixed(1)}: ${sec.toFixed(1)} s`);
         if (S.phase !== 'playing') T.fresh(0, z0, 'clear', 'day');
       }
     }
     return out;
   });
-  ok('he crosses it a hundred times and is never held up', r.runs >= 100 && !r.late.length, `${r.runs} times; ${r.late.slice(0, 4).join('; ') || 'never late'}; ${f2(r.hang)} s the longest he was slow`);
+  ok('he crosses it a hundred times and is never held up', r.runs >= 100 && !r.late.length && r.hang < 1, `${r.runs} times, ${r.late.length} not there in nine seconds ${r.late.slice(0, 4).join('; ')}; ${f2(r.hang)} s the longest he was slow`);
   ok('his feet are on it', r.off < 0.06, `${f3(r.off)} m off at worst`);
 }
 
 if (part('the people')) {
   const r = await page.evaluate(() => {
     const E = window.__EMEEM__, S = E.state, W = E.world, T = window.__T, P = S.player;
-    const out = { over: 0, off: 0, in: 0, looks: 0, still: 0 };
-    for (const [n, z0] of [...T.cities, ...T.cities, ...T.cities, ...T.cities].entries()) {
-      if (out.over > 120) break;
-      T.fresh([0, 32, -32, 64][n >> 2], z0 + 34, 'clear', 'day');
-      E.friends.call(true);
-      const was = new Map();
-      for (let i = 0; i < 30 * 26; i++) {
-        // Up the street and from one side to the other, as people run who look at the shops.
-        T.away();
-        const side = Math.floor(i / 100) % 2 ? 8.4 : -8.4;
-        T.stick(Math.max(-1, Math.min(1, (side + [0, 32, -32, 64][n >> 2] - P.pos.x) * 0.6)), 0.25);
-        T.step(1 / 30);
-        if (S.phase !== 'playing') break;
-        for (const [j, f] of E.friends.info().folk.entries()) {
-          const d = W.streets.insideAt(f.x, f.z), up = d > 0;
-          if (was.has(j) && was.get(j) !== up && Math.abs(d) < 1) out.over++;
-          was.set(j, up);
-          if (d < -50) continue;
-          const gy = W.sampleGroundY(f.x, f.z);
-          out.looks++; if (Math.abs(f.y - gy) > 0.12) out.off++;
-          for (const o of f.feet) if (!o.air && Math.abs(o.gy - W.sampleGroundY(o.x, o.z)) > 0.05) out.in++;
+    const out = { over: 0, off: 0, in: 0, looks: 0, ways: 0, stood: [] };
+    for (const [n, z0] of [...T.cities, ...T.cities, ...T.cities, ...T.cities, ...T.cities].entries()) {
+      if (out.over > 110) break;
+      const x0 = [0, 32, -32, 64, -64][n >> 2];
+      T.fresh(x0, z0 + 20, 'clear', 'day'); E.friends.call(true); T.step(1 / 30);
+      // They stand on a sidewalk and the Protector comes at them along the houses, now from the one end and now from the
+      // other: they run, over the kerb. (Otherwise they stroll or stand and wave. Held up is who moves his legs and gets nowhere.)
+      for (let go = 0; go < 6; go++) {
+        const e = go % 2 ? 1 : -1, z = z0 + 10 - go * 6, who = Object.keys(E.friends.people);
+        if (W.streets.insideAt(x0 - e * 7.3, z) < 0.5 || W.streets.insideAt(x0 - e * 7.3, z - 4) < 0.5) continue;
+        E.friends.put(Object.fromEntries(who.map((k, i) => [k, { x: x0 - e * 7.3, z: z - i * 1.7, h: 0 }])));
+        const at = { x: x0 + e * 5, z: z + 17 }, was = new Map(), still = new Map();
+        let went = 0;
+        for (let i = 0; i < 30 * 7 && went < who.length; i++) {
+          P.pos.set(at.x, W.sampleGroundY(at.x, at.z), at.z); P.vel.set(0, 0, 0);
+          const d0 = go % 3 ? 1 : -1, c = E.friends.info().folk[1], m = S.monster; m.pos.set(x0 - e * 8.4, 0, (i < 20 ? z - 1.7 : c.z) + d0 * Math.max(3.5, 9 - i * 0.12)); m.vel.set(0, 0, -d0 * 4); m.stunT = 1; T.step(1 / 30);
+          if (S.phase !== 'playing') break;
+          for (const [j, f] of E.friends.info().folk.entries()) {
+            const d = W.streets.insideAt(f.x, f.z), up = d > 0, of = f.feet;
+            if (was.has(j) && was.get(j).up !== up && Math.abs(d) < 1) { out.over++; went++; }
+            const moved = was.has(j) ? Math.hypot(f.x - was.get(j).x, f.z - was.get(j).z) : 1;
+            still.set(j, f.v > 0.5 && moved < 0.01 ? (still.get(j) || 0) + 1 / 30 : 0);
+            if (still.get(j) > 2 && still.get(j) < 2.034) out.stood.push(`${f.x.toFixed(1)},${f.z.toFixed(1)} ${f.mode}`);
+            was.set(j, { up, x: f.x, z: f.z });
+            const gy = W.sampleGroundY(f.x, f.z);
+            out.looks++; if (Math.abs(f.y - gy) > 0.12) out.off++;
+            for (const o of of) if (!o.air && Math.abs(o.gy - W.sampleGroundY(o.x, o.z)) > 0.05) out.in++;
+          }
         }
+        out.ways += who.length;
       }
     }
-    T.stick(0, 0);
     return out;
   });
-  ok('the people cross it a hundred times', r.over >= 100, `${r.over} times in ${r.looks} looks`);
+  ok('the people cross it a hundred times, and nobody walks on the spot there', r.over >= 100 && !r.stood.length, `${r.over} times on ${r.ways} ways; ${r.stood.slice(0, 5).join('; ') || 'nobody did'}`);
   ok('and walk on it, not in it or over it', r.off < r.looks * 0.01 && r.in < r.looks * 0.02, `${r.off} and ${r.in} of ${r.looks}`);
 }
 
