@@ -170,11 +170,16 @@ if (part('stand')) {
       const seen = [];
       T.named('props').traverse((m) => { if (!m.isInstancedMesh || !m.count) return; const k = m.name.split(' ')[0]; if (!/^(bld|wall|post|rail|dune|lamp|bench)/.test(k)) return; const a = m.instanceMatrix.array; for (let i = 0; i < m.count; i++) seen.push([k, a[i * 16 + 12], a[i * 16 + 14], Math.hypot(a[i * 16], a[i * 16 + 2])]); });
       const tall = E.world.colliders.filter((c) => c.max.y > 4).map((c) => [(c.min.x + c.max.x) / 2, (c.min.z + c.max.z) / 2, (c.max.x - c.min.x) / 2]);
-      out.push({ z, seen, tall });
+      // Where a bench is there is something to run into, and a street cover lies in a street.
+      const bench = seen.filter((a) => a[0] === 'bench' && Math.hypot(a[1] - E.state.player.pos.x, a[2] - E.state.player.pos.z) < 40)
+        .map(([, x, z]) => [x, z, E.world.colliders.some((c) => c.min.x < x && c.max.x > x && c.min.z < z && c.max.z > z && c.max.y > 0.5)]);
+      E.state.levelIndex = 9; for (let i = 0; i < 20; i++) { T.him(); T.step(); }      // the covers only come further into a run
+      const vents = E.hazards.spots.filter((s) => s.active && s.kind === 'vents').map((s) => [s.x, s.z]);
+      out.push({ z, seen, tall, bench, vents });
     }
     return out;
   }, EDGES);
-  const w = {}; let houses = 0, lost = 0, wet = 0, front = 0, walls = 0, offWall = 0, rails = 0;
+  const w = {}; let houses = 0, lost = 0, wet = 0, front = 0, walls = 0, offWall = 0, rails = 0, seats = 0, ghosts = 0, vents = 0, astray = 0;
   for (const e of r) {
     for (const [k, x, z] of e.seen) {
       wayAt(x, z, w);
@@ -185,10 +190,14 @@ if (part('stand')) {
       if (k === 'lamp' && w.town > 0 && w.town < FRONT) front++;
     }
     for (const [x, z] of e.tall) if (wetAt(x, z, road) > 0) wet++;
+    for (const [x, z, solid] of e.bench) { wayAt(x, z, w); if (w.town > 0 && w.town < FRONT || w.park > 0) { seats++; if (!solid) ghosts++; } }
+    for (const [x, z] of e.vents) { vents++; if (placeAt(x, z) !== 3) astray++; }
   }
   ok('no house outside the town, and none on its front', houses > 30 && lost === 0, `${houses} houses`);
   ok('nothing stands in the water', wet === 0);
   ok('the wall runs where the floor rises, all along the sand', walls > 200 && offWall === 0, `${walls} pieces, ${rails} of the rail, ${front} lamps on the front`);
+  ok('a bench on the front or in the park is there when you run into it', seats > 3 && ghosts === 0, `${seats} benches, ${ghosts} of them air`);
+  ok('a steaming street cover lies in a street, never in the lawn or the sand', vents > 3 && astray === 0, `${vents} covers, ${astray} astray`);
 }
 
 /* ------------------------------------------------------ nobody is ever stopped */
@@ -224,7 +233,7 @@ if (part('car')) {
     for (const [name, z] of EDGES) for (let x = -14; x < 14; x += 2) {
       T.stand(x, z + 12, 'seasons', 'day', 4);
       E.cars.scan(); const c = E.cars.pool.find((q) => q.key && q.mode === 'parked'); if (!c) { out.push({ name, z, x, none: true }); continue; }
-      E.cars.place(E.cars.pool.indexOf(c), x, z + 12, 0); P.pos.set(x, P.pos.y, z + 12); T.step();
+      E.cars.place(E.cars.pool.indexOf(c), x, z + 12, 0); P.pos.set(x, P.pos.y, z + 12); for (let i = 0; i < 20 && !P.car; i++) T.step();
       // Who is held looks where there is room, and drives there: the nearest lane with nothing in it for ten metres.
       const open = (at) => !E.world.colliders.some((b) => b.max.y > 0.5 && b.max.x > at - 1.25 && b.min.x < at + 1.25 && b.max.z > P.pos.z - 12 && b.min.z < P.pos.z + 1);
       let t = 0, to = null; const held = [], slow = []; T.keys('KeyW');
@@ -246,6 +255,23 @@ if (part('car')) {
   if (process.env.SEE) for (const a of r) console.log('  ', JSON.stringify(a));
   const bad = r.filter((a) => !a.through), drove = r.filter((a) => !a.none);
   ok('in a car too you come out of the town wherever you drive', bad.length === 0 && drove.length > 20, bad.slice(0, 6).map((a) => `${a.z} x ${a.x}: ${a.none ? 'no car' : a.at}`).join('; ') || `${drove.length} drives, ${Math.max(...drove.map((a) => a.t))} s the slowest for 46 m`);
+  // Over the wall and over the rail, away from the gates: up it goes, with a jolt, and it pays for it.
+  const over = await page.evaluate(() => {
+    const T = window.__T, E = window.__EMEEM__, S = E.state, P = S.player, out = [];
+    for (const [what, x, z, yaw] of [['wall', 4, -724, Math.PI], ['rail', -14, -786, 0], ['rail', 12, -1170, 0]]) {
+      T.stand(x, z, 'seasons', 'day', 4); E.cars.scan(); const c = E.cars.pool.find((q) => q.key && q.mode === 'parked'); if (!c) { out.push({ what, none: true }); continue; }
+      const i = E.cars.pool.indexOf(c); E.cars.place(i, x, z, yaw); P.pos.set(x, P.pos.y, z); T.step(); T.keys(yaw ? 'KeyS' : 'KeyW');
+      let high = 0, sunk = 0, bump = 0, slow = 99, top = 0;
+      for (let k = 0; k < 200 && P.car; k++) {
+        T.him(); P.fuel = 1; T.step(1 / 60); const g = (a) => E.world.sampleGroundY(c.x - Math.sin(c.yaw) * a, c.z - Math.cos(c.yaw) * a);
+        const under = Math.max(g(-1.8), g(-0.9), g(0), g(0.9), g(1.8)); if (under > 0.3) { high = Math.max(high, c.y); sunk = Math.max(sunk, under - c.y); slow = Math.min(slow, Math.abs(c.v)); }
+        bump = Math.max(bump, c.bump); top = Math.max(top, Math.abs(c.v));
+      }
+      T.keys(); out.push({ what, high: +high.toFixed(2), sunk: +sunk.toFixed(2), bump: +bump.toFixed(2), slow: +slow.toFixed(1), top: +top.toFixed(1), z: +c.z.toFixed(1) }); if (P.car) E.cars.leave();
+    }
+    return out;
+  });
+  ok('over the sea wall or the rail it is lifted, and you feel it', over.every((a) => a.high > 0.3 && a.sunk < 0.2 && a.bump > 0.5 && a.slow > 2), JSON.stringify(over).replace(/"/g, ''));
 }
 if (part('him')) {
   console.log('\n== and he comes after you ==');

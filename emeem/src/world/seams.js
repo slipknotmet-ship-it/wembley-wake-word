@@ -194,7 +194,11 @@ export function createSeams(ctx, props, tools) {
       }
       if (n % 3 !== 1) {
         const [x, z] = spot(2.7, n % 2 ? 1.1 : -0.8);
-        if (mine(x, z)) { props.put(tools.items(), 'bench', x, GY, z, 1.05, 1.05, 1.05, yaw, 0.9); tools.contact(x, z, 1.1, 0.6, yaw); }
+        if (mine(x, z) && !carKeep(x, z, 0.9)) {
+          const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
+          props.put(tools.items(), 'bench', x, GY, z, 1.05, 1.05, 1.05, yaw, 0.9); tools.contact(x, z, 1.1, 0.6, yaw);
+          tools.solid(x, z, 0.61 * c + 0.26 * s, 0.61 * s + 0.26 * c, 0.93);
+        }
       }
     }
   }
@@ -228,7 +232,7 @@ export function createSeams(ctx, props, tools) {
         if (mine(x, z)) tools.lamp(x, z, Math.PI / 2, rng);
       }
       const z = edge(n * GATES, 17); const x = pathX(n * GATES, 17) + 2.6;
-      if (mine(x, z)) { props.put(tools.items(), 'bench', x, GY, z, 1.05, 1.05, 1.05, -Math.PI / 2, 0.9); tools.contact(x, z, 0.6, 1.1, 0); }
+      if (mine(x, z)) { props.put(tools.items(), 'bench', x, GY, z, 1.05, 1.05, 1.05, -Math.PI / 2, 0.9); tools.contact(x, z, 0.6, 1.1, 0); tools.solid(x, z, 0.26, 0.61, 0.93); }
     }
     // Trees somebody planted: each has room to be a whole tree. Further in they stand closer.
     for (let row = 0; row < 3; row++) {

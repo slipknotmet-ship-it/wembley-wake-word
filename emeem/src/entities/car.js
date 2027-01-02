@@ -3,7 +3,8 @@ import { CONFIG } from '../core/config.js';
 import {
   cityIndex, carSpot, CAR_PITCH, fallsLipZ, inFallsVoid, biomeMix, CITY,
 } from '../world/biome.js';
-import { wetOrIce, shoreNear } from '../world/coast.js';
+import { wetOrIce, shoreNear, onRoad } from '../world/coast.js';
+import { riseAt } from '../world/way.js';
 import { NIGHT } from '../world/props.js';
 import { createCarArt, HELM_TURN, WHEEL_R } from './carBody.js';
 
@@ -423,6 +424,12 @@ export function createCars(ctx) {
   /** Low things go under the wheels with a jolt. */
   function overBumps(c) {
     if (Math.abs(c.v) < 1.5) return;
+    // The sea wall and the rail of the park: over it goes, and you feel it.
+    const lead = c.v < 0 ? -1.6 : 1.6;
+    if (c.bump <= 0 && onRoad(state.env) && riseAt(c.x - Math.sin(c.yaw) * lead, c.z - Math.cos(c.yaw) * lead) > 0.25) {
+      c.bump = 1; c.v *= 0.8;
+      if (c === cur) bus.emit('shake', { amount: 0.3 });
+    }
     _lo.set(c.x - 0.8, GY + 0.04, c.z - 0.8);
     _hi.set(c.x + 0.8, GY + C.bump, c.z + 0.8);
     ctx.world.queryAABB(_lo, _hi, _hits);
@@ -931,7 +938,11 @@ export function createCars(ctx) {
         if (!mine) c.steer = damp(c.steer, 0, 2, dt);
         const nose = ctx.world.sampleGroundY(c.x - s * 1.2, c.z - k * 1.2);
         const tail = ctx.world.sampleGroundY(c.x + s * 1.2, c.z + k * 1.2);
-        c.y = damp(c.y, (nose + tail) * 0.5, 14, dt);
+        // What it drives over is narrower than it is long, so the highest thing under it holds it up.
+        let rise = 0;
+        if (onRoad(state.env)) for (let a = -2.2; a < 2.3; a += 1.1) rise = Math.max(rise, riseAt(c.x - s * a, c.z - k * a));
+        const lie = Math.max((nose + tail) * 0.5, GY + rise);
+        c.y = damp(c.y, lie, rise > 0 && lie > c.y ? 40 : 14, dt);
         c.slope = damp(c.slope, Math.atan2(nose - tail, 2.4), 10, dt);
       }
       c.sx = c.x + (-s * c.v + k * c.s) * ahead;
