@@ -62,7 +62,7 @@ uniform vec4 uRingsB[ ${RINGS} ];
 uniform int uRingN;
 uniform vec4 uTrack[ ${TRACKS} ];
 uniform int uTrackN;
-uniform float uSay, uHeld;
+uniform float uSay;
 ${HASH3}
 // One drop to a square of this size, and when its ring has died another one, somewhere else
 // in the square. foot is how many metres a pixel covers: see lost.
@@ -154,6 +154,7 @@ vec4 puddleFace( vec2 p, float stand, float foot ) {
  *  pulls a lamp out into a long broken streak, as it does, and does not just shake it. `far` is
  *  how many metres off the houses are, roughly. */
 export const MIRROR_RAY_PARS = /* glsl */`
+uniform float uHeld;
 vec4 mirrorRay( vec3 w, vec3 r, float far, float lod ) {
 	if ( ! MIRROR_ON ) return vec4( 0.0 );
 	vec4 q = uMirror * vec4( w.x + r.x * far, max( r.y, 0.02 ) * far, w.z + r.z * far, 1.0 );

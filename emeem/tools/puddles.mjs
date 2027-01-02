@@ -328,6 +328,9 @@ if (part('thirteen')) {
   seen('10', '10 volumetric light: and it lights the mist that hangs there', 0.0002);
   seen('9', '9 particles: sheets, beads and mist');
   ok('11 colour grade: nothing burnt out and nothing neon', r.colour.every((c) => c.burnt < 0.004 && c.neon < 0.004), r.colour.map((c) => `${c.time} ${(c.burnt * 100).toFixed(2)}% and ${(c.neon * 100).toFixed(2)}%`).join(', '));
+  // A shader that will not build says nothing in this game: what it should have drawn is simply not there.
+  const built = await page.evaluate(() => { const R = window.__EMEEM__.engine.renderer, gl = R.getContext(), bad = []; for (const p of R.info.programs) if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) bad.push(`${p.name}: ${(gl.getShaderInfoLog(p.fragmentShader) || gl.getProgramInfoLog(p.program) || '').slice(0, 160)}`); return { all: R.info.programs.length, bad }; });
+  ok('every shader was built', built.all > 20 && !built.bad.length, built.bad.length ? built.bad.join(' | ') : `${built.all} of them`);
   await page.close();
 
   const lens = await open('q=2');
