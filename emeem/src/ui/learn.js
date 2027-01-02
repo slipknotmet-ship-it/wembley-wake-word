@@ -1,25 +1,22 @@
 import { svgOf } from '../learn/glyphs.js';
-import { pieces } from '../learn/words.js';
-import { MINUTES, factOf } from '../core/learn.js';
+import { MINUTES, GRADES } from '../core/learn.js';
 import { pictureOf, IDEAS, PLATE, BRAVE } from './learnPictures.js';
+import { PRE, INK, PAPER, cardOf, glyph, write } from './learnHelp.js';
 
 /**
  * ui/learn.js - what is written on the screen in Learn mode.
  *
- * For somebody of seven, so the rule is: a picture, and at most four short words.
+ * For somebody of seven to eleven, so the rule is: a picture, and few words.
  * Numbers always with the line they live on, left to right. The cards show the
  * very signs that stand in the grass, in white enamel, so that looking from one
  * to the other is enough. Nothing is ever red, crossed out or taken away.
+ * What stands on the card of a question is in ui/learnHelp.js.
  *
  * The one page with more words on it is for parents, behind a door that opens
  * when it is held for two seconds.
  */
-const PRE = 'emln';
-const INK = '#16233f', PAPER = '#f3efe4';
-/** The box every letter of a word is drawn in, so that they stand on one line: bottom and top. */
-const LINE = [-0.34, 1.02];
 
-const CSS = `
+export const CSS = `
 .${PRE}{ --bone:#ece7de; --amber:#e0ab62; position:absolute; inset:0; z-index:11; pointer-events:none; color:var(--bone); overflow:hidden;
   font:600 16px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-user-select:none; user-select:none; }
 /* index.html gives everything that lies in #ui-root the finger, and by its id, so this has to say
@@ -53,14 +50,37 @@ body.${PRE}-open #edition{ visibility:hidden; }
 .${PRE}-shape{ min-width:48px; height:48px; }
 .${PRE}-line{ width:min(330px,38vw); }
 .${PRE}-line text{ font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; text-anchor:middle; fill:var(--bone); font-variant-numeric:tabular-nums; }
-.${PRE}-frame{ flex:none; display:grid; grid-template-columns:repeat(5,22px); gap:3px; padding:5px; border-radius:9px; background:${PAPER}; }
-.${PRE}-frame i{ width:22px; height:22px; border-radius:5px; background:rgba(22,35,63,.10); display:grid; place-items:center; }
-.${PRE}-frame i.${PRE}-on::after{ content:""; width:17px; height:17px; border-radius:50%; background:radial-gradient(circle at 36% 30%, #f8b9a0 0 12%, #d9573c 46%, #a93824 100%); }
-.${PRE}-frame i.${PRE}-two::after{ background:radial-gradient(circle at 36% 30%, #c6e2f5 0 12%, #3f8fca 46%, #235f92 100%); }
 .${PRE}-dots{ flex:none; display:grid; gap:3px; padding:6px; border-radius:9px; background:${PAPER}; }
 .${PRE}-dots i{ border-radius:50%; background:${INK}; }
 .${PRE}-say{ margin:-5px 0; padding:5px 16px; border-radius:18px; background:${PAPER}; color:${INK}; font-size:22px; line-height:24px; font-weight:700; white-space:nowrap; animation:${PRE}-pop .25s ease; }
-.${PRE}-sum + .${PRE}-say, .${PRE}-say.${PRE}-sum{ margin:-2px 0; }
+.${PRE}-title.${PRE}-small{ font-size:20px; }
+.${PRE}-title.${PRE}-next{ color:var(--amber); font-size:26px; }
+.${PRE}-title u, .${PRE}-hint u, .${PRE}-say u{ display:inline-grid; place-items:center; min-width:1.05em; height:1.06em; margin:-.09em .06em; padding:0 .12em; border-radius:.24em; box-shadow:inset 0 0 0 .09em var(--amber); color:var(--amber); text-decoration:none; vertical-align:-.1em; }
+.${PRE}-title u.${PRE}-gap{ min-width:3em; }
+.${PRE}-title mark{ background:none; color:var(--amber); }
+.${PRE}-frac{ display:inline-flex; flex-direction:column; align-items:center; vertical-align:middle; font-size:.76em; line-height:1; margin:-.3em .08em; }
+.${PRE}-frac i{ font-style:normal; padding:0 .2em .07em; min-width:1.1em; text-align:center; }
+.${PRE}-frac i + i{ border-top:.1em solid currentColor; padding:.09em .2em 0; }
+.${PRE}-frac u{ margin:0; }
+.${PRE}-hint{ font-size:17px; line-height:1.15; font-weight:600; color:#f1d2a4; white-space:nowrap; text-align:center; font-variant-numeric:tabular-nums; }
+.${PRE}-chips em, .${PRE}-pair em{ align-self:center; font-style:normal; font-size:26px; line-height:1; color:var(--amber); }
+.${PRE}-chip s{ display:block; text-decoration:none; height:1px; }
+.${PRE}-chip.${PRE}-empty{ grid-auto-flow:column; } .${PRE}-chip small{ font-size:17px; font-weight:600; color:#f1d2a4; padding:0 3px; }
+.${PRE}-chip.${PRE}-count{ column-gap:4px; align-items:end; padding-bottom:9px; } .${PRE}-chip.${PRE}-count b{ width:11px; height:3px; border-radius:2px; background:var(--amber); }
+.${PRE}-pair, .${PRE}-word{ display:flex; align-items:center; gap:10px; }
+.${PRE}-word{ gap:3px; }
+.${PRE}-big{ font-size:27px; line-height:1; font-weight:700; white-space:nowrap; }
+.${PRE}-root{ font-size:27px; line-height:1; font-weight:600; opacity:.95; } .${PRE}-root b{ color:var(--amber); font-weight:800; }
+.${PRE}-draw{ flex:none; } .${PRE}-draw text, .${PRE}-clock text{ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; font-variant-numeric:tabular-nums; }
+.${PRE}-hang{ flex:none; width:100px; height:76px; position:relative; }
+.${PRE}-clock{ position:absolute; left:-4px; top:-12px; width:104px; height:104px; filter:drop-shadow(0 3px 6px rgba(0,0,0,.45)); }
+.${PRE}-three3{ display:flex; gap:16px; } .${PRE}-three3 span{ display:flex; align-items:center; gap:5px; } .${PRE}-three3 .${PRE}-frac{ display:flex; font-size:19px; margin:0; gap:0; }
+.${PRE}-split{ display:flex; align-items:stretch; gap:8px; width:min(330px,38vw); } .${PRE}-split b{ align-self:center; font-size:20px; color:var(--amber); }
+.${PRE}-split span{ min-width:84px; display:flex; flex-direction:column; align-items:center; gap:2px; padding:5px 8px; border-radius:8px; background:${PAPER}; color:${INK}; font-size:20px; line-height:1; font-variant-numeric:tabular-nums; } .${PRE}-split small{ font-size:13px; font-weight:600; opacity:.75; white-space:nowrap; }
+.${PRE}-column{ padding:3px 10px; border-radius:8px; background:${PAPER}; color:${INK}; font-size:21px; line-height:1.05; font-weight:700; } .${PRE}-column span{ display:flex; } .${PRE}-column i{ font-style:normal; width:.66em; text-align:center; } .${PRE}-column span + span{ border-bottom:2px solid ${INK}; }
+.${PRE}-places{ display:flex; align-items:center; gap:12px; } .${PRE}-places span{ display:flex; border-radius:8px; overflow:hidden; background:${PAPER}; color:${INK}; } .${PRE}-places i{ font-style:normal; width:42px; text-align:center; font-size:21px; line-height:1; padding:3px 0 5px; font-variant-numeric:tabular-nums; } .${PRE}-places i + i{ border-left:1px solid rgba(22,35,63,.25); } .${PRE}-places i:nth-child(4){ border-left:3px solid #d9573c; } .${PRE}-places small{ display:block; font-size:12px; opacity:.7; margin-bottom:3px; } .${PRE}-places b{ font-size:22px; color:var(--amber); white-space:nowrap; }
+.${PRE}-tens{ display:flex; gap:22px; font-size:22px; line-height:1; font-variant-numeric:tabular-nums; } .${PRE}-tens b{ color:var(--amber); }
+.${PRE}-back{ width:min(250px,30vw); height:11px; margin-top:-3px; }
 .${PRE}-cheer{ display:flex; align-items:center; gap:14px; }
 .${PRE}-cheer b{ font-size:27px; font-weight:700; white-space:nowrap; }
 .${PRE}-brave{ display:flex; align-items:center; gap:8px; padding:4px 14px 4px 6px; border-radius:24px; background:rgba(224,171,98,.18); font-size:20px; white-space:nowrap; animation:${PRE}-pop .4s .25s ease both; }
@@ -88,6 +108,12 @@ body.${PRE}-open #edition{ visibility:hidden; }
 .${PRE}-door::before{ content:""; position:absolute; inset:0; background:rgba(224,171,98,.45); transform:scaleX(0); transform-origin:0 0; }
 .${PRE}-door span{ position:relative; }
 .${PRE}-door.${PRE}-held::before{ transform:scaleX(1); transition:transform 2s linear; }
+.${PRE}-grades{ display:flex; align-items:center; gap:8px; font-size:17px; }
+.${PRE}-grades > span{ margin-right:2px; }
+.${PRE}-grade{ -webkit-appearance:none; appearance:none; cursor:pointer; touch-action:manipulation; position:relative; width:48px; height:46px; border-radius:13px; border:2px solid rgba(255,255,255,.28); background:rgba(255,255,255,.06); color:var(--bone); font-family:inherit; font-size:20px; line-height:1; font-weight:700; font-variant-numeric:tabular-nums; }
+.${PRE}-grade:focus-visible{ outline:3px solid var(--amber); outline-offset:3px; }
+.${PRE}-grade[aria-pressed=true]{ width:66px; background:var(--bone); border-color:var(--bone); color:#15120d; padding-left:20px; }
+.${PRE}-grade[aria-pressed=true]::before{ content:""; position:absolute; left:12px; top:50%; width:8px; height:14px; margin-top:-10px; border:solid #15120d; border-width:0 3.5px 3.5px 0; transform:rotate(42deg); }
 .${PRE}-bravo{ display:flex; align-items:center; gap:8px; font-size:20px; font-variant-numeric:tabular-nums; }
 .${PRE}-bravo svg{ width:34px; height:34px; }
 
@@ -119,6 +145,7 @@ body.${PRE}-open #edition{ visibility:hidden; }
 .${PRE}-cols ul{ margin:0; padding:0; list-style:none; }
 .${PRE}-cols li{ display:flex; align-items:baseline; gap:8px; padding:5px 0; border-top:1px solid rgba(255,255,255,.1); }
 .${PRE}-cols li span:first-child{ flex:1; }
+.${PRE}-cols li.${PRE}-head{ padding-top:12px; border-top:0; font-size:13px; font-weight:600; letter-spacing:.04em; opacity:.6; }
 .${PRE}-cols li em{ font-style:normal; font-size:13px; white-space:nowrap; opacity:.6; }
 .${PRE}-cols li.${PRE}-sure em{ opacity:1; color:#a9d6a0; }
 .${PRE}-cols li.${PRE}-some em{ opacity:1; color:var(--amber); }
@@ -143,7 +170,6 @@ body.${PRE}-open #edition{ visibility:hidden; }
 @media (prefers-reduced-motion:reduce){ .${PRE} *{ animation:none !important; } }
 `;
 
-const glyph = (s, size = 30, ink = INK, line = true) => svgOf(s, { size, ink, paper: PAPER, box: line ? LINE : null });
 /** One enamel disc with something on it, for the four pictures. */
 const disc = (x, y, r, s, k = 1.1) => `<g transform="translate(${x} ${y})"><ellipse cx="0" cy="${r * 0.96}" rx="${r * 0.9}" ry="${r * 0.18}" fill="#000" opacity=".28"/><circle r="${r}" fill="#8b8f8e"/><circle r="${r * 0.86}" fill="${PAPER}"/><circle r="${r * 0.79}" fill="none" stroke="${INK}" stroke-width="${r * 0.045}"/>${s ? svgOf(s, { size: r * k }).replace('<svg ', `<svg x="${-60}" y="${-r * k / 2}" style="overflow:visible" `).replace(/width="[^"]+"/, 'width="120"') : ''}</g>`;
 const sweet = (x, y, r, c) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/><circle cx="${x - r * 0.3}" cy="${y - r * 0.35}" r="${r * 0.24}" fill="#fff" opacity=".7"/>`;
@@ -154,70 +180,6 @@ const ART = {
   mix: `<svg viewBox="0 0 160 130">${disc(44, 38, 33, '7')}${disc(116, 46, 33, 'b')}${disc(76, 98, 29, 'heart')}</svg>`,
 };
 const TILES = [['numbers', 'Numbers', '#c8683a', '#8f3f22'], ['words', 'Words', '#3d86b8', '#1f5580'], ['remember', 'Remember', '#4d9468', '#296045'], ['mix', 'Mix', '#8a6bb0', '#58407c']];
-
-/* --------------------------------------------------------- the number line */
-/**
- * A line from `a` to `b`, left to right. `marks` are [value, text, how]: how is
- * 'on' for what has been found, 'ask' for the one that is wanted, '' for plain.
- * `full` paints it from the left end as far as that; `hops` are little jumps.
- */
-function numberLine(a, b, step, marks, { full = null, hops = null } = {}) {
-  const X = (v) => 16 + ((v - a) / (b - a)) * 308;
-  let s = '<path d="M8 22H332" stroke="#ece7de" stroke-width="3" stroke-linecap="round" opacity=".5"/>';
-  if (full !== null && full > a) s += `<path d="M${X(a)} 22H${X(Math.min(full, b)).toFixed(1)}" stroke="#e0ab62" stroke-width="7" stroke-linecap="round"/>`;
-  for (let v = a; v <= b + 1e-6; v += step) s += `<path d="M${X(v).toFixed(1)} 16v12" stroke="#ece7de" stroke-width="${(v - a) % (step * 5) === 0 ? 3 : 2}" stroke-linecap="round" opacity=".6"/>`;
-  if (hops) { const [from, to, by] = hops, d = Math.sign(to - from) * by; for (let v = from; (to - v) * d > 1e-6; v += d) { const p = X(v), q = X(v + d); s += `<path d="M${p.toFixed(1)} 15Q${((p + q) / 2).toFixed(1)} -2 ${q.toFixed(1)} 15" fill="none" stroke="#e0ab62" stroke-width="2.500"/>`; } }
-  for (const [v, text, how] of marks) {
-    const x = X(v).toFixed(1);
-    if (how === 'ask') s += `<circle cx="${x}" cy="22" r="11" fill="#2a2d31" stroke="#e0ab62" stroke-width="3"/><text x="${x}" y="27.500">?</text>`;
-    else if (how === 'on') s += `<circle cx="${x}" cy="22" r="13" fill="${PAPER}"/><text x="${x}" y="27.500" style="fill:${INK}${String(text).length > 2 ? ';font-size:12px' : ''}">${text}</text>`;
-    else s += `<text x="${x}" y="44" opacity=".85">${text}</text>`;
-  }
-  return `<svg class="${PRE}-line" viewBox="0 0 340 46">${s}</svg>`;
-}
-/** Two rows of five. What was added last has the other colour, so that 6 and 4 can be seen in the ten. */
-const frame = (parts, goal) => { const of = parts.flatMap((v, k) => Array(v).fill(k % 2)); return `<div class="${PRE}-frame">${[...Array(goal)].map((_, i) => `<i class="${i < of.length ? `${PRE}-on${of[i] ? ` ${PRE}-two` : ''}` : ''}"></i>`).join('')}</div>`; };
-const pic = (w) => `<div class="${PRE}-pic">${pictureOf(w)}</div>`;
-/** What there is to say takes the place of the title for a moment, where you are looking anyway. */
-let saying = '';
-const title = (s, big) => saying ? `<div class="${PRE}-say${big ? ` ${PRE}-sum` : ''}">${saying}</div>` : `<div class="${PRE}-title${big ? ` ${PRE}-sum` : ''}">${s}</div>`;
-
-/** The card for a question, as it stands now. */
-export function cardOf(q, { look = false, peek = false, say = '' } = {}) {
-  // Once it is found the card says what is so, and not any more what was asked.
-  const head = (q.done && factOf(q)) || q.title;
-  saying = q.done ? '' : say;
-  const [what, a, b] = q.id.split(':'), A = +a, B = +b, n = q.got.length, main = (...x) => `<div class="${PRE}-main">${x.join('')}</div>`;
-  if (what === 'count') return main(title(head), numberLine(1, 10, 1, [...Array(q.from + n).keys()].map((i) => [i + 1, i + 1, 'on']).concat(q.done ? [] : [[q.from + n + 1, '', 'ask']])));
-  if (what === 'by') { const top = A * 10, all = []; for (let v = A; v <= B + n * A; v += A) all.push([v, v, 'on']); return main(title(head), numberLine(0, top, A, all.concat(q.done ? [] : [[B + (n + 1) * A, '', 'ask']]))); }
-  if (what === 'more') { const top = B > 10 ? 20 : 10; return main(title(head), numberLine(0, top, 1, q.done ? [[A, A, ''], [B, B, 'on']] : [[A, A, ''], [B, B, '']], q.hint || q.done ? { full: q.done ? B : 0 } : {})); }
-  if (what === 'add' || what === 'take') {
-    const r = what === 'add' ? A + B : A - B, hops = q.hint || q.done ? [A, r, 1] : null;
-    return main(title(head, 1), numberLine(0, 20, 1, [[0, 0, ''], [10, 10, ''], [20, 20, ''], [A, A, 'on'], ...(q.done ? [[r, r, 'on']] : hops ? [[r, '', 'ask']] : [])], { hops }));
-  }
-  if (what === 'times') {
-    const d = Math.min(15, Math.floor(60 / A) - 2, Math.floor(110 / B) - 2), gap = 2;
-    const dots = `<div class="${PRE}-dots" style="grid-template-columns:repeat(${B},${d}px);gap:${gap}px">${`<i style="width:${d}px;height:${d}px"></i>`.repeat(A * B)}</div>`;
-    const marks = []; if (q.hint) for (let i = 1; i < A; i++) marks.push([i * B, i * B, '']);
-    return dots + main(title(head, 1), numberLine(0, A * B, B, [...marks, [A * B, A * B, q.done ? 'on' : 'ask']], { hops: [0, A * B, B] }));
-  }
-  if (what === 'only') {
-    const lo = [1, 2, 3].map((k) => k * A), top = (B + 6) * A, chip = (v, c = '') => `<div class="${PRE}-chip ${c}">${v === '' ? '' : glyph(String(v), 30)}</div>`;
-    return `<div class="${PRE}-chips">${q.got.map((v) => chip(v)).join('')}${[...Array(q.need - n)].map((_, i) => chip('', `${PRE}-empty${i ? '' : ` ${PRE}-here`}`)).join('')}</div>`
-      + main(title(q.title), numberLine(0, top, A, [...lo.map((v) => [v, v, '']), ...q.got.map((v) => [+v, v, 'on'])]));
-  }
-  if (what === 'make') return frame([...(q.start ? [q.start] : []), ...q.got.map(Number)], q.goal) + main(title(head), numberLine(0, q.goal, 1, [[0, 0, ''], [q.goal, q.goal, q.done ? 'on' : ''], ...(q.total && !q.done ? [[q.total, q.total, 'on']] : [])], { full: q.total }));
-  const chips = (list, cls = '') => `<div class="${PRE}-chips">${list.map(([s, how]) => `<div class="${PRE}-chip ${cls} ${how ? how.split(' ').map((c) => `${PRE}-${c}`).join(' ') : ''}">${s}</div>`).join('')}</div>`;
-  if (what === 'miss') return pic(q.word) + main(title(q.title), chips([...q.word].map((c, i) => (i !== q.hole ? [glyph(c)] : q.done ? [glyph(c), 'new'] : [q.hint ? glyph(c, 30, 'rgba(236,231,222,.45)') : glyph('?', 30, 'rgba(236,231,222,.0)'), 'empty here']))));
-  if (what === 'spell') {
-    // A word nobody has met yet is there to be looked at until the first letter has been
-    // found; the rest is from memory, or it would be copying. After a miss the next one shows.
-    const all = pieces(q.word);
-    return pic(q.word) + main(title(q.title), chips(all.map((c, i) => (i < n ? [glyph(c), i === n - 1 ? 'new' : ''] : [glyph(c, 30, `rgba(236,231,222,${q.first && !n ? 0.42 : i === n && q.hint ? 0.5 : 0})`), `empty${i === n ? ' here' : ''}`]))));
-  }
-  const show = look || peek;
-  return main(title(look ? 'Look!' : q.title), chips(q.want.map((c, i) => (i < n ? [glyph(c, 36, INK, false)] : show ? [glyph(c, 36, INK, false), i === n ? 'here' : ''] : ['', `empty${i === n ? ' here' : ''}`])), `${PRE}-shape`));
-}
 
 export function createLearnUI(root, ctx, learn) {
   const { bus } = ctx, { core, view } = learn;
@@ -254,7 +216,11 @@ export function createLearnUI(root, ctx, learn) {
       t.type = 'button'; t.dataset.kind = id; t.style.setProperty('--a', a); t.style.setProperty('--b', b);
       t.addEventListener('click', () => begin(id));
     }
-    const foot = el('div', `${PRE}-row`, p); el('span', '', foot);
+    const foot = el('div', `${PRE}-row`, p), row = el('div', `${PRE}-grades`, foot, '<span>Grade</span>'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Grade');
+    // Where the questions begin. From there they get harder or easier by themselves.
+    const press = () => { for (const b of row.querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.grade === core.data.grade); };
+    for (const g of GRADES) { const b = el('button', `${PRE}-grade`, row, String(g)); b.type = 'button'; b.dataset.grade = g; b.setAttribute('aria-label', `Grade ${g}`); b.addEventListener('click', () => { core.setGrade(g); press(); }); }
+    press();
     const d = button(foot, '<span>For parents: hold</span>', () => {}, `${PRE}-door`);
     // Two seconds, which a child who wants to play does not wait.
     let timer = 0;
@@ -280,9 +246,13 @@ export function createLearnUI(root, ctx, learn) {
     const cols = el('div', `${PRE}-cols`, c), rep = core.report();
     for (const [kind, name] of [['numbers', 'Numbers'], ['words', 'Words'], ['remember', 'Remember']]) {
       const col = el('div', '', cols, `<h3>${name}</h3>`), ul = el('ul', '', col);
-      for (const r of rep.filter((x) => x.kind === kind)) el('li', `${r.how === 'sure' ? `${PRE}-sure` : r.how === 'new' ? '' : `${PRE}-some`} ${r.now ? `${PRE}-now` : ''}`, ul, `<span>${r.name}</span><em>${r.how}${r.of ? `, ${r.good} of the last ${r.of}` : ''}</em>`);
+      let grade = 0;
+      for (const r of rep.filter((x) => x.kind === kind)) {
+        if (r.grade !== grade) { grade = r.grade; el('li', `${PRE}-head`, ul, `Grade ${grade}`); }
+        el('li', `${r.how === 'sure' ? `${PRE}-sure` : r.how === 'new' ? '' : `${PRE}-some`} ${r.now ? `${PRE}-now` : ''}`, ul, `<span>${write(r.name)}</span><em>${r.how}${r.of ? `, ${r.good} of the last ${r.of}` : ''}</em>`);
+      }
     }
-    el('p', '', c, 'The arrow shows where your child is now. It gets a little harder after three right in a row and a little easier after two that were missed, and your child is never told. Brave points are for going on after a miss, and for trying something new or harder.');
+    el('p', '', c, 'The arrow shows where your child is now. The grade on the first page is where the questions begin; your child finds the way from there, also into the grade above or below. It gets a little harder after three right in a row and a little easier after two that were missed, and your child is never told. The Protector takes longer to arrive where something has to be worked out. Brave points are for going on after a miss, and for trying something new or harder.');
     const foot = el('div', `${PRE}-row`, c);
     el('p', '', foot, 'All of this is kept on this device only. Nothing is sent anywhere.');
     const wipe = button(foot, 'Start over', () => {
@@ -299,7 +269,7 @@ export function createLearnUI(root, ctx, learn) {
     const [words, art] = IDEAS[view.idea % IDEAS.length];
     if (!night) el('div', `${PRE}-idea`, c, `${art}<span>${words}</span>`);
     const extra = d.word ? pictureOf(d.word) : d.shapes ? `<span class="${PRE}-chips">${d.shapes.map((x) => `<span class="${PRE}-chip">${glyph(x, 28, INK, false)}</span>`).join('')}</span>` : '';
-    el('div', `${PRE}-idea ${PRE}-ask`, c, `${PLATE}<div><span><small>Ask at dinner</small>${d.ask}</span>${extra}</div>`);
+    el('div', `${PRE}-idea ${PRE}-ask`, c, `${PLATE}<div><span><small>Ask at dinner</small>${write(d.ask)}</span>${extra}</div>`);
     if (night) el('div', `${PRE}-bravo`, c, `${BRAVE}${core.data.brave}`);
     const acts = el('div', `${PRE}-acts`, c);
     if (night) button(acts, 'Home', () => learn.goodNight(), `${PRE}-first`);
@@ -321,7 +291,7 @@ export function createLearnUI(root, ctx, learn) {
       const b = view.cheer.brave.length;
       html = `<div class="${PRE}-card ${PRE}-good"><div class="${PRE}-cheer"><b>${view.cheer.line}</b>${b ? `<span class="${PRE}-brave">${BRAVE}Brave +${b}</span>` : ''}</div></div>`;
     } else if (q && s !== 'off' && s !== 'sleep' && s !== 'card' && s !== 'veil') {
-      html = `<div class="${PRE}-card${q.done ? ` ${PRE}-good` : ''}">${cardOf(q, { look: s === 'look', peek: view.peek > 0, say: view.say })}</div>`;
+      html = `<div class="${PRE}-card${q.done ? ` ${PRE}-good` : ''}">${cardOf(q, { look: s === 'look', peek: view.peek > 0, say: view.say, show: view.show })}</div>`;
     } else if (s === 'sleep') html = `<div class="${PRE}-say" style="margin-top:6px">Yawn\u2026</div>`;
     top.innerHTML = html;
   }

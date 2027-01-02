@@ -76,6 +76,12 @@ const PENNED = {
   '-': [0.56, line(0.07, 0.46, 0.49, 0.46)],
   x10: [0.58, line(0.10, 0.65, 0.48, 0.27), line(0.48, 0.65, 0.10, 0.27)],
   '=': [0.60, line(0.07, 0.57, 0.53, 0.57), line(0.07, 0.33, 0.53, 0.33)],
+  // A capital with its two bars, or it would be an l.
+  I: [0.46, line(0.23, 0.925, 0.23, 0.075), line(0.08, 0.925, 0.38, 0.925), line(0.08, 0.075, 0.38, 0.075)],
+  "'": [0.24, line(0.14, 0.925, 0.10, 0.745)],
+  // The dots are broader than the pen: 0.45 and 45 are not to be told apart by a speck.
+  '.': [0.28, ring(0.14, 0.108, 0.030, 0.030)],
+  ':': [0.28, ring(0.14, 0.555, 0.026, 0.026), ring(0.14, 0.145, 0.026, 0.026)],
   '?': [0.56, [...arc(0.28, 0.70, 0.20, 0.215, 165, -40), [0.28, 0.42], [0.28, 0.33]], line(0.28, 0.08, 0.28, 0.082)],
 };
 
@@ -102,32 +108,41 @@ const SHAPES = {
 };
 export const SHAPE_NAMES = Object.keys(SHAPES);
 
-/** Turned upside down, this number is another number. Those get a line under them. */
-export const turns = (s) => /^[01689]+$/.test(s) && /[69]/.test(s);
+/** Turned upside down, this one is another one, and there is nothing beside it to say which way is up. Those get a line under them. */
+export const turns = (s) => s === '6' || s === '9';
+
+/** A fraction, one over the other: how high a figure of it is, and how thick the pen. */
+export const OVER = 0.66;
+const OVER_PEN = 0.054;
+const put = (o, ch, x, y, k) => { const [w, ...strokes] = PENNED[ch] || PENNED['?']; for (const s of strokes) o.pen.push(s.map(([a, b]) => [a * k + x, b * k + y])); return (w + 0.06) * k; };
+const long = (t, k) => [...t].reduce((a, ch) => a + ((PENNED[ch] || PENNED['?'])[0] + 0.06) * k, -0.06 * k);
 
 const laid = new Map();
 /**
- * One sign as it is written: `{ w, lo, hi, pen, fill, cut }`, in the units above
- * and starting at x = 0. `lo` and `hi` are the bottom and top of the ink.
+ * One sign as it is written: `{ w, lo, hi, pen, fill, cut, nib, k }`, in the units
+ * above and starting at x = 0. `lo` and `hi` are the bottom and top of the ink, `nib`
+ * half the width of the pen, `k` how high a tall letter of it is: 1, but in a fraction.
  */
 export function lay(text) {
   const had = laid.get(text);
   if (had) return had;
-  const o = { text, w: 1, lo: 0, hi: 1, pen: [], fill: [], cut: [] };
+  const o = { text, w: 1, lo: 0, hi: 1, pen: [], fill: [], cut: [], nib: PEN, k: 1 }, parts = /^(\d+)\/(\d+)$/.exec(text);
   if (SHAPES[text]) Object.assign(o, { fill: SHAPES[text].fill, cut: SHAPES[text].cut || [], pen: SHAPES[text].pen || [] });
-  else {
+  else if (parts) {
+    o.nib = OVER_PEN; o.k = OVER;
+    const a = long(parts[1], OVER), b = long(parts[2], OVER); o.w = Math.max(a, b, 0.5) + 0.08;
+    let x = (o.w - a) / 2; for (const ch of parts[1]) x += put(o, ch, x, 0.79, OVER);
+    x = (o.w - b) / 2; for (const ch of parts[2]) x += put(o, ch, x, 0, OVER);
+    o.pen.push([[0.03, 0.725], [o.w - 0.03, 0.725]]);
+  } else {
     let x = 0;
-    for (const ch of PENNED[text] ? [text] : text) {
-      const [w, ...strokes] = PENNED[ch] || PENNED['?'];
-      for (const s of strokes) o.pen.push(s.map(([a, b]) => [a + x, b]));
-      x += w + 0.06;
-    }
+    for (const ch of PENNED[text] ? [text] : text) x += put(o, ch, x, 0, 1);
     o.w = x - 0.06;
     if (turns(text)) o.pen.push([[0.06, -0.19], [o.w - 0.06, -0.19]]);
   }
   let x0 = 9, x1 = -9; o.lo = 9; o.hi = -9;
   const see = (list, by) => { for (const s of list) for (const [a, b] of s) { x0 = Math.min(x0, a - by); x1 = Math.max(x1, a + by); o.lo = Math.min(o.lo, b - by); o.hi = Math.max(o.hi, b + by); } };
-  see(o.pen, PEN); see(o.fill, 0);
+  see(o.pen, o.nib); see(o.fill, 0);
   o.x0 = x0; o.x1 = x1;
   laid.set(text, o);
   return o;
@@ -156,7 +171,7 @@ export function inkAt(g, x, y) {
   let d = 9;
   for (const p of g.fill) { const e = toLine(p, x, y, true); d = Math.min(d, inside(p, x, y) ? -e : e); }
   for (const p of g.cut) { const e = toLine(p, x, y, true); d = Math.max(d, inside(p, x, y) ? e : -e); }
-  for (const p of g.pen) d = Math.min(d, toLine(p, x, y, false) - PEN);
+  for (const p of g.pen) d = Math.min(d, toLine(p, x, y, false) - g.nib);
   return d;
 }
 
@@ -169,6 +184,35 @@ export function svgOf(text, { size = 34, ink = '#16233f', paper = '#f3efe4', box
   return `<svg viewBox="0 0 ${n(w)} ${n(h)}" width="${n(size * w / h)}" height="${size}" aria-hidden="true">`
     + g.fill.map((s) => `<path d="${d(s, 1)}" fill="${ink}"/>`).join('')
     + g.cut.map((s) => `<path d="${d(s, 1)}" fill="${paper}"/>`).join('')
-    + g.pen.map((s) => `<path d="${d(s)}" fill="none" stroke="${ink}" stroke-width="${PEN * 2}" stroke-linecap="round" stroke-linejoin="round"/>`).join('')
+    + g.pen.map((s) => `<path d="${d(s)}" fill="none" stroke="${ink}" stroke-width="${g.nib * 2}" stroke-linecap="round" stroke-linejoin="round"/>`).join('')
     + '</svg>';
+}
+
+/**
+ * The picture of a sign: for `w` by `h` points, `px` of them to a letter height and the
+ * sign in the middle, how far each is from the edge of the ink, no further than `far`.
+ * It goes along the strokes and not over the points, because a word of nine letters is
+ * a hundred strokes and nearly all of its points are near two of them.
+ */
+export function picture(g, w, h, px, far, into, at = 0) {
+  const mx = (g.x0 + g.x1) / 2, my = (g.lo + g.hi) / 2;
+  into.fill(far, at, at + w * h);
+  if (g.fill.length || g.cut.length) {
+    const rx = (g.x1 - g.x0) / 2 + far, ry = (g.hi - g.lo) / 2 + far;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const x = (i + 0.5 - w / 2) / px, y = (j + 0.5 - h / 2) / px;
+      if (Math.abs(x) < rx && Math.abs(y) < ry) into[at + j * w + i] = Math.max(-far, Math.min(far, inkAt(g, x + mx, y + my)));
+    }
+    return;
+  }
+  const r = far + g.nib;
+  for (const s of g.pen) for (let k = 1; k < s.length; k++) {
+    const ax = (s[k - 1][0] - mx) * px + w / 2 - 0.5, ay = (s[k - 1][1] - my) * px + h / 2 - 0.5, bx = (s[k][0] - s[k - 1][0]) * px, by = (s[k][1] - s[k - 1][1]) * px, l = bx * bx + by * by || 1, R = r * px;
+    const i0 = Math.max(0, Math.floor(Math.min(ax, ax + bx) - R)), i1 = Math.min(w - 1, Math.ceil(Math.max(ax, ax + bx) + R));
+    const j0 = Math.max(0, Math.floor(Math.min(ay, ay + by) - R)), j1 = Math.min(h - 1, Math.ceil(Math.max(ay, ay + by) + R));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const t = Math.max(0, Math.min(1, ((i - ax) * bx + (j - ay) * by) / l)), dx = i - ax - bx * t, dy = j - ay - by * t, d = Math.sqrt(dx * dx + dy * dy) / px - g.nib, o = at + j * w + i;
+      if (d < into[o]) into[o] = d;
+    }
+  }
 }

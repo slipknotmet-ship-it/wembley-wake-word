@@ -5,6 +5,7 @@ import { landingZ, bandWarp, biomeAt, BIOME_NAMES } from '../world/biome.js';
 import { createSigns } from '../entities/signs.js';
 import { createLearnUI } from '../ui/learn.js';
 import { createRest } from './rest.js';
+import { stoneOf, roomOf } from './stones.js';
 
 /**
  * learn/play.js - Learn mode, being played.
@@ -24,23 +25,32 @@ const PLACES = ['forest', 'beach', 'city'];
 const ROUNDS_HERE = 2;
 /** Half the width of the glade that is kept free of trees and bushes, metres. */
 const GLADE = { forest: 17, beach: 18, city: 13 };
-/** How near the hand has to come before the emeem jumps into it. */
+/** How near the hand has to come to the face of it before the emeem jumps into it. */
 const TAKE = 1.6;
-/** His walk, metres a second: on the first step, and what every step adds. You do 7.2. */
-const PACE = 1.35, PACE_STEP = 0.12, PACE_MOST = 2.8;
-/** Every time he had you over the same question he comes back slower: somebody is thinking. */
-const PATIENCE = 0.62;
-/** And while you stand there and think he only creeps. */
-const THINKING = 0.5;
+/**
+ * His time. Every step of learn/steps.js says how many seconds somebody has who stands
+ * there and thinks (`think`), and how fast he walks is what comes out of that: as far as
+ * he is off, in the time that is left. So it is the same whether he was thrown back six
+ * metres or twenty. Whoever has an answer and runs for it is not being timed any more:
+ * he comes a little faster then, and never as fast as somebody who only walks.
+ */
+const REACH = 1.35;                 // metres from him to you when he has you
+const SLOWEST = 0.45, FASTEST = 4.4, ON_THE_RUN = 1.25, RUN_MOST = 3.2;
+/** Every time he had you over the same question you have a third longer, up to twice as long: somebody is thinking. */
+const LONGER = 1 / 3, LONGEST = 2;
+/** After a miss there are new stones to read, and never less than this much of the time to do it in. */
+const AGAIN = 0.6;
 /** Seconds after a miss until the rest comes up again, when the card has been read. */
 const BREATH = 0.85;
-/** From here on he walks faster, so as not to get lost, but never as fast as you. */
-const FAR_BEHIND = 20, KEEP_UP = 6.4;
+/** From here on he walks faster when you run, so as not to get lost, but never as fast as you. */
+const FAR_BEHIND = 26, KEEP_UP = 6.4;
 const START_OFF = 24;               // metres off he is when a round begins
-const DAZED = 3.2, CAUGHT = 5;      // seconds he sits
+const OFF = 15, OFF_AGAIN = 11;     // how far he is thrown at least, by the last stone of a question and by one before
+const DAZED = 2.6, CAUGHT = 3.4;    // seconds he sits
 const KNOCK = 5;                    // what monster.js divides a shove by: see KNOCK_DAMP there
-const LOOK_TIME = 3;                // to look at what has to be remembered
-const SIDE = [-0.70, 0.86];         // how far out a sign may be, as the camera sees it, and no further than this on any screen
+const LOOK_TIME = 3, LOOK_MORE = 0.5; // to look at three things that have to be remembered, and for every one more
+const ONE_TIME = 1.5;               // for each of the numbers that are added up on the way
+const SIDE = [-0.80, 0.98];         // how far out a stone may reach, as the camera sees it, and no further than this on any screen
 const CLEAR = [8, 10, 108];         // and dots of the screen from the middle of it to the arrows, the same where the arrows reach up to the signs, and to the edge his picture is at
 
 /** `next` is how long "4 + 6 = 10" stands there: somebody of seven is reading it. */
@@ -52,11 +62,11 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   const core = makeLearn({ storage: store, seed: (Date.now() ^ (Math.random() * 1e9)) >>> 0, now: () => Date.now() });
 
   /** What ui/learn.js writes. `rev` goes up whenever there is something new to write. */
-  const view = { rev: 0, stage: 'off', q: null, say: '', sayT: 0, good: false, cheer: null, brave: 0, peek: 0, veil: 0, card: '', dinner: null, idea: 0, last: false, place: 'forest', ready: false };
+  const view = { rev: 0, stage: 'off', q: null, say: '', sayT: 0, good: false, cheer: null, brave: 0, peek: 0, show: 0, veil: 0, card: '', dinner: null, idea: 0, last: false, place: 'forest', ready: false };
   const told = () => { view.rev++; };
 
   let on = false, signs = null, rest = null, made = null, warm = 0;
-  let stage = 'off', t = 0, seed = 0, place = 0, here = 0, after = null, own = null, cap = PACE, had = 0, lag = 0, hop = 0, still = 1, idle = 0, known = false;
+  let stage = 'off', t = 0, seed = 0, place = 0, here = 0, after = null, own = null, cap = SLOWEST, left = 0, had = 0, lag = 0, hop = 0, moves = 0, idle = 0, known = false;
   const lane = { x: 0, z: 0, w: 15, on: false };
   /** What lies about: { key, text, x, z, wait, out } */
   let lying = [];
@@ -164,7 +174,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     behind();
     lag = 0; hop = 0; later = []; thumb = -1;
     view.peek = 0; view.say = '';
-    if (view.q && !view.q.done) { go('ready'); return; }   // the same question, in a new place
+    if (view.q && !view.q.done) { begin(view.q); return; }   // the same question, in a new place
     view.q = null;
     go(core.round && !core.round.over ? 'next' : 'round');
   }
@@ -177,7 +187,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       if (i < 23 && !spotClear(ctx.world, x, z, 1.1)) continue;
       m.pos.set(x, ctx.world.sampleGroundY(x, z), z); break;
     }
-    m.vel.set(0, 0, 0); m.speed = PACE;
+    m.vel.set(0, 0, 0); m.speed = SLOWEST;
   }
 
   /* ---------------------------------------------------------- the Protector */
@@ -197,10 +207,14 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       const turn = Math.atan2(m.pos.x - p.x, m.pos.z - p.z - 4) - m.yaw;
       m.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-6 * dt));
     }
-    const v = state.player.vel; still += ((Math.hypot(v.x, v.z) < 0.6 ? THINKING : 1) - still) * (1 - Math.exp(-3 * dt));
-    cap = Math.min(PACE_MOST, PACE + PACE_STEP * (core.round ? core.round.step : 0)) * Math.max(0.3, PATIENCE ** had) * still;
-    const k = Math.max(0, Math.min(1, (d - FAR_BEHIND) / 8));
-    m.speed = Math.min(m.speed, cap + (KEEP_UP - cap) * k);
+    const v = state.player.vel; moves += ((Math.hypot(v.x, v.z) < 0.6 ? 0 : 1) - moves) * (1 - Math.exp(-4 * dt));
+    if (stage === 'play' || stage === 'ready') {
+      if (moves < 0.5) left = Math.max(0, left - dt);
+      const there = Math.min(FASTEST, (d - REACH) / Math.max(0.3, left - m.stunT)), run = Math.min(RUN_MOST, there * ON_THE_RUN);
+      const k = Math.max(0, Math.min(1, (d - FAR_BEHIND) / 8)) * moves;
+      cap = Math.max(SLOWEST, there + (run - there) * moves); cap += (KEEP_UP - cap) * k;
+    } else cap = SLOWEST;                            // between two questions there is nothing to be in time for
+    m.speed = Math.min(m.speed, cap);
     // Nobody is ever breathing down your neck: no wide eyes, no wide lens, no red edges.
     m.proximity = Math.min(m.proximity, 0.3);
   }
@@ -215,13 +229,17 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     if (d > 34) return;
     shove(dx / d, dz / d, metres, seconds);
   }
+  /** How far off he is now, from where he stops. */
+  const off = () => Math.hypot(state.monster.pos.x - state.player.pos.x, state.monster.pos.z - state.player.pos.z);
+  /** All of the time there is for this question, or for the next stone of it. */
+  const time = () => (view.q ? view.q.think * Math.min(LONGEST, 1 + had * LONGER) : 12);
   /** He had you. The hand wriggles out from under him, and he lands on his bottom beside the path. */
   function gotYou() {
     const m = state.monster, p = state.player.pos;
     core.caught();
     const room = (s) => { let n = 0; for (let d = 1.5; d <= 6; d += 1.5) if (spotClear(ctx.world, p.x + s * d, p.z - d * 0.5, 0.9)) n++; else break; return n; };
     const s = room(1) >= room(-1) ? 1 : -1;
-    shove(s * 0.9, -0.44, 6.5, CAUGHT); had++;
+    shove(s * 0.9, -0.44, 9, CAUGHT); had++; left = time();
     state.camera.shake = 0.3;
     hop = 0.55;                                  // see the wriggle in update()
     view.say = 'Wriggle free!'; view.sayT = 1.8; view.good = true; told();
@@ -240,7 +258,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     return true;
   }
   const sides = [0, 0];
-  let room = 0.185, thumb = -1;
+  let thumb = -1;
   /** Where the arrows end, if there are any. Asked once, and again when the phone is turned. */
   function thumbs() {
     if (thumb >= 0) return thumb;
@@ -254,14 +272,26 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     const whole = 1 / ctx.camera.projectionMatrix.elements[0], half = whole - 0.14, px = 2 * whole / (window.innerWidth || 844), pad = thumbs();
     sides[0] = Math.max(SIDE[0], -half, pad ? (pad + CLEAR[window.innerHeight < 384 ? 1 : 0]) * px - whole : -9); sides[1] = Math.min(SIDE[1], half, whole - CLEAR[2] * px);
   }
-  function picture(n) {
+  function picture(need) {
     free();
     const p = state.player.pos;
     // And no wider than the glade, past which there are trees and houses, as long as there is room for all of them.
     const mid = (laneX(p.z - 12) - p.x) / 17.5, wide = (lane.w - 1) / 17.5, a = Math.max(sides[0], mid - wide), b = Math.min(sides[1], mid + wide);
-    // When there is not, a little past it, and two figures on a stone need more than one.
-    const need = Math.min(sides[1] - sides[0], room * n), more = Math.max(0, need - (b - a)) / 2, left = Math.max(sides[0], Math.min(a - more, sides[1] - need));
-    sides[1] = Math.min(sides[1], Math.max(b + more, left + need)); sides[0] = left;
+    // When there is not, a little past it, and a word needs more than a figure.
+    need = Math.min(sides[1] - sides[0], need); const more = Math.max(0, need - (b - a)) / 2, edge = Math.max(sides[0], Math.min(a - more, sides[1] - need));
+    sides[1] = Math.min(sides[1], Math.max(b + more, edge + need)); sides[0] = edge;
+  }
+  /**
+   * The picture shared out: every stone gets a strip as wide as it is, and what is left
+   * over goes in between. Two or three stay near the middle, seven take all of it.
+   */
+  const AIR = 0.10;
+  function strips(texts, dress) {
+    const w = texts.map((s) => roomOf(s, dress)), need = w.reduce((x, y) => x + y, 0);
+    picture(need + AIR * (texts.length - 1));
+    const have = sides[1] - sides[0], tight = Math.min(1, have / need), air = texts.length > 1 ? Math.min(AIR, Math.max(0, have - need) / (texts.length - 1)) : 0;
+    const all = need * tight + air * (texts.length - 1); let x = Math.max(sides[0], Math.min(sides[1] - all, (sides[0] + sides[1]) / 2 - all / 2));
+    return w.map((v) => { const s = { c: x + v * tight / 2, w: v * tight, air }; x += v * tight + air; return s; });
   }
   /**
    * A place ahead of you for one more: in the picture, clear of your thumbs and
@@ -269,40 +299,43 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
    * you would take both. What cannot be had is given up from the back of that
    * list, so there always is a place.
    *
-   * `slot` is which of `of` strips of the picture it should be in. When they all
-   * go down at once every one gets its own, and then none can hide another.
+   * `row` is the strips of the picture when they all go down at once, and `slot`
+   * which of them this one should be in, and then none can hide another.
    */
-  function spot(out, lead, slot = -1, of = 1) {
-    const p = state.player.pos, v = state.player.vel;
-    picture(Math.max(4, of));
+  function spot(at, lead, half, row = null, slot = 0) {
+    const p = state.player.pos, v = state.player.vel, n = Math.max(0, Math.ceil((half - 1.1) / 0.9));
+    if (!row) picture(1.2);
     let best = -1;
     for (let i = 0; i < 120; i++) {
-      const w = (sides[1] - sides[0]) / of, loose = i > 80, near = i > 40 ? 0.25 : 0.45;
-      const side = slot < 0 || loose ? sides[0] + (sides[1] - sides[0]) * rnd() : sides[0] + w * (slot + near + (1 - 2 * near) * rnd());
+      const loose = !row || i > 80;
       // Neighbours are not the same distance away, so there is a way between any two of them.
-      const dz = (slot < 0 || i > 40 ? 8.5 + rnd() * 7 : (slot % 2 ? 8.5 : 11) + rnd() * 2.5) + lead;
-      const cx = p.x + Math.max(-2, Math.min(2, v.x * 0.3)), x = cx + side * (dz + CONFIG.camera.distance), z = p.z - dz;
-      if (!spotClear(ctx.world, x, z, 1.15)) continue;
+      const dz = (!row || i > 40 ? 8.5 + rnd() * 7 : (slot % 2 ? 8.5 : 11) + rnd() * 2.5) + lead, deep = dz + CONFIG.camera.distance, w = half / deep;
+      const side = loose ? sides[0] + w + Math.max(0, sides[1] - sides[0] - 2 * w) * rnd() : row[slot].c + (rnd() - 0.5) * (i > 40 ? 0.10 + row[slot].air : row[slot].air * 0.6);
+      const cx = p.x + Math.max(-2, Math.min(2, v.x * 0.3)), x = cx + side * deep, z = p.z - dz;
+      // Nothing may stand in it, from one end to the other.
+      let clear = true; for (let k = -n; clear && k <= n; k++) clear = spotClear(ctx.world, x + (n ? k / n * (half - 1.1) : 0), z, 1.15);
+      if (!clear) continue;
       let apart = 9, by = 99;
       for (const o of lying) {
-        const s2 = (o.x - cx) / Math.max(4, camZ() - o.z);
-        apart = Math.min(apart, Math.abs(s2 - side)); by = Math.min(by, Math.hypot(o.x - x, o.z - z));
+        const far = Math.max(4, camZ() - o.z);
+        apart = Math.min(apart, Math.abs((o.x - cx) / far - side) - o.half / far - w); by = Math.min(by, Math.hypot(Math.max(0, Math.abs(o.x - x) - o.half - half), o.z - z));
       }
       // Those still to come have their strips too.
-      for (let k = slot + 1; slot >= 0 && k < of; k++) apart = Math.min(apart, Math.abs(sides[0] + w * (k + 0.5) - side));
-      let score = 1 + Math.min(1, by / 4.2) * 5 + Math.min(1, apart / (slot < 0 ? 0.19 : Math.min(room, w * 0.85))) * 4;
+      if (row && loose) row.forEach((s, k) => { if (k > slot) apart = Math.min(apart, Math.abs(s.c - side) - s.w / 2 - w); });
+      let score = 1 + Math.min(1, by / 2) * 5 + Math.max(0, Math.min(1, 1 + (apart - 0.012) / 0.08)) * 4;
       if (inSight(x, z)) score += 3;
-      const off = Math.abs(x - laneX(z)) - (lane.w - 1); if (off > 0) score -= Math.min(2, off * 0.3);
-      if (score > best) { best = score; out.x = x; out.z = z; }
+      const out = Math.abs(x - laneX(z)) - (lane.w - 1); if (out > 0) score -= Math.min(2, out * 0.3);
+      if (score > best) { best = score; at.x = x; at.z = z; }
       if (score >= 12.99) break;
     }
-    if (best < 0) { out.x = p.x + (rnd() - 0.4) * 8; out.z = p.z - 11 - lead; }
+    if (best < 0) { at.x = p.x + (rnd() - 0.4) * 8; at.z = p.z - 11 - lead; }
     return best;
   }
   const _at = { x: 0, z: 0 };
-  function lay(text, wait = 0, from = null, lead = 0, slot = -1, of = 1) {
-    spot(_at, lead, slot, of);
-    const o = { text, x: _at.x, z: _at.z, key: signs.put(text, _at.x, _at.z, wait, from), age: 0, lost: 0 };
+  function lay(text, wait = 0, from = null, lead = 0, row = null, slot = 0) {
+    const dress = view.q.dress, half = stoneOf(text, dress).half[0];
+    spot(_at, lead, half, row, slot);
+    const o = { text, x: _at.x, z: _at.z, half, key: signs.put(text, _at.x, _at.z, wait, from, dress), age: 0, lost: 0 };
     lying.push(o);
     return o;
   }
@@ -314,10 +347,8 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   }
   /** All of them in front of you, each in a strip of the picture of its own; but not those that lie there already. */
   function layAll(f = view.q.field) {
-    room = f.some((s) => s.length === 2) ? 0.21 : 0.185;
-    // Two or three stay near the middle, seven take the whole picture.
-    const n = Math.max(4, f.length), a = Math.floor((n - f.length) / 2), there = lying.map((o) => o.text);
-    f.forEach((s, i) => { const k = there.indexOf(s); if (k < 0) lay(s, i * 0.09, null, lead(), a + i, n); else there.splice(k, 1); });
+    const row = strips(f, view.q.dress), there = lying.map((o) => o.text);
+    f.forEach((s, i) => { const k = there.indexOf(s); if (k < 0) lay(s, i * 0.09, null, lead(), row, i); else there.splice(k, 1); });
     nudge();
   }
   /**
@@ -335,8 +366,8 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     later.push({ t: 0.2, run: () => {
       if (!on()) return;
       f = core.row(q.field);
-      const g = state.player.grabPoint, n = Math.max(4, f.length), i = f.indexOf(o.text);
-      if (i >= 0) lay(o.text, 0, { x: g.x, y: g.y, z: g.z, tone: stone && stone.tone }, lead() + Math.max(0, -state.player.vel.z) * (BREATH - 0.2), Math.floor((n - f.length) / 2) + i, n);
+      const g = state.player.grabPoint, i = f.indexOf(o.text);
+      if (i >= 0) lay(o.text, 0, { x: g.x, y: g.y, z: g.z, tone: stone && stone.tone }, lead() + Math.max(0, -state.player.vel.z) * (BREATH - 0.2), strips(f, q.dress), i);
     } });
     later.push({ t: BREATH, run: () => { if (on()) layAll(f || q.field); } });
   }
@@ -351,15 +382,15 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       // The ordinary sound and the ordinary snap of the fingers.
       const s = signs.all.find((x) => x.key === o.key);
       bus.emit('collect', { position: s ? s.from.clone() : p.clone(), color: 0xffffff, score: 0, kind: 'emeem', points: 1, perch: false, learn: true });
-      had = 0;
-      if (a.done) pushBack(7, DAZED); else pushBack(3.5, 1.2);
+      had = 0; left = time();
+      if (a.done) pushBack(Math.max(7, Math.min(11, OFF - off())), DAZED); else pushBack(Math.max(3.5, Math.min(9, OFF_AGAIN - off())), 1.2);
       view.say = ''; view.peek = 0;
     } else {
       // Out of the hand again and off over the grass.
       ctx.audio.jump({});
-      shuffle(o, q);
+      shuffle(o, q); left = Math.max(left, time() * AGAIN);
       view.say = a.say; view.sayT = 2.2; view.good = false;
-      if (q.what === 'mem') view.peek = 1.6;
+      if (q.what === 'mem' || q.what === 'back') view.peek = 1.6 + 0.2 * Math.max(0, q.look.length - 4);
     }
     if (a.ok) for (const s of a.add) lay(s, 0.1, null, lead());
     nudge();
@@ -383,21 +414,26 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       p.yaw += Math.sin(hop * 34) * 0.16;
     }
 
-    if (stage === 'round' || stage === 'next') { free(); core.most = Math.floor((sides[1] - sides[0]) / 0.16); }
+    if (stage === 'round' || stage === 'next') { free(); core.room = sides[1] - sides[0]; }
     if (stage === 'round') {
       const R = core.nextRound(); void R;
       view.q = core.ask(); view.cheer = null; lying = [];
-      go(view.q.what === 'mem' ? 'look' : 'ready');
+      begin(view.q);
     } else if (stage === 'next') {
       const q = core.ask();
-      if (q) { view.q = q; go(q.what === 'mem' ? 'look' : 'ready'); } else {
+      if (q) { view.q = q; had = 0; begin(q); } else {
         view.cheer = core.endRound(); view.brave = core.data.brave; here++;
         ctx.audio.levelup({});
         pushBack(9, TIMES.cheer + 1.5);
         signs.shower(p.pos, p.vel);
         go('cheer');
       }
-    } else if (stage === 'look') { if (t >= LOOK_TIME) go('ready'); }
+    } else if (stage === 'look') {
+      const q = view.q, one = q.what === 'tally', n = q.look.length;
+      // Numbers that are added up on the way come one after the other, things to remember all at once.
+      if (one && Math.min(n - 1, Math.floor(t / ONE_TIME)) !== view.show) { view.show++; told(); }
+      if (t >= (one ? n * ONE_TIME : LOOK_TIME + LOOK_MORE * Math.max(0, n - 3))) go('ready');
+    }
     else if (stage === 'ready') { if (t >= TIMES.ready && (view.ready || t > 5)) { lying = []; layAll(); go('play'); } }
     else if (stage === 'play') roam(dt);
     else if (stage === 'done') { if (t >= TIMES.next) go('next'); }
@@ -406,22 +442,33 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       view.veil = Math.min(1, t / TIMES.veil);
       if (view.veil >= 1) { const f = after; after = null; f(); }
     } else if (stage === 'sleep') sleeping();
+    // Run right out of the place: another one, with the same question. Also while the card is being read or there
+    // is a cheer: three seconds at a run are enough to be in the river, and then somebody sits in a canoe.
+    if (on && ROAMING.has(stage) && !dry(p.pos.z)) veil(stage !== 'cheer' ? shiftOver : core.breakDue() ? toBed : moveOn);
     // Coming up from behind the veil, whatever is going on by then.
     if (stage !== 'veil' && view.veil > 0) view.veil = Math.max(0, view.veil - dt / TIMES.lift);
 
     s.update(dt, p.grabPoint);
   }
+  /** Stands on the card, and his time begins. What has to be remembered is looked at first. */
+  function begin(q) { view.show = 0; left = time(); go(q.look && !q.got.length ? 'look' : 'ready'); }
+  const ROAMING = new Set(['look', 'ready', 'play', 'done', 'cheer']);
   function veil(f) { after = f; for (const l of lying) signs.sink(l.key); lying = []; later = []; go('veil'); }
   function moveOn() { place = (place + 1) % 3; if (place === 0) state.env.time = state.env.time === 'day' ? 'dusk' : 'day'; goTo(pickPlace(place)); startRun(); view.veil = 1; }
   function shiftOver() { goTo(pickPlace(place)); startRun(); view.veil = 1; }
 
+  /** From the hand to the stone: to the nearest place of it, for a long one is not a point. */
+  function reach(o, dx, dz) {
+    const s = o.half > 1.1 ? signs.find(o.key) : null, c = s ? Math.cos(s.yaw) : 1, n = s ? Math.sin(s.yaw) : 0;
+    return Math.hypot(Math.max(0, Math.abs(dx * c - dz * n) - Math.max(0, o.half - 1.1)), dx * n + dz * c);
+  }
   function roam(dt) {
     const p = state.player.pos, v = state.player.vel;
     let near = null, dist = 1e9;
     // Out of the picture, or beside you and under one of your thumbs.
     const edge = Math.min(1.15, 0.92 / ctx.camera.projectionMatrix.elements[0]);
     for (let i = lying.length - 1; i >= 0; i--) {
-      const o = lying[i], dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz);
+      const o = lying[i], dx = o.x - p.x, dz = o.z - p.z, d = reach(o, dx, dz);
       o.age += dt;
       if (d < dist) { dist = d; near = o; }
       // Behind you, or out of the picture for a while: it comes up again in front.
@@ -433,8 +480,6 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     const s = state.player;
     s.hasNearestEmeem = !!near; s.nearestEmeemDist = near ? Math.max(0, dist - 0.6) : Infinity;
     if (near) { s.nearestEmeem.set(near.x, 0.7, near.z); if (dist < TAKE && near.age > 0.45) taken(near); }
-    // Run right out of the place: another one, with the same question.
-    if (stage === 'play' && !dry(p.z)) veil(shiftOver);
     // Somebody who has never yet taken one, and stands there: nobody has told them what the stones are for.
     if (!known && !core.data.rounds && !view.say) {
       idle = state.input.x || state.input.z ? 0 : idle + dt;
@@ -488,7 +533,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
 
   const api = {
     core, view, start, leave, prepare, onRunStart, update, late, glade, oneMore, goodNight,
-    get on() { return on; }, get stage() { return stage; }, get lying() { return lying; }, get signs() { return signs; }, get cap() { return cap; },
+    get on() { return on; }, get stage() { return stage; }, get lying() { return lying; }, get signs() { return signs; }, get cap() { return cap; }, get left() { return left; }, time,
     /** For the suites: what would be right now, by name. */
     fits: () => (view.q ? core.fits(view.q) : []),
     placeName: () => BIOME_NAMES[biomeAt(state.player.pos.x, state.player.pos.z)],
