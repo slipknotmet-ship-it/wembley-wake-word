@@ -533,27 +533,22 @@ export function createLitter(ctx, assets, world) {
       } else if (q < 0.49) twig(x, y, z, between(0.25, 0.8), 2.6);
       // No seaweed up here: dry and by itself it is a spider. It lies along the water.
     },
-    /* CITY: drift > 0 is the old paving, with green in its joints. */
+    /* CITY: drift > 0 is the old paving, with green in its joints. No leaves: those are for the wood, the owner says. */
     (x, y, z, d) => {
       const q = rng();
       if (d > 0.3) {
         if (q < 0.30) grass(x, y, z, between(0.06, 0.16), 0.55, 14);
         else if (q < 0.45) pebble(x, y, z, between(0.015, 0.04), 0.7);
-        else if (q < 0.55) leaves(x, y, z, between(0.2, 0.4));
-      } else if (q < 0.30) {
-        // The wind has swept them together: some of the street is thick with them and most has none.
-        const n = Math.round(smooth(0.46, 0.62, lieAt(x * 4.3 + 7, z * 4.3)) * 9 + rng() * 0.6);
-        for (let i = 0; i < n; i++) leaves(x + between(-0.5, 0.5), y, z + between(-0.4, 0.4), between(0.25, 0.55), rng()); }
-      else if (q < 0.38) pebble(x, y, z, between(0.012, 0.035), 0.9);
-      else if (q < 0.41) rubbish(x, y, z);
+      } else if (q > 0.30 && q < 0.38) pebble(x, y, z, between(0.012, 0.035), 0.9);
+      else if (q > 0.38 && q < 0.41) rubbish(x, y, z);
     },
   ];
   /** Mown grass under old trees: short, a little of it let grow, and what the trees dropped. */
   function lawn(x, y, z) {
     const q = rng();
     if (q < 0.55) { const n = 2 + ((rng() * 3) | 0); for (let i = 0; i < n; i++) grass(x + (rng() - 0.5) * 1.1, y, z + (rng() - 0.5) * 1.1, between(0.10, 0.22), 0.16); }
-    else if (q < 0.80) leaves(x, y, z, between(0.28, 0.6), rng());
-    else if (q < 0.84) add(K.celandine, x, y, z, between(0.18, 0.30), rng() * TAU, 15, 0.9, 1, 0.9, 1, 0.03);
+    else if (q < 0.62) leaves(x, y, z, between(0.28, 0.6), rng());
+    else if (q > 0.80 && q < 0.84) add(K.celandine, x, y, z, between(0.18, 0.30), rng() * TAU, 15, 0.9, 1, 0.9, 1, 0.03);
   }
   function shell(x, y, z) {
     const k = between(0.8, 1.1);

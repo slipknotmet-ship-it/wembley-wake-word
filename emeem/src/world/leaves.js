@@ -84,7 +84,7 @@ const TICKETS = [
  * ...and how many, as a share of the sheet. A FEW, HERE AND THERE, AND IN THE WOOD ONLY: one or two near enough
  * to know, now and then none. With all of the sheet it rained leaves (the owner: "waaaaay too many"), so that is for checks.
  */
-const SHARE = { [FOREST]: 0.08 };
+const SHARE = { [FOREST]: 0.06 };
 const share = (b) => SHARE[b] || 0;
 
 /* ------------------------------------------------------------------- shape */
