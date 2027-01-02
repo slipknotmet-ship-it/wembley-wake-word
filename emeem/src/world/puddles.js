@@ -251,7 +251,9 @@ export function createPuddles(ctx, place, tier, most = tier) {
         const n = 1 + (rnd() < few * 0.8 ? 1 : 0);
         for (let j = 0; j < n; j++) {
           const out = (0.9 + 3.6 * fast * d) * (0.75 + 0.5 * rnd()), up = (0.8 + 4.6 * fast * d) * (0.7 + 0.6 * rnd());
-          const at = rnd() * step * 2;
+          let at = rnd() * step * 2;
+          // It is strewn back along the way it came, but not to before the water began.
+          if (standsAt(x - (wx / Math.max(v, 1)) * at, z - (wz / Math.max(v, 1)) * at) <= 0) at = 0;
           add(rnd() < 0.7 ? SHEET : LOW, x + ox * 0.12 - wx / Math.max(v, 1) * at, 0, z + oz * 0.12 - wz / Math.max(v, 1) * at, ox * out + wx * 0.48, up, oz * out + wz * 0.48, 0.34 + 0.42 * fast, (0.24 + 0.78 * fast * d) * (0.8 + 0.5 * rnd()));
         }
         // Inside the wing it is so fine that it is white: that is what gives it a body.

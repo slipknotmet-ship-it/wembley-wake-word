@@ -311,7 +311,9 @@ if (part('what stands along it')) {
           const d = W.streets.insideAt(x, z); if (d - hx < 0.17 || d > 1.2) out.kerb.push(`${at}: ${d.toFixed(2)}`);
           // From the door straight to the road: nobody has to walk round it with less than a hand's width to spare.
           for (const q of doors) { const a = (x - q.x) * q.nx + (z - q.z) * q.nz, t = Math.abs((x - q.x) * q.nz - (z - q.z) * q.nx); if (a > 0 && a < 1.7 && t < q.w / 2 + r_) out.door.push(at); }
-          if (!T.free(x - Math.sign(x - c.cx * 32 - 16) * (hx + 0.5), z, 0.42)) out.wall.push(at);
+          // (A crate or a bench is no wall: you go over it. What cannot be climbed is.)
+          const by = x - Math.sign(x - c.cx * 32 - 16) * (hx + 0.5);
+          if (W.queryAABB({ x: by - 0.42, y: 0.2, z: z - 0.42 }, { x: by + 0.42, y: 2, z: z + 0.42 }, []).some((o) => o.home || o.kerb || o.max.y > 1.6)) out.wall.push(at);
         }
         out.crowd = Math.max(out.crowd, few);
         for (const it of c.items) if (T.fence(it)) out.kinds[it.p.shape] = (out.kinds[it.p.shape] || 0) + 1;
@@ -358,6 +360,130 @@ if (part('twenty restarts')) {
   ok('and in the forest there is no sidewalk', r.forest === 0 && !r.words, `${r.forest}`);
 }
 await page.close();
+
+/* ------------------------------------------------------------- the owner's thirteen */
+if (part('the thirteen points')) {
+  const helpers = () => {
+    const E = window.__EMEEM__, S = E.state, W = E.world, T = window.__T, R = E.engine.renderer, gl = R.getContext(), THREE = E.ctx.THREE, slab = W.streets.mesh, mat = slab.material;
+    T.grab = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, b = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b); return { w, h, b }; };
+    // (Three times: how soft a shadow is comes from the frame before, and the puddles show that one frame later still.)
+    T.shot = () => { for (let i = 0; i < 3; i++) E.engine.render(); return T.grab(); };
+    T.diff = (a, b, on) => { let t = 0, n = 0, m = 0; for (let i = 0; i < on.length; i++) { if (!on[i]) continue; const j = i * 4, d = (Math.abs(a.b[j] - b.b[j]) + Math.abs(a.b[j + 1] - b.b[j + 1]) + Math.abs(a.b[j + 2] - b.b[j + 2])) / 3; t += d; m++; if (d > 1.5) n++; } return { mean: m ? +(t / m).toFixed(2) : 0, share: m ? +(n / m * 100).toFixed(1) : 0, of: m }; };
+    T.where = (a, b) => { const on = new Uint8Array(a.b.length / 4); for (let i = 0; i < on.length; i++) { const j = i * 4; on[i] = Math.abs(a.b[j] - b.b[j]) + Math.abs(a.b[j + 1] - b.b[j + 1]) + Math.abs(a.b[j + 2] - b.b[j + 2]) > 9 ? 1 : 0; } return on; };
+    T.slab = () => { const a = T.shot(); slab.visible = false; const b = T.shot(); slab.visible = true; return { a, on: T.where(a, b) }; };
+    /** The same moment with a few lines of somebody's shader changed. */
+    T.cut = (m, cuts) => {
+      // Its own words, without what engine/atmosphere.js hangs round them: hooked twice, that calls itself.
+      const was = m[Object.getOwnPropertySymbols(m).find((k) => k.description === 'inner')], key = m.customProgramCacheKey; let gone = '';
+      m.onBeforeCompile = function (s, r) { was.call(this, s, r); for (const [a, b] of cuts) { if (!s.fragmentShader.includes(a)) gone = a; s.fragmentShader = s.fragmentShader.split(a).join(b); } };
+      m.customProgramCacheKey = () => 'cut ' + JSON.stringify(cuts); m.needsUpdate = true;
+      const p = T.shot(); m.onBeforeCompile = was; m.customProgramCacheKey = key; m.needsUpdate = true;
+      return gone ? { gone } : p;
+    };
+    T.swap = (values, f) => { const u = R.properties.get(mat).uniforms, was = {}; for (const k in values) { was[k] = u[k]; u[k] = { value: values[k] }; } const x = f(); for (const k in was) u[k] = was[k]; return x; };
+    T.stand = (x, z, weather, time) => { T.fresh(x, z, weather, time); for (let i = 0; i < 40; i++) { T.away(); T.step(1 / 30); } T.away(); T.step(1 / 30, true); T.step(1 / 30, true); };
+    return { THREE, slab: !!slab, hooked: !!mat.onBeforeCompile };
+  };
+  const p = await open('q=2&post=0', { width: 844, height: 390 });
+  await p.evaluate(helpers);
+  const r = await p.evaluate(() => {
+    const E = window.__EMEEM__, W = E.world, T = window.__T, R = E.engine.renderer, THREE = E.ctx.THREE, slab = W.streets.mesh, mat = slab.material, r = {};
+    const vs = (a, b, on) => (b.gone ? b : T.diff(a, b, on));
+    const WALK = [8, -750];
+    T.stand(...WALK, 'clear', 'day');
+    const { a, on } = T.slab(), road = new Uint8Array(on.length); for (let i = 0; i < on.length * 0.62; i++) road[i] = on[i] ? 0 : 1;
+    r.again = T.diff(a, T.shot(), on);
+    r.noise = vs(a, T.cut(mat, [['float wide = noise2( p * 0.31 + 4.0 );', 'float wide = 0.5; n2 = 0.5;'], ['float tone = float( ( gPlan.y >> 11u ) & 3u );', 'float tone = 1.5;']]), on);
+    r.relief = vs(a, T.cut(mat, [['gBump.z = sqrt( max( 1.0 - dot( gBump.xy, gBump.xy ), 0.04 ) );', 'gBump.z = sqrt( max( 1.0 - dot( gBump.xy, gBump.xy ), 0.04 ) ); if ( gWalk > 0 ) gBump = vec3( 0.0, 0.0, 1.0 );']]), on);
+    r.crevice = vs(a, T.cut(mat, [['gO = 0.45 + 0.55 * smoothstep( 0.0, 0.55, high );', 'gO = gWalk > 0 ? 1.0 : 0.45 + 0.55 * smoothstep( 0.0, 0.55, high );']]), on);
+    r.foot = vs(a, T.cut(mat, [['float ao = mix( 0.42, 1.0, smoothstep( 0.0, 0.20, d ) );', 'float ao = 1.0;']]), road);
+    slab.receiveShadow = false; r.shade = T.diff(a, T.shot(), on); slab.receiveShadow = true;
+    const g = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1, THREE.RGBAFormat); g.needsUpdate = true;
+    r.sky = T.diff(a, T.swap({ skyPA: g, skyPB: g, tLightA: g, tLightB: g }, T.shot), on);
+    // What a card held against each of them would say: no light, no mist, only the stuff itself.
+    r.stuff = {};
+    // (And nothing in front of it: a glass sweet or a lamp's light on the ground would be counted as its colour.)
+    const gone = []; E.engine.scene.traverse((o) => { if ((o.isMesh || o.isPoints || o.isSprite || o.isLine) && o.visible && o.material !== mat) { gone.push(o); o.visible = false; } });
+    for (const [name, w] of [['kerb', 1], ['brick', 2], ['stone', 3], ['road', 0]]) {
+      const q = T.cut(mat, [['#include <fog_fragment>', `gl_FragColor.rgb = gWalk == ${w} ? sqrt( diffuseColor.rgb ) : vec3( 0.0 );`]]); if (q.gone) { r.stuff[name] = q; continue; }
+      const l = [], sel = w ? on : road; for (let i = 0; i < sel.length * 0.45; i++) { if (!sel[i]) continue; const c = [0, 1, 2].map((k) => (q.b[i * 4 + k] / 255) ** 2), hi = Math.max(...c); if (hi > 0.002) l.push([hi, (hi - Math.min(...c)) / hi]); }
+      const at = (k, f) => +(l.map((v) => v[k]).sort((x, y) => x - y)[Math.floor(l.length * f)] ?? -1).toFixed(3);
+      r.stuff[name] = { n: l.length, dark: at(0, 0.05), mid: at(0, 0.5), light: at(0, 0.98), strong: at(1, 0.95) };
+    }
+    for (const o of gone) o.visible = true;
+    { // How far the picture is from the same one made of nine times the pixels, as a share of what it changes by from pixel to pixel.
+      const dpr = R.getPixelRatio(); R.setPixelRatio(dpr * 3); const big = T.shot(), t = new Float32Array(a.b.length); R.setPixelRatio(dpr); T.shot();
+      for (let i = 0; i < big.b.length / 4; i++) { const q = (Math.floor(Math.floor(i / big.w) / 3) * a.w + Math.floor((i % big.w) / 3)) * 4; for (let k = 0; k < 3; k++) t[q + k] += big.b[i * 4 + k] / 9; }
+      const torn = (x, sel) => { let e = 0, v = 0; for (let i = 0; i < sel.length - 1; i++) { if (!sel[i] || !sel[i + 1]) continue; const j = i * 4; for (let k = 0; k < 3; k++) { e += (x.b[j + k] - t[j + k]) ** 2; v += (t[j + 4 + k] - t[j + k]) ** 2; } } return v ? +Math.sqrt(e / v).toFixed(2) : 0; };
+      r.torn = { walk: torn(a, on), road: torn(a, road) };
+      // And whether it changes more from pixel to pixel than there is to be seen: that is what crawls.
+      const loud = (sel) => { let x = 0, v = 0; for (let i = 0; i < sel.length - 1; i++) { if (!sel[i] || !sel[i + 1]) continue; const j = i * 4; for (let k = 0; k < 3; k++) { x += (a.b[j + 4 + k] - a.b[j + k]) ** 2; v += (t[j + 4 + k] - t[j + k]) ** 2; } } return v ? +Math.sqrt(x / v).toFixed(2) : 0; };
+      r.loud = { walk: loud(on), road: loud(road) };
+    }
+    // Leaves with the sun in them: the next street tree, seen from a few steps before it.
+    r.leaves = { n: 0 };
+    for (const z0 of T.cities) { if (r.leaves.n) break; for (const x0 of [-32, 0, 32]) {
+      T.fresh(x0, z0, 'clear', 'day'); let tree = null; for (const c of T.chunks) for (const it of c.items) if (!tree && it.p && it.p.shape === 'trunk' && it.z < z0 - 6 && it.z > z0 - 40 && Math.abs(it.x - x0) < 12) tree = it;
+      if (!tree) continue;
+      // (There on foot: where a run starts, nothing stands.)
+      const P = E.state.player; P.pos.x = tree.x > x0 ? tree.x - 3 : tree.x + 3; P.pos.z = tree.z + 5; P.vel.set(0, 0, 0); for (let i = 0; i < 30; i++) { T.away(); T.step(1 / 30); } T.step(1 / 30, true); T.step(1 / 30, true);
+      const mats = new Set(); E.engine.scene.traverse((o) => { if (o.isMesh && o.visible && o.material.customProgramCacheKey && /leaf/.test(o.material.customProgramCacheKey())) mats.add(o.material); });
+      const x = T.shot(), all = new Uint8Array(x.b.length / 4).fill(1); T.leave = (it) => it.m && it.m[13] > 2.9 && it.r === 1.7; W.refreshProps(); const bare = T.shot(); T.leave = null; W.refreshProps(); const crown = T.where(x, bare);
+      let best = { mean: 0 }; for (const m of mats) { const d = vs(x, T.cut(m, [['dye * ( thru * gThin * RECIPROCAL_PI )', 'dye * 0.0']]), crown); if (d.gone || d.mean > best.mean) best = d; }
+      r.leaves = { n: mats.size, at: [tree.x, tree.z].map((v) => +v.toFixed(1)), crown: T.diff(x, bare, all), thru: best }; break; } }
+    T.stand(...WALK, 'rain', 'day');
+    { const m = T.slab();
+      r.rough = vs(m.a, T.cut(mat, [['gR = t.b;', 'gR = gWalk > 0 ? 0.9 : t.b;']]), m.on);
+      r.wet = T.diff(a, m.a, on);
+      r.mirror = vs(m.a, T.cut(mat, [['vec4 mi = deep < 0.99 ? mirrorAt( vWPos, wn.xz * 0.10, 3.6 ) : vec4( 0.0 );', 'vec4 mi = vec4( 0.0 );']]), m.on); }
+    T.stand(0, -352, 'clear', 'night');
+    { const B = W.props.buildings.breath, x = T.shot(), all = new Uint8Array(x.b.length / 4).fill(1); r.halo = { lamps: B ? B.count.lamps : 0, d: { mean: 0, share: 0 } }; if (B) { B.mesh.visible = false; r.halo.d = T.diff(x, T.shot(), all); B.mesh.visible = true; } }
+    r.broken = T.broken();
+    return r;
+  });
+  await p.close();
+  const say = (d) => (d.gone ? `the shader has no such line any more: ${d.gone}` : `${d.mean} of 255 on the average, ${d.share} % of ${d.of} pixels`);
+  const missed = (d, mean = 0.25, share = 3) => !d.gone && d.mean >= mean && d.share >= share;
+  ok('the same moment twice is the same picture', r.again.mean < 0.05, say(r.again));
+  ok(' 1 noise: no two blocks and no two yards of brick alike', missed(r.noise), say(r.noise));
+  ok(' 2 relief of the bricks and the setts', missed(r.relief), say(r.relief));
+  ok(' 3 roughness by the texel, in the wet', missed(r.rough, 0.1, 1), say(r.rough)); ok(' 3 and the rain changes all of it', missed(r.wet, 2, 30), say(r.wet));
+  ok(' 4 dark in the joints', missed(r.crevice, 0.15, 2), say(r.crevice)); ok(' 4 and at the foot of the kerb', missed(r.foot, 0.02, 0.3), say(r.foot));
+  ok(' 5 the measured sky lights them', missed(r.sky, 1, 20), say(r.sky));
+  ok(' 6 shadows fall on them', missed(r.shade, 0.25, 2), say(r.shade));
+  ok(' 7 wet brick mirrors what stands over it', missed(r.mirror, 0.1, 1), say(r.mirror));
+  ok(' 8 light comes through the leaves of a street tree', r.leaves.n > 0 && missed(r.leaves.thru, 0.25, 3), r.leaves.n ? `at ${r.leaves.at}: ${say(r.leaves.thru)}` : 'no street tree found');
+  console.log('         9 none of its own, on purpose: nothing small may fly or lie about in the streets');
+  ok('10 halos round its lamps by night', r.halo.lamps > 0 && r.halo.d.share > 0.1, `${r.halo.lamps} lamps; ${say(r.halo.d)}`);
+  for (const k of ['kerb', 'brick', 'stone', 'road']) { const v = r.stuff[k]; ok(`11 ${k}: a colour such stuff can have`, !v.gone && v.n > 150 && v.light < 0.45 && v.mid > 0.02 && v.strong < 0.85, v.gone || `${v.n} pixels, darkest ${v.dark}, middle ${v.mid}, lightest ${v.light}, strongest ${v.strong}`); }
+// A brick has more edges than gravel has, so it is never as like the large picture. What crawls is contrast that is not there.
+  ok('12 its joints do not crawl', r.loud.walk > 0.8 && r.loud.walk <= 1.08 && r.torn.walk < 0.75, `from pixel to pixel ${r.loud.walk} times the contrast of a picture of nine times the pixels (the road ${r.loud.road}); off from it by ${r.torn.walk} of that contrast (the road ${r.torn.road})`);
+  ok('and every shader was built', !r.broken.length, r.broken.join(' | '));
+
+  const l = await open('q=2', { width: 844, height: 390 });
+  await l.evaluate(helpers);
+  const u = await l.evaluate(() => {
+    const E = window.__EMEEM__, W = E.world, T = window.__T, R = E.engine.renderer, THREE = E.ctx.THREE, slab = W.streets.mesh, P = E.engine.lens && E.engine.lens.post, out = { up: !!(E.engine.lens && E.engine.lens.up && P) };
+    if (!out.up) return out;
+    T.stand(8, -750, 'clear', 'day');
+    Object.assign(P.on, { ao: false, air: false, glow: false, grade: false, film: false, sharpen: false });
+    const best = () => {
+      const w = R.domElement.width, h = R.domElement.height, k = 2, t = new THREE.WebGLRenderTarget(w * k, h * k, { colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8' }); t.isXRRenderTarget = true;
+      const one = () => { R.setRenderTarget(t); R.render(E.engine.scene, E.engine.camera); const b = new Uint8Array(w * k * h * k * 4); R.readRenderTargetPixels(t, 0, 0, w * k, h * k, b); R.setRenderTarget(null); const o = new Float32Array(w * h * 4); for (let y = 0; y < h * k; y++) for (let x = 0; x < w * k; x++) { const i = (y * w * k + x) * 4, j = (((y / k) | 0) * w + ((x / k) | 0)) * 4; for (let c = 0; c < 3; c++) o[j + c] += b[i + c] / (k * k); } return { w, h, b: o }; };
+      const a = one(); slab.visible = false; const b = one(); slab.visible = true; t.dispose(); return { a, on: T.where(a, b) };
+    };
+    const like = (a, r) => { let e = 0, n = 0; for (let i = 0; i < r.on.length; i++) { if (!r.on[i]) continue; const j = i * 4, d = (a.b[j] - r.a.b[j]) * 0.299 + (a.b[j + 1] - r.a.b[j + 1]) * 0.587 + (a.b[j + 2] - r.a.b[j + 2]) * 0.114; e += d * d; n++; } return n ? +(10 * Math.log10(65025 / (e / n))).toFixed(1) : 0; };
+    for (let i = 0; i < 12; i++) T.step(1 / 30, true);
+    { const g = T.grab(); out.still = like(g, best()); }
+    const z = E.state.player.pos.z; T.stick(0, 1); out.run = [];
+    for (let k = 0; k < 3; k++) { for (let i = 0; i < 6; i++) { T.away(); T.step(1 / 30, true); } const g = T.grab(); out.run.push(like(g, best())); }
+    T.stick(0, 0); out.went = z - E.state.player.pos.z;
+    return out;
+  });
+  await l.close();
+  const ran = u.run ? u.run.reduce((a, b) => a + b, 0) / u.run.length : 0;
+  ok('13 upscaler: the sidewalk is as sharp running as standing still', u.up && u.went > 2 && ran > u.still - 3 && ran > 24, u.up ? `${ran.toFixed(1)} dB like the best picture there is after ${u.went.toFixed(1)} m, standing ${u.still} dB` : 'no upscaler on this page');
+}
 
 if (part('every level builds its shaders')) {
   for (const q of [0, 1, 2, 3, 4]) {

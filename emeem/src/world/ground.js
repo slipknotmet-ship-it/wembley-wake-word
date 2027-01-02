@@ -534,7 +534,7 @@ export function createGroundMaterial(assets) {
             sidewalk( gWalk, kerb, p - slip, foot * 0.75, st, n2, c, high );
           } else if ( kerb.x > - 14.0 && top != 0 ) {
             if ( laid != 3 && float( laid ) > gLast ) c = laidPlain( false, p, foot * 0.75, c, high );
-            roadside( laid != 3, kerb, p - slip, foot * 0.75, n2, c, high );
+            roadside( laid != 3 || top == 8, kerb, p - slip, foot * 0.75, n2, c, high );      // where the asphalt is gone, its paint is too
           }
 
           // Stains and sun-bleaching, tens of metres across. No tile survives it.
