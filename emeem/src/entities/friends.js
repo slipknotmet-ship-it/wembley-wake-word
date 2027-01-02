@@ -97,7 +97,7 @@ export function createFriends(ctx) {
     group.add(f.mesh);
     return {
       f, m: f.m, kind, kid: kind === 'kid', i, band: null,
-      mode: 'calm', t: 0, wallH: 0, wallT: -9, goalX: 0, goalZ: 0, goalAt: -9, path: new Float32Array(128), steps: 0, tight: true, gx: 0, gz: 0, way: 0, side: 0, planIn: 0, spin: 0, near: 99, best: 99, slow: 0,
+      mode: 'calm', t: 0, wallH: 0, wallT: -9, goalX: 0, goalZ: 0, goalAt: -9, planAt: -9, path: new Float32Array(128), steps: 0, tight: true, gx: 0, gz: 0, way: 0, side: 0, planIn: 0, spin: 0, near: 99, best: 99, slow: 0,
       delay: -1, watchIn: i * 0.05, dodgeX: 0, dodgeZ: 0, dodgeFor: 0, dodgeV: 0, letBy: false,
       waveIn: 1, waveT: 0, waveGap: 0, waves: 0, clear: false, clearIn: i * 0.08, framed: false, unseen: 9, act: '', actT: 0, actIn: 1, skipIn: 3, skipT: 0, long: false,
     };
@@ -455,7 +455,7 @@ export function createFriends(ctx) {
   function leave() { visit.on = false; visit.since = 0; visit.tryIn = 1; group.visible = false; for (const w of folk) { w.mode = 'calm'; w.delay = -1; w.waveT = 0; w.m.v = 0; } }
   function settle(w, x, z, h) {
     w.f.place(x, z, h); w.way = h; w.mode = 'calm'; w.t = 0; w.spin = 0; w.unseen = 9;
-    w.act = ''; w.actT = 0; w.actIn = rand(0.5, 2); w.waveT = 0; w.waveIn = rand(0, 0.5); w.waveGap = 0; w.delay = -1; w.goalAt = -9; w.skipT = 0; w.clear = false; w.framed = false; w.letBy = false;
+    w.act = ''; w.actT = 0; w.actIn = rand(0.5, 2); w.waveT = 0; w.waveIn = rand(0, 0.5); w.waveGap = 0; w.delay = -1; w.goalAt = w.planAt = -9; w.skipT = 0; w.clear = false; w.framed = false; w.letBy = false;
     aim(w, x, z);
   }
 
@@ -620,7 +620,7 @@ export function createFriends(ctx) {
     // Whose way is mine? The grown-ups go where the kid goes, the kid with the nearest.
     let pal = null, much = 0;
     for (const o of folk) {
-      if (o === w || o.mode !== 'flee' || clock - o.goalAt > 0.5) continue;
+      if (o === w || (o.mode !== 'flee' && !o.kid) || clock - o.planAt > 0.5) continue;
       const d = Math.hypot(o.m.x - m.x, o.m.z - m.z), mate = o.band === w.band;
       const q = !mate && d > 25 ? 0 : (o.kid ? 0.32 : w.kid ? 0.18 : 0.07) * (mate ? 1.6 : 1);
       if (q > much) { much = q; pal = o; }
@@ -692,7 +692,7 @@ export function createFriends(ctx) {
       for (let k = 0; k < 16; k++) { const h = off + (k / 16) * Math.PI * 2, v = Math.min(open(p, m.x, m.z, Math.sin(h), Math.cos(h), 6, 0.29), 6) + 2.5 * Math.cos(h - off); if (v > best) { best = v; w.way = wrapPi(h); } }
       return;
     }
-    w.goalX = ox + (goal % WIDE); w.goalZ = oz + ((goal / WIDE) | 0); w.goalAt = clock; w.tight = spare[goal] < 0.45;
+    w.goalX = ox + (goal % WIDE); w.goalZ = oz + ((goal / WIDE) | 0); w.goalAt = w.planAt = clock; w.tight = spare[goal] < 0.45;
     let n = 0;
     for (let k = goal; k !== k0 && n < 200; k = from[k]) trail[n++] = k;
     w.steps = 0;
@@ -703,6 +703,20 @@ export function createFriends(ctx) {
       if (i < n - 1 && open(p, m.x, m.z, dx / l, dz / l, l, 0.34) < l - 0.05) continue;
       w.way = Math.atan2(dx, dz); return;
     }
+  }
+
+  /**
+   * Where to? A grown-up who is off before the child has even looked up has to know where that will
+   * run, or the two of them go round a row of houses on either side. So the child's way is worked
+   * out first, and nothing else about the child is changed by that.
+   */
+  function decide(w, b) {
+    if (!w.kid && kid.band === b && clock - kid.planAt > 0.5 && Math.hypot(kid.m.x - w.m.x, kid.m.z - w.m.z) < 14) {
+      const goalAt = kid.goalAt, way = kid.way, tight = kid.tight;
+      escape(kid, b.patch);
+      kid.goalAt = goalAt; kid.way = way; kid.tight = tight;
+    }
+    escape(w, b.patch);
   }
 
   // -------------------------------------------------------------- your own legs
@@ -861,7 +875,7 @@ export function createFriends(ctx) {
     if (w.mode === 'flee') {
       const gap = w.near - bulk;
       // The nearer it is the more often he looks where he is going.
-      if (w.planIn <= 0) { w.planIn = (gap < 14 || w.tight ? 0.10 : 0.20) + 0.01 * w.i; known(b, m.x, m.z, 0.9); escape(w, b.patch); }
+      if (w.planIn <= 0) { w.planIn = (gap < 14 || w.tight ? 0.10 : 0.20) + 0.01 * w.i; known(b, m.x, m.z, 0.9); decide(w, b); }
       // As fast as it takes, and no faster: it is meant to look close.
       speed = gap < 6 || w.tight ? SPRINT : gap < 11 ? clamp(itV + 1.2, 7, SPRINT) : clamp(itV + 0.2, 5.5, 9.5);
       if (w.kid) speed = Math.min(SPRINT, speed + 0.4);
