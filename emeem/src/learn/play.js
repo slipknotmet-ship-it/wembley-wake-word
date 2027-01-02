@@ -68,6 +68,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
 
   let on = false, signs = null, rest = null, made = null, warm = 0;
   let stage = 'off', t = 0, seed = 0, place = 0, here = 0, after = null, own = null, cap = SLOWEST, left = 0, had = 0, lag = 0, hop = 0, moves = 0, idle = 0, sits = 0, known = false;
+  let faces = 0, looks = 0, holds = 0;                       // see facing()
   const lane = { x: 0, z: 0, w: 15, on: false };
   /** What lies about: { key, text, x, z, wait, out } */
   let lying = [];
@@ -144,7 +145,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     if (!on) return;
     on = false;
     core.keep();
-    monster.fixedUpdate = own;
+    monster.fixedUpdate = own; faces = 0;
     rest.reset(); signs.clear(true); signs.group.visible = false;
     lying = [];
     document.body.classList.remove('learning', 'resting');
@@ -173,7 +174,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     rest.reset();
     document.body.classList.remove('resting');
     behind();
-    lag = 0; hop = 0; later = []; thumb = -1;
+    lag = 0; hop = 0; faces = 0; later = []; thumb = -1;
     view.peek = 0; view.say = '';
     if (view.q && !view.q.done) { begin(view.q); return; }   // the same question, in a new place
     view.q = null;
@@ -195,7 +196,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
   /** In place of his own step: his own step, and then a hand on his shoulder. */
   function gentle(dt, c) {
     const m = state.monster;
-    if (stage === 'sleep' || stage === 'card') { m.vel.set(0, 0, 0); m.speed = 0; m.proximity = 0; return; }
+    if (stage === 'sleep' || stage === 'card') { m.vel.set(0, 0, 0); m.speed = 0; m.proximity = 0; faces = 0; return; }
     // The shield the power-ups have is exactly what is wanted: he is thrown back
     // and sits there, and nothing ends. So you always carry one.
     state.power.shield = 1;
@@ -208,11 +209,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     const d = m.distanceToPlayer, p = state.player.pos;
     // A tree may have stopped him half a way, and half a metre is two seconds of his. Then he sits a little longer.
     if (sits > 0 && m.stunT > 0 && m.stunT < 0.2 && (d - REACH) / SLOWEST < left) { sits -= dt; m.stunT = 0.2; }
-    if (m.stunT > 0.5 && d < 14) {
-      // He sits there facing you, which is the way the camera looks, rather surprised.
-      const turn = Math.atan2(m.pos.x - p.x, m.pos.z - p.z - 4) - m.yaw;
-      m.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-6 * dt));
-    }
+    facing(dt, d);
     const v = state.player.vel; moves += ((Math.hypot(v.x, v.z) < 0.6 ? 0 : 1) - moves) * (1 - Math.exp(-4 * dt));
     if (stage === 'play' || stage === 'ready') {
       if (moves < 0.5 && (stage === 'play' || view.ready)) left = Math.max(0, left - dt);
@@ -224,6 +221,23 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     m.speed = Math.min(m.speed, cap);
     // Nobody is ever breathing down your neck: no wide eyes, no wide lens, no red edges.
     m.proximity = Math.min(m.proximity, 0.3);
+  }
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  /**
+   * He sits there facing you, which is the way the camera looks, rather surprised. His own step
+   * sets him back every time to the way he was going, and that is with his back to you; so how
+   * far he has turned is kept here. When he gets up he goes on looking at you until his own
+   * turning round has brought him there as well, or he would show his back once more in between.
+   */
+  function facing(dt, d) {
+    const m = state.monster, p = state.player.pos, dazed = m.stunT > 0 && (faces === 1 || (m.stunT > 0.5 && d < 14));
+    if (!dazed && !faces) return;
+    const his = m.yaw, you = Math.atan2(m.pos.x - p.x, m.pos.z - p.z - 4);
+    if (dazed) { if (!faces) looks = his; faces = 1; holds = 1.5; }
+    else if (faces === 1 && ((holds -= dt) <= 0 || Math.abs(wrap(his - you)) < 0.5)) faces = 2;
+    const turn = wrap((faces === 1 ? you : his) - looks), most = (dazed ? 9 : 4) * dt;
+    looks += Math.max(-most, Math.min(most, turn * (1 - Math.exp(-7 * dt))));
+    if (faces === 2 && Math.abs(wrap(his - looks)) < 0.02) faces = 0; else m.yaw = looks;
   }
   function shove(ax, az, metres, seconds) {
     const m = state.monster;

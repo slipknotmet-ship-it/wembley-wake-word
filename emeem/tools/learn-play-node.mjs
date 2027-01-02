@@ -3,7 +3,7 @@
  * It asks what a card full of text cannot tell: what becomes of somebody who took the wrong
  * one, of somebody who stands there and does not know it, and of somebody he has caught.
  *
- *   node tools/learn-play-node.mjs [--only miss,caught,ready,hop] [--n 48] [--seed 1] [--tell]
+ *   node tools/learn-play-node.mjs [--only miss,caught,face,ready,hop] [--n 48] [--seed 1] [--tell]
  */
 import './learn-stand.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
@@ -23,7 +23,7 @@ const { createLearn } = await import('../src/learn/play.js');
 const { createMonster } = await import('../src/entities/monster.js');
 const { createPlayer } = await import('../src/entities/player.js');
 const { stoneOf } = await import('../src/learn/stones.js');
-const { STEPS } = await import('../src/learn/steps.js');
+const { STEPS, hintOf } = await import('../src/learn/steps.js');
 const nothing = globalThis.nothing;
 
 const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, innerWidth / innerHeight, 0.1, 200); camera.updateProjectionMatrix();
@@ -41,6 +41,10 @@ resetState(); state.player.grabPoint ||= new THREE.Vector3();
 ctx.world = createWorld(ctx);
 const player = createPlayer(ctx), monster = createMonster(ctx);
 const startRun = () => { resetState(); ctx.world.reset(); player.reset(); monster.reset(); state.phase = 'playing'; learn.onRunStart(); };
+/** His own step, and which way he meant to go when it was done. */
+let heads = 0; const step = monster.fixedUpdate, ordinary = monster.fixedUpdate = (dt, c) => { step(dt, c); heads = state.monster.yaw; };
+/** The game as it is without any of this. */
+const startEndless = () => { resetState(); ctx.world.reset(); player.reset(); monster.reset(); state.phase = 'playing'; };
 const learn = ctx.learn = createLearn(ctx, { uiRoot: null, emeems: { group: new THREE.Group() }, monster, cars: {}, startRun });
 bus.on('restart', () => { if (state.mode === 'learn') startRun(); });
 const DT = 1 / 30, FIXED = 1 / 120; let acc = 0;
@@ -107,6 +111,7 @@ if (doing('caught')) {
     for (let k = 1; k <= 3; k++) {
       const s = caughtAgain(); if (!s) { took.push(`${q.id}: not caught for the ${k}. time`); break; }
       if (before || q.hint < 1) none.push(`${q.id} after ${k}`);
+      if (q.what === 'tally') { const l = hintOf(q).match(/\d+/g) || []; for (const v of q.look) if (!l.includes(v)) empty.push(`${q.id}: no ${v} in "${hintOf(q)}"`); }
       if (pictures) { let t = 0; while (view.peek > 0 && t < 300) { tick(); t++; } seen = Math.min(seen, t / 30); if (t / 30 < 2.9 + 0.4 * (q.look.length - 3)) empty.push(`${q.id} ${(t / 30).toFixed(1)} s`); }
     }
     if (q.misses || q.got.length) miss.push(`${q.id}: ${q.misses} misses, ${q.got.length} got`);
@@ -117,6 +122,43 @@ if (doing('caught')) {
   const look = [], short = [];
   for (const st of steps(['remember']).filter((x) => x.id !== 'tally')) { const q = ask(st.kind, st.i, st.pool[0], 'beach'), o = learn.lying.find((x) => !learn.fits().includes(x.text)); while (!q.misses && !q.done) { const l = learn.lying.find((x) => x.text === o.text); if (!l) break; go(l.x, l.z); tick(); } stand(); let t = 0; const say = view.say; while (view.peek > 0 && t < 300) { if (!view.say) short.push(q.id); tick(); t++; } if (view.say) short.push(`${q.id} ${view.say}`); look.push(`${q.look.length}: ${(t / 30).toFixed(1)} s`); if (!say || t < 88) short.push(`${q.id} ${say} ${t}`); }
   ok('and after a miss "Look again" stands there as long as the pictures do', !short.length, `${look.join(', ')} ${few(short)}`);
+}
+
+/* --------------------------------------------- which way he looks at you */
+if (doing('face')) {
+  console.log('\n== he sits there with his face to you, and gets up again without a jerk ==');
+  size(832, 384); const m = state.monster, p = state.player.pos, FAST = 9 * DT + 0.02, turned = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+  const to = (x, z) => turned(Math.atan2(m.pos.x - x, m.pos.z - z) - m.yaw);
+  const away = [], jerk = [], spun = [], list = steps(Object.keys(STEPS)); let n = 0, up = 0, most = 0, round = 0;
+  for (let g = 0; g < Math.max(45, N); g++) {
+    const st = list[(g * 7) % list.length], q = ask(st.kind, st.i, any(st.pool), PLACES[g % 3]); if (learn.stage !== 'play' || !caughtAgain()) continue; n++;
+    // One goes on standing there, the next runs off.
+    const run = g % 3 === 2, turns = []; let was = m.yaw, sat = 0, seen = 0;
+    for (let f = 0; f < 30 * 25 && C.round.caught < 2 && learn.stage === 'play' && view.q === q; f++) {
+      if (run && f > 30) { const l = learn.lying[g % learn.lying.length]; if (l && !learn.fits().includes(l.text) && Math.hypot(l.x - p.x, l.z - p.z) > 4) go(l.x, l.z, 3); else stand(); }
+      const dazed = m.stunT > 0; tick(); const by = turned(m.yaw - was); was = m.yaw; most = Math.max(most, by); if (by > FAST) jerk.push(`${q.id} ${(f / 30).toFixed(1)} s after: ${(by * 57.3).toFixed(0)} degrees at once`);
+      // From a second after he lands to when he gets up, while he is in the picture: whoever runs on has him beside the camera in the end.
+      if (dazed && f >= 36 && m.pos.z - p.z < CONFIG.camera.distance - 1.5) { sat++; if (to(p.x, p.z + CONFIG.camera.distance) < 1.05) seen++; }
+      if (!dazed) turns.push(by);
+      if (turns.length > 75) break;
+    }
+    if (sat && seen < sat) away.push(`${q.id}: ${seen} of ${sat}`);
+    if (turns.length > 75) { up++; const sum = turns.reduce((a, b) => a + b, 0); round = Math.max(round, sum); if (sum > 1.9) spun.push(`${q.id}: ${(sum * 57.3).toFixed(0)} degrees`); }
+    stand();
+  }
+  ok('as long as he sits it is his face and not his back', n > 30 && !away.length, `${n} times ${few(away)}`);
+  ok('he never turns at a jerk', !jerk.length, `at the most ${(most * 57.3 * 30).toFixed(0)} degrees a second ${few(jerk)}`);
+  ok('and does not spin round when he gets up', up > 20 && !spun.length, `${up} times, at the most ${(round * 57.3).toFixed(0)} degrees in two seconds and a half ${few(spun)}`);
+  // Nothing of it may be left: not in the next round, not after another run, not in the ordinary game.
+  const q = list[0], left = []; const fresh = (what) => { for (let i = 0; i < 20; i++) { tick(); if (m.yaw !== heads) { left.push(`${what}: ${(turned(m.yaw - heads) * 57.3).toFixed(0)} degrees beside it`); break; } } };
+  /** So that there is something that could be left. */
+  const sitting = (place) => { ask(q.kind, q.i, q.pool[0], place); caughtAgain(); wait(2); if (turned(m.yaw - heads) < 1) left.push(`${place}: he did not sit there turned round`); };
+  sitting('forest'); bus.emit('restart'); fresh('begun again');
+  sitting('beach'); learn.start(q.kind, 'city'); fresh('the next round');
+  sitting('city'); learn.leave(); startEndless(); fresh('the ordinary game');
+  // Dazed by a shield he stands there as he was, whoever runs round him.
+  const mine = monster.fixedUpdate === ordinary; m.pos.set(p.x + 4, m.pos.y, p.z - 4); m.stunT = 3; tick(); const was = m.yaw; p.x += 3; p.z -= 8; for (let i = 0; i < 45; i++) tick();
+  ok('another round, another run and the ordinary game begin as they always did', !left.length && mine && m.stunT > 1 && m.yaw === was, few(left));
 }
 
 if (doing('ready')) {

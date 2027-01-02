@@ -406,6 +406,22 @@ section('whether it is as hard as it says, and no harder');
   for (let c = 1; c <= 40; c++) { const { log } = child(c * 31, 'numbers', () => 0.8, { grade: 2 + c % 4, rounds: 60 }); log.forEach((l, n) => { if (n < 50) for (const [id, , m] of l.asked) if (m && !log.slice(Math.max(0, n - 12), n).some((x) => x.asked.some((y) => y[0] === id))) { missed++; soon += log.slice(n + 1, n + 4).some((x) => x.asked.some((y) => y[0] === id)); } }); }
   ok('of a child who is right 80 times of 100 most of what is missed comes back after two rounds', soon / missed > 0.6, `${(soon / missed * 100).toFixed(0)}% of ${missed}`);
 
+  // Waits for him, and looks once more: who holds three things only, and never guesses. And the same child with a sum, where there is nothing to look at again.
+  const slow = (kind, grade, holds) => {
+    const all = Array.from({ length: 30 }, (_, c) => {
+      const M = makeLearn({ seed: c * 7 + 3, now: () => 1.8e12 }); let high = 0; M.room = 1.67; M.setGrade(grade); M.start(kind);
+      for (let n = 0; n < 40; n++) { M.nextRound(); for (let q = M.ask(); q; q = M.ask()) { let g = 0; while (!q.done && g++ < 60) { if (g === 1 && (!q.look || q.look.length > holds)) M.caught(); M.take(M.fits(q)[0]); } } M.endRound(); high = Math.max(high, M.data.step[kind]); }
+      return [high, M.data.step[kind]];
+    });
+    return [0, 1].map((k) => mid(all.map((x) => x[k])));
+  };
+  // Three backwards it can do, so it is asked for four of them, and comes down again.
+  const four = STEPS.remember.findIndex((x) => x.id === 'back4');
+  const three = GRADES.map((g) => slow('remember', g, 3)), name = (i) => STEPS.remember[i].name, sums = slow('numbers', 2, 3)[1];
+  ok('who holds three things and waits to see them again is not given more and more', three[0][0] === 0 && three.every(([high, end], i) => high <= Math.max(startOf('remember', GRADES[i]), four) && end <= four && STEPS.remember[end].pool.every((id) => +id.split(':')[1] < 5)), GRADES.map((g, i) => `grade ${g} ends at "${name(three[i][1])}"`).join(', '));
+  ok('but with a sum the help alone holds nobody back', sums === STEPS.numbers.length - 1, `after 40 rounds "${STEPS.numbers[sums].name}"`);
+  ok('and it is no miss', (() => { const M = makeLearn({ seed: 5, now: () => 1.8e12 }); M.room = 1.67; M.start('remember'); M.nextRound(); const q = M.ask(); M.caught(); while (!q.done) M.take(M.fits(q)[0]); return q.misses === 0 && q.seen && M.round.clean === 1 && !Object.keys(M.data.due).length; })());
+
   // A finger that only tried the others.
   const F = child(4, 'numbers', () => 1, { rounds: 8 }).L, stood = F.data.step.numbers; F.setGrade(3); const there = F.data.step.numbers; F.setGrade(2);
   ok('another grade and back again, and it goes on where it was', stood > 2 && there === startOf('numbers', 3) && F.data.step.numbers === stood, `step ${stood}`);

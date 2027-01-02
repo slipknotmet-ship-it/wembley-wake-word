@@ -212,13 +212,14 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
 
   function finish(q) {
     q.done = true;
-    const right = q.misses === 0;
+    // Whoever waited until he came, and then saw the pictures once more, did find them. But more of them would be too many.
+    const right = q.misses === 0, alone = right && !q.seen;
     logged(q, right); schedule(q, right);
     if (right) R.clean++;
     if (q.rule) data.rule = true;
     // What was put in to be easy and was missed all the same says it loudest: this is too high up. What came back, or went right down there, moves nothing.
-    if (q.step !== R.step) { if (!right && q.step < R.step && q.first) slips[q.kind]++; return; }
-    if (right) { streak[q.kind]++; } else { streak[q.kind] = 0; slips[q.kind]++; }
+    if (q.step !== R.step) { if (!alone && q.step < R.step && q.first) slips[q.kind]++; return; }
+    if (alone) { streak[q.kind]++; } else { streak[q.kind] = 0; slips[q.kind]++; }
   }
 
   /**
@@ -296,7 +297,7 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
 
   function brave(why) { if (!R.brave.includes(why)) R.brave.push(why); }
   /** He had you, and you got away. Going on after that is brave. And whoever stands there and does not know it gets the first help, which is not a miss. */
-  function caught() { if (!R) return; R.caught++; R.freed = true; const q = R.q; if (q && !q.done) q.hint = Math.max(q.hint, 1); }
+  function caught() { if (!R) return; R.caught++; R.freed = true; const q = R.q; if (q && !q.done) { q.hint = Math.max(q.hint, 1); q.seen = !!q.look; } }
 
   const TRIED = ['You kept trying!', 'You kept going!', 'You tried again!'];
   const FOUND = ['You worked hard!', 'You worked it out!', 'You thought hard!', 'You looked with care!'];

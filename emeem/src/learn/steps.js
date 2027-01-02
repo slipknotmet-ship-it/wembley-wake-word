@@ -537,7 +537,8 @@ export function hintOf(q) {
     case 'belongs': return { its: "it's is short for it is", "it's": "it's is short for it is", your: "you're is short for you are", "you're": "you're is short for you are", whose: "who's is short for who is", "who's": "who's is short for who is" }[s[0]] || (s[0] === "they're" ? "they're is short for they are" : 'their means it belongs to them');
     case 'mem': return 'Say the names';
     case 'back': return 'The last one first';
-    case 'tally': return `${s[0]} + ${s[1]} is ${a + b}\u2026`;
+    // All of them, for they are shown once and never again.
+    case 'tally': return `${s[0]} + ${s[1]} is ${a + b}, then ${s.slice(2).map((v) => `+ ${v}`).join(' ')}`;
     default: return '';
   }
 }
