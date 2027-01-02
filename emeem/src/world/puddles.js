@@ -139,7 +139,8 @@ export function createPuddles(ctx, place, tier, most = tier) {
   const you = { x: 1e9, z: 0, gone: 0, side: 1, since: 9, down: true };
   function hand(dt, p) {
     you.since += dt;
-    const on = p.grounded && !p.boat && !p.car && p.pos.y - (p.groundY || 0) < 0.35 && p.pos.y < 0.9;
+    // Reaching for a sweet it is up in the air, whatever its place on the ground says.
+    const on = p.grounded && !(p.reach > 0.5) && !p.boat && !p.car && p.pos.y - (p.groundY || 0) < 0.35 && p.pos.y < 0.9;
     const d = long(p.pos.x - you.x, p.pos.z - you.z);
     you.x = p.pos.x; you.z = p.pos.z;
     if (d > 2) { you.gone = 0; return; }

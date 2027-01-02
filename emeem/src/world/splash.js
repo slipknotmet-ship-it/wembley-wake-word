@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FIELD, FIELD_PARS } from './ground.js';
 import { LYING_PARS } from '../engine/field.js';
+import { SEE } from '../engine/see.js';
 import { PUDDLE_PARS, PUDDLES } from '../engine/mirror.js';
 import { FACE, HASH3, LAYERS, STRAY } from './puddleFace.js';
 
@@ -283,6 +284,7 @@ export function createSplash(tier, most, body) {
     // Set by engine/post.js: see weather.js.
     tFar: { value: null },
     uFar: { value: new THREE.Vector3(1, 1, 0) },
+    uSee: SEE,                                                  // who stands before the lens is opened up: see.js
     tNoise: { value: null },
   };
   const m = new THREE.ShaderMaterial({
@@ -374,9 +376,9 @@ export function createSplash(tier, most, body) {
             size = late ? vec2( 0.095, 0.125 * ( 0.35 + 2.6 * v * ( 1.0 - v ) ) ) : vec2( 0.050 + 0.060 * sqrt( v ), 0.045 + 0.092 * sin( v * 2.2 + 0.35 ) );
             // Hardly any of them is a whole crown. Most are lopsided, low, or torn from the start.
             float odd = fract( luck * 31.7 );
-            tile = late ? 2.0 : odd < 0.28 ? 0.0 : odd < 0.58 ? 1.0 : 6.0;
+            tile = late ? 2.0 : odd < 0.12 ? 0.0 : odd < 0.30 ? 1.0 : 6.0;
             torn = late ? 0.25 + 0.60 * v * v : 0.10 + 0.22 * fract( luck * 57.3 ) + 0.55 * v * v;
-            size *= big * vec2( 0.80 + 0.55 * fract( luck * 17.9 ), 0.62 + 0.55 * fract( luck * 41.3 ) );
+            size *= 0.6 * big * vec2( 0.80 + 0.55 * fract( luck * 17.9 ), 0.62 + 0.55 * fract( luck * 41.3 ) );
             go.xz = ( vec2( fract( luck * 23.1 ), fract( luck * 67.9 ) ) - 0.5 ) * 0.7;
           } else {
             // Hard ground: it bursts, low and quick.
@@ -468,6 +470,7 @@ export function createSplash(tier, most, body) {
     fragmentShader: /* glsl */`
       uniform sampler2D tDrops, tFar;
       uniform vec3 uFar, uLow, uHigh, uUp;
+      uniform vec4 uSee;
       varying vec2 vUv, vTurn;
       varying vec4 vK, vLamp;
       varying vec3 vLampD;
@@ -476,8 +479,16 @@ export function createSplash(tier, most, body) {
         float free = smoothstep( - 0.005, 0.02, vFoot.x );
         // What stands before it. And what it stands in: mist has no edge where it meets a wall.
         if ( uFar.z > 0.5 ) {
-          float gap = texture2D( tFar, gl_FragCoord.xy * uFar.xy ).a - 1.0 / gl_FragCoord.w;
-          free *= mix( smoothstep( - 0.16, - 0.02, gap ), smoothstep( 0.0, 0.5, gap ), vK.w );
+          // He is opened up with a pattern of holes when he stands before the lens, and the picture has made
+          // glass of it since. Here only the holes are left: so ask round about, or the spray has them too.
+          ivec2 top = textureSize( tFar, 0 ) - 1, at = ivec2( gl_FragCoord.xy * uFar.xy * vec2( top + 1 ) );
+          int wide = uSee.w > 0.0 ? 1 : 0;
+          float seen = 0.0;
+          for ( int y = - wide; y <= wide; y ++ ) for ( int x = - wide; x <= wide; x ++ ) {
+            float gap = texelFetch( tFar, clamp( at + ivec2( x, y ), ivec2( 0 ), top ), 0 ).a - 1.0 / gl_FragCoord.w;
+            seen += mix( smoothstep( - 0.16, - 0.02, gap ), smoothstep( 0.0, 0.5, gap ), vK.w );
+          }
+          free *= wide > 0 ? seen / 9.0 : seen;
         }
         vec4 t = texture2D( tDrops, vUv );
         float a = vK.w > 0.5 ? t.b * 0.34 : smoothstep( vK.x, vK.x + 0.16 + 0.12 * vK.x, t.b );
