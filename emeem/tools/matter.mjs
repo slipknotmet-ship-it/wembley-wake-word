@@ -137,10 +137,11 @@ await seen('and more of it in the rain', 10, 6, -345, 'rain', 'T.k = M.uMatter.v
 await seen('buildings standing in the puddles', 1, 6, -345, 'rain', 'M.uMirrorOn.value = 0;', 'M.uMirrorOn.value = 1;');
 await seen('a town standing in the second lake', 1, 3, -1444, 'clear', 'M.uMirrorOn.value = 0;', 'M.uMirrorOn.value = 1;');
 // In town one chimney in three smokes, and every other grating: from one spot there may be none, so four are looked at.
+// (The third was 38, -350 up to 3.9.0. Since the houses stand along sidewalks what smoked there is gone, and there is more of it elsewhere.)
 const AIR = ["T.o = ['motes', 'house breath'].map((n) => E.engine.scene.getObjectByName(n)); T.v = T.o.map((o) => o.visible); T.o.forEach((o) => { o.visible = false; });", 'T.o.forEach((o, i) => { o.visible = T.v[i]; });'];
 await seen('something in the air: forest', 0.1, 0, 0, 'clear', ...AIR);
 const air = [];
-for (const [x, z] of [[6, -345], [-26, -360], [38, -350], [6, -375]]) air.push(await eye(x, z, 'clear', ...AIR));
+for (const [x, z] of [[6, -345], [-26, -360], [-14, -332], [6, -375]]) air.push(await eye(x, z, 'clear', ...AIR));
 ok('something in the air: city', Math.max(...air) >= 0.1, `${air.join(', ')}% of the picture, from four places`);
 
 /* ------------------------------------------------------------------ the shadows */

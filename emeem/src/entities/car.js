@@ -181,7 +181,7 @@ export function createCars(ctx) {
   function park(c, key, spot) {
     c.key = key; c.mode = 'parked';
     c.x = spot.x; c.z = spot.z; c.yaw = spot.yaw; c.paint = spot.paint;
-    c.y = ctx.world.sampleGroundY(c.x, c.z); c.kerb[0] = c.kerb[1] = c.y;
+    c.y = ctx.world.sampleGroundY(c.x, c.z); c.kerb[0] = c.kerb[1] = ctx.world.streets.heightAt(c.x, c.z);
     c.v = c.s = c.steer = c.omega = 0;
     c.gauge = 1; c.hold = false;
     c.dent[0] = c.dent[1] = c.dent[2] = c.dent[3] = 0;
@@ -435,9 +435,9 @@ export function createCars(ctx) {
       c.bump = 1; c.soft = false; c.v *= 0.8;
       if (c === cur) bus.emit('shake', { amount: 0.3 });
     }
-    // A kerb under the front wheels, and then under the back ones: soft, and it costs nothing.
+    // A kerb under the front wheels, and then under the back ones: soft, and it costs nothing. (Only a kerb: a dune is none.)
     for (let e = 0; e < 2; e++) {
-      const a = e ? 1.25 : -1.25, y = ctx.world.sampleGroundY(c.x + Math.sin(c.yaw) * a, c.z + Math.cos(c.yaw) * a);
+      const a = e ? 1.25 : -1.25, y = ctx.world.streets.heightAt(c.x + Math.sin(c.yaw) * a, c.z + Math.cos(c.yaw) * a);
       if (Math.abs(y - c.kerb[e]) < 0.09) continue;
       c.kerb[e] = y;
       if (c.bump < 0.4) { c.bump = 0.4; c.soft = true; }

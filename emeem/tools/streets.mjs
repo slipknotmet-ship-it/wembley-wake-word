@@ -261,7 +261,7 @@ if (part('the cars')) {
         const e = T.rnd() < 0.5 ? -1 : 1, avenue = Math.round((x00 - 4) / 32 + (T.rnd() - 0.5) * 2) * 32, z = z0 + (T.rnd() - 0.5) * 56, slant = 0.35 + T.rnd() * 0.45, v0 = 5 + T.rnd() * 7;
         // Up the avenue, over the kerb, a stretch along the sidewalk.
         const x0 = avenue + e * 3.4, x1 = avenue + e * 7.5, z1 = z - 4.1 / Math.tan(slant), nx = x1 + e * 2.4 * Math.sin(slant), nz = z1 - 2.4 * Math.cos(slant);
-        if (!W.streets.at(x1, z1) || W.streets.insideAt(x1, z1) < 1 || !T.clear(x0, z, nx, nz, 1.05) || !T.clear(x0, z + 2.6, x0, z, 1.2)) continue;
+        if (!W.streets.at(x1, z1) || W.streets.insideAt(x1, z1) < 1 || !T.clear(x0, z, nx, nz, 1.05) || !T.clear(x0, z + 2.6, x0, z, 1.2) || !T.clear(x0 - e * 2.6 * Math.sin(slant), z + 2.6 * Math.cos(slant), x0, z, 1.05)) continue;     // (and its tail in nothing)
         n++; out.runs++;
         const yaw = -e * slant;
         E.cars.place(E.cars.pool.indexOf(c), x0, z, yaw);
@@ -281,11 +281,27 @@ if (part('the cars')) {
         if (!there) out.stuck.push(`${x0.toFixed(1)},${z.toFixed(1)}`);
       }
     }
+    // And out on the sand before the town, where the ground goes up and down and there is no kerb.
+    out.sand = { m: 0, up: 0, jolts: 0 }; E.bus.on('shake', (e) => { if (e.amount === 0.08) out.sand.jolts++; });
+    T.fresh(20, -708, 'clear', 'day'); E.cars.still = false; E.cars.scan(); E.cars.still = true;
+    const c = E.cars.pool.find((q) => q.key);
+    if (c) {
+      P.pos.set(c.x, W.sampleGroundY(c.x, c.z), c.z); T.stick(0, 0); T.sim(0.5, [E.player]);
+      E.cars.place(-1, 20, -640, 0); for (let i = 0; i < 60; i++) W.update(0.03, E.ctx);
+      out.sand.jolts = 0;
+      for (let t = 0; t < 400 && out.sand.m < 250 && P.car === 1; t++) {
+        const x = 20 + (T.rnd() - 0.5) * 70, z = -632 - T.rnd() * 16, yaw = (T.rnd() - 0.5) * 2 + (T.rnd() < 0.5 ? 1 : -1) * 1.571;
+        if (W.waterAt(x, z) > 0 || W.queryAABB({ x: x - 1.5, y: 0.2 + W.sampleGroundY(x, z), z: z - 1.5 }, { x: x + 1.5, y: 3, z: z + 1.5 }, []).length) continue;
+        E.cars.place(-1, x, z, yaw); P.fuel = 1; c.v = 8; let y = W.sampleGroundY(c.x, c.z), ox = c.x, oz = c.z;
+        T.sim(2.5, [E.player], () => { T.away(); T.stick(-Math.sin(c.yaw), Math.cos(c.yaw)); out.sand.m += Math.hypot(c.x - ox, c.z - oz); ox = c.x; oz = c.z; const g = W.sampleGroundY(c.x, c.z); if (Math.abs(g - y) >= 0.09) { out.sand.up++; y = g; } });
+      }
+    }
     E.cars.still = false; T.stick(0, 0);
     return out;
   });
   ok('a car drives up it a hundred times', r.runs >= 100 && !r.stuck.length && r.crashes === 0 && r.slow > 0.8, `${r.runs} times, ${r.stuck.length} stuck ${r.stuck.slice(0, 3).join(' ')}, ${r.crashes} crashes, never under ${Math.round(r.slow * 100)}% of what it came with`);
   ok('and you feel it, softly', r.jolts > r.runs * 0.95, `${r.jolts} jolts`);
+  ok('but not on a dune, which is no kerb', r.sand.m > 200 && r.sand.up > 20 && r.sand.jolts === 0, `${Math.round(r.sand.m)} m of sand, ${r.sand.up} times up or down by a hand, ${r.sand.jolts} jolts`);
   ok('parked ones stand on the road with the kerb beside them', r.cars > 8 && r.on === 0 && r.kerbside === r.cars, `${r.kerbside} of ${r.cars}, ${r.on} with a wheel on the sidewalk`);
 }
 
@@ -328,6 +344,47 @@ if (part('what stands along it')) {
   ok('none before a door', !r.door.length, r.door.slice(0, 4).join(' '));
   ok('all on the sidewalk, close to the kerb', !r.kerb.length, r.kerb.slice(0, 4).join(' '));
   ok('and between it and the houses there is room to walk', !r.wall.length, r.wall.slice(0, 6).join(' '));
+}
+
+if (part('behind a lamp')) {
+  // Full grown he is broader than the sidewalk between a lamp and a house. Nobody is safe there for good; but
+  // he may only reach out if something is in his way, if you stand still, and never in learn mode.
+  const r = await page.evaluate(() => {
+    const E = window.__EMEEM__, S = E.state, W = E.world, P = S.player, M = S.monster, T = window.__T, V = E.CONFIG.levels, out = { tries: 0, never: [], safe: [], far: 0, over: 0, held: 0, learn: 0, moving: 0, then: 0, open: 0, near: 0, wide: 0 };
+    const was = S.level; let have = false; E.bus.on('caught', () => { have = true; });
+    const put = (x, z, a, lv, d) => { S.phase = 'playing'; S.mode = 'endless'; E.monster.reset(); have = false; P.pos.set(x, W.sampleGroundY(x, z), z); P.vel.set(0, 0, 0); P.grounded = true; S.power.shield = 0; S.level = { ...was, speed: V[lv].speed, scale: V[lv].scale }; M.pos.set(x + Math.cos(a) * d, 0, z + Math.sin(a) * d); M.scale = V[lv].scale; M.speed = V[lv].speed; };
+    const wait = (sec) => { for (let t = 0; t < sec * 120 && !have; t++) { S.phase = 'playing'; E.monster.fixedUpdate(1 / 120, E.ctx); } return have; };
+    const gap = () => Math.hypot(M.pos.x - P.pos.x, M.pos.z - P.pos.z), side = () => 0.85 * M.scale;
+    for (const z0 of T.cities) {
+      T.fresh(0, z0, 'clear', 'day'); const spots = [];
+      for (const c of T.chunks) for (const b of c.colliders) {
+        if (b.home || b.max.y < 4.5 || b.max.x - b.min.x > 0.5) continue;
+        const x = (b.min.x + b.max.x) / 2, z = (b.min.z + b.max.z) / 2, to = Math.sign(c.cx * 32 + 16 - x); let back = 0;
+        for (let d = 0.7; d < 3.4; d += 0.05) if (!T.free(x + to * d, z, 0.4)) { back = d - 0.05; break; }
+        if (back > 0.8 && Math.abs(x) < 60) spots.push([x + to * back, z]);
+      }
+      for (const [x, z] of spots.slice(0, 6)) for (const lv of [6, 7]) {
+        let no = 0; for (let k = 0; k < 4; k++) { put(x, z, k * 1.571 + 0.4, lv, 12); out.tries++; if (wait(40)) { out.far = Math.max(out.far, gap() - side()); } else no++; }
+        if (no) out.never.push(`${x.toFixed(1)},${z.toFixed(1)}`); if (no === 4) out.safe.push(`${x.toFixed(1)},${z.toFixed(1)}`);
+        // The same place while you think; then while you move; then while you stand.
+        put(x, z, 0.4, lv, 12); S.mode = 'learn'; if (wait(15) || gap() > side() + 4) continue;
+        out.held++; wait(10); if (have) { out.learn++; continue; }
+        S.mode = 'endless'; P.vel.set(0, 0, 3); wait(10); if (have) { out.moving++; continue; }
+        P.vel.set(0, 0, 0); if (wait(25)) out.then++;
+      }
+      // In the open he stands three metres from you for ten seconds, and has no longer arms than ever; then he comes.
+      for (let n = 0, i = 0; n < 5 && i < 6000; i++) {
+        const x = (T.rnd() - 0.5) * 70, z = z0 + (T.rnd() - 0.5) * 60; if (!T.free(x, z, 5.3)) continue;
+        n++; out.open++; put(x, z, i, 7, side() + 1.5); M.scale = V[7].scale; M.pos.set(x + Math.cos(i) * (side() + 1.5), 0, z + Math.sin(i) * (side() + 1.5)); S.level.speed = M.speed = 0.0001; if (wait(10)) out.wide++;
+        else { S.level.speed = V[7].speed; if (wait(8)) out.near = Math.max(out.near, gap() - side()); else out.wide++; }
+      }
+    }
+    S.level = was; S.mode = 'endless'; T.fresh(0, -376, 'clear', 'day'); return out;
+  });
+  ok('full grown he gets you there too, wherever he comes from', r.tries >= 120 && r.never.length <= r.tries * 0.05 && !r.safe.length, `${r.tries} tries, ${r.never.length} places held out for 40 s from one side, ${r.safe.length} from every side`);
+  ok('by reaching round it, no further than his arms are long', r.far < 2.65, `${f2(r.far)} m from his side at most`);
+  ok('not in learn mode, and not while you move', r.held >= 8 && !r.learn && !r.moving && r.then >= r.held * 0.8, `held off ${r.held} times: ${r.learn} and ${r.moving}; then you stood still: ${r.then}`);
+  ok('and on open ground his arms are no longer than they were', r.open >= 16 && !r.wide && r.near < 0.52, `${r.open} places, ${r.wide} wrong, ${f2(r.near)} m from his side`);
 }
 
 if (part('the secret')) {

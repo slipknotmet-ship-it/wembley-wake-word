@@ -39,11 +39,13 @@ ok('each keeps inside its own chunk', out === 0, `${out} do not`);
 ok('none lies in water, over the drop, on the promenade or in the park', wet + drop + front === 0, `${wet}, ${drop}, ${front}`);
 
 const group = new THREE.Group(), st = createStreets(new THREE.MeshBasicMaterial(), group);
-let steep = 0, off = 0, down = 0, holes = 0, high = 0, tris = 0, bad = 0;
+let steep = 0, off = 0, down = 0, holes = 0, high = 0, tris = 0, bad = 0, ends = 0, edge = 0;
 const pick = plans.filter((_, i) => i % 9 === 0);
 for (const [env, s0] of pick) {
   const s = st.lay(s0.cx, s0.cz, env);
-  if (JSON.stringify({ ...s, slot: 0 }) !== JSON.stringify({ ...s0, slot: 0 })) bad++;
+  if (JSON.stringify({ ...s, slot: 0, ends: 0 }) !== JSON.stringify({ ...s0, slot: 0 })) bad++;
+  // And on which sides the town ends, by asking for its four neighbours.
+  const open = [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([x, z], i) => (planAt(s.cx + x, s.cz + z, env) ? 0 : 1 << i)).reduce((a, b) => a + b); if (open !== s.ends) ends++; if (open) edge++;
   s.alley = [0, 12, 16, 18.4][Math.abs(s.cx * 7 + s.cz) % 4];
   st.finish(s);
   st.fill(s.cx * CS + 16, s.cz * CS + 20, { free: true, far: 1000, tan: 2, cutZ: -Infinity });
@@ -71,6 +73,7 @@ for (const [env, s0] of pick) {
   st.drop(s.cx, s.cz);
 }
 ok('a slab is the same whenever it is asked for', bad === 0);
+ok('and it knows on which sides the town ends', ends === 0 && edge > 5 && edge < pick.length, `${edge} of ${pick.length} lie at an end of it, ${ends} wrong`);
 ok('its mesh faces the sky and has no holes', down === 0 && holes === 0, `${down} turned over, ${holes} with gaps, ${tris} triangles each`);
 ok('what the picture shows is what the feet find, to a centimetre', off === 0 && high === 0, `${off} corners off`);
 ok('at 14 m/s no step down a kerb is as high as the 0.1 m that would leave you in the air', steep < 0.1, `${steep.toFixed(3)} m`);

@@ -185,6 +185,8 @@ const PERCH_WARN = 2.6;
 const PERCH_LIMIT = 4.4;
 /** How near his side has to be to the hand on its rock for the wait to count. */
 const PERCH_NEAR = 4.4;
+/** And how far past his side he gets when he reaches round something he is too broad to pass. */
+const NOOK_REACH = 2.6;
 
 /** Separation left after a push-out so we are never exactly touching. */
 const EPS = 0.002;
@@ -212,6 +214,7 @@ const MAW_COLOR = 0x18060a;
 const _qMin = new THREE.Vector3();
 const _qMax = new THREE.Vector3();
 const _plan = [];  // colliders around the probe fan, refilled each plan tick
+const _nook = [];  // and those between him and somebody who stands still
 const _near = [];  // colliders overlapping this step's swept box
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -594,6 +597,30 @@ export function createMonster(ctx) {
     clearAhead = bestClear;
   }
 
+  // ----------------------------------------------------------------- [streets]
+  /**
+   * YOU, BEHIND SOMETHING HE CANNOT GET PAST. Full grown he is broader than the sidewalk
+   * between a lamp and a house, and whoever stood there was safe for good. Only if something
+   * really is in the way: on open ground, and for anybody who moves, nothing has changed.
+   * Not in learn mode, where you are meant to stand still and think.
+   */
+  function standsStill() {
+    const p = state.player;
+    return state.mode !== 'learn' && !p.car && !p.boat && p.grounded && p.vel.x * p.vel.x + p.vel.z * p.vel.z < 1;
+  }
+  /**
+   * @param {number} dist to the hand
+   * @param {number} arm how near he has to get to have it
+   */
+  function heldOff(dx, dz, dist, arm) {
+    if (dist <= arm) return false;
+    const p = state.player, m = state.monster, r = BODY_RADIUS * m.scale, floorY = m.pos.y + STEP_OVER * m.scale, need = dist - arm + 0.02;
+    _qMin.set(Math.min(m.pos.x, p.pos.x) - r, floorY, Math.min(m.pos.z, p.pos.z) - r);
+    _qMax.set(Math.max(m.pos.x, p.pos.x) + r, floorY + BODY_HEIGHT * m.scale, Math.max(m.pos.z, p.pos.z) + r);
+    ctx.world.queryAABB(_qMin, _qMax, _nook);
+    return clearanceAlong(m.pos.x, m.pos.z, dx / dist, dz / dist, need, r, floorY, _nook) < need - 0.01;
+  }
+
   // ----------------------------------------------------------------- [ice]
   /**
    * HIM ON A FROZEN LAKE. He runs at you as ever; his feet do not. What he had keeps
@@ -928,7 +955,11 @@ export function createMonster(ctx) {
     let catchDist = Math.max(M.catchRadius, BODY_RADIUS * scale + 0.5) + (hunt ? hunt.extra : 0);   // [cars] across a door
     // A rock is a breather, not a home. Stood against it long enough he shakes
     // it, and then he reaches up.
-    if (!stunned && verticalGap > 0.45 && state.player.grounded && dist < r + PERCH_NEAR) {
+    // And so is a lamp with a wall behind it, where he does not fit: see heldOff().
+    const perched = verticalGap > 0.45 && state.player.grounded;
+    const waits = !perched && !lured && standsStill();
+    const nook = waits && !stunned && dist < r + PERCH_NEAR && heldOff(dx, dz, dist, catchDist);
+    if (!stunned && (perched || nook) && dist < r + PERCH_NEAR) {
       const before = perchTime;
       perchTime += dt;
       if (before < PERCH_WARN && perchTime >= PERCH_WARN) {
@@ -938,9 +969,12 @@ export function createMonster(ctx) {
       }
       // Grown, he cannot get in close to a wide rock and circles it a stride out
       // of reach. So the reach goes on growing for as long as you stay.
-      if (perchTime >= PERCH_LIMIT) catchDist = r + Math.min(PERCH_NEAR, 2.6 + (perchTime - PERCH_LIMIT) * 0.6);
+      // Round a lamp it begins at his fingertips, so he has you from as near as he can get.
+      if (perchTime >= PERCH_LIMIT) catchDist = nook
+        ? Math.max(catchDist, r + Math.min(NOOK_REACH, 0.5 + (perchTime - PERCH_LIMIT) * 0.9))
+        : r + Math.min(PERCH_NEAR, 2.6 + (perchTime - PERCH_LIMIT) * 0.6);
     } else if (perchTime > 0) {
-      perchTime = Math.max(0, perchTime - dt * (state.player.grounded && verticalGap > 0.45 ? 0.5 : 2));
+      perchTime = Math.max(0, perchTime - dt * (perched || waits ? 0.5 : 2));      // he may be on his way round
     }
     if (!caught && !stunned && !(m.sitT > 0) && state.phase === 'playing' && dist < catchDist && canReach) {
       if (pw.shield > 0) {

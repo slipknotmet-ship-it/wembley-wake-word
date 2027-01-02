@@ -432,6 +432,8 @@ export function createGroundMaterial(assets) {
               kerb.x = min( kerb.x, 0.0 );
               uint of = gPlan.y >> ( abs( kerb.y - 16.0 ) < 10.0 ? ( kerb.z > 16.0 ? 3u : 1u ) : kerb.y < 16.0 ? 5u : 7u );
               laid = ( of & 3u ) == 1u ? 11 : ( of & 3u ) == 2u ? 8 : 3;
+              // Where the town ends its paving does, a stone at a time.
+              if ( laid != 3 && min( gEnd.x, gEnd.y ) < 4.0 && min( gEnd.x, gEnd.y ) < 0.4 + 3.4 * noise2( p * 0.9 ) ) laid = 3;
             }
           }
 

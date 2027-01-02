@@ -1513,7 +1513,7 @@ export function createWorld(ctx) {
           const green = [0.80 + 0.18 * shade, 0.92, 0.62 + 0.16 * shade];
           for (let i = 0; i < 3; i++) {
             const a = turn + (i * TAU) / 3, k = 1.75 + 0.25 * ((i * 0.37 + die) % 1);
-            props.put(items, SHRUBS[(i + Math.floor(die * 4)) % 4], x + Math.cos(a) * 0.42, W.groundY + 3.15 + i * 0.35, z + Math.sin(a) * 0.42, k, k * 1.05, k, a * 1.7, 1.7, { tint: green });
+            props.put(items, SHRUBS[(i + Math.floor(die * 4)) % 4], x + Math.cos(a) * 0.42, W.groundY + 3.15 + i * 0.35, z + Math.sin(a) * 0.42, k, k * 1.05, k, a * 1.7, 1.7, { tint: green, slim: 0.6 });
           }
           contact(x, z, 0.5, 0.5, 0);
         }

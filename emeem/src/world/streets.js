@@ -92,7 +92,7 @@ export function planAt(cx, cz, env) {
     farWay: across(cx, cz), nearWay: across(cx, cz + 1), left: along(cx, cz), right: along(cx + 1, cz),
     // Two blocks share the avenue between them, and each draws its half: so the dice are the avenue's.
     crossL: far < FAR_END + 0.1 && crossing(cx, cz), crossR: far < FAR_END + 0.1 && crossing(cx + 1, cz),
-    trees: 0, tone: Math.floor(n(3) * 4),
+    trees: 0, tone: Math.floor(n(3) * 4), ends: 0,
   };
 }
 
@@ -184,6 +184,7 @@ const slotOf = (cx, cz) => (cx & 7) + 8 * (cz & 7);
 export const STREET_PLAN_PARS = /* glsl */`
 uniform highp uvec4 uPlan[ 32 ];
 uvec2 gPlan = uvec2( 0u );                // what streets.js says of the chunk this pixel is in
+vec2 gEnd = vec2( 99.0 );                 // how far it is to where the town ends, along z and along x
 float planBit( uint at ) { return float( ( gPlan.y >> at ) & 1u ); }
 vec4 kerbAt( vec2 p ) {
 	ivec2 c = ivec2( floor( p / ${f(CS)} ) );
@@ -192,6 +193,10 @@ vec4 kerbAt( vec2 p ) {
 	gPlan = ( i & 1 ) == 0 ? two.xy : two.zw;
 	vec2 q = p - vec2( c ) * ${f(CS)};
 	if ( gPlan.x == 0u ) return vec4( - 99.0, q, 1.0 );
+	if ( ( gPlan.y >> 17u ) != 0u ) {
+		vec4 to = mix( vec4( 99.0 ), vec4( q.y, ${f(CS)} - q.y, q.x, ${f(CS)} - q.x ), vec4( planBit( 17u ), planBit( 18u ), planBit( 19u ), planBit( 20u ) ) );
+		gEnd = min( to.xz, to.yw );
+	}
 	float far = float( gPlan.x & 255u ) * 0.25, near = float( ( gPlan.x >> 8u ) & 255u ) * 0.25;
 	vec2 e = abs( q - vec2( ${f(CS / 2)}, ( far + near ) * 0.5 ) ) - vec2( ${f(SIDE - ROUND)}, ( near - far ) * 0.5 - ${f(ROUND)} );
 	return vec4( ${f(ROUND)} - length( max( e, 0.0 ) ) - min( max( e.x, e.y ), 0.0 ), q, e.x > e.y ? 1.0 : 0.0 );
@@ -225,7 +230,7 @@ vec3 laidPlain( bool brick, vec2 p, vec3 c, inout float high ) {
 		float m = 0.5 * max( w.x, w.y );
 		gap = mix( 0.20, smoothstep( 0.40 - m, 0.50 + m, length( max( e - 0.18, 0.0 ) ) + 0.18 ), near.x * near.y );
 	}
-	float h = mix( 0.5, hash2( floor( b ) + 0.5 ), near.x * near.y ), grit = clamp( dot( c, vec3( 0.3, 0.6, 0.1 ) ) * 3.0 + 0.55, 0.55, 1.4 );
+	float h = mix( 0.5, hash2( floor( b ) + 0.5 ), near.x * near.y ), grit = clamp( dot( c, vec3( 0.3, 0.6, 0.1 ) ) * 3.0 + 0.55, 0.95, 1.3 );
 	high = mix( 0.66, 0.16, gap );
 	return ( brick ? mix( mix( vec3( 0.090, 0.042, 0.032 ), vec3( 0.190, 0.092, 0.064 ), h ), vec3( 0.075, 0.060, 0.046 ), gap )
 		: mix( mix( vec3( 0.105, 0.108, 0.108 ), vec3( 0.205, 0.190, 0.170 ), h ), vec3( 0.040, 0.037, 0.031 ), gap ) ) * grit;
@@ -263,6 +268,15 @@ void sidewalk( int walk, vec4 k, vec2 p, float px, vec4 st, float n2, inout vec3
 		// Under the walls it never quite dries, and along the kerb lies what the road throws up. Nobody sweeps either.
 		float dirt = max( 1.0 - smoothstep( ${f(HALF)}, ${f(HALF + 1.0)}, m.x + 0.6 * n2 - 0.1 ), 0.85 * ( 1.0 - smoothstep( 0.10, 0.50 + 0.45 * wide, k.x - ${f(GRANITE)} ) ) * smoothstep( 0.25, 0.70, n2 * 0.6 + wide * 0.5 ) );
 		c = mix( c, vec3( 0.066, 0.055, 0.044 ) * ( 0.6 + 0.8 * n2 ), dirt * mix( 0.72, 0.50, high ) );
+		// Where the bricks end, at a yard or an alley, a row of granite holds them together.
+		float alley = float( ( gPlan.x >> 16u ) & 255u ) * 0.25, side = m.x - ${f(HALF)}, end = abs( k.z - ${f(CS / 2)} ) - 12.0, rim = max( side, end ), along = side > end ? p.y : p.x;
+		if ( alley > 0.0 && abs( k.z - alley ) - ${f(ALLEY)} < rim ) { rim = abs( k.z - alley ) - ${f(ALLEY)}; along = p.x; }
+		if ( rim < 0.2 ) {
+			float sett = floor( along / 0.27 ), in_ = 1.0 - smoothstep( 0.150 - px, 0.150 + px, rim );
+			float gap = max( 1.0 - smoothstep( 0.006, 0.014 + px, 0.135 - abs( along - ( sett + 0.5 ) * 0.27 ) ), 1.0 - smoothstep( 0.004, 0.012 + px, abs( rim - 0.145 ) ) ) * 0.030 / ( 0.030 + px );
+			c = mix( c, mix( vec3( 0.150, 0.148, 0.144 ), vec3( 0.265, 0.252, 0.236 ), hash2( vec2( sett, 31.0 ) ) ) * ( 0.72 + 0.56 * n2 ) * ( 1.0 - 0.75 * gap ), in_ );
+			gBump.xy *= 1.0 - 0.5 * in_; gR = mix( gR, 0.62, in_ ); high = mix( high, 0.62 - 0.4 * gap, in_ ); gO = mix( gO, 1.0 - 0.3 * gap, in_ );
+		}
 		// A lid over somebody's coal hole, and the grate of a cellar.
 		float b = hash2( floor( p / ${f(CS)} ) + ( k.y > ${f(CS / 2)} ? 7.3 : 1.9 ) ), zc = 9.5 + 3.0 * b + ( b > 0.5 ? 9.0 : 0.0 );
 		vec2 o = vec2( m.x - 9.05, k.z - zc );
@@ -313,7 +327,7 @@ void roadside( bool paved, vec4 k, vec2 p, float px, float n2, inout vec3 c, ino
 		// Two cars never keep to quite the same line, and where they have not been for an hour it is white again.
 		float way = ax - 2.9 + 0.9 * ( noise2( vec2( p.y * 0.045, floor( p.x / ${f(CS)} + 0.5 ) * 7.0 + step( ${f(CS / 2)}, k.y ) ) ) - 0.5 );
 		gLane = 1.0 - smoothstep( 0.10, 0.62, abs( abs( way ) - 0.8 ) + 0.55 * ( n2 - 0.5 ) + 0.30 * ( noise2( p * 3.7 ) - 0.5 ) );
-		gLane *= smoothstep( 0.20, 0.55, noise2( p * vec2( 0.35, 0.11 ) + 20.0 ) );
+		gLane *= smoothstep( 0.20, 0.55, noise2( p * vec2( 0.35, 0.11 ) + 20.0 ) ) * smoothstep( 0.0, 9.0, gEnd.x );
 	}
 	gDraw = 0.060 * ( 1.0 - smoothstep( 0.25, 1.15, d ) ) + 0.022 * rut - 0.030 * ( 1.0 - smoothstep( 0.3, 1.4, ax ) );
 	if ( d < 1.3 ) {
@@ -341,6 +355,7 @@ void roadside( bool paved, vec4 k, vec2 p, float px, float n2, inout vec3 c, ino
 		}
 	}
 	if ( paved || ax > ${f(CS / 2 - SIDE)} ) return;
+	rut *= smoothstep( 0.0, 6.0, gEnd.x );
 	c *= 1.0 - 0.11 * rut;
 	gR *= 1.0 - 0.10 * rut;
 	// Paint, and how little of it is left: under the wheels least.
@@ -390,8 +405,10 @@ export function createStreets(material, group) {
   function words(s) {
     const i = slotOf(s.cx, s.cz) * 2;
     PLAN[i] = Math.round(s.far * 4) | (Math.round(s.near * 4) << 8) | (Math.round(s.alley * 4) << 16);
-    PLAN[i + 1] = s.bond | (s.farWay << 1) | (s.nearWay << 3) | (s.left << 5) | (s.right << 7) | ((s.crossL ? 1 : 0) << 9) | ((s.crossR ? 1 : 0) << 10) | (s.tone << 11) | (s.trees << 13);
+    PLAN[i + 1] = s.bond | (s.farWay << 1) | (s.nearWay << 3) | (s.left << 5) | (s.right << 7) | ((s.crossL ? 1 : 0) << 9) | ((s.crossR ? 1 : 0) << 10) | (s.tone << 11) | (s.trees << 13) | (s.ends << 17);
   }
+  /** On which sides the town ends with this block: 1 ahead, 2 behind, 4 left, 8 right. What wheels and road menders left behind must not stop there as if cut. */
+  const ends = (cx, cz, env) => [[0, -1], [0, 1], [-1, 0], [1, 0]].reduce((v, [x, z], i) => { const s = here[slotOf(cx + x, cz + z)]; return v | ((s && s.cx === cx + x && s.cz === cz + z) || planAt(cx + x, cz + z, env) ? 0 : 1 << i); }, 0);
   function drop(cx, cz) {
     const i = slotOf(cx, cz), s = here[i];
     if (!s || s.cx !== cx || s.cz !== cz) return;
@@ -406,6 +423,7 @@ export function createStreets(material, group) {
     if (here[i]) drop(here[i].cx, here[i].cz);
     if (!s || !free.length) return null;
     s.slot = free.pop();
+    s.ends = ends(cx, cz, env);
     here[i] = s;
     words(s);
     return s;
