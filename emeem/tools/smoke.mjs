@@ -367,6 +367,34 @@ check('geometry count is bounded', gpu.geometries < 400, `${gpu.geometries}`);
 const realErrors = errors.filter((e) => !/WebGL|SwiftShader|GPU stall|Automatic fallback|deprecated/i.test(e));
 check('no console errors', realErrors.length === 0, realErrors.slice(0, 5).join(' | '));
 
+// -------------------------------------------------------------- shaders
+// A shader that does not build stops nothing: what it should have drawn is simply not there, and a
+// street has been flat grey that way. THREE's own message has "WebGL" in its name, which the check
+// above leaves out, and behind the loading card the game turns it into a mere warning ("Lens effects
+// off"). So both are asked here: what was said, and the chip itself, shader by shader.
+const SHADER = /Shader Error|VALIDATE_STATUS|Lens effects off|undeclared identifier|ERROR: \d+:\d+/;
+const unbuilt = (p) => p.evaluate(() => {
+  const R = window.__EMEEM__.engine.renderer, gl = R.getContext(), bad = [];
+  for (const q of R.info.programs) if (!gl.getProgramParameter(q.program, gl.LINK_STATUS)) bad.push(q.name || q.type || 'one without a name');
+  return { all: R.info.programs.length, bad };
+});
+const shaders = async (label, p, said) => {
+  const r = await unbuilt(p), loud = said.filter((t) => SHADER.test(t)).map((t) => t.replace(/\s+/g, ' ').slice(0, 160));
+  check(`every shader builds, ${label}`, r.all > 20 && !r.bad.length && !loud.length, r.bad.length || loud.length ? `${r.bad.length} of ${r.all} did not: ${loud.slice(0, 2).join(' | ')}` : `${r.all} of them`);
+};
+await shaders('at the usual level', page, [...errors, ...warnings]);
+await page.close();
+{
+  const low = await browser.newPage({ viewport: { width: 640, height: 300 } }), said = [];
+  low.on('console', (m) => said.push(m.text())); low.on('pageerror', (e) => said.push('Shader Error? ' + e.message));
+  await low.goto(URL + (URL.includes('?') ? '&' : '?') + 'q=0', { waitUntil: 'load', timeout: 120000 });
+  await low.waitForFunction(() => !!window.__EMEEM__, null, { timeout: 240000 });
+  // Into the city, and a few frames of it: that is where the street is.
+  await low.evaluate(() => { const S = window.__EMEEM__.state; S.spawn.x = -6; S.spawn.z = -352; S.mode = 'endless'; window.__EMEEM__.startRun(); S.env.weather = 'rain'; S.spawn.x = S.spawn.z = 0; });
+  await low.evaluate(() => new Promise((res) => { let n = 0; const tick = () => (++n > 8 ? res() : requestAnimationFrame(tick)); requestAnimationFrame(tick); }));
+  await shaders('at ?q=0', low, said);
+}
+
 await browser.close();
 console.log(`\nScreenshots -> ${SHOTS}`);
 if (fails.length) {
