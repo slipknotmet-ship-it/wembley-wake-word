@@ -8,7 +8,7 @@ import { carModel, AXLE_F, AXLE_R, WHEEL_XF, WHEEL_XR } from '../entities/carAss
 import { NIGHT } from './props.js';
 import { HIP_X } from '../entities/monsterBody.js';
 import { createSplash, BEADS, SHEET, MIST, LOW, CROWN } from './splash.js';
-import { ringAt, trackAt, tickFace, clearFace, faceInfo } from './puddleFace.js';
+import { FACE, ringAt, trackAt, tickFace, clearFace, faceInfo } from './puddleFace.js';
 
 /**
  * world/puddles.js - WHO STEPS IN IT, and how hard.
@@ -304,9 +304,12 @@ export function createPuddles(ctx, place, tier, most = tier) {
   }
   function light() {
     // Overhead it is what the ground is lit by, low down half of that and half the haze.
-    const k0 = 0.25 * (1 - 0.48 * L.night), a = L.sh[0];
-    U.uHigh.value.setRGB(a.x * k0, a.y * k0, a.z * k0);
-    U.uLow.value.setRGB(a.x * k0 * 0.5, a.y * k0 * 0.5, a.z * k0 * 0.5).lerp(L.haze, 0.5);
+    // How bright is the sky's business, and what colour mostly the haze's: straight overhead the
+    // sky of this town is violet, and water that flies about before grey houses is not.
+    const k0 = 0.25 * (1 - 0.48 * L.night), a = L.sh[0], h = L.haze;
+    const k1 = 0.7 * k0 * (a.x * 0.30 + a.y * 0.59 + a.z * 0.11) / Math.max(0.0005, h.r * 0.30 + h.g * 0.59 + h.b * 0.11), k2 = 0.3 * k0;
+    U.uHigh.value.setRGB(a.x * k2 + h.r * k1, a.y * k2 + h.g * k1, a.z * k2 + h.b * k1);
+    U.uLow.value.copy(U.uHigh.value).multiplyScalar(0.5).lerp(h, 0.5);
     // Behind rain clouds there is a sun, but no rays of it.
     const k = Math.min(0.9, L.sunI * 0.22) * (1 - L.night) * (1 - 0.85 * Math.min(1, L.rain));
     U.uSunC.value.setRGB(L.sun.r * k, L.sun.g * k, L.sun.b * k);
@@ -329,6 +332,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
     // Whether it is raining HERE, in the lens of the one who looks; on the water it is the same.
     const rain = L.gorge ? 0 : L.rain;
     tickFace(dt, time, rain);
+    FACE.uSay.value = ctx.engine && ctx.engine.lens && ctx.engine.lens.up ? 1 : 0;
     const p = s.player;
     if (p && dt > 0 && s.phase !== 'falling' && !L.gorge) {
       const live = s.phase === 'playing' || s.phase === 'dead' || s.phase === 'won';

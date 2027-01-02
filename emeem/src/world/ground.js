@@ -620,7 +620,9 @@ export function createGroundMaterial(assets) {
         }
         // Word for upscale.js: this is water on the move, as on the lake, and what it looked like
         // a few frames ago is no help. A puddle nobody and nothing stirs is left as sharp as it was.
-        if ( gPool.x > 0.5 && ( uDrops > 0.03 || uRingN > 0 || uTrackN > 0 ) ) gl_FragColor.a = 0.0;`);
+        // Only when there is an upscaler to read it: straight on the screen it would be a hole,
+        // and the dark violet of the page behind the game shows through.
+        if ( uSay > 0.5 && gPool.x > 0.5 && ( uDrops > 0.03 || uRingN > 0 || uTrackN > 0 ) ) gl_FragColor.a = 0.0;`);
   };
   m.userData.snow = SNOW_IS.uSnowIs;       // for tools/seasons.mjs, which takes things away
   m.customProgramCacheKey = () => 'emeem-ground-photo';

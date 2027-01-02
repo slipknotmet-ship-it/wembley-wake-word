@@ -36,6 +36,7 @@ export const FACE = {
   uRingN: { value: 0 },                                       // how many of those to look at: none at all, mostly
   uTrack: { value: new Float32Array(TRACKS * 4) },            // x, z, when, how strong; 0 ends the line
   uTrackN: { value: 0 },
+  uSay: { value: 0 },                                         // 1: somebody puts the picture together from several frames, and wants to be told
 };
 
 /** The four sizes of rings: how large the square is that one drop has to itself, how many drops a
@@ -60,6 +61,7 @@ uniform vec4 uRingsB[ ${RINGS} ];
 uniform int uRingN;
 uniform vec4 uTrack[ ${TRACKS} ];
 uniform int uTrackN;
+uniform float uSay;
 ${HASH3}
 // One drop to a square of this size, and when its ring has died another one, somewhere else
 // in the square. foot is how many metres a pixel covers: see lost.

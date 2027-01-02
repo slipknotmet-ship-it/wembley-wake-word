@@ -370,9 +370,12 @@ export function createSplash(tier, most, body) {
             bool late = u > 0.52;
             float v = late ? ( u - 0.52 ) / 0.48 : u / 0.52;
             size = late ? vec2( 0.095, 0.125 * ( 0.35 + 2.6 * v * ( 1.0 - v ) ) ) : vec2( 0.050 + 0.060 * sqrt( v ), 0.045 + 0.092 * sin( v * 2.2 + 0.35 ) );
-            tile = late ? 2.0 : luck < 0.6 ? 0.0 : 1.0;
-            torn = late ? 0.25 + 0.60 * v * v : 0.06 + 0.66 * v * v;
-            size *= big;
+            // Hardly any of them is a whole crown. Most are lopsided, low, or torn from the start.
+            float odd = fract( luck * 31.7 );
+            tile = late ? 2.0 : odd < 0.28 ? 0.0 : odd < 0.58 ? 1.0 : 6.0;
+            torn = late ? 0.25 + 0.60 * v * v : 0.10 + 0.22 * fract( luck * 57.3 ) + 0.55 * v * v;
+            size *= big * vec2( 0.80 + 0.55 * fract( luck * 17.9 ), 0.62 + 0.55 * fract( luck * 41.3 ) );
+            go.xz = ( vec2( fract( luck * 23.1 ), fract( luck * 67.9 ) ) - 0.5 ) * 0.7;
           } else {
             // Hard ground: it bursts, low and quick.
             u = u * 2.0; if ( u >= 1.0 ) return;
@@ -453,7 +456,7 @@ export function createSplash(tier, most, body) {
           float d2 = dot( l, l );
           l /= sqrt( d2 );
           float e = uLamps[ i ].w * 13.0 / ( 6.0 + d2 );
-          sum += LAMP * e * ( 0.12 + 1.5 * pow( max( dot( look, l ), 0.0 ), 3.0 ) );
+          sum += LAMP * e * ( 0.05 + 1.5 * pow( max( dot( look, l ), 0.0 ), 3.0 ) );
           from += l * e;
         }
         vLamp = vec4( sum, 1.0 );

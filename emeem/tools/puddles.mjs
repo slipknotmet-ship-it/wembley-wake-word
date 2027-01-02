@@ -10,7 +10,7 @@
  * As in the other suites the frame loop is held and handed its clock by this file.
  *
  * Usage: node tools/puddles.mjs [--url http://127.0.0.1:4199/] [--only parts]
- *        parts: rain,steps,keep,cost,thirteen
+ *        parts: rain,steps,keep,cost,thirteen      --q 0,3: for cost, only those levels
  */
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
@@ -223,16 +223,22 @@ if (part('rain') || part('steps') || part('keep')) {
 /* ----------------------------------------------------------------- what it costs */
 if (part('cost')) {
   console.log('\n== what it costs ==');
-  for (const q of [0, 1, 2, 3, 4]) {
+  for (const q of arg('--q') ? arg('--q').split(',').map(Number) : [0, 1, 2, 3, 4]) {
     const page = await open(`q=${q}&post=0`);
     const r = await page.evaluate(() => {
       const T = window.__T, E = window.__EMEEM__, R = E.engine.renderer, S = E.state; T.begin(-6, -352, 'rain'); const at = T.lane(-6, -358, true, 4); T.put(at); T.key('KeyW', true); T.step(12); T.drawn(1);
       const m = T.W.mesh, auto = R.info.autoReset, one = () => { R.info.autoReset = false; R.info.reset(); const a = R.shadowMap.autoUpdate; R.shadowMap.autoUpdate = false; R.setRenderTarget(null); R.render(E.engine.scene, E.engine.camera); R.shadowMap.autoUpdate = a; const o = { c: R.info.render.calls, t: R.info.render.triangles }; R.info.autoReset = auto; return o; };
       const on = m.visible, a = one(); m.visible = false; const b = one(); m.visible = on;
-      return { level: E.engine.level, on, calls: a.c - b.c, tris: a.t - b.t, all: a, hand: T.W.info().hand, drops: T.W.splash.uniforms.uDrops.value };
+      const m0 = T.W.mesh, say = T.W.splash.uniforms.uSay, holes = () => { const p = T.shot(); let n = 0; for (let i = 3; i < p.w * Math.round(p.h * 0.6) * 4; i += 4) if (p.b[i] < 250) n++; return n / (p.w * p.h * 0.6); };
+      // Once as it is, and once with the upscaler's mark on a screen that has none: then there must be some, or this finds nothing.
+      const none = holes(), was = say.value; say.value = 1; const some = holes(); say.value = was;
+      // Cut-out leaves and grass have a few along their edges, and had them before. So: the same moment without the water's doings.
+      const U = T.W.splash.uniforms, d = U.uDrops.value, n = U.uRingN.value, seen = m0.visible; U.uDrops.value = 0; U.uRingN.value = 0; m0.visible = false; const bare = holes(); U.uDrops.value = d; U.uRingN.value = n; m0.visible = seen;
+      return { level: E.engine.level, holes: none - bare, bare, proof: some, on, calls: a.c - b.c, tris: a.t - b.t, all: a, hand: T.W.info().hand, drops: T.W.splash.uniforms.uDrops.value };
     });
     const roomy = q > 2;
     ok(`?q=${q}: at most ${roomy ? 4 : 3} draw calls and ${roomy ? '12,000' : '6,000'} triangles more`, r.on && r.calls >= 1 && r.calls <= (roomy ? 4 : 3) && r.tris <= (roomy ? 12000 : 6000), `+${r.calls} and +${r.tris}, of ${r.all.c} and ${r.all.t}`);
+    ok(`?q=${q}: the water is no hole in the picture, through which the page is seen`, Math.abs(r.holes) < 0.0002 && r.proof > 0.02, `${(r.holes * 100).toFixed(3)}% of the lower picture more than without it (leaves and grass have ${(r.bare * 100).toFixed(2)}%), and ${(r.proof * 100).toFixed(1)}% if it were marked for an upscaler there`);
     ok(`?q=${q}: rings and splashes are there`, r.hand > 0 && r.drops > 0.9, `${r.hand} steps`);
     await page.close();
   }
@@ -249,7 +255,8 @@ if (part('thirteen')) {
     out.street = !!street;
     /** The same moment with a few lines of the ground's shader changed. */
     const ground = (cuts) => {
-      const was = street.onBeforeCompile, key = street.customProgramCacheKey; let gone = '';
+      // Its own words, without what engine/atmosphere.js hangs round them: hooked twice, that calls itself.
+      const was = street[Object.getOwnPropertySymbols(street).find((k) => k.description === 'inner')], key = street.customProgramCacheKey; let gone = '';
       street.onBeforeCompile = function (s, r) { was.call(this, s, r); for (const [a, b] of cuts) { const e = new RegExp(a, 'g'); if (!e.test(s.fragmentShader)) gone = a; s.fragmentShader = s.fragmentShader.replace(e, b); } };
       street.customProgramCacheKey = () => 'cut ' + JSON.stringify(cuts); street.needsUpdate = true;
       const p = T.shot(); street.onBeforeCompile = was; street.customProgramCacheKey = key; street.needsUpdate = true;
@@ -268,10 +275,13 @@ if (part('thirteen')) {
     big();
     { const a = T.shot(); T.W.mesh.visible = false; const b = T.shot(); T.W.mesh.visible = true; out['9'] = T.diff(a, b); }
     test('5b', drops([['vec3 off = mix\\([^;]*;', 'vec3 off = vec3( 0.0 );'], ['vec3 thru = mix\\([^;]*;', 'vec3 thru = vec3( 0.0 );']]));
-    T.begin(-6, -366, 'rain', 'night'); { // a lamp behind it
-      const U = T.W.splash.uniforms; S.player.pos.x = -6; T.drawn(2); big(); const a = T.shot(), keep = [...U.uLamps.value]; out.lamps = keep[3]; 
-      if (!(keep[3] > 0)) { U.uLamps.value.set([S.player.pos.x + 1, 5, S.player.pos.z - 6, 1]); }
-      const l = T.shot(); U.uLamps.value.fill(0); const b = T.shot(); U.uLamps.value.set(keep); out['8'] = T.diff(l, b); void a; }
+    { // A real lamp, one of the street's own, a few metres behind the splash.
+      const U = T.W.splash.uniforms; T.begin(-6, -366, 'rain', 'night'); T.drawn(2); const near = [...U.uLamps.value]; out.lampAt = near.slice(0, 4);
+      if (near[3] > 0) { S.player.pos.x = near[0] - 0.8; S.player.pos.z = near[2] + 6; S.player.vel.set(0, 0, 0); T.step(20); }
+
+      T.drawn(2); big(); const keep = [...U.uLamps.value]; out.lamps = keep.filter((v, i) => i % 4 === 3 && v > 0).length;
+      const l = T.shot(), dark = drops([['vLamp\\.rgb \\* \\( shine \\* 3\\.0 \\+ glow \\* 0\\.45 \\)', 'vec3( 0.0 )']]), dull = drops([['vLamp\\.rgb \\* 0\\.30', 'vec3( 0.0 )']]);
+      out['8'] = dark.gone ? dark : T.diff(l, dark); out['10'] = dull.gone ? dull : T.diff(l, dull); }
     out.colour = [];
     for (const [time, z] of [['day', -352], ['dusk', -352], ['night', -366]]) {
       T.begin(-6, z, 'rain', time); T.drawn(2); big(); const p = T.shot(); let burnt = 0, neon = 0, n = 0; const end = p.w * Math.round(p.h * 0.5) * 4;
@@ -288,20 +298,49 @@ if (part('thirteen')) {
   seen('5', '5 HDRI sky: what nothing stands over mirrors the sky of the place');
   seen('5b', '5 and so do the drops in the air', 0.0002);
   seen('7', '7 planar reflection: houses and lamps stand on their heads in it');
-  seen('8', '8 and 10 light through water: a lamp behind a splash shines in it, and in the mist', 0.0002);
+  ok('a lamp of the street stands near', r.lamps > 0, `${r.lamps} of them, the nearest at ${(r.lampAt || []).map((v) => v.toFixed(1))}`);
+  seen('8', '8 subsurface: a lamp behind a splash shines through the water', 0.0002);
+  seen('10', '10 volumetric light: and it lights the mist that hangs there', 0.0002);
   seen('9', '9 particles: sheets, beads and mist');
   ok('11 colour grade: nothing burnt out and nothing neon', r.colour.every((c) => c.burnt < 0.004 && c.neon < 0.004), r.colour.map((c) => `${c.time} ${(c.burnt * 100).toFixed(2)}% and ${(c.neon * 100).toFixed(2)}%`).join(', '));
   await page.close();
 
   const lens = await open('q=2');
   const u = await lens.evaluate(() => {
-    const T = window.__T, E = window.__EMEEM__, P = E.engine.lens && E.engine.lens.post, out = { up: !!(E.engine.lens && E.engine.lens.up) };
+    const T = window.__T, E = window.__EMEEM__, S = E.state, R = E.engine.renderer, THREE = E.ctx.THREE, P = E.engine.lens && E.engine.lens.post, out = { up: !!(E.engine.lens && E.engine.lens.up && P) };
+    if (!out.up) return out;
     T.begin(-6, -352, 'rain'); T.drawn(10);
-    const a = T.shot(); out.over = T.W.splash.uniforms.uFar.value.z;                    // 1 once it is drawn onto the finished picture
-    T.W.mesh.visible = false; const b = T.shot(); T.W.mesh.visible = true; out.crowns = T.diff(a, b); out.post = !!P;
+    // post.js tells whatever it draws last how large the finished picture is.
+    const far = T.W.splash.uniforms.uFar.value, set = far.set; let late = 0; far.set = function (x, y, z) { if (z === 1) late++; return set.call(this, x, y, z); };
+    T.drawn(3); out.late = late; far.set = set; out.back = T.W.mesh.visible;
+    // The rings on their own: the best picture there is of this very moment, and how like it is
+    // what came out of several frames, with the ground's word for "this is water on the move" and without.
+    Object.assign(P.on, { ao: false, air: false, glow: false, grade: false, film: false, sharpen: false });
+    let street = null; E.engine.scene.traverse((o) => { const m = o.material; if (!street && m && !Array.isArray(m) && m.userData && m.userData.snow) street = m; });
+    const sym = Object.getOwnPropertySymbols(street).find((k) => k.description === 'inner'), was = street[sym], key = street.customProgramCacheKey;
+    const mark = (on) => {
+      if (on) { street.onBeforeCompile = was; street.customProgramCacheKey = key; } else {
+        street.onBeforeCompile = function (s, r) { was.call(this, s, r); const a = 'uTrackN > 0 ) ) gl_FragColor.a = 0.0;'; out.cut = s.fragmentShader.includes(a); s.fragmentShader = s.fragmentShader.replace(a, 'uTrackN > 0 ) ) { }'); };
+        street.customProgramCacheKey = () => 'no mark';
+      }
+      street.needsUpdate = true;
+    };
+    const best = () => {
+      const w = R.domElement.width, h = R.domElement.height, k = 2, t = new THREE.WebGLRenderTarget(w * k, h * k, { colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8' }); t.isXRRenderTarget = true;
+      const v = T.W.mesh.visible, rain = []; E.engine.scene.traverse((o) => { if (o.name === 'weather' && o.visible) { rain.push(o); o.visible = false; } }); T.W.mesh.visible = false;
+      R.setRenderTarget(t); R.render(E.engine.scene, E.engine.camera); const b = new Uint8Array(w * k * h * k * 4); R.readRenderTargetPixels(t, 0, 0, w * k, h * k, b); R.setRenderTarget(null); t.dispose();
+      T.W.mesh.visible = v; for (const o of rain) o.visible = true;
+      const o = new Float32Array(w * h * 4); for (let y = 0; y < h * k; y++) for (let x = 0; x < w * k; x++) { const i = (y * w * k + x) * 4, j = (((y / k) | 0) * w + ((x / k) | 0)) * 4; for (let c = 0; c < 3; c++) o[j + c] += b[i + c] / (k * k); }
+      return { w, h, b: o };
+    };
+    const like = (a, r) => { let e = 0, n = 0; for (let y = 8; y < a.h * 0.42; y++) for (let x = 20; x < a.w * 0.62; x++) { const i = (y * a.w + x) * 4, d = (a.b[i] - r.b[i]) * 0.299 + (a.b[i + 1] - r.b[i + 1]) * 0.587 + (a.b[i + 2] - r.b[i + 2]) * 0.114; e += d * d; n++; } return 10 * Math.log10(65025 / (e / n)); };
+    const one = (on) => { mark(on); T.drawn(10); T.W.mesh.visible = false; let sh = null; E.engine.scene.traverse((o) => { if (o.name === 'weather' && o.visible) sh = o; }); if (sh) sh.visible = false; const a = T.shot(), b = best(); if (sh) sh.visible = true; T.W.mesh.visible = true; return like(a, b); };
+    out.withMark = []; out.without = []; for (let i = 0; i < 2; i++) { out.withMark.push(+one(true).toFixed(2)); out.without.push(+one(false).toFixed(2)); } mark(true);
     return out;
   });
-  ok('12 and 13: with the upscaler at work drops are drawn onto the finished picture, and looked up against what stands before them', u.up && u.over > 0.5, JSON.stringify(u));
+  ok('12 drops are drawn onto the finished picture, as fine as the screen', u.up && u.late > 0 && u.back, `${u.late} times in 3 frames`);
+  const mean = (a) => (a || [0]).reduce((x, y) => x + y, 0) / (a || [0]).length;
+  ok('13 upscaler: the rings tell it that they move, and it follows them better for it', u.cut && mean(u.withMark) > mean(u.without), `${mean(u.withMark).toFixed(1)} dB like the best picture there is, ${mean(u.without).toFixed(1)} dB without`);
   await lens.close();
 }
 
