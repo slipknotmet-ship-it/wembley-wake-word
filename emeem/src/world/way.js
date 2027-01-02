@@ -1,4 +1,4 @@
-import { BIOME_LEAD, BIOME_BAND, BIOME_COUNT, FOREST, MOUNTAIN, BEACH, CITY, LAKE_HALF_X, LAKE_HALF_Z, lakeIndex, lakeCentreX, lakeCentreZ, shoreWarp, bandWarp, biomeMix } from './biome.js';
+import { BIOME_LEAD, BIOME_BAND, BIOME_COUNT, FOREST, MOUNTAIN, BEACH, CITY, LAKE_HALF_X, LAKE_HALF_Z, lakeIndex, lakeCentreX, lakeCentreZ, shoreWarp, bandWarp, groundMix } from './biome.js';
 import { coveSide, coveField, onRoad } from './coast.js';
 
 /**
@@ -157,9 +157,9 @@ export function riseAt(x, z) {
   return 0;
 }
 
-/** biomeMix() for what LIES on the ground: sharp where a wall or a kerb is, and as ragged as ever elsewhere. */
+/** groundMix() for what LIES on the ground of the road: sharp where a wall or a kerb is, and as ragged as ever elsewhere. */
 export function layMix(x, z, env, out) {
-  biomeMix(x, z, out);
+  groundMix(x, z, out);
   out.front = 0; out.lawn = 0;
   if (!wayOn(x, z, env)) return out;
   const w = wayAt(x, z, _w);

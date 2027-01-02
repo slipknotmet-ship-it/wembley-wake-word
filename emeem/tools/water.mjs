@@ -629,17 +629,20 @@ for (const g of lakeGeom) {
 
 // Sample the whole corridor. A lake that never appears and a lake that never
 // ends both fail this; a single centre-point probe catches neither.
+// Down the middle of the road: 25 m to the side of it lies the sea, at some of the
+// beaches (world/coast.js), and that is no lake to get across.
 const profile = await page.evaluate(([Z0, PER, SCAN]) => {
   const w = window.__EMEEM__.world;
-  let wet = 0, dry = 0, runs = 0, was = false;
+  let wet = 0, dry = 0, runs = 0, was = false, narrow = 99;
+  const at = (x, z) => w.waterAt(x, z) > 0 || (w.iceAt ? w.iceAt(x, z) > 0 : false);      // frozen or not, a lake is a lake
   for (let z = 0; z >= -SCAN; z -= 2) {
-    const cx = Math.sin(Math.round((-z - Z0) / PER) * 2.399) * 34;
-    const isWet = w.waterAt(cx, z) > 0 || (w.iceAt ? w.iceAt(cx, z) > 0 : false);      // frozen or not, a lake is a lake
+    const isWet = at(0, z);
+    if (!isWet && Math.abs(((-z - Z0 + PER * 1.5) % PER) - PER / 2) > 90) for (let x = 2; x < narrow; x += 1) if (at(x, z) || at(-x, z)) narrow = x;
     if (isWet && !was) runs++;
     was = isWet;
     if (isWet) wet++; else dry++;
   }
-  return { wet, dry, runs };
+  return { wet, dry, runs, narrow };
 }, [LK.z0, LK.period, SCAN]);
 // THE SHORELINE MUST NOT BE STRAIGHT. A rectangle seen from a camera that never
 // rotates draws a dead horizontal line across the whole screen, and that is what
@@ -668,6 +671,7 @@ ok('but it stays a shoreline, not a fjord',
 
 ok(`one lake per ${LK.period}m of walking`, profile.runs === expectRuns,
   `${profile.runs} stretches of water in ${SCAN}m, expected ${expectRuns}`);
+ok('and between the lakes the road is dry, far to either side', profile.narrow >= 16, `the sea comes no nearer than ${profile.narrow} m`);
 ok('water stays a small fraction of the walk', profile.wet / (profile.wet + profile.dry) < 0.10,
   `${(100 * profile.wet / (profile.wet + profile.dry)).toFixed(1)}% wet`);
 

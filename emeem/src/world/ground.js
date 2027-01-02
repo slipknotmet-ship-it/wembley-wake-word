@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_WARP_A, BIOME_WARP_K,
+  BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_WARP_A, BIOME_WARP_K, SAND_STOPS,
   LAKE_HALF_X, LAKE_HALF_Z,
 } from './biome.js';
 import { COVE_HALF, SWING } from './coast.js';
@@ -380,6 +380,7 @@ export function createGroundMaterial(assets) {
           lie += ( n2 - 0.5 ) * 0.10;        // ragged, at the scale of a footstep
           gSlide( st.b );
           vec3 bf = biomeField( p );
+          if ( abs( bf.x - 2.0 ) < 0.5 ) bf.z = min( 1.0, bf.z * ${f(SAND_STOPS)} );        // groundMix() in biome.js
           // The blend is ragged: leaves blow onto sand, sand drifts onto rock.
           // The noise fades out at both ends, so the crossing still takes the whole
           // width biome.js gives it instead of happening within a few paces.
@@ -440,6 +441,7 @@ export function createGroundMaterial(assets) {
           float turf = 1.0 - smoothstep( 8.0, 30.0, abs( way.z - 192.0 ) ), loose = 1.0 - smoothstep( 4.0, 20.0, min( abs( way.z - 288.0 ), abs( way.z + 96.0 ) ) );
           if ( la < 3 ) lie += la == 0 ? 0.20 * turf : la == 1 ? 0.24 * loose - 0.26 * turf : 0.36 * loose;
           float k = gDrift( float( la ), lie, lb );
+          if ( front > 0.5 && lb == 8 ) k = 0.0;      // the bricks of the front are laid whole: no old street comes up through them
           if ( lawn > 0.0 && la == 0 ) { k = max( lb == 4 ? k : 0.0, lawn ); lb = 4; }
           // The line of shells and pebbles the water leaves, a stride above where it stops.
           if ( la == 2 ) { k = max( k, smoothstep( - 3.4, - 2.3, f ) * smoothstep( 0.9, - 0.6, f ) * 0.66 ); lb = 7; }

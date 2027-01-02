@@ -88,7 +88,8 @@ if (part('look')) {
   console.log('\n== what it does to the picture ==');
   for (const [n, x, z] of PLACES.slice(0, 4)) {
     const r = await page.evaluate(({ x, z }) => { const T = window.__T; T.stand(x, z); return { v: T.without(() => { T.L.group.visible = false; }, () => { T.L.group.visible = true; }), things: T.L.stats.things, tris: T.L.stats.triangles, kinds: new Set(T.drawn().map((d) => d[0])).size }; }, { x, z });
-    ok(`${n}: things lie on the ground`, r.v > 1.5 && r.things > 300 && r.kinds >= 6, `${r.v}% of the picture, ${r.things} things of ${r.kinds} kinds, ${r.tris} triangles`);
+    // (A street is swept: no leaves, those are for the wood. What is left are pebbles, rubbish and what grows in the joints.)
+    ok(`${n}: things lie on the ground`, r.v > (n === 'city' ? 0.2 : 1.5) && r.things > (n === 'city' ? 60 : 300) && r.kinds >= 6, `${r.v}% of the picture, ${r.things} things of ${r.kinds} kinds, ${r.tris} triangles`);
   }
   const rel = await page.evaluate(() => {
     const T = window.__T, E = window.__EMEEM__; T.stand(-22, -165);
@@ -111,12 +112,14 @@ if (part('strewn')) {
   ok('nothing hangs in the air where the ground stops', every.every((d) => !inFallsVoid(d[1], d[3], 0)));
   ok('nothing grows through a parked car', every.every((d) => !carKeep(d[1], d[3], 0, false)));
   // Out on the lake at the lip there is nothing to either side, so a list of none
-  // proves nothing by itself: the same spot once the falls are behind you must have some.
+  // proves nothing by itself: once the falls are behind you there must be some. That is
+  // looked at 14 m further on: the dune grass, which could be seen from the lip, ends
+  // before the houses now, and leaves and paper are only drawn from nearer by.
   const lip = await page.evaluate((spots) => {
     const T = window.__T, E = window.__EMEEM__, F = E.falls, real = F.used, before = [], after = [];
     for (const [x, z] of spots) {
       T.stand(x, z); before.push(...T.drawn());
-      F.used = () => true; E.world.reset(); for (let i = 0; i < 3; i++) { T.him(); T.step(1 / 30, true); } after.push(...T.drawn()); F.used = real;
+      T.stand(x, z - 14); F.used = () => true; E.world.reset(); for (let i = 0; i < 3; i++) { T.him(); T.step(1 / 30, true); } after.push(...T.drawn()); F.used = real;
     }
     return { before, after };
   }, [-60, -30, 4, 30, 60].map((x) => [x, fallsLipZ(x) + 2]));   // the lip is not a straight line, and past it you have been over

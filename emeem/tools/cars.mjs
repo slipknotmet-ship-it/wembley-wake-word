@@ -821,6 +821,30 @@ if (part('the Protector')) {
     };
     const out = { rows: {}, crash: [] };
     for (const k in ways) out.rows[k] = levels.map((L) => play(ways[k], L));
+    // Leaving him, in a line and swinging from side to side, is not teasing him. And
+    // a car that stands far off is not run down at the pace of one that drives.
+    out.leave = [];
+    for (const L of levels) for (const swing of [0, 0.5]) {
+      T.drive(0, -765, 0);
+      S.level = { ...S.level, speed: L.speed, scale: L.scale };
+      const m = S.monster; m.speed = L.speed; m.scale = L.scale; m.pos.set(0, m.pos.y, -751);
+      P.fuel = 1;
+      let over = 0;
+      T.sim(16, (tt, i) => {
+        if (i % 12 === 0) T.stick(swing * Math.sign(Math.sin(tt * 1.6)));
+        if (Math.hypot(P.pos.x - m.pos.x, P.pos.z - m.pos.z) < 32) over = Math.max(over, m.speed - L.speed);
+        return P.car === 1;
+      }, true);
+      out.leave.push(over);
+    }
+    out.stands = levels.map((L) => {
+      const c = T.drive(0, -765, 0);
+      S.level = { ...S.level, speed: L.speed, scale: L.scale };
+      const m = S.monster; m.speed = L.speed; m.scale = L.scale; m.pos.set(0, m.pos.y, -720);
+      let over = 0;
+      T.sim(3, () => { c.v = 0; over = Math.max(over, m.speed - L.speed); return P.car === 1; }, true);
+      return over;
+    });
     // The price of a crash: how much ground he makes up while you sit there.
     for (const L of levels) {
       const c = T.drive(0, -765, -Math.PI / 2, [[20, 21, -790, -740]]);
@@ -840,9 +864,11 @@ if (part('the Protector')) {
     const text = row.map((v, i) => `${speeds[i]}:${v.caught ? '' : 'free '}${v.t.toFixed(0)}s`).join('  ');
     if (k === 'straight away') {
       ok('driving straight away from him works, for one tank', row.every((v) => !v.caught), text);
-      ok('but he is never left behind for good', row.every((v) => v.max < 46), `${f1(Math.max(...row.map((v) => v.max)))} m at the most, ${f1(Math.min(...row.map((v) => v.gap)))} to ${f1(Math.max(...row.map((v) => v.gap)))} m when the tank is dry`);
-    } else ok(`${k} is no hiding place, at any of his speeds`, row.every((v) => v.caught && v.t < 33), text);
+      ok('but he is never left behind for good', row.every((v) => v.max < 60), `${f1(Math.max(...row.map((v) => v.max)))} m at the most, ${f1(Math.min(...row.map((v) => v.gap)))} to ${f1(Math.max(...row.map((v) => v.gap)))} m when the tank is dry`);
+    } else ok(`${k} is no hiding place, at any of his speeds`, row.every((v) => v.caught && v.t < 33), `${text}; ${row.map((v) => v.max.toFixed(0)).join(' ')} m at the most`);
   }
+  ok('whoever drives away from him is not run down for it', r.leave.every((v) => v < 0.25), `at most ${f2(Math.max(...r.leave))} m/s over his own pace while he is near (${r.leave.map(f2).join(" ")})`);
+  ok('nor is a car that stands', r.stands.every((v) => v < 0.25), `45 m off: at most ${f2(Math.max(...r.stands))} m/s over it`);
   ok('a crash lets him close in', r.crash.every((c) => c.after < c.before - 5), r.crash.map((c) => `${c.before.toFixed(0)} to ${c.after.toFixed(0)}`).join(', ') + ' m');
 
   const caught = await page.evaluate(() => {

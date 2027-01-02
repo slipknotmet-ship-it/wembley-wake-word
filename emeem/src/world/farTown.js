@@ -14,6 +14,11 @@
  * or those would look like its ghosts.
  */
 export const FROM = 152;
+/**
+ * How far off the town stands at the moment, for the real houses (world/buildingSkin.js): what is
+ * beyond it is behind it. It would cover their walls and not their tops, and roofs would hang there.
+ */
+export const EDGE = { value: 1e6 };
 const EYE = 2.9;
 const rad = Math.PI / 180;
 /** From degrees in the picture to metres: along, and up. */

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { biomeAt, BIOME_NAMES, carKeep } from '../world/biome.js';
+import { wayOn, placeAt } from '../world/way.js';
 import {
   mulberry32, hash2, vnoise, paint, fuse, loft, put,
   createSurface, createBatch, createBillboards, syncEnv, track,
@@ -489,7 +490,8 @@ export function createHazards(ctx) {
       // The start of a run is a place to find your feet.
       if (Math.hypot(x - state.spawn.x, z - state.spawn.z) < H.clearSpawn) continue;
       if (!fresh && Math.hypot(x - p.x, z - p.z) < H.freshDistance) return;
-      const biome = BIOME_NAMES[biomeAt(x, z, _bm)];
+      // (Where the town ends at its park and the sand at the sea wall, that is where it ends for a street cover too.)
+      const biome = BIOME_NAMES[wayOn(x, z, state.env) ? placeAt(x, z) : biomeAt(x, z, _bm)];
       // Walk the kinds this biome has; what is left over is a cell with none.
       let roll = pick, kind = '';
       for (let i = 0; i < PLACED.length; i++) {

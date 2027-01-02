@@ -3,7 +3,7 @@ import { SKY, SKY_PARS } from '../engine/atmosphere.js';
 import { BIOME_LEAD, BIOME_BAND, BIOME_COUNT } from './biome.js';
 import { lapOf, roadD } from './way.js';
 import { coveSide, onRoad } from './coast.js';
-import { FROM, HALF, farTown } from './farTown.js';
+import { FROM, HALF, farTown, EDGE } from './farTown.js';
 
 /**
  * world/skyline.js - THE TOWN ACROSS THE SAND.
@@ -71,7 +71,10 @@ export function createSkyline(ctx, night) {
         vDir = w.xyz - cameraPosition; vAt = vec3( position.xy, position.z ); vTint = aTint; vMore = vec3( aMore.xy, low );
         gl_Position = projectionMatrix * viewMatrix * w;
         // (And never at its own depth for another reason: at first it is farther off than the lens looks.)
-        vec4 near_ = projectionMatrix * vec4( 0.0, 0.0, - uAir.x, 1.0 );
+        // Haze closes by how far a thing is, not by how deep it lies in the picture: toward the sides the town comes
+        // nearer with it, or houses that are nothing but haze by then would cut holes in its roofs.
+        vec3 far_ = ( viewMatrix * w ).xyz;
+        vec4 near_ = projectionMatrix * vec4( 0.0, 0.0, - uAir.x * ( position.z < - 0.5 ? 1.0 : clamp( - far_.z / length( far_ ), 0.2, 1.0 ) ), 1.0 );      // (the glow is one sheet, and lies flat)
         gl_Position.z = near_.z / near_.w * gl_Position.w;
       }`,
     fragmentShader: /* glsl */`
@@ -144,9 +147,10 @@ export function createSkyline(ctx, night) {
       // It comes out of the mist in which the mountains went, and goes into the one out of which the sky over the streets comes.
       const there = !onRoad(ctx.state.env) || ctx.state.env.scene || r < 1 || d < 6 * BIOME_BAND + 4 ? 0 : smooth(-116, -88, on) * (1 - smooth(4, 24, on));
       mesh.visible = there > 0.004;
-      if (!mesh.visible) return;
+      if (!mesh.visible) { EDGE.value = 1e6; return; }
       uThere.value.set(there, coveSide(r));
       const far = L && L.far ? L.far : 105;
+      EDGE.value = far * (0.74 + 0.30 * (1 - there));      // (and as it goes out over the streets, the houses behind it may come)
       uAir.value.set(far * 0.74, Math.max(0.62, Math.min(1, far / 104)));
       // It goes along with you sideways, like everything that is very far away, and like the picture it turns into.
       mesh.position.set(px, 0, -(BIOME_LEAD + 3 * BIOME_BAND + LAP * r) - FAR);
