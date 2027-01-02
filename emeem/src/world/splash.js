@@ -236,8 +236,9 @@ export function createSplash(tier, most, body) {
   const buf = new THREE.InstancedInterleavedBuffer(data, STEP);
   buf.setUsage(THREE.DynamicDrawUsage);
   ['aA', 'aB', 'aC'].forEach((n, i) => geo.setAttribute(n, new THREE.InterleavedBufferAttribute(buf, 4, i * 4)));
-  let seed = 31;
-  const rnd = () => { seed = (Math.imul(seed, 48271) >>> 0) % 2147483647; return seed / 2147483647; };
+  // (In an array and not by itself: so large a number would be put in a new box at every throw of the dice.)
+  const seed = new Uint32Array(1).fill(31);
+  const rnd = () => { seed[0] = (Math.imul(seed[0], 48271) >>> 0) % 2147483647; return seed[0] / 2147483647; };
 
   for (let i = 0; i < C + K; i++) {
     const o = (M + i) * STEP, car = i < C && !!body;
@@ -455,8 +456,9 @@ export function createSplash(tier, most, body) {
           vec3 l = uLamps[ i ].xyz - w;
           float d2 = dot( l, l );
           l /= sqrt( d2 );
-          float e = uLamps[ i ].w * 13.0 / ( 6.0 + d2 );
-          sum += LAMP * e * ( 0.05 + 1.5 * pow( max( dot( look, l ), 0.0 ), 3.0 ) );
+          float e = uLamps[ i ].w * 24.0 / ( 9.0 + d2 );
+          float through = max( dot( look, l ), 0.0 );
+          sum += LAMP * e * ( 0.04 + 1.9 * through * through );
           from += l * e;
         }
         vLamp = vec4( sum, 1.0 );
@@ -510,26 +512,35 @@ export function createSplash(tier, most, body) {
   let now = 0, next = 0, lastTo = -99, level = tier, thrown = 0;
   let lo = M, hi = 0;
   const range = { start: 0, count: 0 };
+  const FEW = [0.45, 0.7, 1, 1.35];
   /**
    * One card, thrown from (x, y, z). floor is where it ends, late how long until it goes.
+   *
+   * A heavy foot throws forty of these, and a number with a fraction that is handed from one
+   * function to another is put in a box of its own each time. So whoever throws many writes
+   * them into `card` and calls push(): x y z, how long until it goes, vx vy vz, life, size,
+   * what, nothing, where it ends.
    */
-  function add(what, x, y, z, vx, vy, vz, life, size, floor = 0, late = 0) {
-    const i = next;
+  const card = new Float64Array(STEP);
+  function push() {
+    const i = next, o = i * STEP, end = now + card[3] + card[7];
     next = (next + 1) % THROWN[level];
-    const o = i * STEP;
-    data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = now + late;
-    data[o + 4] = vx; data[o + 5] = vy; data[o + 6] = vz; data[o + 7] = life;
-    data[o + 8] = size; data[o + 9] = what; data[o + 10] = rnd(); data[o + 11] = floor;
+    for (let k = 0; k < STEP; k++) data[o + k] = card[k];
+    data[o + 3] = now + card[3]; data[o + 10] = rnd();
     if (i < lo) lo = i;
     if (i > hi) hi = i;
     thrown++;
-    if (now + late + life > lastTo) lastTo = now + late + life;
+    if (end > lastTo) lastTo = end;
+  }
+  function add(what, x, y, z, vx, vy, vz, life, size, floor = 0, late = 0) {
+    card[0] = x; card[1] = y; card[2] = z; card[3] = late; card[4] = vx; card[5] = vy; card[6] = vz; card[7] = life; card[8] = size; card[9] = what; card[11] = floor;
+    push();
   }
 
   return {
-    mesh, uniforms, add, rnd,
+    mesh, uniforms, add, push, card, rnd,
     /** How much of everything this setting can have. */
-    get few() { return [0.45, 0.7, 1, 1.35][level]; },
+    get few() { return FEW[level]; },
     get thrown() { return thrown; },
     size: { thrown: M, landing: C + K },
     cards: () => (mesh.visible ? geo.instanceCount : 0),

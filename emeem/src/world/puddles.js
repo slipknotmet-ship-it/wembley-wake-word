@@ -36,7 +36,7 @@ const FAR = 30;
  */
 export function createPuddles(ctx, place, tier, most = tier) {
   const splash = createSplash(tier, Math.max(tier, most), bodyTop());
-  const { add, rnd, uniforms: U } = splash;
+  const { add, push, card: c_, rnd, uniforms: U } = splash;
   U.tNoise = splash.mesh.material.uniforms.tNoise = MATTER.tNoise;
   const count = { hand: 0, him: 0, friend: 0, land: 0, car: 0, mist: 0 };
   let level = tier, clock = 0, L = null;
@@ -111,13 +111,19 @@ export function createPuddles(ctx, place, tier, most = tier) {
       // Ahead of the foot it is thrown far and flat, behind it hardly at all.
       const ahead = v > 0.5 ? Math.max(0.35, 1 + 0.75 * (c * vx + s * vz) / v) : 1;
       const out = (0.7 + 1.5 * hard) * (0.75 + 0.5 * rnd()) * ahead, up = (1.1 + 2.1 * hard) * (0.75 + 0.5 * rnd()) * high;
-      add(what, x + c * r * 0.7, 0, z + s * r * 0.7, c * out + vx * 0.16, up, s * out + vz * 0.16, 0.30 + 0.28 * hard + 0.12 * rnd(), r * (1.1 + 0.9 * hard) * (0.75 + 0.5 * rnd()), 0, 0.02 * rnd());
+      c_[0] = x + c * r * 0.7; c_[1] = 0; c_[2] = z + s * r * 0.7; c_[3] = 0.02 * rnd();
+      c_[4] = c * out + vx * 0.16; c_[5] = up; c_[6] = s * out + vz * 0.16; c_[7] = 0.30 + 0.28 * hard + 0.12 * rnd();
+      c_[8] = r * (1.1 + 0.9 * hard) * (0.75 + 0.5 * rnd()); c_[9] = what; c_[11] = 0;
+      push();
     }
     const q = Math.round(beads * few);
     for (let i = 0; i < q; i++) {
       const a = rnd() * TAU, c = Math.cos(a), s = Math.sin(a), ahead = v > 0.5 ? Math.max(0.3, 1 + 0.8 * (c * vx + s * vz) / v) : 1;
       const out = (0.8 + 2.4 * hard) * (0.4 + 0.8 * rnd()) * ahead, up = (1.4 + 3.0 * hard) * (0.45 + 0.7 * rnd()) * high;
-      add(BEADS, x + c * r * 0.8, 0.02, z + s * r * 0.8, c * out + vx * 0.2, up, s * out + vz * 0.2, 0.25 + up * 0.2, 0.035 + 0.05 * rnd() * (0.5 + hard) + r * 0.05, 0, 0.03 * rnd());
+      c_[0] = x + c * r * 0.8; c_[1] = 0.02; c_[2] = z + s * r * 0.8; c_[3] = 0.03 * rnd();
+      c_[4] = c * out + vx * 0.2; c_[5] = up; c_[6] = s * out + vz * 0.2; c_[7] = 0.25 + up * 0.2;
+      c_[8] = 0.035 + 0.05 * rnd() * (0.5 + hard) + r * 0.05; c_[9] = BEADS; c_[11] = 0;
+      push();
     }
     for (let i = 0; i < Math.round(mist * few); i++) {
       const a = rnd() * TAU;
@@ -191,11 +197,13 @@ export function createPuddles(ctx, place, tier, most = tier) {
 
   /* ------------------------------------------------------------ the walkers */
   const was = new Map();
+  const WHO = ['grownup', 'redhead', 'kid'];
+  for (let i = 0; i < 3; i++) was.set(WHO[i], [true, true]);
   function folk(people) {
-    for (const who in people) {
-      const foot = people[who].foot;
-      let w = was.get(who);
-      if (!w) was.set(who, w = [true, true]);
+    for (let n = 0; n < 3; n++) {
+      const one = people[WHO[n]];
+      if (!one) continue;
+      const foot = one.foot, w = was.get(WHO[n]);
       for (let i = 0; i < 2; i++) {
         const o = foot[i], came = w[i] && !o.air;
         w[i] = o.air;
@@ -340,7 +348,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
         hand(dt, p);
         if (s.monster) protector(dt, s.monster);
         let cur = null;
-        if (p.car && ctx.cars) for (const c of ctx.cars.pool) if (c.mode === 'driven') { cur = c; break; }
+        if (p.car && ctx.cars) for (let i = 0; i < ctx.cars.pool.length; i++) if (ctx.cars.pool[i].mode === 'driven') { cur = ctx.cars.pool[i]; break; }
         if (cur) wheels(dt, cur); else ride.open = false;
       }
       if (ctx.friends && ctx.friends.people) folk(ctx.friends.people);
@@ -353,7 +361,8 @@ export function createPuddles(ctx, place, tier, most = tier) {
     U.uAt.value.set(ctx.camera.position.x + _v.x * 5.2, ctx.camera.position.z + _v.z * 5.2);
     // The rain drums on the car you are in, or the one that stands nearest.
     let c = null, d = 16 * 16;
-    if (ctx.cars && rain > 0.01 && level > 0) for (const q of ctx.cars.pool) {
+    if (ctx.cars && rain > 0.01 && level > 0) for (let i = 0; i < ctx.cars.pool.length; i++) {
+      const q = ctx.cars.pool[i];
       if (!q.key) continue;
       const e = q.mode === 'driven' ? -1 : (q.x - U.uAt.value.x) ** 2 + (q.z - U.uAt.value.y) ** 2;
       if (e < d) { d = e; c = q; }
@@ -365,7 +374,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
     splash.reset();
     clearFace();
     you.x = 1e9; you.gone = 0; him.beat = -1; him.since = 9; ride.open = false; ride.gone = ride.mist = ride.mark = 0; lampT = 0;
-    was.clear();
+    for (let i = 0; i < 3; i++) { const w = was.get(WHO[i]); w[0] = w[1] = true; }
   }
 
   return {
