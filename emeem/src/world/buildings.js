@@ -629,8 +629,10 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
     let age = it.was >= 0 ? now - it.at_ : 9;
     if (!(age >= 0 && age < TURN)) { it.was = -1; age = 1.28; }
     const a = Math.round(age * 100) + it.die * 0.998, w = a + 64, { main, sun: shade, pool: wet } = mesh, back = view.free ? 1e9 : 3.6;
+    // A wall you stand behind is left out. But what stands out from it, a bay or a stoop, is seen past the corner of
+    // the house from as many times further behind as you are further off.
     for (let i = 0; i < it.n; i++) {
-      const j = i * 4, f = it.face, facing = ex * f[j] + ez * f[j + 1] - f[j + 2] > -(f[j + 3] + back);
+      const j = i * 4, f = it.face, facing = ex * f[j] + ez * f[j + 1] - f[j + 2] > -(f[j + 3] * Math.max(1, d) + back);
       // The map is made of what turns its back on the sun. On the other side there are only the bays and
       // the railings to throw one, and the smallest level has those round the corner and no further.
       const g = it.list[i * 2], shady = sun && (detail > 0 || d < 12 || f[j + 3] > 1e5 || f[j] * SUN.x + f[j + 1] * SUN.z < 0.01);
