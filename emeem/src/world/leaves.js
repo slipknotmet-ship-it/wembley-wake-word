@@ -19,6 +19,10 @@ import { bandCoord, biomeMix, FOREST, MOUNTAIN, CITY, LAKE_HALF_Z } from './biom
  *   it turns round and round in a slow spiral, one shoulder to the inside.
  * Then it lies there for some seconds, quite still, and is gone again.
  *
+ * HOW LARGE. In the air a blade is 24 to 30 centimetres long, a large leaf but a real one: smaller, it was
+ * a speck on a phone and nobody could say what tree it was from. It lies down at the size of the
+ * leaves that lie there already, and gets from one to the other on its way.
+ *
  * NOTHING IS SIMULATED. Every leaf owns a place on a sheet of ground that repeats, and a
  * clock of its own; where it is follows from those two in closed form, counted BACK from the
  * moment it lands. So it lands where it was going to, it cannot slide about once it is
@@ -30,28 +34,36 @@ import { bandCoord, biomeMix, FOREST, MOUNTAIN, CITY, LAKE_HALF_Z } from './biom
  */
 
 /** How many could be in the air or on the ground round you, by level, and at Studio. */
-const COUNT = [0, 90, 250, 300];
-const STUDIO = 520;
+const COUNT = [0, 640, 960, 1000];
+const STUDIO = 1080;
 const MOST = STUDIO;
 /**
- * Side of the sheet of ground that repeats, and how far off the last of them is. Metres. Rather more than half
- * have a smaller sheet, close round you: a leaf twenty metres off is a speck, and it is the ones
- * near you that you know for what they are.
+ * THREE COMPANIES of them. You know a leaf for what it is from two to four metres away, and from ten it
+ * is a speck, so most of them fall on a strip of ground no larger than what the camera sees up close:
+ *   the steady ones, evenly spaced in time and over the strip, so that there are always some;
+ *   the ones that hang on until a gust comes by, and then come down together;
+ *   and a few on a wide sheet all round, for the distance.
+ * Metres. The strip and the sheet repeat; FAR is where the last of them is.
  */
+const STRIP = [10.4, 7.6];
 const SHEET = 32;
-const NEAR = 13;
 const FAR = 22;
+const SHARES = [0.59, 0.33, 0.08];
+/** Seconds from letting go to letting go again. */
+const ROUND = 13;
+/** In snow: a last few, brown ones. An oak keeps some of its leaves all winter. */
+const LATE = 0.09;
 
 /* ------------------------------------------------------------ the fourteen */
 /* What tools/bake-leaves.py printed: left, bottom, wide, high on the sheet; its width over
  * its height; foot of the stalk in the cell. Then, by hand: how long the blade is, in
  * metres, how long its stalk (0: it is in the photograph), and how much it likes to curl. */
 const KINDS = [
-  [0.00488, 0.49318, 0.25293, 0.49545, 1.188, 0.492, 0.077, 0.128, 0.095, 0.55],   //  0 maple, yellow and green
-  [0.53418, 0.50455, 0.23242, 0.48409, 1.117, 0.493, 0.151, 0.136, 0.100, 0.70],   //  1 maple, golden
-  [0.77637, 0.50455, 0.17969, 0.48409, 0.864, 0.577, 0.072, 0.165, 0.085, 1.15],   //  2 maple, dry
-  [0.26855, 0.49318, 0.12988, 0.49545, 0.610, 0.570, 0.032, 0.180, 0.016, 0.90],   //  3 white oak, tan
-  [0.40918, 0.49318, 0.11426, 0.49545, 0.537, 0.553, 0.022, 0.172, 0.014, 1.10],   //  4 white oak, rust
+  [0.00488, 0.49318, 0.25293, 0.49545, 1.188, 0.492, 0.077, 0.128, 0.095, 0.40],   //  0 maple, yellow and green
+  [0.53418, 0.50455, 0.23242, 0.48409, 1.117, 0.493, 0.151, 0.136, 0.100, 0.46],   //  1 maple, golden
+  [0.77637, 0.50455, 0.17969, 0.48409, 0.864, 0.577, 0.072, 0.165, 0.085, 0.80],   //  2 maple, dry
+  [0.26855, 0.49318, 0.12988, 0.49545, 0.610, 0.570, 0.032, 0.180, 0.016, 0.62],   //  3 white oak, tan
+  [0.40918, 0.49318, 0.11426, 0.49545, 0.537, 0.553, 0.022, 0.172, 0.014, 0.78],   //  4 white oak, rust
   [0.00488, 0.02045, 0.12012, 0.45000, 0.621, 0.451, 0.029, 0.136, 0.016, 0.80],   //  5 beech, orange
   [0.13574, 0.02727, 0.10547, 0.44318, 0.554, 0.548, 0.019, 0.132, 0.016, 0.75],   //  6 beech, yellow
   [0.25098, 0.03636, 0.10840, 0.43409, 0.581, 0.545, 0.020, 0.118, 0.022, 0.60],   //  7 birch
@@ -64,12 +76,12 @@ const KINDS = [
 ];
 /** What falls where: sixteen tickets each for the wood, the mountain and the street. */
 const TICKETS = [
-  0, 0, 1, 1, 2, 3, 4, 4, 5, 5, 6, 6, 7, 9, 11, 13,
+  0, 0, 1, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6, 7, 9, 13,
   6, 6, 7, 7, 7, 9, 9, 10, 11, 13, 7, 6, 5, 12, 9, 7,
   0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 0, 1, 4, 5, 8, 8,
 ];
 /** ...and how many, as a share of the sheet: wood, mountain, beach, street. */
-const SHARE = { [FOREST]: 1, [MOUNTAIN]: 0.10, [CITY]: 0.62 };
+const SHARE = { [FOREST]: 1, [MOUNTAIN]: 0.10, [CITY]: 0.82 };
 const share = (b) => SHARE[b] || 0;
 
 /* ------------------------------------------------------------------- shape */
@@ -90,8 +102,10 @@ function body(across, along, stalk) {
 
 /* ------------------------------------------------------------ where it is */
 const n1 = (v) => { const s = String(v); return s.includes('.') || s.includes('e') ? s : `${s}.0`; };
+/** How fast the gusts go over the land, in lengths of their pattern (engine/matter.js). */
+const GUST = (7.5 / 74).toFixed(6);
 const LEAF_PARS = /* glsl */`
-attribute vec4 aSeed;          // three numbers of its own, and its turn: the last are the first to go
+attribute vec4 aSeed;          // company + when, where on its sheet, and its turn: the last are the first to go
 uniform vec4 uSheet;           // which way the camera looks along the ground, how much of the turn there is, how many pixels a metre is at one metre
 uniform vec4 uCell[ ${KINDS.length} ]; uniform vec4 uFoot[ ${KINDS.length} ]; uniform vec2 uGrow[ ${KINDS.length} ];
 uniform vec4 uTicket[ ${TICKETS.length / 4} ];
@@ -99,63 +113,100 @@ struct Leaf {
 	vec3 at, X, Y, Z;          // its middle; across it, along its rib, out of its upper face
 	vec3 bend;                 // along the rib, across it, and twisted
 	float size, show, left, high;    // how long; how much of it there is; seconds until it lies; how high it hangs
+	float grown, cold;         // how much larger than it will be down there; does it fall on snow
 	int kind, place;
 	vec4 luck;
 };
 // k: seconds on its own clock, drift: where the gusts are, both for the moment asked about.
 void leafAt( float k, vec2 drift, out Leaf f ) {
-	float from = mix( 8.2, 11.5, aSeed.y ), speed = mix( 0.95, 1.55, aSeed.z );
-	float T = from / speed, lie = 5.0 + 3.0 * fract( aSeed.x * 37.1 + aSeed.z * 11.3 ), P = T + lie + 1.5;
-	float turn = k / P + aSeed.x, n = floor( turn ), age = ( turn - n ) * P;
-	vec2 q = vec2( aSeed.x * 311.7 + n * 1.7, aSeed.y * 173.3 + aSeed.w * 91.0 + n * 5.3 );
+	int lot = int( aSeed.x );
+	vec2 own = vec2( hash2( aSeed.yz * 311.7 ), hash2( aSeed.zy * 173.3 + 41.7 ) );
+	// It lands on the stroke of its own clock. All clocks go alike, and the strokes are evenly spaced.
+	float from = mix( 8.2, 9.6, own.x ), speed = mix( 0.86, 1.22, own.y );
+	// It drops, and only then does the air get hold of it: y is speed * ( r + 0.12 * ( r - 3.5 )^2 ) from three and a half seconds up.
+	float T = 3.5 + ( sqrt( 1.0 + 0.48 * ( from / speed - 3.5 ) ) - 1.0 ) / 0.24, lie = ${n1(ROUND - 1.5)} - T;
+	float turn = ( k + T ) / ${n1(ROUND)} + fract( aSeed.x ), n = floor( turn ), age = ( turn - n ) * ${n1(ROUND)};
+	vec2 q = vec2( aSeed.y * 311.7 + n * 1.7, aSeed.z * 173.3 + aSeed.w * 91.0 + n * 5.3 );
 	vec4 a = vec4( hash2( q ), hash2( q + 17.31 ), hash2( q + 41.7 ), hash2( q + 73.9 ) );
 	vec4 b = vec4( hash2( q + 101.3 ), hash2( q + 137.1 ), hash2( q + 167.9 ), hash2( q + 199.3 ) );
 	f.luck = vec4( b.w, fract( a.w * 7.7 + b.x ), fract( b.y * 9.1 + a.z ), fract( b.z * 5.3 + a.x ) );
-	// Where it will lie. The sheet repeats, so this is a spot of the world and not of the camera.
-	float sheet = fract( aSeed.w * ${n1(MOST)} * 0.618034 ) < 0.55 ? ${n1(NEAR)} : ${n1(SHEET)};
-	vec2 mid = cameraPosition.xz + uSheet.xy * sheet * 0.37;
-	vec2 land = mod( a.xy * sheet - mid, sheet ) - sheet * 0.5;
-	float rim = 2.0 * max( abs( land.x ), abs( land.y ) ) / sheet;
-	land += mid;
+
+	// Where it comes past at the height of your eyes. The sheet repeats, so this is a spot of the world and not of the camera.
+	vec2 sheet = lot < 2 ? vec2( ${STRIP.map(n1).join(', ')} ) : vec2( ${n1(SHEET)} );
+	vec2 mid = cameraPosition.xz + uSheet.xy * ( lot < 2 ? sheet.y * 0.5 - 0.6 : sheet.y * 0.37 );
+	vec2 spot = fract( aSeed.yz + n * vec2( 0.754878, 0.569840 ) ) * sheet, past = spot + sheet * floor( ( mid - spot ) / sheet + 0.5 ), off = past - mid;
+	// Where a sheet ends they thin out, and not all of them at the same line. Here and below: a narrow line, for
+	// whoever stands still would otherwise see half a leaf all the way down.
+	vec2 rim = sheet * 0.5 - abs( off );
+	float show = smoothstep( 0.0, 0.1, rim.x ) * smoothstep( 0.0, 0.2, rim.y - ( lot < 2 ? 2.6 : 5.0 ) * a.y * step( 0.0, dot( off, uSheet.xy ) ) );
+
+	// Seconds until it lies, and the last of them go by more and more slowly: a soft landing.
+	float tau = T - age, r = tau > 0.28 ? tau : tau > - 0.28 ? ( tau + 0.28 ) * ( tau + 0.28 ) / 1.12 : 0.0;
+	// One company waits for a gust, and so does half of the last. It is asked where the gust is as they come past you, or the
+	// slow ones and the quick ones would have drifted apart by then. And it is asked in numbers that stay the same to the last
+	// digit while it falls (how far the wind's clock is from this one: rounded), or a leaf on the brink would flicker.
+	vec2 slip = floor( fract( drift - WIND * ( ${GUST} * k ) ) * 16.0 + 0.5 ) / 16.0;
+	float gust = smoothstep( 0.42, 0.95, textureLod( tNoise, past * ${(1 / 74).toFixed(6)} - slip - fract( WIND * ( ${GUST} * ( ( n - fract( aSeed.x ) ) * ${n1(ROUND)} - 2.8 ) ) ), 0.0 ).a );
+	if ( lot == 1 || ( lot == 2 && own.x < 0.5 ) ) show *= step( 0.51, gust );
+	// The wind has less and less hold on it toward the ground.
+	float hold = 0.30 + 0.45 * b.w + 2.2 * gust, carry = hold * r * r / ( r + 1.8 );
+	vec2 land = past + WIND * ( hold * 1.35 );
+	// The hand and the road before it are kept clear. Between the camera and the two of them there is a line; where
+	// would this one be as it comes down to that? Nearly all that would cross it there never let go.
+	float deep = dot( past - cameraPosition.xz, uSheet.xy ), rt = clamp( cameraPosition.y - 0.38 * deep, 0.3, 4.0 );
+	float way = abs( dot( land - WIND * ( hold * rt * rt / ( rt + 1.8 ) ) - cameraPosition.xz, vec2( - uSheet.y, uSheet.x ) ) );
+	bool held = dot( uSheet.xy, uSheet.xy ) < 0.5;                       // a camera that is held up to one of them
+	if ( a.x > 0.05 && ! held ) show *= max( smoothstep( 0.0, 0.05, way - mix( 0.75, 1.35, a.y ) ), smoothstep( 0.0, 0.1, deep - mix( 7.0, 8.8, a.y ) ) );
+
+	// Nor does any let go that would come down right in front of the lens: it would be there for a whole second.
+	if ( ! held ) show *= smoothstep( 0.0, 0.05, distance( past, cameraPosition.xz ) - mix( 2.0, 2.4, a.y ) );
 
 	// What grows here, and whether it lets go of anything.
 	vec3 bio = biomeField( land );
 	int place = int( ( a.z < bio.z ? bio.y : bio.x ) + 0.5 );
 	float much = place == ${FOREST} ? ${n1(share(FOREST))} : place == ${MOUNTAIN} ? ${n1(share(MOUNTAIN))} : place == ${CITY} ? ${n1(share(CITY))} : 0.0;
-	much *= 1.0 - smoothstep( 0.05, 0.60, lyingAt( land ).x );        // bare trees by the time there is snow
+	float snow = lyingAt( land ).x;
+	much *= mix( 1.0, ${n1(LATE)}, smoothstep( 0.05, 0.50, snow ) );       // bare trees by the time there is snow
 	bool there = aSeed.w * uSheet.z < much && lakeField( land ) < - 0.6;
 	// Over the edge of the falls nothing is to be seen yet, and nothing may say what there is.
 	if ( uLake.z > 0.5 && land.y < uLake.y - ${n1(LAKE_HALF_Z + 4)} && cameraPosition.z > uLake.y - ${n1(LAKE_HALF_Z + 4)} ) there = false;
-	// Two in five of them wait for a gust to take them. Asked about the moment it let go, or it would flicker.
-	float gust = smoothstep( 0.42, 0.95, textureLod( tNoise, ( land + WIND * ( 7.5 * age ) ) * ${(1 / 74).toFixed(6)} - drift, 0.0 ).a );
-	float held = aSeed.x * 3.0 + aSeed.z < 1.7 ? smoothstep( 0.50, 0.60, gust ) : 1.0;
+	float gone = smoothstep( T + lie, T + lie + 1.3, age );
+	show *= smoothstep( 0.0, 0.7, age ) * ( 1.0 - gone );
 
-	// Seconds until it lies, and the last of them go by more and more slowly: a soft landing.
-	float tau = T - age, r = tau > 0.28 ? tau : tau > - 0.28 ? ( tau + 0.28 ) * ( tau + 0.28 ) / 1.12 : 0.0;
 	float settle = smoothstep( 0.0, 0.75, r );
 	f.left = r;
-	f.kind = int( uTicket[ ( place == ${FOREST} ? 0 : place == ${MOUNTAIN} ? 4 : 8 ) + int( a.w * 4.0 ) ][ int( fract( a.w * 4.0 ) * 4.0 ) ] + 0.5 );
+	f.cold = step( 0.15 + 0.3 * f.luck.w, snow );
+	f.kind = f.cold > 0.5 ? ( a.w < 0.2 ? 2 : a.w < 0.5 ? 3 : 4 )
+		: int( uTicket[ ( place == ${FOREST} ? 0 : place == ${MOUNTAIN} ? 4 : 8 ) + int( a.w * 4.0 ) ][ int( fract( a.w * 4.0 ) * 4.0 ) ] + 0.5 );
 	f.place = place;
 	vec2 grow = uGrow[ f.kind ];
-	float wide = uFoot[ f.kind ].x;
-	f.size = uFoot[ f.kind ].w * mix( 0.86, 1.08, f.luck.y );
+	float wide = uFoot[ f.kind ].x, low = uFoot[ f.kind ].w;
+	// Up there it is as large as the largest of its kind, or you would not know it from the camera. Coming down, that
+	// is lost over two seconds, and it lies among the others as one of them.
+	f.grown = mix( 1.0, clamp( low * 2.0, 0.27, 0.30 ) / low, smoothstep( 0.0, 2.4, r ) );
+	f.size = low * f.grown * mix( 0.88, 1.0, f.luck.y );
+	f.show = 0.0; f.at = vec3( past.x, - 9.0, past.y ); f.high = speed * ( r + 0.12 * max( r - 3.5, 0.0 ) * max( r - 3.5, 0.0 ) ); f.bend = vec3( 0.0 );
+	f.X = vec3( 1.0, 0.0, 0.0 ); f.Y = vec3( 0.0, 0.0, 1.0 ); f.Z = vec3( 0.0, 1.0, 0.0 );
+	if ( ! there || show <= 0.0 ) return;
 
+	// You run one way, and so the camera looks one way: most of them show you a face and not an edge.
 	float yaw = b.x * 6.2832, spin = b.y < 0.42 ? 3.14159 : 0.0, tip = 0.0, w;
 	vec2 aside = vec2( 0.0 ), D;
-	float y = speed * r;
+	float y = f.high;
 	if ( b.z < 0.44 ) {
 		// The pendulum.
 		w = mix( 2.5, 3.9, f.luck.z );
 		float s = sin( w * r + 0.5 * sin( r * 0.9 ) );
-		D = vec2( cos( a.w * 40.0 ), sin( a.w * 40.0 ) );
+		D = normalize( vec2( cos( a.w * 40.0 ) * 0.6, sin( a.w * 40.0 ) + 1e-3 ) );
 		aside = D * s * mix( 0.34, 0.72, f.luck.w ) * ( 0.85 + 0.15 * sin( r * 1.3 ) );
 		y += speed * 0.72 / ( 2.0 * w ) * sin( 2.0 * w * r );
-		tip = s * mix( 0.55, 0.95, f.luck.x );
+		tip = s * mix( 0.50, 0.80, f.luck.x ) + 0.45 * ( f.luck.y < 0.5 ? 1.0 : - 1.0 );
 		yaw += r * ( f.luck.w - 0.5 ) * 1.2;
 	} else if ( b.z < 0.74 ) {
 		// Round its long axis. What is broad turns slower.
 		w = mix( 5.5, 10.5, f.luck.z ) * ( wide > 0.8 ? 0.6 : 1.0 ) * ( f.luck.w < 0.5 ? 1.0 : - 1.0 );
 		spin += w * r;
+		yaw = ( b.x - 0.5 ) * 2.4 + ( f.luck.x < 0.5 ? 0.0 : 3.14159 );
 		D = vec2( cos( yaw ), sin( yaw ) );
 		aside = vec2( - D.y, D.x ) * sign( w ) * speed * 0.75 * r * r / ( r + 1.2 );
 		tip = 0.22 * sin( r * 1.9 + a.w * 20.0 );
@@ -166,13 +217,11 @@ void leafAt( float k, vec2 drift, out Leaf f ) {
 		float s = w * r + a.w * 20.0;
 		D = vec2( cos( s ), sin( s ) );
 		aside = D * mix( 0.22, 0.48, f.luck.x );
-		tip = mix( 0.45, 0.68, f.luck.y );
+		tip = mix( 0.52, 0.85, f.luck.y );
 		yaw += s;
 	}
 	// A leaf is limp: it trembles a little all the way down.
 	tip = ( tip + 0.10 * sin( r * 9.0 + a.w * 30.0 ) ) * settle;
-	// The wind has less and less hold on it toward the ground.
-	float carry = ( 0.30 + 0.45 * b.w + 2.4 * gust ) * r * r / ( r + 1.8 );
 
 	float c = cos( yaw ), s = sin( yaw );
 	f.Y = vec3( c, 0.0, s ); f.X = vec3( - s, 0.0, c ); f.Z = vec3( 0.0, 1.0, 0.0 );
@@ -192,15 +241,13 @@ void leafAt( float k, vec2 drift, out Leaf f ) {
 	// Whatever hangs lowest may not go through the floor.
 	float under = max( abs( f.Y.y ), abs( f.X.y ) * wide ) * 0.5;
 	vec2 sag = f.bend.xy * vec2( 0.5, 0.5 * wide * wide ) * ( f.Z.y > 0.0 ? 1.0 : - 1.0 );
-	float gone = smoothstep( T + lie, T + lie + 1.3, age );
 	f.high = y;
-	f.at = vec3( land.x, 0.011 + y + f.size * ( under - min( sag.x, 0.0 ) - min( sag.y, 0.0 ) ) - 0.010 * gone, land.y );
+	f.at = vec3( land.x, 0.011 + y + f.size * mix( under - min( sag.x, 0.0 ) - min( sag.y, 0.0 ), 0.35, smoothstep( 0.15, 1.2, y ) ) - 0.010 * gone, land.y );
 	f.at.xz += aside - WIND * carry;
 
 	float far = distance( cameraPosition, f.at );
-	f.show = ! there ? 0.0 : held * smoothstep( 0.0, 0.7, age ) * ( 1.0 - gone )
-		* smoothstep( 1.5, 2.6, far )                                              // never in front of the lens
-		* ( 1.0 - smoothstep( ${n1(FAR - 7)}, ${n1(FAR)}, far ) ) * ( 1.0 - smoothstep( 0.60, 0.98, rim ) );
+	f.show = show * smoothstep( 1.5, 1.75, far )                             // and if one has swung there
+		* ( 1.0 - smoothstep( ${n1(FAR - 7)}, ${n1(FAR)}, far ) );
 }
 // A point of it, and which way that faces. p: across -0.5 to 0.5, along 0 to 1, and 1 for the stalk.
 vec3 leafPoint( Leaf f, vec3 p, out vec3 N, out vec2 uv ) {
@@ -211,7 +258,7 @@ vec3 leafPoint( Leaf f, vec3 p, out vec3 N, out vec2 uv ) {
 	vec2 m = vec2( p.x * foot.x, p.y - 0.5 );                  // in lengths of the leaf
 	uv = p.xy + vec2( 0.5, 0.0 );
 	float len = 0.0;
-	if ( p.z > 0.5 ) { m = vec2( ( foot.y - 0.5 ) * foot.x, foot.z - 0.5 ); uv = foot.yz + vec2( 0.0, 0.012 ); len = uGrow[ f.kind ].x * ( 1.0 - smoothstep( 6.0, 9.0, far ) ); }
+	if ( p.z > 0.5 ) { m = vec2( ( foot.y - 0.5 ) * foot.x, foot.z - 0.5 ); uv = foot.yz + vec2( 0.0, 0.012 ); len = uGrow[ f.kind ].x * f.grown * ( 1.0 - smoothstep( 6.0, 9.0, far ) ); }
 	float x = m.x - ( foot.y - 0.5 ) * foot.x;                 // from the rib
 	float z = f.bend.x * m.y * m.y * 2.0 + f.bend.y * x * x * 2.0 + f.bend.z * x * m.y * 2.0;
 	vec2 dz = vec2( f.bend.y * x * 4.0 + f.bend.z * m.y * 2.0, f.bend.x * m.y * 4.0 + f.bend.z * x * 2.0 );
@@ -232,7 +279,7 @@ vec3 leafPoint( Leaf f, vec3 p, out vec3 N, out vec2 uv ) {
 		float t = p.y, droop = ( f.luck.z - 0.35 ) * 0.9 * mix( 0.25, 1.0, smoothstep( 0.0, 0.6, f.left ) );
 		vec3 go = normalize( - f.Y - f.X * dz.x * 0.3 + f.Z * f.bend.x );
 		vec3 s = go * t * len + ( f.X * ( f.luck.w - 0.5 ) * 0.7 - f.Z * droop ) * t * t * len;
-		float thick = max( mix( 0.0022, 0.0013, t ) + 0.0016 * smoothstep( 0.85, 1.0, t ), 0.9 / px );
+		float thick = max( ( mix( 0.0022, 0.0013, t ) + 0.0016 * smoothstep( 0.85, 1.0, t ) ) * f.grown, 0.9 / px );
 		o += s + normalize( cross( go, v ) + f.X * 1e-4 ) * p.x * thick;
 		N = normalize( v + f.Z * 0.3 );
 		if ( f.at.y + o.y < 0.004 ) o.y = 0.004 - f.at.y;
@@ -271,7 +318,8 @@ function leafMaterial(assets, own) {
         vLX = ( viewMatrix * vec4( f.X, 0.0 ) ).xyz; vLY = ( viewMatrix * vec4( f.Y, 0.0 ) ).xyz; vLZ = ( viewMatrix * vec4( objectNormal, 0.0 ) ).xyz;
         // No two of a kind are of one colour. In the street the maples have turned red.
         vDye = mix( vec3( 1.08, 0.96, 0.92 ), vec3( 0.86, 0.70, 0.80 ), f.luck.x );
-        if ( f.place == ${CITY} ) { if ( f.kind < 3 && f.luck.y < 0.84 ) vDye = mix( vec3( 1.22, 0.24, 0.46 ), vec3( 1.28, 0.62, 0.50 ), smoothstep( 0.35, 0.85, f.luck.z ) ) * mix( 0.72, 1.08, f.luck.x ); }
+        if ( f.cold > 0.5 ) vDye = mix( vec3( 0.80, 0.62, 0.52 ), vec3( 0.58, 0.44, 0.40 ), f.luck.x );
+        else if ( f.place == ${CITY} ) { if ( f.kind < 3 && f.luck.y < 0.84 ) vDye = mix( vec3( 1.22, 0.24, 0.46 ), vec3( 1.28, 0.62, 0.50 ), smoothstep( 0.35, 0.85, f.luck.z ) ) * mix( 0.72, 1.08, f.luck.x ); }
         else if ( f.luck.y < 0.15 && ( f.kind == 0 || f.kind == 6 || f.kind == 7 || f.kind == 13 ) ) vDye = vec3( 0.34, 0.72, 0.85 ) * mix( 0.8, 1.05, f.luck.x );      // and some are green yet`)
       .replace('#include <begin_vertex>', '');
     s.fragmentShader = giveMatter(s.fragmentShader)
@@ -297,7 +345,7 @@ function leafMaterial(assets, own) {
       .replace('#include <alphatest_fragment>', /* glsl */`
         #ifdef texture
           // Frames are laid over each other here: a different few pixels of a thinning one every time.
-          { float fn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * floor( mod( uTime * 60.0 + 9.0, 64.0 ) ), vec2( 0.06711056, 0.00583715 ) ) ) );
+          { vec3 fp = fract( vec3( gl_FragCoord.xy, floor( mod( uTime * 60.0 + 9.0, 64.0 ) ) ) * 0.1031 ); fp += dot( fp, fp.zyx + 31.32 ); float fn = fract( ( fp.x + fp.y ) * fp.z );
             if ( la * vOdd.x <= mix( 0.06, 0.96, fn ) ) discard; diffuseColor.a = 1.0; }
         #else
           diffuseColor.a = la * vOdd.x;
@@ -323,7 +371,7 @@ function leafMaterial(assets, own) {
       // And the sky shines through it as the sun does.
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         #ifdef USE_LIGHT_PROBES
-          if ( MATTER_ON ) reflectedLight.indirectDiffuse += getLightProbeIrradiance( lightProbe, - geometryNormal ) * gDye * ( 0.6 * RECIPROCAL_PI );
+          if ( MATTER_ON ) reflectedLight.indirectDiffuse += getLightProbeIrradiance( lightProbe, - geometryNormal ) * gDye * ( 1.05 * RECIPROCAL_PI );
         #endif`);
   };
   m.customProgramCacheKey = () => 'emeem-falling-leaves';
@@ -419,17 +467,24 @@ export function createLeaves(assets) {
     uSunny: { value: 0.6 },
   };
   const seed = new Float32Array(MOST * 4);
-  let s = 90017;
-  const rnd = () => { s = (Math.imul(s, 48271) >>> 0) % 2147483647; return s / 2147483647; };
-  for (let i = 0; i < MOST; i++) { seed[i * 4] = rnd(); seed[i * 4 + 1] = rnd(); seed[i * 4 + 2] = rnd(); seed[i * 4 + 3] = (i + 0.5) / MOST; }
+  // Each company in the order of a sequence that leaves no gaps, in time nor over the ground, wherever you cut it off.
+  const sent = [0, 0, 0];
+  for (let i = 0; i < MOST; i++) {
+    let c = 0;
+    for (let j = 1; j < 3; j++) if (SHARES[j] * (i + 1) - sent[j] > SHARES[c] * (i + 1) - sent[c]) c = j;
+    const j = ++sent[c] + c * 1000;
+    seed.set([c + 0.0005 + 0.999 * ((j * 0.8191725134) % 1), (j * 0.6710436067) % 1, (j * 0.5497004779) % 1, (i + 0.5) / MOST], i * 4);
+  }
   const turn = new THREE.InstancedBufferAttribute(seed, 4);
-  const plain = body(4, 4, 3);
-  const fine = body(6, 8, 5);
+  // Folded along the rib; from the third level up it is round.
+  const plain = body(2, 4, 2);
+  const round = body(4, 3, 2);
+  const fine = body(4, 8, 4);
   const flat = new THREE.InstancedBufferGeometry();
   const card = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   flat.setAttribute('position', card.attributes.position);
   flat.setIndex(card.index);
-  for (const g of [plain, fine, flat]) { g.setAttribute('aSeed', turn); g.instanceCount = 0; }
+  for (const g of [plain, round, fine, flat]) { g.setAttribute('aSeed', turn); g.instanceCount = 0; }
 
   const mesh = new THREE.Mesh(plain, leafMaterial(assets, own));
   mesh.name = 'leaves falling';
@@ -478,13 +533,13 @@ export function createLeaves(assets) {
     setTier(level, studio) {
       most = studio ? STUDIO : COUNT[level] || 0;
       casts = studio || level > 2;
-      const g = studio ? fine : plain;
+      const g = studio ? fine : level > 2 ? round : plain;
       if (mesh.geometry !== g) { mesh.geometry = g; if (twin) twin.geometry = g; }
       if (!most) mesh.visible = shade.visible = false;
     },
     /** @param {object} st state, @param {object} L look.js's answer, @param {THREE.Vector3} eye, @param {THREE.Vector3} ahead where the camera looks */
     update(st, L, eye, ahead) {
-      const k = most && L && st.phase !== 'falling' && !L.gorge && L.snow < 0.85 ? wanted(eye.x, eye.z) : 0;
+      const k = most && L && st.phase !== 'falling' && !L.gorge ? wanted(eye.x, eye.z) * (L.snow > 0.97 ? LATE * 1.5 : 1) : 0;
       mesh.visible = k > 0;
       shade.visible = k > 0 && casts;
       if (!k) return;
