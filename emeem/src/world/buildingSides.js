@@ -141,8 +141,9 @@ export const FLANKS = {
     out: 1.25,
     make(M) {
       const F = side();
-      const a = (f) => (f < 2 ? null : { ...PLAINWIN, w: 0.95, h: 1.7, v: 0.55 });
-      strips(M, F, [[0, 2.3, a], [2.3, 4.4, (f) => (f > 1 && f % 2 ? { ...PLAINWIN, w: 0.6, h: 0.9, v: 1.3, win: ONE } : null)], [4.4, 6.6, a]]);
+      // Half a metre further in than the middle of their strip: the irons are let into the wall where they would be, and bleed rust down it.
+      const a = (shift) => (f) => (f < 2 ? null : { ...PLAINWIN, w: 0.95, h: 1.7, v: 0.55, shift });
+      strips(M, F, [[0, 2.3, a(0.45)], [2.3, 4.4, (f) => (f > 1 && f % 2 ? { ...PLAINWIN, w: 0.6, h: 0.9, v: 1.3, win: ONE } : null)], [4.4, 6.6, a(-0.45)]]);
       for (let f = 2; f < F.n; f++) { M.floor = f; fireEscape(M, 0.7, 5.9, F.y(f) + 0.3, F.f, 1.15, f % 2 ? 1 : -1, f === F.n - 1); }
       M.floor = 1; filled(M, 0.7, F.up + 0.9, 1.0, 1.5);
       if (M.lod < 2) { M.bit('steel', 4.9, 0.05, 5.9, 2.15, 0.03, { slot: C.DOOR, ao: 0.8 }); gooseneck(M, 5.4, 2.6, 0.45); M.use(S.LOOK, C.BASE).box(4.75, 0, 0, 6.05, 0.14, 0.5, 'FLRT'); }
