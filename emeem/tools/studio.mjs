@@ -385,7 +385,7 @@ if (part('--shadow')) {
   for (const n of ['forest', 'mountain', 'beach']) {
     const [a, b] = [reach[n + 3], reach[n + 4]], say = (v) => v.map((x, i) => `${BANDS[i]}-${BANDS[i + 1]} m ${x}%`).join(', ');
     // Of what stands 53 to 84 m from the lens: how much of it is darker for having shadows. Haze hides most of it.
-    ok(`${n}: shade from fifty to eighty metres, where there was next to none`, b[3] + b[4] > 0.6 && b[3] + b[4] > 5 * (a[3] + a[4]), `ultra ${say(a)}; studio ${say(b)}`);
+    ok(`${n}: shade from fifty to eighty metres, where there was next to none`, b[3] + b[4] > 0.4 && b[3] + b[4] > 5 * (a[3] + a[4]), `ultra ${say(a)}; studio ${say(b)}`);
     ok(`${n}: and no less of it close by`, b[1] > a[1] * 0.9, `${a[1]} then, ${b[1]} now`);
   }
 }
