@@ -598,7 +598,7 @@ export function createGroundMaterial(assets) {
             // Out of town a pool has nothing standing over it, and what you see in it is
             // sky. Less than a third of it and it reads as a stain on the ground.
             amt = max( amt, ( 0.30 + 0.25 * fr ) * smoothstep( 0.35, 1.0, deep ) );
-            vec3 see = mi.rgb;
+            vec3 see = lampBack( mi.rgb );
             float have = mi.a;
             if ( deep > 0.01 ) {
               // Low down out there stand dark hills. What makes a pool a pool is the sky in it.
