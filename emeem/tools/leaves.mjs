@@ -120,12 +120,15 @@ async function open(q, { width = 844, height = 390, search = '', pc = false } = 
   page.leaves = await page.evaluate(helpers);
   return page;
 }
+/** What ONE leaf does and looks like is checked with the whole sheet of them in the air; how many there are, as in play. */
+const crowd = (p, many = 12.5) => p.evaluate((v) => { window.__EMEEM__.world.leaves.many = v; }, many);
 const page = ['fall', 'seen', 'where', 'lens', 'looks', 'still', 'cost'].some(part) ? await open(2, { width: 640, height: 296 }) : null;
 if (page) ok('there are leaves, and their shaders were built behind the loading card', page.leaves && page.built > 0, `${page.built}`);
 
 /* ------------------------------------------------------------ how they fall */
 if (part('fall')) {
   console.log('\n== they fall, they lie, they are gone ==');
+  await crowd(page);
   const r = await page.evaluate(() => {
     const T = window.__T; T.stand(0, 0);
     // Half a minute of it with the camera standing still, thirty times a second.
@@ -171,21 +174,22 @@ if (part('fall')) {
 
 /* ------------------------------------------------------- does anybody notice */
 if (part('seen')) {
-  console.log('\n== as you play you see them, and know them for what they are ==');
-  for (const [name, x, z, weather, run, least] of [['wood', 0, 0, 'clear', 0, 5], ['wood, running', 0, 0, 'clear', 1, 5], ['street', 0, -742, 'seasons', 0, 4]]) {
+  console.log('\n== as you play you see a few of them, here and there, in the wood ==');
+  await crowd(page, 1);
+  for (const [name, x, z, weather, run] of [['wood', 0, 0, 'clear', 0], ['wood, running', 0, 0, 'clear', 1], ['autumn wood, running', 0, -2392, 'seasons', 1]]) {
     const r = await page.evaluate(({ x, z, weather, run }) => {
-      const T = window.__T, E = window.__EMEEM__, S = E.state; T.stand(x, z, weather, 'day', 60); const n = [], near = [], upper = [], left = [], hand = []; let long = 0, on = 0, few = 1e9, then = '';
+      const T = window.__T, E = window.__EMEEM__, S = E.state; T.stand(x, z, weather, 'day', 60); const n = [], air = [], near = [], upper = [], left = [], hand = []; let long = 0, on = 0, few = 1e9, then = '';
       for (let f = 0; f < (run ? 200 : 420); f++) {
-        S.input.z = run; T.go(2); const a = T.seen(), b = a.filter((l) => l.px >= 25); if (b.length < few) { few = b.length; const c = E.engine.camera.position; then = `${a.length} in the air, camera ${c.x.toFixed(1)}, ${c.y.toFixed(1)}, ${c.z.toFixed(1)}`; } n.push(b.length); near.push(b.filter((l) => l.off < 4).length); upper.push(b.filter((l) => l.y < 0.5).length); left.push(b.filter((l) => l.x < 0.5).length);
+        S.input.z = run; T.go(2); const a = T.seen(), b = a.filter((l) => l.px >= 25); if (b.length < few) { few = b.length; const c = E.engine.camera.position; then = `${a.length} in the air, camera ${c.x.toFixed(1)}, ${c.y.toFixed(1)}, ${c.z.toFixed(1)}`; } n.push(b.length); air.push(a.length); near.push(b.filter((l) => l.off < 4).length); upper.push(b.filter((l) => l.y < 0.5).length); left.push(b.filter((l) => l.x < 0.5).length);
         const p = S.player.pos, h = T.see({ x: p.x, y: 0.3, z: p.z }), k = 390 / E.engine.renderer.getContext().drawingBufferHeight; const over = a.some((l) => l.off < h.z && Math.abs(l.sx - h.x * k) < 28 + l.px * 0.35 && Math.abs(l.sy - h.y * k) < 18 + l.px * 0.35);
         hand.push(over); on = over ? on + 1 : 0; long = Math.max(long, on);
       }
       S.input.z = 0; const worst = n.indexOf(Math.min(...n)); const row = n.filter((v, i) => i % 7 === 0).map((v) => v.toString(36)).join(''); const at = (v, t) => [...v].sort((p, q) => p - q)[Math.floor((v.length - 1) * t)], sum = (v) => v.reduce((p, q) => p + +q, 0);
-      return { low: at(n, 0.05), mid: at(n, 0.5), high: at(n, 0.95), least: at(n, 0), near: at(near, 0.5), upper: sum(upper) / sum(n), left: sum(left) / sum(n), hand: sum(hand) / n.length, long: long / 15, row, worst: worst / 15, then };
+      return { some: n.filter((v) => v > 0).length / n.length, air: at(air, 0.5), most: at(air, 1), low: at(n, 0.05), mid: at(n, 0.5), high: at(n, 0.95), least: at(n, 0), near: at(near, 0.5), upper: sum(upper) / sum(n), left: sum(left) / sum(n), hand: sum(hand) / n.length, long: long / 15, row, worst: worst / 15, then };
     }, { x, z, weather, run });
-    ok(`${name}: some are always near enough to know`, r.low >= least && r.mid >= 7 && r.mid <= 15, `25 pixels or more on a screen 390 high: ${r.mid} as a rule, ${r.low} or more for 95% of the time, never fewer than ${r.least}; ${r.near} of them within four metres`); console.log(`        every half second: ${r.row}; fewest after ${r.worst.toFixed(1)} s (${r.then})`);
-    ok('   in a gust a handful more', r.high >= r.mid + 4, `${r.high}`);
-    ok('   all over the picture, and the upper half more than the lower', r.upper > 0.5 && r.left > 0.35 && r.left < 0.65, `${(r.upper * 100).toFixed(0)}% up, ${(r.left * 100).toFixed(0)}% left`);
+    ok(`${name}: one or two are near enough to know, and now and then none`, r.mid <= 1 && r.high <= 3 && r.some > 0.25, `25 pixels or more on a screen 390 high: ${r.mid} as a rule, ${r.high} at the most for 95% of the time, at least one for ${(r.some * 100).toFixed(0)}% of it`);
+    ok('   no rain of them: what is in the air can be counted on one hand or two', r.air <= 4 && r.most <= 9, `${r.air} in the picture as a rule, large and small, ${r.most} at the most`); console.log(`        every half second: ${r.row}; fewest after ${r.worst.toFixed(1)} s (${r.then})`);
+    ok('   on either side of the picture', r.left > 0.1 && r.left < 0.9, `${(r.upper * 100).toFixed(0)}% up, ${(r.left * 100).toFixed(0)}% left`);
     ok('   and hardly ever before the hand', r.hand < 0.15 && r.long < 1.2, `${(r.hand * 100).toFixed(0)}% of the time, ${r.long.toFixed(1)} s at most`);
   }
 }
@@ -193,23 +197,23 @@ if (part('seen')) {
 /* ------------------------------------------------------------------- where */
 if (part('where')) {
   console.log('\n== where they fall ==');
+  await crowd(page, 1);
   const P = [['wood', 0, 0], ['autumn wood', 0, -2392], ['mountain', 0, -165], ['city', 0, -345], ['beach', 0, -668], ['snowy city', 0, -1528], ['deep winter', -22, -1336], ['winter wood', 0, -1240]];
   const r = await page.evaluate((P) => { const T = window.__T, out = {}; for (const [n, x, z] of P) { T.stand(x, z, z < -700 ? 'seasons' : 'clear'); const a = T.ask().filter((l) => l.show > 0.05); const c = [0, 0, 0, 0]; for (const l of a) c[l.place]++; out[n] = { n: a.length, c, red: a.filter((l) => l.kind < 3).length / Math.max(1, a.length), brown: a.every((l) => l.kind > 1 && l.kind < 5), snow: +window.__EMEEM__.engine.look.snow.toFixed(2), calls: T.mesh.visible }; } return out; }, P);
   for (const n in r) console.log(`        ${n}: ${r[n].n} (wood ${r[n].c[0]}, mountain ${r[n].c[1]}, beach ${r[n].c[2]}, street ${r[n].c[3]}), snow ${r[n].snow}`);
-  ok('most of them in the wood', r.wood.n > 60 && r['autumn wood'].n > 60);
-  ok('fewer in the street, and there mostly maple', r.city.n > 15 && r.city.n < r.wood.n * 0.95 && r.city.red > 0.5, `${r.city.n}, ${(r.city.red * 100).toFixed(0)}% maple`);
-  ok('a few on the mountain', r.mountain.n > 0 && r.mountain.n < r.wood.n * 0.3, `${r.mountain.n}`);
-  ok('none on the beach', r.beach.n === 0 && !r.beach.calls, `${r.beach.n}`);
-  const cold = ['snowy city', 'deep winter', 'winter wood'];
-  ok('in snow a last few', cold.every((n) => r[n].n < r.wood.n * 0.16) && r['winter wood'].n > 2, cold.map((n) => r[n].n).join(', '));
-  ok('and those are brown: oak, or a maple that has dried', cold.every((n) => r[n].brown));
+  ok('a few in the wood, all round you, those included that lie there', ['wood', 'autumn wood'].every((n) => r[n].n >= 4 && r[n].n <= 45), `${r.wood.n}, ${r['autumn wood'].n}`);
+  for (const n of ['mountain', 'beach', 'city', 'snowy city', 'deep winter']) ok(`none: ${n}`, r[n].n === 0, `${r[n].n}`);
+  ok('in the snow fewer still', r['winter wood'].n < r.wood.n * 0.6, `${r['winter wood'].n}`);
+  await crowd(page);
+  ok('and those are brown: oak, or a maple that has dried', await page.evaluate(() => { const T = window.__T; T.stand(0, -1240, 'seasons'); const a = T.ask().filter((l) => l.show > 0.05); return a.length > 3 && a.every((l) => l.kind > 1 && l.kind < 5); }));
   const t = await page.evaluate(() => { const T = window.__T, K = window.__EMEEM__.world.water.uniforms.uSnowK.value, out = []; T.stand(0, 0); const was = K.toArray(); for (const v of [0, 0.3, 0.7]) { K.set(v, v, v, v); out.push(T.ask().filter((l) => l.show > 0.05).length); } K.fromArray(was); return out; });
-  ok('fewer with some snow on the ground', t[1] < t[0] * 0.8 && t[1] > t[2] && t[2] < t[0] * 0.16, t.join(', '));
+  ok('fewer with some snow on the ground', t[1] < t[0] * 0.8 && t[1] > t[2] && t[2] < t[0] * 0.3, t.join(', '));
 }
 
 /* ----------------------------------------------------------- not in the lens */
 if (part('lens')) {
   console.log('\n== never in front of the lens ==');
+  await crowd(page);
   const r = await page.evaluate(() => {
     const T = window.__T, E = window.__EMEEM__, c = E.engine.camera.position; T.stand(0, 0); let near = 1e9, full = 1e9, n = 0, big = 0;
     for (let f = 0; f < 400; f++) {
@@ -225,6 +229,7 @@ if (part('lens')) {
 /* ------------------------------------------------- the points, one at a time */
 if (part('looks')) {
   console.log('\n== each part of how they look changes the picture ==');
+  await crowd(page);
   const r = await page.evaluate(() => {
     const T = window.__T, E = window.__EMEEM__, en = E.engine, S = en.sunDir, sun = [S.x, S.y, S.z], dot = (a) => a[0] * sun[0] + a[1] * sun[1] + a[2] * sun[2], out = {}; T.stand(0, 0); T.only(); const on = en.lens.post.on; on.film = on.air = false;
     const t0 = T.time.value, find = (test, from, skip = 0) => { T.time.value = t0; E.world.leaves.uniforms.uSheet.value.x = E.world.leaves.uniforms.uSheet.value.y = 0;
@@ -255,6 +260,7 @@ if (part('looks')) {
 /* ------------------------------------------------- no trails, and no blinking */
 if (part('still')) {
   console.log('\n== ten frames in a row ==');
+  await crowd(page);
   const r = await page.evaluate(() => {
     const T = window.__T, E = window.__EMEEM__, en = E.engine, P = en.lens.post; T.stand(0, 0); const film = P.on.film; P.on.film = false; P.on.air = false;
     const dt = 1 / 60, W = en.matter.uWind.value, L = E.world.leaves, tw = T.named('leaves').userData.sway.twin;
@@ -303,6 +309,7 @@ if (part('still')) {
 /* -------------------------------------------------------------------- cost */
 if (part('cost')) {
   console.log('\n== what it costs ==');
+  await crowd(page, 1);
   const r = await page.evaluate(() => {
     const T = window.__T, E = window.__EMEEM__, en = E.engine, out = [];
     for (const level of [3, 2, 1, 0]) {
@@ -314,7 +321,7 @@ if (part('cost')) {
     const gl = en.renderer.getContext(); let bad = 0; for (const p of en.renderer.info.programs) if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) bad++;
     return { out, bad, err: gl.getError() };
   });
-  for (const v of r.out) ok(`level ${v.level}`, v.level === 0 ? v.calls === 0 && v.triangles === 0 && v.n === 0 : v.calls === (v.level > 2 ? 2 : 1) && v.triangles < (v.level > 2 ? 32000 : 20000) && v.all[0] < (v.level > 2 ? 600 : 320), `${v.calls} calls, ${v.triangles} triangles, ${v.n} leaves; in all ${v.all[0]} calls, ${Math.round(v.all[1] / 1000)}k`);
+  for (const v of r.out) ok(`level ${v.level}`, v.level === 0 ? v.calls === 0 && v.triangles === 0 && v.n === 0 : v.calls === (v.level > 2 ? 2 : 1) && v.triangles < (v.level > 2 ? 4500 : 2600) && v.all[0] < (v.level > 2 ? 600 : 320), `${v.calls} calls, ${v.triangles} triangles, ${v.n} leaves; in all ${v.all[0]} calls, ${Math.round(v.all[1] / 1000)}k`);
   ok('every shader is a good one', r.bad === 0 && r.err === 0);
 }
 if (page) await page.close();
@@ -336,6 +343,7 @@ if (part('poor')) {
 if (part('studio')) {
   console.log('\n== studio ==');
   const p = await open(4, { width: 640, height: 300, pc: true });
+  await crowd(p);
   const r = await p.evaluate(() => { const T = window.__T, E = window.__EMEEM__, en = E.engine; T.stand(0, 0); const c = T.cost(); 
     // What their shadows do to the ground: everything else of them out of the picture.
     const on = en.lens.post.on; on.film = false; T.mesh.material.visible = false; const p = T.frames(); const still = T.frames(); T.shade.material.visible = false; const q = T.frames(); T.mesh.material.visible = T.shade.material.visible = true; on.film = true; 
