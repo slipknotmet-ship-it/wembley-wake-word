@@ -3,7 +3,7 @@ import { FIELD } from '../world/ground.js';
 import { giveMatter, grain } from '../engine/matter.js';
 import { patchOf } from '../engine/atmosphere.js';
 import { lay, picture as cut } from '../learn/glyphs.js';
-import { dressOf, stoneOf, ROUND, DISH } from '../learn/stones.js';
+import { dressOf, stoneOf, footOf, ROUND, DISH } from '../learn/stones.js';
 
 /**
  * entities/signs.js - the stones of Learn mode.
@@ -292,11 +292,12 @@ export function createSigns(ctx, sweets) {
   function put(text, x, z, wait = 0, hop = null, dress = null) {
     const o = all.find((a) => a.mode === 'off' && a.sweet === 'off') || all.find((a) => a.mode === 'down') || all[0];
     const g = lay(text), s = stoneOf(text, dress || dressOf([text]));
-    o.key = ++keys; o.text = text; o.x = x; o.z = z; o.y = ctx.world.sampleGroundY(x, z); o.mode = 'up'; o.dusty = false; o.t = 0; o.wait = wait; o.layer = -1;
+    o.key = ++keys; o.text = text; o.x = x; o.z = z; o.mode = 'up'; o.dusty = false; o.t = 0; o.wait = wait; o.layer = -1;
     o.half = s.half; o.unit = s.unit; o.more = s.more; pull(o.copy.geometry, s.more); o.em = s.em; o.k = g.k; o.tall = o.em * (g.hi - g.lo); o.nudge = 0; o.up = 0; o.size = 0;
     // A tall one leans less, or its head would be a long way behind its foot.
     o.lean = BACK * Math.min(1, 1.2 / s.half[1]);
     o.yaw = Math.atan2(ctx.camera.position.x - x, ctx.camera.position.z - z);
+    o.y = footOf(ctx.world.sampleGroundY, x, z, s.half[0], o.yaw);
     if (hop) { o.from.set(hop.x, hop.y, hop.z); if (hop.tone !== undefined) o.tone = hop.tone; } else o.tone = next++ % tones.length;
     o.sweet = hop ? 'over' : 'wait'; o.st = 0;
     return o.key;

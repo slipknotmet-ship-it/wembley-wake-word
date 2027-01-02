@@ -620,7 +620,10 @@ export function createGroundMaterial(assets) {
         #ifdef USE_FOG
         {
           float deep = gPool.x;
-          float hold = max( deep, MATTER_ON ? uWet * 0.75 * ( vWPos.y < 0.01 || gWalk > 0 ? 1.0 : 0.0 ) * ( 1.0 - uSnow ) : 0.0 );
+          // [streets] No water stands on a sidewalk: it drinks it, or sheds it over the kerb. What is left is a thin
+          // film, and a little more of it where the bricks have sunk. As wet as the road it would be a pond.
+          float gFilm = gWalk == 1 ? 0.45 : gWalk > 1 ? 0.10 + 0.34 * smoothstep( 0.50, 0.78, noise2( vWPos.xz * 0.43 + 2.0 ) ) : 1.0;
+          float hold = max( deep, MATTER_ON ? uWet * 0.75 * ( gWalk > 0 ? gFilm : vWPos.y < 0.01 ? 1.0 : 0.0 ) * ( 1.0 - uSnow ) : 0.0 );
           if ( hold > 0.01 ) {
             vec3 wn = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
             vec3 pv = normalize( cameraPosition - vWPos );

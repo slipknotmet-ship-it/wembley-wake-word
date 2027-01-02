@@ -77,3 +77,14 @@ export const AWAY = 15.4;
 const GAP = { round: 0.3, long: 0.6, tall: 0.8 };
 export const roomOf = (text, dress) => (stoneOf(text, dress).half[0] * 2 + GAP[dress.sort]) / AWAY;
 export const roomFor = (signs, dress = dressOf(signs)) => signs.reduce((a, s) => a + roomOf(s, dress), 0);
+
+/**
+ * How high the foot of a stone is. It is up to five metres long, and in a street one end of it may lie over
+ * the kerb: then it stands on the road, and the sidewalk hides a hand's breadth of the other end. From the
+ * middle alone it would hang in the air by as much. `yaw` is which way it looks.
+ */
+export function footOf(ground, x, z, half, yaw = 0) {
+  const c = Math.cos(yaw), s = Math.sin(yaw); let y = ground(x, z);
+  for (const k of [-0.9, -0.45, 0.45, 0.9]) y = Math.min(y, ground(x + c * half * k, z - s * half * k));
+  return y;
+}
