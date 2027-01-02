@@ -213,7 +213,7 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
   group.add(mesh);
   // How much of the sky is the town's own, or no photograph of anywhere else: see FADE in buildingSkin.js.
   const ours = (name) => (name === 'forest' || name === 'mountain' || name === 'beach' ? 0 : 1);
-  mesh.before = () => { const L = engine && engine.look; skin.town.value = L ? ours(L.skyA) * (1 - L.w) + ours(L.skyB) * L.w : 1; if (heaped() !== drifts) H.again = true; };
+  mesh.before = () => { const L = engine && engine.look; skin.town.value = L ? ours(L.skyA) * (1 - L.w) + ours(L.skyB) * L.w : 1; if (heaped() !== drifts) H.again = true; if (view && !view.free && engine && engine.camera && houseOf(engine.camera.position) !== within) H.again = true; };
   // The cheapest phones go without: see THIRTEEN, what to leave out first.
   const breath = detail > 0 ? createBreath(night) : null;
   if (breath) group.add(breath.mesh);
@@ -563,6 +563,13 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
   const TURN = 1 / 3, BACK = 1.5;
   let ex = 0, ez = 0, dn = 0, dm = 0, view = null, drifts = 0;
   let sx = 0, sz = 0, half = 1e9, hiding = false, waits = 0;
+  /**
+   * THE CAMERA IN A HOUSE. It stands behind you and never turns, so close behind a row it is in one. Walls are not there
+   * from behind, but sills, bars and bays would hang across the picture: that house is left out, all but its shadow.
+   */
+  const close = []; let within = null;
+  const holds = (it, c) => Math.abs(c.x - it.x) < it.hx + 0.25 && Math.abs(c.z - it.z) < it.hz + 0.25 && c.y < it.top;
+  const houseOf = (c) => { for (const it of close) if (holds(it, c)) return it; return null; };
   /** Can anything of this house throw a shadow onto the map? Whatever lies beside it is drawn for nothing. */
   function inSun(it) {
     const x = it.x - sx, z = it.z - sz, u = x * ACROSS.x + z * ACROSS.z, v = x * UPWARD.x + z * UPWARD.z, r = it.r * 0.7;
@@ -597,6 +604,7 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
     hiding = H.hiding && !view.free && there(cam);
     waits = hiding || !H.hiding || view.free ? 0 : waits + 1; H.again = false;
     if (hiding) behind.begin(cam.position.x, cam.position.y, cam.position.z, view.tan);
+    close.length = 0; within = null;
     mesh.begin();
     if (breath) breath.begin();
   }
@@ -605,7 +613,10 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
     const dx = it.x - ex, dz = it.z - ez, d = Math.sqrt(dx * dx + dz * dz) - it.r * 0.5;
     // Seen, or only good for its shadow?
     const near = view.free || (ahead + it.r > -1.5 && Math.abs(dx) - it.r < 4 + Math.max(0, ahead) * view.tan);
-    const seen = near && !(hiding && behind.hides(it.x, it.z, it.hx + it.out, it.hz + it.out, it.top));
+    if (d < 14) close.push(it);
+    const inside = !view.free && !!engine && !!engine.camera && holds(it, engine.camera.position);
+    if (inside) within = it;
+    const seen = near && !inside && !(hiding && behind.hides(it.x, it.z, it.hx + it.out, it.hz + it.out, it.top));
     const sun = d < 46 && inSun(it), pool = detail > 0 && seen && d < 60;
     if (breath && near) {
       if (seen && d < 42 && night.value > 0.01) for (let i = 0, a = it.lamps; i < a.length; i += 4) breath.halo(a[i], a[i + 1], a[i + 2], a[i + 3], 0.8);

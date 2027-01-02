@@ -661,6 +661,8 @@ export function createWorld(ctx) {
   /** True if a footprint circle overlaps anything already placed in this chunk. */
   function overlapsPlaced(px, pz, r) {
     if (inLot(px, pz, r + OBSTACLE_GAP)) return true;
+    // Down the middle of every avenue there is a lane without anything in it: who gets away by car needs somewhere to go.
+    if (biomeNow === 3 && r > 0.45 && Math.abs(px - CS * Math.round(px / CS)) < 2.2 + r) return true;
     for (let i = 0, n = footCount * 3; i < n; i += 3) {
       const dx = px - _foot[i];
       const dz = pz - _foot[i + 1];
@@ -1216,6 +1218,8 @@ export function createWorld(ctx) {
       // No sweets on a stoop: it ends at a closed door, and he is behind you.
       for (const c of H.colliders(p, x, zc, yaw)) { pushCollider(bucket, c.x, c.z, c.hx, c.hz, c.top + H.kerb); bucket[bucket.length - 1].home = true; }
       lots.push([x - hx, x + hx, zc - hz, zc + hz]);
+      // Its steps and bays as well, or a crate would stand half inside them.
+      for (const c of H.colliders(p, x, zc, yaw)) lots.push([c.x - c.hx, c.x + c.hx, c.z - c.hz, c.z + c.hz]);
       footing(x, zc, hx, hz, 0, 1.1, H.paved ? H.kerb : 0);
       leftOut(rng, p, x, zc, yaw);
     };
