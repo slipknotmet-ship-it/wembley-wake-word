@@ -396,7 +396,8 @@ if (part('--secret')) {
   const page = await open('q=4', 'pc', { size: [640, 360] });
   const r = await page.evaluate(() => {
     const T = window.__T, E = window.__EMEEM__, out = []; let beyond = 0;
-    const houses = () => { let n = 0; E.ctx.scene.traverse((o) => { if (/^bld/.test(o.name) && o.visible && (o.count === undefined || o.count > 0)) n += o.count || 1; }); return n; };
+    // Every piece of a house that is drawn, in the picture, in the shadow map or in a puddle (world/buildingBatch.js).
+    const houses = () => { const m = E.world.props.buildings.mesh; return m.visible ? m.main.n + m.sun.n + m.pool.n : 0; };
     for (const [x, z] of [[0, -236], [-60, -250], [60, -262], [0, -280], [-40, -296], [40, -296], [0, -314], [-30, -309], [30, -315]]) {
       T.stand(x, z, { steps: 3, drawn: 1 }); E.world.refreshProps(); out.push([x, z, houses()]);
       // Nor one blade of grass on the far side of the edge.

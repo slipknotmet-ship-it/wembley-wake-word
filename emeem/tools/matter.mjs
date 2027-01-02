@@ -79,9 +79,13 @@ async function open(q, size = { width: 844, height: 390 }, sabotage = null) {
   return page;
 }
 
-/** Where the first canoe lies, and how dark the rain should make the ground. */
+/**
+ * Where the first canoe lies, and how dark the rain should make the ground. Asphalt was
+ * 0.53 while a dark block of flats stood in every puddle; now it is open sky. Without what
+ * the water mirrors it is 0.54 of what it is dry, before and after.
+ */
 const BOAT = boatSpot(0, 1, {});
-const WET = { stone: 0.51, 'leaf mould': 0.60, asphalt: 0.53, sand: 0.56 };
+const WET = { stone: 0.51, 'leaf mould': 0.60, asphalt: 0.58, sand: 0.56 };
 /** How rough the lake looks on the smallest phone. It was 4.5 when it had gone flat and 10 before. */
 const CHOP = 7;
 
@@ -133,7 +137,7 @@ await seen('and more of it in the rain', 10, 6, -345, 'rain', 'T.k = M.uMatter.v
 await seen('buildings standing in the puddles', 1, 6, -345, 'rain', 'M.uMirrorOn.value = 0;', 'M.uMirrorOn.value = 1;');
 await seen('a town standing in the second lake', 1, 3, -1444, 'clear', 'M.uMirrorOn.value = 0;', 'M.uMirrorOn.value = 1;');
 for (const [n, x, z] of [['forest', 0, 0], ['city', 6, -345]]) {
-  await seen(`something in the air: ${n}`, 0.1, x, z, 'clear', "T.o = E.engine.scene.getObjectByName('motes'); T.o.visible = false;", 'T.o.visible = true;');
+  await seen(`something in the air: ${n}`, 0.1, x, z, 'clear', "T.o = ['motes', 'house breath'].map((n) => E.engine.scene.getObjectByName(n)); T.o.forEach((o) => { o.visible = false; });", 'T.o.forEach((o) => { o.visible = true; });');
 }
 
 /* ------------------------------------------------------------------ the shadows */

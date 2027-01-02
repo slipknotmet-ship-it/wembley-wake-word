@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { FOREST, BEACH, MOUNTAIN, biomeMix } from './biome.js';
+import { FOREST, BEACH, MOUNTAIN } from './biome.js';
 import { wetOrIce } from './coast.js';
+import { layMix } from './way.js';
 import { driftAt } from './ground.js';
 import { coverAt } from '../core/seasons.js';
 
@@ -127,7 +128,7 @@ export function createTracks(sampleGroundY, env) {
   /** How well the ground takes a print, 0 to 1. */
   function soft(x, z, snow) {
     if (wetOrIce(x, z, env) > 0) return 0;
-    biomeMix(x, z, mix);
+    layMix(x, z, env, mix);
     const b = mix.w > 0.5 ? mix.b : mix.a;
     let k = 0;
     if (b === BEACH) k = driftAt(b, x, z) > 0.4 ? 0.3 : 1;

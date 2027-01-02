@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_WARP_A, BIOME_WARP_K,
+  BIOME_LEAD, BIOME_BAND, BIOME_BLEND, BIOME_WARP_A, BIOME_WARP_K, SAND_STOPS,
   LAKE_HALF_X, LAKE_HALF_Z,
 } from './biome.js';
 import { COVE_HALF, SWING } from './coast.js';
@@ -380,6 +380,7 @@ export function createGroundMaterial(assets) {
           lie += ( n2 - 0.5 ) * 0.10;        // ragged, at the scale of a footstep
           gSlide( st.b );
           vec3 bf = biomeField( p );
+          if ( abs( bf.x - 2.0 ) < 0.5 ) bf.z = min( 1.0, bf.z * ${f(SAND_STOPS)} );        // groundMix() in biome.js
           // The blend is ragged: leaves blow onto sand, sand drifts onto rock.
           // The noise fades out at both ends, so the crossing still takes the whole
           // width biome.js gives it instead of happening within a few paces.
