@@ -35,7 +35,7 @@ const TAKE = 1.6;
  * he comes a little faster then, and never as fast as somebody who only walks.
  */
 const REACH = 1.35;                 // metres from him to you when he has you
-const SLOWEST = 0.45, FASTEST = 4.4, ON_THE_RUN = 1.25, RUN_MOST = 3.2;
+const SLOWEST = 0.35, FASTEST = 4.4, ON_THE_RUN = 1.25, RUN_MOST = 3.2;
 /** Every time he had you over the same question you have a third longer, up to twice as long: somebody is thinking. */
 const LONGER = 1 / 3, LONGEST = 2;
 /** After a miss there are new stones to read, and never less than this much of the time to do it in. */
@@ -46,7 +46,8 @@ const BREATH = 0.85;
 const FAR_BEHIND = 26, KEEP_UP = 6.4;
 const START_OFF = 24;               // metres off he is when a round begins
 const OFF = 15, OFF_AGAIN = 11;     // how far he is thrown at least, by the last stone of a question and by one before
-const DAZED = 2.6, CAUGHT = 3.4;    // seconds he sits
+const DAZED = 2.6, CAUGHT = 3.4;    // seconds he sits at least
+const ASIDE = 9;                    // metres he lands off you when he has had you
 const KNOCK = 5;                    // what monster.js divides a shove by: see KNOCK_DAMP there
 const LOOK_TIME = 3, LOOK_MORE = 0.5; // to look at three things that have to be remembered, and for every one more
 const ONE_TIME = 1.5;               // for each of the numbers that are added up on the way
@@ -239,7 +240,9 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     core.caught();
     const room = (s) => { let n = 0; for (let d = 1.5; d <= 6; d += 1.5) if (spotClear(ctx.world, p.x + s * d, p.z - d * 0.5, 0.9)) n++; else break; return n; };
     const s = room(1) >= room(-1) ? 1 : -1;
-    shove(s * 0.9, -0.44, 9, CAUGHT); had++; left = time();
+    // He sits there as long as it takes, so that at his slowest he is not back before the time is up.
+    had++; left = time();
+    shove(s * 0.9, -0.44, ASIDE, Math.max(CAUGHT, left - (ASIDE - REACH) / SLOWEST));
     state.camera.shake = 0.3;
     hop = 0.55;                                  // see the wriggle in update()
     view.say = 'Wriggle free!'; view.sayT = 1.8; view.good = true; told();
@@ -417,7 +420,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     if (stage === 'round' || stage === 'next') { free(); core.room = sides[1] - sides[0]; }
     if (stage === 'round') {
       const R = core.nextRound(); void R;
-      view.q = core.ask(); view.cheer = null; lying = [];
+      view.q = core.ask(); view.cheer = null; lying = []; had = 0;
       begin(view.q);
     } else if (stage === 'next') {
       const q = core.ask();
@@ -451,7 +454,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     s.update(dt, p.grabPoint);
   }
   /** Stands on the card, and his time begins. What has to be remembered is looked at first. */
-  function begin(q) { view.show = 0; left = time(); go(q.look && !q.got.length ? 'look' : 'ready'); }
+  function begin(q) { view.show = 0; idle = 0; left = time(); go(q.look && !q.got.length ? 'look' : 'ready'); }
   const ROAMING = new Set(['look', 'ready', 'play', 'done', 'cheer']);
   function veil(f) { after = f; for (const l of lying) signs.sink(l.key); lying = []; later = []; go('veil'); }
   function moveOn() { place = (place + 1) % 3; if (place === 0) state.env.time = state.env.time === 'day' ? 'dusk' : 'day'; goTo(pickPlace(place)); startRun(); view.veil = 1; }
@@ -483,7 +486,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     // Somebody who has never yet taken one, and stands there: nobody has told them what the stones are for.
     if (!known && !core.data.rounds && !view.say) {
       idle = state.input.x || state.input.z ? 0 : idle + dt;
-      if (idle > 5) { idle = 0; view.say = 'Run to one!'; view.sayT = 2.6; view.good = true; told(); }
+      if (idle > time() * 0.5) { idle = 0; view.say = 'Run to one!'; view.sayT = 2.6; view.good = true; told(); }
     }
     // Shut in by houses on every side: nowhere to go is nobody's fault.
     lag = Math.abs(state.input.x) + Math.abs(state.input.z) > 0.3 && Math.hypot(v.x, v.z) < 0.6 ? lag + dt : 0;
