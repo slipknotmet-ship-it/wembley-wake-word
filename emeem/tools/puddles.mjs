@@ -212,11 +212,13 @@ if (part('rain') || part('steps') || part('keep')) {
       // some fifty times where the water ends, may leave four kilobytes of them. And when it is swept, nothing stays.
       const ride = (n, go, extra) => { let t = 500; const c = T.W.count, k = c.hand + c.him; for (let i = 0; i < n; i++) { t += 1 / 60; S.player.pos.z = at.z - (go ? (i % 60) * 0.06 : 0); S.player.pos.x = at.x; S.player.vel.set(0, 0, go ? -6 : 0); S.monster.pos.set(at.x, 0, at.z - 1); S.monster.vel.set(0, 0, go ? -5 : 0); S.monster.gait = go ? i * 0.3 : 0; T.W.update(1 / 60, S, L, t); if (extra) window.__sink = [i, 1, 2, 3]; } return c.hand + c.him - k; };
       out.gc = !!window.gc; if (out.gc) {
-        ride(6000, true); ride(6000, false);
-        const one = (go) => { window.gc(); const a = mem(), k = ride(6000, go); return { bytes: mem() - a, steps: k }; };
-        out.still = one(false).bytes / 6000;
-        // Would it have been noticed? The same once more, and one small array thrown away in every frame.
-        window.gc(); const b = mem(); ride(6000, false, true); out.control = (mem() - b) / 6000; const w = one(true); out.steps = w.steps; out.aStep = (w.bytes - out.still * 6000) / Math.max(1, w.steps);
+        // Every time it is given something else to do the browser builds the code anew, and while it does so every number
+        // is in a box: that is the browser's rubbish. So nine rounds of each, and the middle one of the last five counts.
+        // What is made in every frame is made in the last rounds too, and the third kind, with one small array thrown
+        // away in each frame, shows that it would be seen.
+        const rounds = (go, extra) => { const all = []; let steps = 0; for (let k = 0; k < 9; k++) { window.gc(); const a = mem(); steps = ride(6000, go, extra); all.push((mem() - a) / 6000); } return { all: all.map((v) => +v.toFixed(0)), steps, it: all.slice(4).sort((a, b) => a - b)[2] }; };
+        ride(6000, true); const still = rounds(false), control = rounds(false, true), going = rounds(true);
+        out.still = still.it; out.control = control.it; out.rounds = [still.all, control.all]; out.steps = going.steps; out.aStep = (going.it - still.it) * 6000 / Math.max(1, going.steps);
         window.gc(); const a = mem(); for (let k = 0; k < 4; k++) ride(6000, true); window.gc(); out.left = (mem() - a) / 24000;
       }
       const count = () => ({ g: R.info.memory.geometries, t: R.info.memory.textures, p: R.info.programs.length });
@@ -225,7 +227,7 @@ if (part('rain') || part('steps') || part('keep')) {
       return out;
     });
     ok('the pool never grows', r.pool.same && r.pool.most <= r.pool.room && r.pool.thrown > r.pool.room / 4, `${r.pool.room} cards, ${r.pool.thrown} thrown in half a minute`);
-    ok('a frame in which nobody steps allocates nothing but a number or two', r.gc && r.still < 40 && r.control > r.still + 16, `${(r.still || 0).toFixed(1)} bytes; with one small array a frame it would be ${(r.control || 0).toFixed(1)}`);
+    ok('a frame in which nobody steps allocates nothing but a number or two', r.gc && r.still < 40 && r.control > r.still + 16, `${(r.still || 0).toFixed(1)} bytes; with one small array a frame it would be ${(r.control || 0).toFixed(1)}. Round by round ${JSON.stringify(r.rounds)}`);
     ok('a step allocates no objects, only numbers', r.gc && r.steps > 100 && r.aStep < 4096, `${Math.round(r.aStep || 0)} bytes a step, ${r.steps} steps`);
     ok('and none of it stays', r.gc && r.left < 4, `${(r.left || 0).toFixed(2)} bytes a frame after 24000`);
     ok('twenty new runs leave nothing behind', r.after.g <= r.before.g && r.after.t <= r.before.t && r.after.p <= r.before.p, JSON.stringify([r.before, r.after]));
