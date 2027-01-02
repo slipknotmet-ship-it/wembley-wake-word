@@ -1016,6 +1016,7 @@ export function createMonster(ctx) {
       slip: m.slip, sit: m.sitT,
     });
     m.stroke = face.group.userData.stroke || 0;
+    m.gait = face.group.userData.gait || 0;
   }
 
   /** Fresh run: back behind the player, back to base speed and size. */

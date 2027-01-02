@@ -970,7 +970,7 @@ export function createRenderer(canvasEl, quality) {
   for (const who of ['player', 'monster', 'friends', 'boats', 'cars', 'wreck']) addMover(null, 0, named(who));
   if (post && post.upscaler) post.upscaler.addSwarm(named('emeems'));
   if (post && post.upscaler) for (const who of ['props', 'leaves']) post.upscaler.addSway(named(who));
-  if (post) post.over(named('weather'));
+  if (post) post.over(named('water-splash'), named('weather'));
 
   /** Back to drawing straight to the screen, for good. Nothing on screen is worth a black one. */
   function dropLens(why) {

@@ -10,6 +10,7 @@ import { PUDDLE_PARS, PUDDLES } from '../engine/mirror.js';
 import { LYING } from '../engine/field.js';
 import { SNOW_PARS, SNOW_GLOBALS, SNOW_IS, SNOW_SUN, SNOW_GLINT } from './snow.js';
 import { MIST, VEILED, LIP } from './brim.js';
+import { FACE, FACE_PARS, MIRROR_RAY_PARS } from './puddleFace.js';
 
 /**
  * world/ground.js - the photographed ground, and the GLSL twins of the biome
@@ -280,6 +281,7 @@ export function createGroundMaterial(assets) {
     tGN: { value: assets.tex.groundN },
     uMistC: MIST, uVeiled: VEILED,
     uFine,
+    ...FACE,
   };
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -316,6 +318,7 @@ export function createGroundMaterial(assets) {
         ${LIP}
         vec3 gBump;
         vec2 gPool;             // how deep a puddle is here, and its damp rim
+        vec4 gFace = vec4( 0.0 );        // and what moves its face: puddleFace.js
         float gTown = 0.0;      // whether that is a street
         float gR, gO;           // roughness and occlusion, from the same picture as the bumps
         float gSun = 1.0;       // and whether the next stone is in the light
@@ -358,7 +361,7 @@ export function createGroundMaterial(assets) {
         float gDrift( float b, float m, out int l ) {
           ${DRIFTS.map((d, i) => `${i ? 'else ' : ''}${i < 3 ? `if ( b < ${f(i + 0.5)} ) ` : ''}{ l = m > 0.5 ? ${d.high} : ${d.low}; return m > 0.5 ? smoothstep( ${f(d.from)}, ${f(d.to)}, m ) : ${d.under > 0 ? `1.0 - smoothstep( ${f(d.all)}, ${f(d.under)}, m )` : '0.0'}; }`).join('\n          ')}
         }`)
-      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${STREET_PARS}\n${PUDDLE_PARS}\n${MIRROR_PARS}\n${RAIN_PARS}\n${SNOW_PARS}`)
+      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${STREET_PARS}\n${PUDDLE_PARS}\n${MIRROR_PARS}\n${MIRROR_RAY_PARS}\n${FACE_PARS}\n${SNOW_PARS}`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         {
           vec2 p = vWPos.xz;
@@ -516,9 +519,12 @@ export function createGroundMaterial(assets) {
             open -= 0.10 * ( 1.0 - full );
             holds = full > 0.0 ? smoothstep( 0.5, 0.1, street + beach ) * smoothstep( - 2.0, - 9.0, f ) * smoothstep( 0.0, 0.3, full ) : 0.0; }
           gPool = vec2( 0.0 );
-          if ( MATTER_ON && holds > 0.0 && vWPos.y < 0.01 ) {
+          // The lowest phones have them as well while the ground is wet, and only close by.
+          if ( holds > 0.0 && vWPos.y < 0.01 && ( MATTER_ON || ( uWet > 0.3 && eye < 30.0 ) ) ) {
             // Water stands in the hollows, and what is high stands out of the water.
             gPool = puddleAt( p - slip, open - ( high - 0.45 ) * ( street < 0.3 ? 0.045 : 0.075 ) ) * holds * ( 1.0 - uSnow );
+            if ( ! MATTER_ON ) gPool *= smoothstep( 0.3, 0.6, uWet ) * ( 1.0 - smoothstep( 20.0, 30.0, eye ) );
+            if ( gPool.x > 0.0 ) { gFace = puddleFace( p - slip, gStand, foot ); gPool.x *= 1.0 - gFace.z; }
             // You see the bottom of it, darker and a little browner, and not a hole.
             c *= mix( 1.0, 0.50, gPool.y ) * mix( vec3( 1.0 ), mix( vec3( 0.92, 0.82, 0.66 ), vec3( 0.55 ), holds * step( 0.3, street ) ), gPool.x );
           }
@@ -552,7 +558,8 @@ export function createGroundMaterial(assets) {
             gSun *= mix( 1.0, 0.55 + ( d.a - 0.4 ) * 0.9, fine );
             c *= 1.0 + ( ( d.a - 0.4 ) * 0.8 - 0.26 + ( d.x - d.y ) * 0.4 ) * 0.8 * fine;
           }
-          if ( gPool.x > 0.0 && uWet > 0.45 ) gBump.xy += rainRings( p - slip ) * 0.16 * smoothstep( 0.45, 0.8, uWet ) * gPool.x * ( 1.0 - smoothstep( 8.0, 26.0, eye ) );
+          gBump.xy += vec2( - gFace.x, gFace.y ) * gPool.x;
+          gRough = mix( gRough, 0.28, gFace.w * gPool.x );
           diffuseColor.rgb *= c;
           }
         }`)
@@ -566,25 +573,35 @@ export function createGroundMaterial(assets) {
       .replace('#include <fog_fragment>', /* glsl */`
         #ifdef USE_FOG
         {
-          float hold = max( gPool.x, uWet * 0.75 * step( vWPos.y, 0.01 ) * ( 1.0 - uSnow ) );
-          if ( MATTER_ON && hold > 0.01 ) {
+          float deep = gPool.x;
+          float hold = max( deep, MATTER_ON ? uWet * 0.75 * step( vWPos.y, 0.01 ) * ( 1.0 - uSnow ) : 0.0 );
+          if ( hold > 0.01 ) {
             vec3 wn = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
             vec3 pv = normalize( cameraPosition - vWPos );
-            float deep = gPool.x;
             float fr = 0.03 + 0.97 * pow( 1.0 - max( dot( mix( wn, vec3( 0.0, 1.0, 0.0 ), 0.5 ), pv ), 0.0 ), ${BUILD.studio ? '3.2' : '5.0'} );
             // A film of water on rough ground shows only a long smear of what is there.
-            ${BUILD.text ? BUILD.text.SHEEN : `vec4 mi = mirrorAt( vWPos, wn.xz * mix( 0.10, 0.05, deep ), mix( 3.6, 0.0, deep ) );
+            ${BUILD.text ? BUILD.text.SHEEN : `vec4 mi = deep < 0.99 ? mirrorAt( vWPos, wn.xz * 0.10, 3.6 ) : vec4( 0.0 );
             float amt = clamp( fr * mix( 0.55, 1.55, deep ), 0.0, 0.9 ) * hold;`}
+            vec3 rd = vec3( 0.0, 1.0, 0.0 );
+            if ( deep > 0.01 ) {
+              // Standing water. Where its face leans toward you, you look into it, and where it
+              // leans away it is all sky: that is what makes a ring on it, and nothing is added.
+              vec3 n = normalize( vec3( - gFace.x, 1.0, - gFace.y ) );
+              rd = reflect( - pv, n );
+              mi = mix( mi, mirrorRay( vWPos, rd, 6.0, gFace.w * 1.5 ), deep );
+              fr += ( pow( 1.0 - clamp( dot( n, pv ), 0.06, 1.0 ), 5.0 ) - pow( 1.0 - max( pv.y, 0.06 ), 5.0 ) ) * 0.97 * deep;
+              fr = clamp( fr, 0.02, 1.0 );
+              amt = mix( amt, clamp( fr * ${BUILD.studio ? '1.7' : '1.55'}, 0.0, 0.9 ) * hold, deep );
+            }
             // Out of town a pool has nothing standing over it, and what you see in it is
             // sky. Less than a third of it and it reads as a stain on the ground.
             amt = max( amt, ( 0.30 + 0.25 * fr ) * smoothstep( 0.35, 1.0, deep ) );
             vec3 see = mi.rgb;
             float have = mi.a;
             if ( deep > 0.01 ) {
-              vec3 rd = reflect( - pv, normalize( vec3( wn.x * 0.35, 1.0, wn.z * 0.35 ) ) );
               // Low down out there stand dark hills. What makes a pool a pool is the sky in it.
               rd.y = gTown > 0.3 ? abs( rd.y ) + 0.02 : abs( rd.y ) * 0.5 + 0.55;
-              see += skyAt( normalize( rd ), 1.0 ) * ( 1.0 - mi.a );
+              see += skyAt( normalize( rd ), 1.0 + gFace.w * 2.0 ) * ( 1.0 - mi.a );
               have = 1.0;
             }
             // Light adds up as light, not as the numbers a screen is sent.
@@ -600,7 +617,10 @@ export function createGroundMaterial(assets) {
         if ( uVeiled > 0.5 && vWPos.z < - 296.0 ) {
           float d = vWPos.z - lipAt( vWPos.x ) + 7.0 * ( noise2( vWPos.xz * 0.16 + vec2( uTime * 0.06, 0.0 ) ) - 0.5 );
           gl_FragColor.rgb = mix( gl_FragColor.rgb, uMistC, max( smoothstep( 9.0, 1.0, d ), step( vWPos.z, lipAt( vWPos.x ) ) ) );
-        }`);
+        }
+        // Word for upscale.js: this is water on the move, as on the lake, and what it looked like
+        // a few frames ago is no help. A puddle nobody and nothing stirs is left as sharp as it was.
+        if ( gPool.x > 0.5 && ( uDrops > 0.03 || uRingN > 0 || uTrackN > 0 ) ) gl_FragColor.a = 0.0;`);
   };
   m.userData.snow = SNOW_IS.uSnowIs;       // for tools/seasons.mjs, which takes things away
   m.customProgramCacheKey = () => 'emeem-ground-photo';
