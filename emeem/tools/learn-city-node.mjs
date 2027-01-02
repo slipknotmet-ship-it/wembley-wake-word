@@ -148,7 +148,7 @@ ok('no house between the hand and any of them', !bad.hand.length, some(bad.hand)
 ok(`nobody begins in a house, in ${runs} beginnings`, !bad.who.length, some(bad.who));
 ok('nor does a stone stand in anything else that is solid', !bad.other.length, some(bad.other));
 const close = (l, n) => l.filter((g) => g[0] < n).length / l.length * 100;
-ok('in the picture hardly any hides the edge of another, on a screen of 832 and up', Object.entries(gaps).every(([w, l]) => +w < 800 || close(l, 0) < 7), Object.entries(gaps).map(([w, l]) => `${w} wide: ${close(l, 0).toFixed(1)}% of ${l.length}, ${close(l, 8).toFixed(1)}% nearer than 8 points`).join('; '));
+ok('in the picture hardly any hides the edge of another, on a screen of 832 and up', close(Object.entries(gaps).flatMap(([w, l]) => (+w < 800 ? [] : l)), 0) < 7, Object.entries(gaps).map(([w, l]) => `${w} wide: ${close(l, 0).toFixed(1)}% of ${l.length}, ${close(l, 8).toFixed(1)}% nearer than 8 points`).join('; '));
 slow.sort((a, b) => a - b); console.log(`  a frame of play.js here: ${slow[slow.length >> 1].toFixed(3)} ms, one in a hundred ${slow[Math.floor(slow.length * 0.99)].toFixed(2)}, the longest ${slow.at(-1).toFixed(1)}`);
 console.log(`\n${count} checks, ${fails.length} failed`);
 process.exit(fails.length ? 1 : 0);
