@@ -120,22 +120,6 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
 #endif
 `;
 
-// The mirror's picture is kept as the screen would show it, and there a lamp is white: the film
-// curve has bleached it. In the water it is far dimmer than white, and then it lies there as a pale
-// sheet, not as lamplight. So at night, and for the puddles only (uMirrored is 1 to 2 then), what is
-// bright is held back BEFORE the curve, with its colour, and puddleFace.js gives the brightness back.
-THREE.ShaderChunk.tonemapping_fragment = /* glsl */`
-#if defined( TONE_MAPPING ) && defined( USE_FOG ) && ! defined( LEAN )
-	if ( uMirrored > 1.0 ) {
-		float much = max( gl_FragColor.r, max( gl_FragColor.g, gl_FragColor.b ) ) - 0.12;
-		if ( much > 0.0 ) {
-			vec3 hue = mix( vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), gl_FragColor.rgb, 1.0 + 0.35 * min( much / 0.12, 1.0 ) * ( uMirrored - 1.0 ) );
-			gl_FragColor.rgb = max( hue, 0.0 ) * mix( 1.0, ( 0.12 + 0.18 * much / ( much + 0.18 ) ) / ( much + 0.12 ), uMirrored - 1.0 );
-		}
-	}
-#endif
-` + THREE.ShaderChunk.tonemapping_fragment;
-
 const INNER = Symbol('inner');
 const OUTER = Symbol('outer');
 const none = () => {};

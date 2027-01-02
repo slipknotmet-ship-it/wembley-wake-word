@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { BUILD, MATTER, noiseAt } from './matter.js';
 import { lakeCentreZ } from '../world/biome.js';
-import { FACE } from '../world/puddleFace.js';
 
 /**
  * engine/mirror.js
@@ -225,8 +224,7 @@ export function createMirror(renderer, scene, camera) {
     renderer.setClearColor(0x000000, 0);
     MATTER.uMatter.value.x = 0;           // no highlights, no grain: it is a reflection of a reflection
     MATTER.uMatter.value.z = 5;
-    FACE.uHeld.value = level0 > 0 ? 0 : look.night || 0;      // lamplight for the puddles: see the film curve in atmosphere.js
-    MATTER.uMirrored.value = 1 + FACE.uHeld.value;
+    MATTER.uMirrored.value = 1;
     try {
       renderer.setRenderTarget(target);
       if (made !== target) {
