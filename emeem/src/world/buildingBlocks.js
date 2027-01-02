@@ -72,7 +72,7 @@ const NEEDS = { rows: 12, heads: 19, corner: 21, deckers: 23.5, warehouse: 23.5,
  * @param {{cx:number, cz:number, length:number, free?:Function}} o  the chunk, how long its block is, and
  *   free(x0, x1, z0, z1): may something stand there? In the measures of the block. What may not is left out,
  *   and whoever would have hidden behind it gets a proper flank.
- *   many  {} once for each chunk: a car can cut its block in two, and both halves count on from the same number
+ *   many  {} once for each chunk, and where its alley is (many.alley) afterwards: a car can cut its block in two, and both halves count on from the same number
  * @returns {Array<{p:object, x:number, z:number, yaw:number}>}
  */
 export function layBlock(H, seed, { cx, cz, length, free, many = {} }) {
@@ -118,6 +118,7 @@ export function layBlock(H, seed, { cx, cz, length, free, many = {} }) {
     if (rest > 18.5 && r(5) < 0.67) {
       const a = [rest / 2, rest - 7.1, 7.1][Math.floor(r(6) * 2.999)];
       rows(0, a); rows(a + ALLEY, length);
+      many.alley = a + ALLEY / 2;
     } else rows(0, length);
   }
   else if (lot === 'heads') {

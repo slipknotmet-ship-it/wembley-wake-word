@@ -11,6 +11,7 @@ import { LYING } from '../engine/field.js';
 import { SNOW_PARS, SNOW_GLOBALS, SNOW_IS, SNOW_SUN, SNOW_GLINT } from './snow.js';
 import { MIST, VEILED, LIP } from './brim.js';
 import { FACE, FACE_PARS, MIRROR_RAY_PARS } from './puddleFace.js';
+import { STREETS, STREET_PLAN_PARS, STREET_FACE_PARS, GRANITE, ALLEY } from './streets.js';
 
 /**
  * world/ground.js - the photographed ground, and the GLSL twins of the biome
@@ -108,8 +109,9 @@ vec2 rainRings( vec2 p ) {
 /* ------------------------------------------------- what lies on top of what */
 
 /**
- * THE NINE GROUNDS. Each place has one that is everywhere (0 to 3) and one or two
- * that lie on it in drifts (4 to 8). `tile` is how many metres of real ground the
+ * THE GROUNDS. Each place has one that is everywhere (0 to 3) and one or two
+ * that lie on it in drifts (4 to 8); the last three are what sidewalks and lanes
+ * are laid with (streets.js, tools/bake-streets.py). `tile` is how many metres of real ground the
  * scan shows, `deep` how far its highest stone stands over its deepest gap.
  *
  *   diff.webp   colour, and in its alpha the HEIGHT (0.5 to 1: see bake notes below)
@@ -130,6 +132,9 @@ export const GROUNDS = [
   { name: 'scree', tile: 2.8, deep: 0.130 },
   { name: 'shingle', tile: 2.6, deep: 0.100 },
   { name: 'setts', tile: 2.3, deep: 0.045 },
+  { name: 'brick', tile: 2.4, deep: 0.011 },
+  { name: 'herring', tile: 2.4, deep: 0.011 },
+  { name: 'cobble', tile: 1.9, deep: 0.050 },
 ];
 
 /** One slow noise says where the drifts are. Litter and grass ask it too: see lieAt(). */
@@ -193,12 +198,12 @@ void streetMarks( vec2 p, float px, inout vec3 c, inout float high ) {
 	// The big shapes, which are what you see first. Roads are laid in lanes, one year
 	// this one and another year that; and every so often somebody digs a trench for a
 	// pipe the length of a block and fills it in with whatever they have.
-	float lane = floor( p.x / 7.3 ), age = hash2( vec2( lane, floor( ( p.y + 40.0 * hash2( vec2( lane, 3.0 ) ) ) / 34.0 ) ) );
+	float ax = p.x - floor( p.x / 32.0 + 0.5 ) * 32.0, lane = floor( ax / 6.0 ) + 8.0 * floor( p.x / 32.0 + 0.5 ), age = hash2( vec2( lane, floor( ( p.y + 40.0 * hash2( vec2( lane, 3.0 ) ) ) / 34.0 ) ) );
 	c *= 0.80 + 0.52 * age;
 	float run = floor( ( p.y + 23.0 * lane ) / 46.0 ), dug = hash2( vec2( lane + 0.5, run ) );
 	if ( dug < 0.55 ) {
-		float ax = abs( mod( p.x, 7.3 ) - 2.4 - 2.6 * dug - 0.05 * noise2( p * 1.7 ) ) - 0.62, az = abs( fract( ( p.y + 23.0 * lane ) / 46.0 ) - 0.5 ) * 46.0 - 17.0 - 5.0 * dug;
-		float d = max( ax, az ), in_ = 1.0 - smoothstep( - px, px, d );
+		float bx = abs( ax - 6.0 * floor( ax / 6.0 ) - 1.3 - 5.6 * dug - 0.05 * noise2( p * 1.7 ) ) - 0.62, az = abs( fract( ( p.y + 23.0 * lane ) / 46.0 ) - 0.5 ) * 46.0 - 17.0 - 5.0 * dug;
+		float d = max( bx, az ), in_ = 1.0 - smoothstep( - px, px, d );
 		c *= mix( vec3( 1.0 ), dug > 0.16 ? vec3( 0.42, 0.42, 0.45 ) : vec3( 1.38, 1.30, 1.18 ), in_ );
 		high = mix( high, high * 0.5 + 0.18, in_ );
 		tar = max( tar, ( 1.0 - smoothstep( 0.030, 0.050 + px, abs( d ) ) ) * 0.08 / ( 0.08 + px ) );
@@ -282,6 +287,7 @@ export function createGroundMaterial(assets) {
     uMistC: MIST, uVeiled: VEILED,
     uFine,
     ...FACE,
+    ...STREETS,
   };
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -303,7 +309,7 @@ export function createGroundMaterial(assets) {
           vDirectionalShadowCoord[ 0 ] = directionalShadowMatrix[ 0 ] * worldPosition;
         #endif`);
     shader.fragmentShader = giveMatter(shader.fragmentShader)
-      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('directionalLightShadow.shadowBias', '( vWPos.y < 0.01 ? 0.0 : directionalLightShadow.shadowBias )'))
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('directionalLightShadow.shadowBias', '( vWPos.y < 0.01 || gWalk > 0 ? 0.0 : directionalLightShadow.shadowBias )'))
       // What one stone takes from the next, on top of what a tree or a cloud does.
       .replace('vec3 irradiance = dotNL * directLight.color;', SNOW_SUN)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${SNOW_GLINT}`)
@@ -320,13 +326,15 @@ export function createGroundMaterial(assets) {
         vec2 gPool;             // how deep a puddle is here, and its damp rim
         vec4 gFace = vec4( 0.0 );        // and what moves its face: puddleFace.js
         float gTown = 0.0;      // whether that is a street
+        int gWalk = 0;          // [streets] 1 the kerb, 2 the sidewalk, 3 a yard or an alley
         float gR, gO;           // roughness and occlusion, from the same picture as the bumps
         float gSun = 1.0;       // and whether the next stone is in the light
         ${SNOW_GLOBALS}
         ${WAY_PARS}
         ${PAVING_PARS}
-        const float gScale[ 9 ] = ${floats(GROUNDS.map((g) => 1 / g.tile))};
-        const float gDeep[ 9 ] = ${floats(GROUNDS.map((g) => g.deep / g.tile))};
+        ${STREET_PLAN_PARS}
+        const float gScale[ ${GROUNDS.length} ] = ${floats(GROUNDS.map((g) => 1 / g.tile))};
+        const float gDeep[ ${GROUNDS.length} ] = ${floats(GROUNDS.map((g) => g.deep / g.tile))};
         const float gLast = ${f(layers - 1)};
         // upscale.js has every photograph read a good deal sharper than the small picture
         // can show, and sixteen frames put it together. Gravel is nothing but detail of
@@ -361,7 +369,7 @@ export function createGroundMaterial(assets) {
         float gDrift( float b, float m, out int l ) {
           ${DRIFTS.map((d, i) => `${i ? 'else ' : ''}${i < 3 ? `if ( b < ${f(i + 0.5)} ) ` : ''}{ l = m > 0.5 ? ${d.high} : ${d.low}; return m > 0.5 ? smoothstep( ${f(d.from)}, ${f(d.to)}, m ) : ${d.under > 0 ? `1.0 - smoothstep( ${f(d.all)}, ${f(d.under)}, m )` : '0.0'}; }`).join('\n          ')}
         }`)
-      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${STREET_PARS}\n${PUDDLE_PARS}\n${MIRROR_PARS}\n${MIRROR_RAY_PARS}\n${FACE_PARS}\n${SNOW_PARS}`)
+      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${STREET_PARS}\n${STREET_FACE_PARS}\n${PUDDLE_PARS}\n${MIRROR_PARS}\n${MIRROR_RAY_PARS}\n${FACE_PARS}\n${SNOW_PARS}`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         {
           vec2 p = vWPos.xz;
@@ -408,16 +416,37 @@ export function createGroundMaterial(assets) {
             lawn = 1.0 - smoothstep( 18.0, 42.0, way.y + ( n1 - 0.5 ) * 24.0 );
           }
 
+          // [streets] Sidewalks, kerbs, and streets that were never asphalted: streets.js says where.
+          vec4 kerb = vec4( - 99.0, 0.0, 0.0, 1.0 );
+          int laid = 3;
+          if ( ( bf.x > 2.5 || bf.y > 2.5 ) && way.y < 0.0 ) kerb = kerbAt( p );
+          if ( kerb.x > - 14.0 ) {
+            if ( vWPos.y > 0.0035 ) {
+              float mid = abs( kerb.y - 16.0 ), alley = float( ( gPlan.x >> 16u ) & 255u ) * 0.25;
+              gWalk = kerb.x < ${f(GRANITE)} ? 1 : ( alley > 0.0 && abs( kerb.z - alley ) < ${f(ALLEY)} ) || ( mid < 6.6 && abs( kerb.z - 16.0 ) < 12.0 ) ? 3 : 2;
+              if ( gWalk == 1 ) p += vWNor.xz * vWPos.y;        // down the face of it
+              else laid = gWalk == 3 ? 11 : 9 + int( gPlan.y & 1u );
+              bf = vec3( 3.0, 3.0, 0.0 ); w = 0.0;
+            } else {
+              kerb.x = min( kerb.x, 0.0 );
+              uint of = gPlan.y >> ( abs( kerb.y - 16.0 ) < 10.0 ? ( kerb.z > 16.0 ? 3u : 1u ) : kerb.y < 16.0 ? 5u : 7u );
+              laid = ( of & 3u ) == 1u ? 11 : ( of & 3u ) == 2u ? 8 : 3;
+            }
+          }
+
           // The ground that is mostly here first. Within reach of the lens it has DEPTH:
           // the eye's ray is followed down between the stones until it meets one.
           bool two = w > 0.5;
           int la = int( ( two ? bf.y : bf.x ) + 0.5 );
+          if ( la == 3 && laid != 3 && float( laid ) <= gLast ) la = laid;
+          // Bricks slide along their own bond, and no seam is ever seen: see bake-streets.py.
+          if ( la == 9 || la == 10 ) { vec4 s = floor( gOff * vec4( 6.0, 24.0, 6.0, 24.0 ) ); gOff = vec4( 4.0 * s.x + s.y, s.y, 4.0 * s.z + s.w, s.w ) / 24.0; }
           vec2 ua = p * gScale[ la ];
           vec3 pv = ( cameraPosition - vWPos ) / eye;
           vec2 slip = vec2( 0.0 );
           #ifndef LEAN
           float reach = 1.0 - smoothstep( ${BUILD.studio ? '18.0, 34.0' : '9.0, 17.0'}, eye );
-          if ( uMatter.x > 1.5 && reach > 0.0 && vWPos.y < 0.01 && uSnow < 0.85 ) {      // and under a foot of snow there is nothing to see
+          if ( uMatter.x > 1.5 && reach > 0.0 && ( vWPos.y < 0.01 || gWalk == 3 ) && uSnow < 0.85 ) {      // and under a foot of snow there is nothing to see
             vec2 dir = - pv.xz / max( pv.y, 0.30 ) * gDeep[ la ] * reach${BUILD.studio ? ' * 1.45' : ''};
             vec2 o = ua + ( gTurn > 0.5 ? gOff.zw : gOff.xy );
             float lod = max( 0.0, log2( foot * gScale[ la ] * float( textureSize( tGD, 0 ).x ) ) );
@@ -444,6 +473,7 @@ export function createGroundMaterial(assets) {
           float turf = 1.0 - smoothstep( 8.0, 30.0, abs( way.z - 192.0 ) ), loose = 1.0 - smoothstep( 4.0, 20.0, min( abs( way.z - 288.0 ), abs( way.z + 96.0 ) ) );
           if ( la < 3 ) lie += la == 0 ? 0.20 * turf : la == 1 ? 0.24 * loose - 0.26 * turf : 0.36 * loose;
           float k = gDrift( float( la ), lie, lb );
+          if ( gWalk > 0 || la > 7 ) k = 0.0;
           if ( front > 0.5 && lb == 8 ) k = 0.0;      // the bricks of the front are laid whole: no old street comes up through them
           if ( lawn > 0.0 && la == 0 ) { k = max( lb == 4 ? k : 0.0, lawn ); lb = 4; }
           // The line of shells and pebbles the water leaves, a stride above where it stops.
@@ -493,10 +523,19 @@ export function createGroundMaterial(assets) {
 
           #ifndef LEAN
           if ( top == 3 && front > 0.5 ) wayPaving( p - slip, way.x, foot * 0.75, c, high );
-          else if ( top == 3 && eye < 44.0 && way.y < 0.0 ) streetMarks( p, foot * 0.75, c, high );
+          else if ( top == 3 && gWalk == 0 && eye < 44.0 && way.y < 0.0 ) streetMarks( p, foot * 0.75, c, high );
           // The old paving was photographed in the sun. Under this sky, and with a street's dirt on it:
           if ( top == 8 ) c = mix( vec3( dot( c, vec3( 0.3, 0.6, 0.1 ) ) ), c, 0.62 ) * ( 0.66 + 0.30 * n2 );
           #endif
+
+          // [streets]
+          if ( gWalk > 0 ) {
+            if ( gWalk > 1 && float( laid ) > gLast ) c = laidPlain( gWalk == 2, p, foot * 0.75, c, high );
+            sidewalk( gWalk, kerb, p - slip, foot * 0.75, st, n2, c, high );
+          } else if ( kerb.x > - 14.0 && top != 0 ) {
+            if ( laid != 3 && float( laid ) > gLast ) c = laidPlain( false, p, foot * 0.75, c, high );
+            roadside( laid != 3, kerb, p - slip, foot * 0.75, n2, c, high );
+          }
 
           // Stains and sun-bleaching, tens of metres across. No tile survives it.
           c *= mix( vec3( 0.72, 0.74, 0.78 ), vec3( 1.28, 1.20, 1.04 ), clamp( st.b * 0.75 + n2 * 0.25, 0.0, 1.0 ) );
@@ -513,6 +552,7 @@ export function createGroundMaterial(assets) {
           // The street holds water: a little when it is dry, a lot in the rain.
           // Stones and leaf mould hold some while it rains. Sand never does.
           float open = mix( ${PUDDLES.dry.toFixed(2)}, ${PUDDLES.wet.toFixed(2)}, uWet );
+          open += gDraw;      // [streets] most of it along the kerb
           float holds = smoothstep( 0.3, 0.9, street );
           if ( street < 0.3 ) {
             open = ${PUDDLES.wild.toFixed(2)};
@@ -540,7 +580,9 @@ export function createGroundMaterial(assets) {
           gShine = mix( mix( 0.75, 0.30, sand ), 1.0, film );
           // Snow fills the gaps first and lies thinnest on what stands up out of it.
           float sn = uSnow > 0.0 ? snowOver( uSnow, st, n2, high ) * smoothstep( 0.6, - 1.2, f ) * ( 1.0 - gPool.x ) : 0.0;
+          if ( gLane > 0.0 ) sn *= 1.0 - 0.60 * gLane;       // [streets] wheels have been here
           if ( sn > 0.0 ) snowLie( sn, uSnow, p - slip, st, n2, foot, eye, pv, c, gBump, gRough );
+          if ( gLane > 0.0 && uSnow > 0.0 ) c = mix( c, vec3( 0.185, 0.158, 0.130 ) * ( 0.65 + 0.7 * n2 ), gLane * smoothstep( 0.15, 0.55, uSnow ) * 0.78 );       // and left it brown
           gBump = mix( gBump, vec3( ( st.rg - 0.5 ) * vec2( - 1.0, 1.0 ), 1.0 ), gPool.x );
           if ( gPool.x > 0.0 ) gBump.xy *= 1.0 - gPool.x;
           gSun = mix( gSun, 1.0, max( sn * 0.7, gPool.x ) );
@@ -553,8 +595,9 @@ export function createGroundMaterial(assets) {
           // Close to, the photograph runs out of detail. The same ground at a quarter of its
           // size takes over: there is smaller grit between the grit, and it has shadows too.
           if ( MATTER_ON && eye < 9.0 ) {
-            vec2 g = at * 4.3 + 0.37;
-            vec4 d = textureLod( tGN, vec3( g, float( top ) ), max( 0.0, log2( foot * gScale[ top ] * 4.3 * float( textureSize( tGN, 0 ).x ) ) ) );
+            int grain = top > 8 ? 3 : top;       // [streets] a brick is not made of little bricks
+            vec2 g = ( top > 8 ? p * gScale[ 3 ] : at ) * 4.3 + 0.37;
+            vec4 d = textureLod( tGN, vec3( g, float( grain ) ), max( 0.0, log2( foot * gScale[ grain ] * 4.3 * float( textureSize( tGN, 0 ).x ) ) ) );
             float fine = ( 1.0 - smoothstep( 4.5, 9.0, eye ) ) * ( 1.0 - gPool.x ) * ( 1.0 - sn ) * mix( 1.0, 0.45, sand );
             gBump.xy += ( d.xy * 2.0 - 1.0 ) * 0.55 * fine;
             gSun *= mix( 1.0, 0.55 + ( d.a - 0.4 ) * 0.9, fine );
@@ -576,7 +619,7 @@ export function createGroundMaterial(assets) {
         #ifdef USE_FOG
         {
           float deep = gPool.x;
-          float hold = max( deep, MATTER_ON ? uWet * 0.75 * step( vWPos.y, 0.01 ) * ( 1.0 - uSnow ) : 0.0 );
+          float hold = max( deep, MATTER_ON ? uWet * 0.75 * ( vWPos.y < 0.01 || gWalk > 0 ? 1.0 : 0.0 ) * ( 1.0 - uSnow ) : 0.0 );
           if ( hold > 0.01 ) {
             vec3 wn = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
             vec3 pv = normalize( cameraPosition - vWPos );

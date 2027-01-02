@@ -81,7 +81,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
     if (place.sampleGroundY(x, z) > 0.02) return 0;
     layMix(x, z, env, _m);
     const town = (_m.a === CITY ? 1 - _m.w : 0) + (_m.b === CITY ? _m.w : 0), sand = (_m.a === BEACH ? 1 - _m.w : 0) + (_m.b === BEACH ? _m.w : 0);
-    if (town > 0.6) return Math.max(0, puddleStands(x, z, PUDDLES.dry + (PUDDLES.wet - PUDDLES.dry) * wet));
+    if (town > 0.6) return Math.max(0, puddleStands(x, z, PUDDLES.dry + (PUDDLES.wet - PUDDLES.dry) * wet + place.drawAt(x, z)));
     if (town + sand > 0.3 || wet < 0.5) return 0;
     const t = Math.min(1, Math.max(0, (wet - 0.3) / 0.6)), full = t * t * (3 - 2 * t);
     return Math.max(0, puddleStands(x, z, PUDDLES.wild - 0.10 * (1 - full)));

@@ -163,12 +163,6 @@ function hardShapes() {
   const plate = finish(sheet('debris', 3, 2, (u, v) => { const x = (u - 0.5) * 2; const z = (v - 0.5) * (0.62 - 0.18 * Math.sin(u * 5)); return [x, 0.10 + 0.16 * (1 - x * x) - z * z * 0.7 + 0.05 * Math.sin(u * 9), z + 0.08 * Math.sin(u * 7), u * 0.36, v * 0.32]; }));
   const q = dice(77); const wob = Array.from({ length: 25 }, () => q());
   const paper = finish(sheet('paper', 4, 4, (u, v) => { const i = Math.round(u * 4) + Math.round(v * 4) * 5; return [(u - 0.5) * 1.5 + (wob[i] - 0.5) * 0.18, 0.04 + 0.42 * wob[i] * wob[(i + 7) % 25] + 0.34 * Math.max(0, u + v - 1.5), (v - 0.5) * 2 + (wob[(i + 3) % 25] - 0.5) * 0.18]; }));
-  const box = (() => {                     // a carton somebody has stood on
-    const g = sheet('card', 2, 2, (u, v) => [(u - 0.5) * 2, 0.10 + 0.16 * Math.abs(u - 0.5) + 0.05 * v, (v - 0.5) * 1.5]);
-    sheet('card', 2, 1, (u, v) => [(u - 0.5) * 2, 0.10 + 0.16 * Math.abs(u - 0.5) + 0.05 - v * 0.03, 0.75 + v * 0.55], g);
-    sheet('card', 1, 1, (u, v) => [-1 - v * 0.45, 0.18 + v * 0.14, (u - 0.5) * 1.3], g);
-    return finish(g);
-  })();
   const can = (() => {                     // and a tin, trodden flat in the middle
     const r = (v) => 0.42 * (1 - 0.5 * Math.sin(v * Math.PI) ** 2);
     const g = sheet('tin', 8, 4, (u, v) => { const a = -u * TAU; return [(v - 0.5) * 2, 0.40 + Math.sin(a) * r(v) * 0.9, Math.cos(a) * (0.42 + 0.14 * Math.sin(v * Math.PI))]; });
@@ -192,7 +186,6 @@ function hardShapes() {
     plate: [plate, null],
     root: [finish(stick(null, 'bark', 5, 5, (t) => [t * 2, 0.20 * (1 - t) ** 1.5 - 0.03 + 0.06 * Math.sin(t * 7), 0.22 * Math.sin(t * 4.2), 0.17 * (1 - t) ** 0.8 + 0.015], 2)), null],
     paper: [paper, null],
-    box: [box, null],
     can: [can, null],
     cup: [cup, null],
   };
@@ -291,7 +284,7 @@ function createShadeMaterial(uniforms) {
 const N = 16;
 
 /**
- * @param {{falls:number, solids:Function, sampleGroundY:Function, waterAt:Function}} world
+ * @param {{falls:number, solids:Function, sampleGroundY:Function, waterAt:Function, insideAt:Function}} world
  */
 export function createLitter(ctx, assets, world) {
   const group = new THREE.Group();
@@ -558,11 +551,10 @@ export function createLitter(ctx, assets, world) {
   function rubbish(x, y, z) {
     const q = rng(); const k = between(0.7, 1.05);
     if (q < 0.40) add(K.paper, x, y, z, between(0.09, 0.16), rng() * TAU, 17, k, k * 0.98, k * 0.93, between(0.4, 1.0), 0.03);
-    // (Seldom: torn cardboard is brown and flat, and from up here one takes it for a big dead leaf.)
-    else if (q < 0.43) add(K.box, x, y, z, between(0.14, 0.24), rng() * TAU, 20, k, k, k, 1, 0.05);
+    // (No torn cardboard: it is brown and flat, and from up here one takes it for a big dead leaf. And no brown cups, for the same reason.)
     else if (q < 0.60) burn();
     else if (q < 0.80) { const c = one([[0.9, 0.35, 0.25], [0.35, 0.55, 0.8], [0.9, 0.9, 0.85], [0.45, 0.7, 0.4]]); add(K.can, x, y - 0.005, z, between(0.055, 0.065), rng() * TAU, 13, c[0], c[1], c[2], 1, 0.05); }
-    else { const c = one([[1, 1, 1], [0.85, 0.72, 0.55]]); add(K.cup, x, y - 0.01, z, between(0.055, 0.07), rng() * TAU, 13, c[0] * k, c[1] * k, c[2] * k, 1, 0.05); }
+    else { const c = one([[1, 1, 1], [0.86, 0.90, 0.94]]); add(K.cup, x, y - 0.01, z, between(0.055, 0.07), rng() * TAU, 13, c[0] * k, c[1] * k, c[2] * k, 1, 0.05); }
   }
 
   /** What gathers at the foot of a trunk, a boulder or a wall. */
@@ -663,6 +655,8 @@ export function createLitter(ctx, assets, world) {
           if (inFallsVoid(x, z, 0.5) || (cars && carKeep(x, z, 0.15, false)) || inside(x, z)) continue;
           if (lakeIn(x, z) > -5) continue;
           if (mix.lawn > 0 && b < 2 && rng() < mix.lawn) { lawn(x, GY, z); continue; }
+          // [streets] Somebody sweeps the sidewalk. A stone now and then, and a blade of grass where two bricks have parted.
+          if (b === 3 && world.insideAt(x, z) > -0.1) { const q = rng(); if (q < 0.05) pebble(x, world.sampleGroundY(x, z), z, between(0.010, 0.022), 0.8); else if (q < 0.062) grass(x, world.sampleGroundY(x, z), z, between(0.05, 0.10), 0.5, 12); continue; }
           LAY[b](x, world.sampleGroundY(x, z), z, driftAt(b, x, z));
         }
         // From here on with dice of its own, or the dunes would change with the quality.

@@ -16,7 +16,7 @@ import { isComputer } from './quality.js';
 const BASE = 'assets/';
 export const SKY_NAMES = ['forest', 'mountain', 'beach', 'city', 'dusk', 'grey'];
 // In the order of GROUNDS in world/ground.js. The smallest phones stop after the fifth.
-const GROUND = ['forest', 'mountain', 'beach', 'city', 'moss', 'mud', 'scree', 'shingle', 'setts'];
+const GROUND = ['forest', 'mountain', 'beach', 'city', 'moss', 'mud', 'scree', 'shingle', 'setts', 'brick', 'herring', 'cobble'];
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
@@ -185,7 +185,7 @@ export async function loadAssets(o) {
     // too much. Its lens sees about 130 dots to the metre close by, and the smaller
     // size still has more than 300: only a computer can show the difference.
     const size = max <= 1024 || !isComputer() ? Math.min(768, max) : 1024;
-    const imgs = await Promise.all(GROUND.slice(0, max <= 512 ? 5 : 9).map((n) => image(`ground/${n}_${suffix}.webp`, srgb ? [110, 105, 90] : NORMAL)));
+    const imgs = await Promise.all(GROUND.slice(0, max <= 512 ? 5 : GROUND.length).map((n) => image(`ground/${n}_${suffix}.webp`, srgb ? [110, 105, 90] : NORMAL)));
     const c = document.createElement('canvas');
     c.width = c.height = size;
     const x = c.getContext('2d', { willReadFrequently: true });
