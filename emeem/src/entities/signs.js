@@ -269,7 +269,7 @@ export function createSigns(ctx, sweets) {
   for (let i = 0; i < MANY; i++) tray.setColorAt(i, tones[i % tones.length]);
   tray.instanceColor.setUsage(THREE.DynamicDrawUsage);
   tray.receiveShadow = true; tray.frustumCulled = false;
-  const balls = Array.from({ length: MANY }, () => { const o = new THREE.Object3D(); o.visible = false; o.matrixAutoUpdate = false; return o; });
+  const balls = Array.from({ length: MANY }, () => { const o = new THREE.Object3D(); o.visible = false; o.matrixAutoUpdate = false; o.userData.round = true; return o; });
   tray.userData.followed = balls;
   group.add(tray);
 

@@ -381,9 +381,13 @@ if (!ONLY || ONLY === 'rules') {
       await T.until(() => { const on = E.hazards.debug().rocks.some((k) => k.state === 1); if (on) { T.putMonster(s.player.pos.x + 0.4, s.player.pos.z + gap); } return !on; }, 3);
       const r = { gap, shield: s.power.shield, show: s.camera.show };
       r.down = await T.until(() => s.monster.bonkT > 0, 1.2); r.sit = s.monster.sitT;
-      const t0 = s.time; let far = 0;
-      await T.until(() => { far = Math.max(far, s.camera.show); return !(s.monster.sitT > 0) || s.phase !== 'playing'; }, 6);
-      return Object.assign(r, { secs: s.time - t0, phase: s.phase, bonk: s.monster.bonkT, up: s.monster.pos.y < 0.2 });
+      const t0 = s.time, C = E.ctx.camera.position; let cam = 0;
+      await T.until(() => { cam = Math.max(cam, C.z - s.player.pos.z); return !(s.monster.sitT > 0) || s.phase !== 'playing'; }, 6);
+      r.secs = s.time - t0; r.phase = s.phase; r.bonk = s.monster.bonkT; r.cam = +cam.toFixed(1);
+      // He turned to the camera to fall. Up again he looks at you, and the camera is back.
+      const p = s.player.pos, m = s.monster, off = m.yaw - Math.atan2(m.pos.x - p.x, m.pos.z - p.z);
+      r.off = Math.round(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) * 57.3); await T.wait(0.8); r.back = +(C.z - p.z).toFixed(1);
+      return r;
     };
     out.near = await go(3, 1);
     // A second one soon after only staggers him.
@@ -395,6 +399,8 @@ if (!ONLY || ONLY === 'rules') {
   });
   const fell = (r) => r.down && r.secs > 2.6 && r.secs < 4 && r.phase === 'playing' && r.bonk === 0;
   ok('rocks: one on you with him right behind goes on to him, and he is down for three seconds', fell(onward.near) && onward.near.shield === 0 && fell(onward.bare), JSON.stringify([onward.near, onward.bare]));
+  ok('rocks: the camera steps back to see it, and comes back', onward.near.cam > 7 && onward.near.back < 6.6 && onward.far.cam < 6.6, `${onward.near.cam}, then ${onward.near.back} m; with him far off ${onward.far.cam} m`);
+  ok('rocks: he gets up looking at you', onward.near.off < 50 && onward.bare.off < 50, `${onward.near.off} and ${onward.bare.off} degrees off`);
   ok('rocks: with him far off it does not', !onward.far.down && !(onward.far.sit > 0), JSON.stringify(onward.far));
   ok('rocks: and the next one soon after only staggers him', onward.again.stun > 0.5 && !(onward.again.sit > 0), JSON.stringify(onward.again));
   ok('rocks: and you run on at full speed', rocks.after > 6.5, `${r2(rocks.after)} m/s`);

@@ -391,7 +391,7 @@ export function createCars(ctx) {
     ctx.world.queryAABB(_lo, _hi, _hits);
     const m = state.monster;
     // Knocked senseless he is just something large standing in the road.
-    const him = m.stunT > 0 && Math.hypot(m.pos.x - c.x, m.pos.z - c.z) < REACH + 0.7 * m.scale;
+    const him = (m.stunT > 0 || m.sitT > 0) && Math.hypot(m.pos.x - c.x, m.pos.z - c.z) < REACH + 0.7 * m.scale;
     for (let i = 0; i < HULL.length; i++) {
       const h = HULL[i];
       const px = c.x - s * h[0] + k * h[1];

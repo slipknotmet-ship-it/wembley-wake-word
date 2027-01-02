@@ -1703,8 +1703,9 @@ export function createWorld(ctx) {
   let fillZ = 1e9;
   let fillFree = false;
   let fillTan = 0;
+  let fillBack = 0;
   const _facing = new THREE.Vector3();
-  const _view = { near: 20, far: 130, tan: 1.5, free: false, cutZ: -Infinity };
+  const _view = { near: 20, far: 130, tan: 1.5, free: false, cutZ: -Infinity, back: 0 };
   function drawProps() {
     const e = ctx.engine;
     // Waking up on the beach is a staged shot too, but one that always looks up
@@ -1718,15 +1719,17 @@ export function createWorld(ctx) {
       cam.getWorldDirection(_facing);
       tan = Math.tan(Math.min(1.35, Math.atan(tan) + Math.abs(Math.atan2(_facing.x, -_facing.z))));
     }
+    const back = e && e.stepsBack ? e.stepsBack() : 0;
     const dx = centreX - fillX;
     const dz = centreZ - fillZ;
     props.trees.at(centreX, centreZ);
-    if (!propsDirty && !props.buildings.again && free === fillFree && Math.abs(tan - fillTan) < 0.12 && dx * dx + dz * dz < 6) return;
+    if (!propsDirty && !props.buildings.again && free === fillFree && back === fillBack && Math.abs(tan - fillTan) < 0.12 && dx * dx + dz * dz < 6) return;
     propsDirty = false;
     fillX = centreX;
     fillZ = centreZ;
     fillFree = free;
     fillTan = tan;
+    fillBack = _view.back = back;
     _view.free = free;
     // The city is a surprise. Until you have gone over the falls there is only
     // cloud past the lip, however tall the buildings behind it are.
@@ -1741,7 +1744,7 @@ export function createWorld(ctx) {
   /** Is something this wide and high beside the picture, or behind houses in it? For whoever is drawn by itself. */
   function outOfSight(x, z, r, top) {
     if (_view.free) return false;
-    return Math.abs(x - fillX) - r > 14 + Math.max(0, fillZ + 8 - z) * _view.tan || props.buildings.hides(x, z, r, top);
+    return Math.abs(x - fillX) - r > 14 + Math.max(0, fillZ + 8 + fillBack - z) * _view.tan || props.buildings.hides(x, z, r, top);
   }
 
   // Whoever is walking about gets the same soft patch of shade under them that

@@ -641,7 +641,7 @@ export function createHazards(ctx) {
       // worth a good few metres. He sees it coming and stops, or he would have you
       // while it is in the air.
       on = md < H.rocks.onward && state.mode !== 'learn';
-      if (on) { k.state = 3; k.x = p.pos.x; k.z = p.pos.z; m.stunT = Math.max(m.stunT, H.rocks.hop + 0.1); m.knockX = m.knockZ = 0; m.speed *= 0.3; state.camera.show = H.rocks.hop + H.rocks.show; }
+      if (on) { k.state = 3; k.x = p.pos.x; k.z = p.pos.z; m.stunT = Math.max(m.stunT, H.rocks.hop + 0.1); m.knockX = m.knockZ = 0; m.speed *= 0.3; if (topples()) state.camera.show = H.rocks.hop + H.rocks.show; }
     }
     if (!on && Math.hypot(m.pos.x - k.x, m.pos.z - k.z) < H.rocks.hitRadius + 0.7 * m.scale) strike(k);
   }
@@ -652,6 +652,7 @@ export function createHazards(ctx) {
    * keeps his arms up: a second one only staggers him.
    */
   let sure = 0;
+  const topples = () => sure <= 0 && !(state.monster.sitT > 0) && state.mode !== 'learn';
   function strike(k) {
     const m = state.monster, p = state.player.pos;
     let x = m.pos.x - k.x, z = m.pos.z - k.z, d = Math.hypot(x, z);
@@ -659,7 +660,7 @@ export function createHazards(ctx) {
     m.stunT = Math.max(m.stunT, H.rocks.stagger);
     m.knockX = x / d * 9; m.knockZ = z / d * 9;
     m.speed *= 0.4;
-    if (sure <= 0 && !(m.sitT > 0) && state.mode !== 'learn') {
+    if (topples()) {
       sure = H.rocks.sure + H.rocks.sit;
       const push = k.state === 3 ? 0.12 : 0.45;        // where he is, if it came by way of you: see camera.show
       m.knockX *= push; m.knockZ *= push;

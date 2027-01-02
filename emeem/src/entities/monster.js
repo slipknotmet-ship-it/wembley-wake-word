@@ -803,6 +803,12 @@ export function createMonster(ctx) {
     const turn = wrapPi(wanted - heading);
     const maxTurn = stunned || m.sitT > ICE.rise ? 0 : M.turnRate * dt;
     heading = wrapPi(heading + (turn > maxTurn ? maxTurn : turn < -maxTurn ? -maxTurn : turn));
+    // [hazards] A stone on the head spins him round as he goes down, towards whoever is
+    // watching: a back that falls over is half as funny. He turns to you again as he gets up.
+    if (m.bonkT > 0 && m.sitT > ICE.rise && ctx.camera) {
+      const c = ctx.camera.position;
+      heading = wrapPi(heading + wrapPi(Math.atan2(m.pos.x - c.x, m.pos.z - c.z) - heading) * (1 - Math.exp(-9 * dt)));
+    }
 
     // -------------------------------------------------------------- motion
     const scale = m.scale;
@@ -914,7 +920,7 @@ export function createMonster(ctx) {
 
     // ------------------------------------------------------------- unstick
     const moved = Math.hypot(nx - ox, nz - oz);
-    const expected = (ice > 0 ? Math.hypot(vx, vz) : speed) * dt;      // [ice] slow to start is not stuck
+    const expected = (ice > 0 || m.sitT > 0 ? Math.hypot(vx, vz) : speed) * dt;      // [ice] slow to start is not stuck, nor is sitting
     if (!stunned && unstickTimer <= 0 && moved < expected * STUCK_RATIO) {
       stuckTimer += dt;
       if (stuckTimer > STUCK_TRIGGER) {

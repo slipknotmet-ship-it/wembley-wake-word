@@ -460,7 +460,8 @@ export function createStreets(material, group) {
       const dz = Math.max(0, z0 - pz, pz - z1), dx = Math.max(0, Math.abs(x - px) - SIDE);
       if (dx * dx + dz * dz > v.far * v.far) continue;
       // The lens is some way behind whoever is running, and looks the way they run.
-      if (!v.free && (pz + 11 < z0 || dx > 7 + Math.max(0, pz + 11 - z0) * v.tan)) continue;
+      const from_ = pz + 11 + (v.back || 0);
+      if (!v.free && (from_ < z0 || dx > 7 + Math.max(0, from_ - z0) * v.tan)) continue;
       const from = s.slot * VERTS;
       for (let k = 0; k < WEAVE.length; k++) I.array[n + k] = WEAVE[k] + from;
       n += WEAVE.length; stats.slabs++;

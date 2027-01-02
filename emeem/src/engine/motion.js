@@ -25,7 +25,7 @@ const VERT = /* glsl */`
 #include <common>
 #include <morphtarget_pars_vertex>
 #include <skinning_pars_vertex>
-uniform mat4 uNow; uniform mat4 uThen; uniform vec2 uShift;
+uniform mat4 uNow; uniform mat4 uThen; uniform vec2 uShift; uniform highp vec4 uProj; uniform float uRound;
 varying vec3 vNow; varying vec3 vThen;
 #ifdef USE_SKINNING
 uniform highp sampler2D tThen;
@@ -37,6 +37,16 @@ mat4 boneThen( const in float i ) {
 	return mat4( texelFetch( tThen, ivec2( x, y ), 0 ), texelFetch( tThen, ivec2( x + 1, y ), 0 ), texelFetch( tThen, ivec2( x + 2, y ), 0 ), texelFetch( tThen, ivec2( x + 3, y ), 0 ) );
 }
 #endif
+// An orb is drawn round wherever it is in the picture (entities/emeem.js), so its double is too.
+vec4 roundO( vec4 p, vec4 mid ) {
+	if ( uRound < 0.5 || mid.w < 0.3 || p.w < 0.1 ) return p;
+	vec2 at = mid.xy / mid.w * uProj.xy, off = p.xy / p.w * uProj.xy - at;
+	float aside = length( at );
+	if ( aside < 0.001 ) return p;
+	vec2 dir = at / aside;
+	off -= dir * dot( off, dir ) * ( 1.0 - inversesqrt( 1.0 + aside * aside ) );
+	return vec4( ( at + off ) / uProj.xy * p.w, p.zw );
+}
 void main() {
 	#include <begin_vertex>
 	#include <morphtarget_vertex>
@@ -47,6 +57,7 @@ void main() {
 	then = ( boneThen( skinIndex.x ) * b ) * skinWeight.x + ( boneThen( skinIndex.y ) * b ) * skinWeight.y + ( boneThen( skinIndex.z ) * b ) * skinWeight.z + ( boneThen( skinIndex.w ) * b ) * skinWeight.w;
 	#endif
 	vec4 p = uNow * vec4( now.xyz, 1.0 ), q = uThen * vec4( then.xyz, 1.0 );
+	p = roundO( p, uNow[ 3 ] ); q = roundO( q, uThen[ 3 ] );
 	vNow = p.xyw;
 	vThen = q.xyw;
 	// Nudged exactly as the picture was, or the two would not lie on each other.
@@ -83,7 +94,7 @@ export function createMotion(renderer, camera, common) {
     return new THREE.ShaderMaterial({
       name: 'motion', vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
       blending: THREE.NoBlending,
-      uniforms: { uNow: { value: new THREE.Matrix4() }, uThen: { value: new THREE.Matrix4() }, uShift: shift, uKnown: { value: 0 }, tThen: { value: null }, tDepth: common.tDepth, uProj: common.uProj },
+      uniforms: { uNow: { value: new THREE.Matrix4() }, uThen: { value: new THREE.Matrix4() }, uShift: shift, uRound: { value: 0 }, uKnown: { value: 0 }, tThen: { value: null }, tDepth: common.tDepth, uProj: common.uProj },
     });
   }
 
@@ -163,6 +174,7 @@ export function createMotion(renderer, camera, common) {
     if (o.isSkinnedMesh) u.uNow.value.multiply(o.bindMatrixInverse);
     u.uThen.value.multiplyMatrices(wasVP, was);
     u.uKnown.value = known ? 1 : 0;
+    u.uRound.value = o.userData.round ? 1 : 0;
   }
   const leapt = (o, at) => { const e = o.matrixWorld.elements; return Math.abs(e[12] - at.x) + Math.abs(e[13] - at.y) + Math.abs(e[14] - at.z) > LEAP; };
 

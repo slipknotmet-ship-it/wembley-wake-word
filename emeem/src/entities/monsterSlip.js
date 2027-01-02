@@ -21,7 +21,7 @@ const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const ease = (t) => t * t * (3 - 2 * t);
 const ramp = (a, b, v) => ease(clamp01((v - a) / (b - a)));
 /** Seconds after the stone: flat on his back, still there, and sitting up again. */
-const FLAT = 0.30, STAYS = 0.95, UP = 1.45;
+const FLAT = 0.26, STAYS = 0.60, UP = 0.95;
 /** How far down his behind has to go to touch the ice. */
 const DOWN = 1.00;
 

@@ -108,6 +108,10 @@ function defineKind(id, raw, look) {
   const pickupRadius = num(raw.pickupRadius, E.pickupRadius);
   const bobHeight = look.bobHeight;
   const hoverY = look.hoverY;
+  // A ball is as deep as it is wide, and at the bottom of its bob it would stand in the
+  // ground. It is drawn so much higher that it never touches; what the hand can reach,
+  // and what a hop clears, still goes by hoverY. (1.65: a runner in flight, 0.45: lopsided.)
+  const rise = Math.max(0, 0.05 + radius - (look.geo.lift || 0) - hoverY + bobHeight * (look.moves ? 1.65 : look.heavyBob ? 0.45 : 1));
   return {
     id,
     points: num(raw.points, 1),
@@ -129,6 +133,7 @@ function defineKind(id, raw, look) {
 
     // --- pose -------------------------------------------------------------
     hoverY,
+    rise,
     bobHeight,
     bobSpeed: look.bobSpeed,
     spinSpeed: look.spinSpeed,
@@ -181,7 +186,7 @@ function defineKind(id, raw, look) {
 
     /** Clearance box tested against world colliders before a spawn is accepted. */
     clearXZ: radius + 0.55,
-    clearY: hoverY + bobHeight + radius,
+    clearY: hoverY + rise + bobHeight + radius,
 
     // --- runner motion (ignored by the still kinds) ------------------------
     moves: !!look.moves,
@@ -689,6 +694,7 @@ export function createEmeems(ctx) {
     const a = art[k.id];
     const ci = i % k.colors.length;
     const mesh = new THREE.Mesh(a.geo, a.disc[ci]);
+    mesh.userData.round = true;          // see orb(), and engine/motion.js
     // No shadow casting: 20+ extra casters would eat a meaningful slice of a
     // single 1024 shadow map that is really there for the player and monster.
     // The halo is what visually plants them on the ground.
@@ -1387,7 +1393,7 @@ export function createEmeems(ctx) {
           e.mesh.scale.set(1 + 0.62 * p, Math.max(0.03, 1 - p * 1.7), 1 + 0.62 * p);
           e.mesh.position.set(
             e.basePos.x,
-            e.basePos.y - k.hoverY * 1.25 * p * p,
+            e.basePos.y + k.rise * (1 - p) - k.hoverY * 1.25 * p * p,
             e.basePos.z,
           );
           // Keeps lolling as it goes down, slower and slower - it deflates.
@@ -1477,7 +1483,7 @@ export function createEmeems(ctx) {
         // put the flash a frame behind the thing you just touched.
         let w = Math.sin(t * k.bobSpeed + e.phase);
         if (k.heavyBob) w = 0.62 * w + 0.38 * (w * w - 0.5);
-        e.mesh.position.set(bp.x, bp.y + w * k.bobHeight, bp.z);
+        e.mesh.position.set(bp.x, bp.y + k.rise + w * k.bobHeight, bp.z);
         collect(e, s);
         continue;
       }
@@ -1492,7 +1498,7 @@ export function createEmeems(ctx) {
       // constant per kind, because changing it would move sin(t * rate) by
       // whole radians once `t` is minutes deep.
       const amp = k.moves ? k.bobHeight * (0.8 + 0.85 * (e.speed / k.speed)) : k.bobHeight;
-      const y = bp.y + w * amp;
+      const y = bp.y + k.rise + w * amp;
       e.mesh.position.set(bp.x, y, bp.z);
       const seen = !(veiled && bp.z < fallsLipZ(bp.x));
       if (e.mesh.visible !== seen) { e.mesh.visible = seen; e.glow.visible = seen && k.hasHalo; }

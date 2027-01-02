@@ -811,7 +811,7 @@ export const CONFIG = {
       sure: 9,             // after that, for so long, one only staggers him
       onward: 6.5,         // m: as near as this behind you, and the one that hits you goes on to him
       hop: 0.42,           // seconds it takes from you to him
-      show: 1.9,           // and the camera steps back for so long to see it
+      show: 1.5,           // and the camera steps back for so long to see it
     },
     vents: {
       tier: 1, share: { city: 0.5 },

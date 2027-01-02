@@ -696,6 +696,7 @@ export function createHUD(uiRootEl, ctx) {
   let prevBest = -1;
   let pop = 0;              // 1 -> 0 score punch
   let pulse = 0;            // vignette heartbeat phase, radians
+  let calm = 0;             // 0..1: he is on his back, see the vignette
   let smoothProx = 0;       // proximity, damped so a teleporting monster
                             // (respawn, unstick) cannot strobe the screen
   let bannerT = 0;
@@ -1080,8 +1081,10 @@ export function createHUD(uiRootEl, ctx) {
     // hard. This is the cheapest scare in the game; keep it stingy so the
     // moments it does fire actually land.
     const dread = smoothstep(0.18, 1, p);
-    setVigA(dread * (0.55 + 0.45 * beat));
-    setVigB(smoothstep(0.62, 1, p) * (0.25 + 0.75 * beat));
+    // Flat on his back he is no danger, and it is the one time you want to see him.
+    calm += ((playing && s.monster && s.monster.bonkT > 0 ? 1 : 0) - calm) * (1 - Math.exp(-6 * step));
+    setVigA(dread * (0.55 + 0.45 * beat) * (1 - 0.75 * calm));
+    setVigB(smoothstep(0.62, 1, p) * (0.25 + 0.75 * beat) * (1 - calm));
     setBarGlow(smoothstep(0.55, 1, p) * (0.2 + 0.8 * beat));
 
     // --- levelup banner ---------------------------------------------------
