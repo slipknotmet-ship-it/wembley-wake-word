@@ -36,9 +36,9 @@ export const write = (s) => s.replace(/(\d+|\?)\/(\d+|\?)/g, (_, a, b) => over(a
  * for what is there or has been found, 'ask' for the one that is wanted, '' for plain.
  * `full` paints it from the left end as far as that; `jumps` are [from, to, text].
  */
-export function numberLine(a, b, step, marks, { full = null, jumps = [], big = 5 } = {}) {
-  const X = (v) => 18 + ((v - a) / (b - a)) * 304, wide = (t) => Math.max(13, String(t).length * 4.6 + 5), up = jumps.some((j) => j[2]) ? 8 : 0;
-  let s = `<path d="M8 22H332" stroke="${BONE}" stroke-width="3" stroke-linecap="round" opacity=".5"/>`;
+export function numberLine(a, b, step, marks, { full = null, jumps = [], big = 5, wide: all = 340 } = {}) {
+  const X = (v) => 18 + ((v - a) / (b - a)) * (all - 36), wide = (t) => Math.max(13, String(t).length * 4.6 + 5), up = jumps.some((j) => j[2]) ? 8 : 0;
+  let s = `<path d="M8 22H${all - 8}" stroke="${BONE}" stroke-width="3" stroke-linecap="round" opacity=".5"/>`;
   if (full !== null && full > a) s += `<path d="M${n2(X(a))} 22H${n2(X(Math.min(full, b)))}" stroke="${AMBER}" stroke-width="7" stroke-linecap="round"/>`;
   for (let i = 0, v = a; v <= b + 1e-6; v = a + ++i * step) s += `<path d="M${n2(X(v))} 16v12" stroke="${BONE}" stroke-width="${i % big === 0 ? 3 : 2}" stroke-linecap="round" opacity=".6"/>`;
   for (const [from, to, text] of jumps) {
@@ -47,8 +47,9 @@ export function numberLine(a, b, step, marks, { full = null, jumps = [], big = 5
     if (text) s += `<text x="${n2(m)}" y="-1" style="fill:${AMBER};font-size:14px">${text}</text>`;
   }
   const asked = marks.filter((m) => m[2] === 'ask'), there = marks.filter((m) => m[2] === 'on');
-  // What hangs right under a number that stands there would only be in its way.
-  const first = [...marks.filter((m) => !m[2] && !there.some((t) => Math.abs(X(t[0]) - X(m[0])) < 19)), ...there];
+  // What hangs right under a number that stands there would only be in its way, unless a jump
+  // ends there; and under the one that is asked for it would be the answer.
+  const first = [...marks.filter((m) => !m[2] && m[1] !== '' && !asked.some((t) => Math.abs(X(t[0]) - X(m[0])) < 2) && !there.some((t) => Math.abs(X(t[0]) - X(m[0])) < (jumps.some((j) => j[0] === m[0] || j[1] === m[0]) ? 2 : 19))), ...there];
   for (const [v, text, how] of [...first, ...asked]) {
     const x = n2(X(v)), w = wide(text);
     if (how === 'ask') s += `<circle cx="${x}" cy="22" r="11" fill="#2a2d31" stroke="${AMBER}" stroke-width="3"/><text x="${x}" y="27.5">?</text>`;
@@ -56,7 +57,7 @@ export function numberLine(a, b, step, marks, { full = null, jumps = [], big = 5
     else s += `<text x="${x}" y="45" opacity=".85">${text}</text>`;
   }
   const top = jumps.length ? up + 6 : -5, low = marks.some((m) => !m[2] && m[1] !== '') ? 48 : 36;
-  return `<svg class="${PRE}-line" viewBox="0 ${-top} 340 ${low + top}">${s}</svg>`;
+  return `<svg class="${PRE}-line" viewBox="0 ${-top} ${all} ${low + top}">${s}</svg>`;
 }
 /** The jumps somebody makes who adds or takes away in his head: hundreds, tens, then the ones. */
 function leaps(from, by, sign) {
@@ -154,13 +155,13 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
   // stands for a moment under the question where there is room, because he is on his way and the
   // question is still what matters, and else in its place.
   const pill = say && !done ? `<div class="${PRE}-say">${write(say)}</div>` : '';
-  const ask = (t, cls = '') => `<div class="${PRE}-title ${cls ? `${PRE}-${cls}` : ''}">${write(t)}</div>`, title = (t, cls) => pill || ask(t, cls);
+  const ask = (t, cls = '') => `<div class="${PRE}-title ${cls ? `${PRE}-${cls}` : ''}${/\d\//.test(t) ? ` ${PRE}-high` : ''}">${write(t)}</div>`, title = (t, cls) => pill || ask(t, cls);
   const head = (done && factOf(q)) || q.title, main = (...x) => `<div class="${PRE}-main">${x.join('')}</div>`;
   const size = (t) => (/[+=\u2212\u00d7\u00f7]/.test(t) && t.replace(/\/\d+/g, '').length < 17 ? 'sum' : t.length > 31 ? 'small' : '');
   /** The line under the title: what belongs to the question, or after a miss a few words, or after two of them a picture of it. */
   const card = (plain, drawn, left = '') => left + main(ask(head, size(head)), pill || (!done && q.hint === 1) ? pill || `<div class="${PRE}-hint">${write(hintOf(q))}</div>` : help && drawn ? drawn : plain);
   /** The same with the drawing beside it, where the title is high or the drawing is, and both stay. */
-  const beside = (plain, drawn, sub = '') => main(ask(head, size(head)), pill ? pill : !done && q.hint ? `<div class="${PRE}-hint">${write(hintOf(q))}</div>` : sub) + (help && drawn ? drawn : plain);
+  const beside = (plain, drawn, sub = '') => (q.dress.sort === 'tall' ? ask(head, size(head)) + main(help && drawn ? drawn : plain, pill || (!done && q.hint && what !== 'same' ? note(hintOf(q)) : '')) : main(ask(head, size(head)), pill ? pill : !done && q.hint ? `<div class="${PRE}-hint">${write(hintOf(q))}</div>` : sub) + (help && drawn ? drawn : plain));
   const note = (t) => `<div class="${PRE}-hint">${write(t)}</div>`, hint = (t = hintOf(q)) => pill || (!done && q.hint ? note(t) : '');
   /** Jumps, with the first number there and a question at the last. */
   const jump = (from, by, sg) => leapLine(leaps(from, by, sg), (v, i, last) => (last ? ['', 'ask'] : i ? null : [v, 'on']));
@@ -180,14 +181,14 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
         return card(numberLine(0, 20, 1, done ? [...m, [v, v, 'on']] : m), numberLine(0, 20, 1, [...m, [v, '', 'ask']], { jumps: ten }));
       }
       const top = Math.max(A, v) > 100 ? 1000 : 100;
-      return card(numberLine(0, top, top / 10, done ? [...ends(top), [A, '', ''], [v, v, 'on']] : [...ends(top), [A, A, 'on']]), jump(A, B, sg));
+      return card(numberLine(0, top, top / 10, done ? [...ends(top), [v, v, 'on']] : [...ends(top), [A, A, 'on']]), jump(A, B, sg));
     }
     case 'make': { const parts = [...q.start, ...q.got.map(Number)], t = q.total, up = Math.floor(t / 10) * 10 + 10; return card(numberLine(0, 100, 10, [[0, 0, ''], [100, 100, done ? 'on' : ''], ...(done ? [] : [[t, t, 'on']])], { full: t }), leapLine(up < 100 ? [[t, up, `+${up - t}`], [up, 100, '?']] : [[t, 100, '?']], (v, i, last) => (last || !i ? [v, 'on'] : null)), hundred(parts)); }
     case 'built': return card(numberLine(0, 1000, 100, [...ends(1000), ...(done ? [[R, R, 'on']] : [])]), blocks(A, B, C));
     case 'shift': return card(numberLine(0, 1000, 100, [...ends(1000), [A, A, done ? '' : 'on'], ...(done ? [[R, R, 'on']] : [])].filter((m) => m[2] || m[0] % 500 === 0)), jump(A, Math.abs(B), Math.sign(B)));
     case 'by': { const v = list(4, (i) => B + i * A); return card(numberLine(B, B + 4 * A, A, v.slice(0, got + 1).map((x) => [x, x, 'on']).concat(done ? [] : [[v[got + 1], '', 'ask']])), numberLine(B, B + 4 * A, A, v.slice(0, got + 1).map((x) => [x, x, 'on']).concat([[v[got + 1], '', 'ask']]), { jumps: list(got + 1, (i) => [v[i], v[i + 1], `+${A}`]) })); }
     case 'gapplus': return card(numberLine(0, 100, 10, [...ends(100), [A, A, 'on'], [B, B, 'on']].filter((m) => m[2] || ![A, B].some((v) => Math.abs(v - m[0]) < 9))), gap(A, B));
-    case 'gapfrom': return card(numberLine(0, 100, 10, [...ends(100), [A, A, 'on'], [B, B, 'on']].filter((m) => m[2] || ![A, B].some((v) => Math.abs(v - m[0]) < 9))), gap(A, B));
+    case 'gapfrom': return card(numberLine(0, 100, 10, [...ends(100), [A, A, 'on'], [B, B, 'on']].filter((m) => m[2] || ![A, B].some((v) => Math.abs(v - m[0]) < 9))), gap(B, A));
     case 'gaptake': return card(numberLine(0, 100, 10, [...ends(100), [B, B, 'on'], ...(done ? [[R, R, 'on']] : [])].filter((m) => m[2] || Math.abs(B - m[0]) > 8)), jump(B, A, 1));
     case 'order': return main(title(!done && q.hint ? hintOf(q) : q.title), chips(list(4, (i) => (i < got ? [glyph(q.got[i], 28), i === got - 1 ? 'new' : ''] : [i === got && q.hint >= 2 ? glyph(q.want[i], 28, 'rgba(236,231,222,.5)') : '<s style="width:38px"></s>', `empty${i === got ? ' here' : ''}`])), '', '<em>&lt;</em>'));
     case 'clock': return `<div class="${PRE}-hang">${clockFace(A, B, { marks: q.hint >= 2 && !done })}</div>` + main(ask(head, done ? 'sum' : ''), done ? '' : pill ? pill : q.hint ? `<div class="${PRE}-hint">${hintOf(q).replace('. ', '.<br>')}</div>` : `<div class="${PRE}-hint">Short hand first</div>`);
@@ -216,7 +217,8 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
       return card(done ? numberLine(lo, hi, B / 10, [[lo, lo, ''], [hi, hi, ''], [A, A, ''], [R, R, 'on']]) : q.rule ? rule : numberLine(0, far, far / 10, [...ends(far), [A, A, 'on']]), rule);
     }
     case 'most': {
-      if (/\//.test(s[0])) return card(numberLine(0, 1, 0.5, [[0, 0, ''], [0.5, '\u00bd', ''], [1, 1, '']]), compare(s)) + (done ? compare([r]) : '');
+      // The stones of this one are tall, and the card has to stay above them.
+      if (/\//.test(s[0])) return main(ask(head, help && !pill ? 'small' : ''), pill || (done ? '' : q.hint === 1 ? note(hintOf(q)) : help ? compare(s) : '')) + (done ? compare([r]) : q.hint || pill ? '' : `<div class="${PRE}-short">${numberLine(0, 1, 0.5, [[0, 0, ''], [0.5, '\u00bd', ''], [1, 1, '']], { wide: 200 })}</div>`);
       const lo = Math.floor(+s[0]), rest = [[lo, lo, ''], [lo + 1, lo + 1, '']];
       return card(numberLine(lo, lo + 1, 0.1, [...rest, ...(done ? [[+r, r, 'on']] : [])]), `<div class="${PRE}-tens">${s.map((v) => v.padEnd(4, '0')).map((v) => `<span>${v.slice(0, 2)}<b>${v[2]}</b>${v[3]}</span>`).join('')}</div>`);
     }

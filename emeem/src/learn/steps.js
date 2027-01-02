@@ -149,7 +149,7 @@ export const STEPS = {
     S(5, 'cubes', 'Cubes in a box', 4, 14, BOXES),                                     // 5.MD.5
   ],
   words: [
-    S(2, 'spell', 'Spelling: oa, ai, ee, silent e', 2, 11, list('spell', SPELL)),      // 2.RF.3, 2.L.2d
+    S(2, 'spell', 'Spelling: oa, ai, silent e', 2, 11, list('spell', SPELL)),      // 2.RF.3, 2.L.2d
     S(2, 'two', 'Two words in one', 2, 11, list('two', TWO)),                          // 2.L.4d
     S(2, 'opposite', 'The opposite', 4, 10.5, list('opposite', OPPOSITE)),             // 2.L.5
     S(2, 'plural', 'More than one', 4, 10, list('plural', PLURAL)),                    // 2.L.1b

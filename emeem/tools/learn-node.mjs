@@ -20,7 +20,8 @@ import * as W from '../src/learn/words.js';
 import { lay, inkAt, svgOf, turns, picture, SHAPE_NAMES, PEN } from '../src/learn/glyphs.js';
 import { pose } from '../src/learn/steps.js';
 import { stoneOf, dressOf, roomFor, figures, DISH, ROUND, FIGURE, LETTER } from '../src/learn/stones.js';
-import { answer, holds, untrue, near, worth, same, WEAKER } from './learn-answers.mjs';
+import { cardOf } from '../src/ui/learnHelp.js';
+import { answer, holds, work, prime, untrue, near, worth, same, WEAKER } from './learn-answers.mjs';
 
 const fails = [];
 let count = 0;
@@ -117,6 +118,8 @@ const small = new Set(), TITLES = new Map(), SAYS = new Set(), HINTS = new Set()
       if (q.field.some((f) => !W.proper(f))) tell(q, 'not for a child');
       if ((q.title.length > 44 && kind !== 'words') || words(q.title) > 9 || !q.title) tell(q, `says "${q.title}"`);
       // How large it is written, and whether it goes on its stone and into the picture.
+      // A star to be remembered is a picture, and the word star is four letters.
+      if (q.field.some((f) => (lay(f).fill.length > 0) !== (kind === 'remember' && q.what !== 'tally'))) tell(q, 'a picture where a word belongs, or the other way round');
       for (const f of q.field) {
         const s = stoneOf(f, q.dress), g = lay(f), px = s.em * g.k * PX; small.add(`${f} ${px.toFixed(1)}`);
         if (!SHAPE_NAMES.includes(f) && px < (figures(f) || f.includes('/') ? 26 : 18) - 0.05) poor.push(`${f} ${px.toFixed(1)}`);
@@ -151,6 +154,50 @@ const small = new Set(), TITLES = new Map(), SAYS = new Set(), HINTS = new Set()
   ok('what a child gets by the usual mistake lies beside it', got.length > 5 && got.every((x) => x[1]), got.map(([id, y, t]) => `${id}: ${t}${y ? '' : ' MISSING'}`).join(', '));
   const mid = STEPS.numbers.find((s) => s.id === 'round'), first = mid.pool.findIndex((id) => { const [, v, u] = id.split(':'); return (v % u) * 2 === +u; });
   ok('a number that ends exactly in the middle comes last, and the first time with the rule beside it', first > 40 && (() => { const M = makeLearn({ seed: 1 }); const a = M.question(mid.pool[first]).rule; M.data.rule = true; return a && !M.question(mid.pool[first]).rule; })(), `from the ${first + 1}th on`);
+}
+
+/* ------------------------------------------- 3b. what is drawn on the card */
+section('the card');
+{
+  const wrong = [], tell = (q, how, what) => wrong.push(`${q.id}, ${how}: ${what}`); let n = 0;
+  const all = (html, re) => [...html.matchAll(re)], bare = (h) => h.replace(/<text[^>]*>[^<]*<\/text>/g, ' ').replace(/<span class="emln-frac"><i>(?:<u>)?([^<]*)(?:<\/u>)?<\/i><i>([^<]*)<\/i><\/span>/g, '$1/$2').replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/\s+/g, ' ').trim();
+  for (const kind of KINDS) for (const st of STEPS[kind]) for (const id of st.pool) {
+    const L = makeLearn({ seed: 3 }); L.room = 1.56; const base = L.question(id), [what, ...a] = id.split(':'), A = a.map(Number), want = base.want[0];
+    const end = base.way === 'sum' ? [String(base.goal - base.total)] : base.want.slice(0, base.need);
+    const states = { plain: {}, 'one miss': { hint: 1, misses: 1 }, 'two misses': { hint: 2, misses: 2 }, found: { done: true, got: end, total: base.goal }, half: { got: end.slice(0, Math.max(0, end.length - 1)) } };
+    for (const [how, o] of Object.entries(states)) for (const say of how === 'one miss' ? ['', 'That is 5'] : ['']) {
+      const q = { ...base, ...o }, h = cardOf(q, { say }); n++;
+      if (/undefined|NaN|null|Infinity/.test(h)) tell(q, how, 'nonsense in it');
+      if ((h.match(/<(div|span|svg|g|i|b|u|em|s|small|text|mark)[ >]/g) || []).length !== (h.match(/<\/(div|span|svg|g|i|b|u|em|s|small|text|mark)>/g) || []).length) tell(q, how, 'not closed');
+      // On every line what is less is further left. And a jump is as far as it says.
+      for (const [line] of all(h, /<svg class="emln-line"[^]*?<\/svg>/g)) {
+        const marks = all(line, /<text x="([-\d.]+)" y="(-?[\d.]+)"[^>]*>([^<]*)<\/text>/g).map((m) => [+m[1], +m[2], m[3]]), stops = marks.filter((m) => m[1] > 0).sort((x, y) => x[0] - y[0]), jumps = marks.filter((m) => m[1] < 0).sort((x, y) => x[0] - y[0]);
+        const val = (t) => (t === '?' ? (/^(add|take|shift|gaptake|by|times|again|groups|make)$/.test(what) ? +(what === 'by' ? base.want[q.got.length] : want) : NaN) : t === '\u00bd' ? 0.5 : +t), v = stops.map((m) => val(m[2]));
+        for (let i = 1; i < v.length; i++) if (!(v[i] > v[i - 1]) && !Number.isNaN(v[i]) && !Number.isNaN(v[i - 1])) tell(q, how, `${stops[i][2]} to the right of ${stops[i - 1][2]}`);
+        const said = jumps.filter((j) => /^[+\u2212]?\d+$/.test(j[2])), open = jumps.filter((j) => j[2] === '?');
+        for (const j of said) { const l = stops.filter((m) => m[0] < j[0]).pop(), rr = stops.find((m) => m[0] > j[0]), d = val(rr[2]) - val(l[2]); if (Math.abs(d) !== +j[2].replace(/\D/g, '')) tell(q, how, `a jump of ${j[2]} from ${l[2]} to ${rr[2]}`); if (/^(add|take|shift)$/.test(what) && (j[2][0] === '+') !== (what === 'add' || (what === 'shift' && A[1] > 0))) tell(q, how, 'the wrong way'); }
+        if (open.length && /^gap/.test(what)) { const l = stops.filter((m) => m[0] < open[0][0]).pop(), rr = stops.find((m) => m[0] > open[0][0]); if (said.reduce((x, j) => x + +j[2].slice(1), 0) + val(rr[2]) - val(l[2]) !== +want) tell(q, how, 'the jumps are not what is missing'); }
+      }
+      // The clock has the time, the coins are worth it, the squares and the pieces are as many.
+      if (what === 'clock') { const hand = (k) => +new RegExp(`data-hand="${k}"[^>]*rotate\\(([\\d.]+)\\)`).exec(h)[1]; const [hh, mm] = want.split(':').map(Number); if (Math.abs(hand('minute') - mm * 6) > 0.01 || Math.abs(hand('hour') - ((hh % 12) * 60 + mm) / 2) > 0.01) tell(q, how, `hands at ${hand('hour')} and ${hand('minute')}`); }
+      if (what === 'coins' && all(h, /data-coin="(\d+)"/g).reduce((x, m) => x + +m[1], 0) !== +want) tell(q, how, 'not that many cents');
+      if (what === 'floor' && all(h, /data-square/g).length !== +want) tell(q, how, 'not that many squares');
+      const red = all(h, /data-piece="(a?)"/g).filter((m) => m[1]).length, ab = all(h, /data-piece="([ab])"/g).length, pieces = all(h, /data-piece=/g).length;
+      if (what === 'part' && red * (A[1] / +a[0].split('/')[1]) !== +want) tell(q, how, 'not that part of it');
+      if (what === 'fracplus' && how !== 'plain' && how !== 'half' && how !== 'one miss' && ab !== +want.split('/')[0]) tell(q, how, 'not as many pieces');
+      if (what === 'fractake' && how === 'found' && red !== +want.split('/')[0]) tell(q, how, 'not as many pieces');
+      if (what === 'piece' && (how === 'found' || how === 'two misses') && red !== +a[0].split('/')[0] + +want) tell(q, how, 'not as many pieces');
+      if (what === 'piece' && pieces !== +a[0].split('/')[1] + A[1]) tell(q, how, 'not cut into as many');
+      if (what === 'groups' && all(h, /<i style=/g).length % +want) tell(q, how, 'not as many dots');
+      // Everything that is worked out on it is so.
+      const t = bare(h); for (const u of untrue(t)) tell(q, how, `"${u}"`);
+      for (const [, x, y] of all(h, /<small>([^<]+)<\/small>(\d+)<\/span>/g)) if (!same(work(x), worth(y))) tell(q, how, `${x} is not ${y}`);
+      const next = /emln-next">(.*?)<\/div>/.exec(h); if (next && !same(work(bare(next[1]).replace(/ = .*/, '')), worth(want))) tell(q, how, `next ${bare(next[1])}`);
+      const no = /(\d+) is \d+ \u00d7 \d+: not prime/.exec(t); if (no && prime(+no[1])) tell(q, how, t);
+    }
+    if (base.look) for (let i = 0; i < base.look.length; i++) { const h = cardOf(base, { look: true, show: i }); n++; if (/undefined|NaN/.test(h)) tell(base, 'look', 'nonsense'); }
+  }
+  ok('clocks, coins, bars, squares, lines and jumps show what is asked and nothing else', !wrong.length, `${n} cards ${some(wrong, 10)}`);
 }
 
 /* ------------------------------------------------------------ 4. children */

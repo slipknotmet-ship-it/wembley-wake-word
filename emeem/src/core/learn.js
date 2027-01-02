@@ -116,7 +116,8 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
     const least = q.way === 'sum' ? 4 : q.want.length + Math.min(q.more.length, q.want.length > 1 ? 1 : 2);
     while (all.length > least && (all.length > MOST_SIGNS || roomFor(all, q.dress) > room)) all.pop();
     q.more = all.slice(q.want.length);
-    q.field = row(all);
+    // Lying there in the very order they are wanted in, there would be nothing to put in order.
+    for (let i = 0; i < 9; i++) { q.field = row(all); if (q.way !== 'row' || q.want.length < 3 || q.field.filter((f) => q.want.includes(f)).join() !== q.want.join()) break; }
     return q;
   }
   /** Any order, but not one that reads as something nobody wants to read out to a child. */

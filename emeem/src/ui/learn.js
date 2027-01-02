@@ -62,6 +62,8 @@ body.${PRE}-open #edition{ visibility:hidden; }
 .${PRE}-frac i{ font-style:normal; padding:0 .2em .07em; min-width:1.1em; text-align:center; }
 .${PRE}-frac i + i{ border-top:.1em solid currentColor; padding:.09em .2em 0; }
 .${PRE}-frac u{ margin:0; }
+.${PRE}-title.${PRE}-high{ padding:5px 0 4px; } .${PRE}-short .${PRE}-line{ width:min(200px,24vw); } .${PRE}-title.${PRE}-small + .${PRE}-three3{ margin:-3px 0 -4px; }
+.${PRE}-title + .${PRE}-say{ margin:0 0 -4px; }
 .${PRE}-hint{ font-size:17px; line-height:1.15; font-weight:600; color:#f1d2a4; white-space:nowrap; text-align:center; font-variant-numeric:tabular-nums; }
 .${PRE}-chips em, .${PRE}-pair em{ align-self:center; font-style:normal; font-size:26px; line-height:1; color:var(--amber); }
 .${PRE}-chip s{ display:block; text-decoration:none; height:1px; }
@@ -163,7 +165,6 @@ body.${PRE}-open #edition{ visibility:hidden; }
   .${PRE}-top{ left:calc(var(--safe-l,0px) + 8px); right:calc(var(--safe-r,0px) + 126px); transform:none; }
   .${PRE}-card{ max-width:100%; gap:10px; padding:8px 12px; } .${PRE}-main{ min-width:0; } .${PRE}-line{ width:min(300px,36vw); }
   .${PRE}-title{ font-size:21px; } .${PRE}-title.${PRE}-sum{ font-size:27px; } .${PRE}-chip{ min-width:31px; padding:0 5px; } .${PRE}-shape{ min-width:44px; }
-  .${PRE}-frame{ grid-template-columns:repeat(5,18px); } .${PRE}-frame i{ width:18px; height:18px; } .${PRE}-frame i.${PRE}-on::after{ width:14px; height:14px; }
   .${PRE}-cheer b{ font-size:22px; } .${PRE}-brave{ font-size:17px; }
 }
 @media (max-height:359px){ .${PRE}-card{ min-height:66px; } .${PRE}-pic{ width:54px; height:54px; } }
@@ -174,10 +175,10 @@ body.${PRE}-open #edition{ visibility:hidden; }
 const disc = (x, y, r, s, k = 1.1) => `<g transform="translate(${x} ${y})"><ellipse cx="0" cy="${r * 0.96}" rx="${r * 0.9}" ry="${r * 0.18}" fill="#000" opacity=".28"/><circle r="${r}" fill="#8b8f8e"/><circle r="${r * 0.86}" fill="${PAPER}"/><circle r="${r * 0.79}" fill="none" stroke="${INK}" stroke-width="${r * 0.045}"/>${s ? svgOf(s, { size: r * k }).replace('<svg ', `<svg x="${-60}" y="${-r * k / 2}" style="overflow:visible" `).replace(/width="[^"]+"/, 'width="120"') : ''}</g>`;
 const sweet = (x, y, r, c) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/><circle cx="${x - r * 0.3}" cy="${y - r * 0.35}" r="${r * 0.24}" fill="#fff" opacity=".7"/>`;
 const ART = {
-  numbers: `<svg viewBox="0 0 160 130">${disc(42, 48, 33, '6')}${disc(118, 48, 33, '4')}${sweet(42, 8, 9, '#d9573c')}${sweet(118, 8, 9, '#3f8fca')}<g transform="translate(22 92)"><rect width="116" height="36" rx="7" fill="${PAPER}"/>${[...Array(10)].map((_, i) => `<circle cx="${14 + (i % 5) * 22}" cy="${10.5 + (i > 4) * 15}" r="6" fill="${i < 6 ? '#d9573c' : '#3f8fca'}"/>`).join('')}</g></svg>`,
-  words: `<svg viewBox="0 0 160 130"><rect x="46" y="0" width="68" height="68" rx="15" fill="${PAPER}"/><text x="80" y="53" font-size="52" text-anchor="middle" font-family="Noto Color Emoji,Apple Color Emoji,Segoe UI Emoji">\u{1F431}</text>${disc(30, 101, 24, 'c', 0.78)}${disc(80, 101, 24, 'a', 0.78)}${disc(130, 101, 24, 't', 1.05)}</svg>`,
-  remember: `<svg viewBox="0 0 160 130">${disc(38, 36, 31, 'star')}${disc(122, 36, 31, 'moon')}${disc(80, 92, 31, '')}<text x="80" y="109" font-size="48" font-weight="800" text-anchor="middle" fill="${INK}" font-family="system-ui,sans-serif">?</text></svg>`,
-  mix: `<svg viewBox="0 0 160 130">${disc(44, 38, 33, '7')}${disc(116, 46, 33, 'b')}${disc(76, 98, 29, 'heart')}</svg>`,
+  numbers: `<svg viewBox="0 0 160 130">${disc(39, 48, 33, '7')}${disc(121, 48, 33, '8')}${sweet(39, 8, 9, '#d9573c')}${sweet(121, 8, 9, '#3f8fca')}<path d="M73 41l14 14M87 41L73 55" stroke="${PAPER}" stroke-width="5" stroke-linecap="round"/><g transform="translate(14 92)"><rect width="132" height="36" rx="7" fill="${PAPER}"/><path d="M10 24H122" stroke="${INK}" stroke-width="2.5" stroke-linecap="round"/>${[...Array(8)].map((_, i) => `<path d="M${12 + i * 13.5} 23q6.750-17 13.500 0" fill="none" stroke="${i % 2 ? '#3f8fca' : '#d9573c'}" stroke-width="3"/>`).join('')}</g></svg>`,
+  words: `<svg viewBox="0 0 160 130"><rect x="46" y="0" width="68" height="68" rx="15" fill="${PAPER}"/><text x="80" y="53" font-size="52" text-anchor="middle" font-family="Noto Color Emoji,Apple Color Emoji,Segoe UI Emoji">\u{1F682}</text>${disc(20, 103, 19, 't', 1.02)}${disc(60, 103, 19, 'r', 0.78)}${disc(100, 103, 19, 'ai', 0.84)}${disc(140, 103, 19, 'n', 0.78)}</svg>`,
+  remember: `<svg viewBox="0 0 160 130">${disc(38, 36, 31, 'Star')}${disc(122, 36, 31, 'Moon')}${disc(80, 92, 31, '')}<text x="80" y="109" font-size="48" font-weight="800" text-anchor="middle" fill="${INK}" font-family="system-ui,sans-serif">?</text></svg>`,
+  mix: `<svg viewBox="0 0 160 130">${disc(44, 38, 33, '7')}${disc(116, 46, 33, 'b')}${disc(76, 98, 29, 'Heart')}</svg>`,
 };
 const TILES = [['numbers', 'Numbers', '#c8683a', '#8f3f22'], ['words', 'Words', '#3d86b8', '#1f5580'], ['remember', 'Remember', '#4d9468', '#296045'], ['mix', 'Mix', '#8a6bb0', '#58407c']];
 
