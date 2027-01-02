@@ -270,7 +270,7 @@ if (part('thirteen')) {
     const ground = (cuts) => {
       // Its own words, without what engine/atmosphere.js hangs round them: hooked twice, that calls itself.
       const was = street[Object.getOwnPropertySymbols(street).find((k) => k.description === 'inner')], key = street.customProgramCacheKey; let gone = '';
-      street.onBeforeCompile = function (s, r) { was.call(this, s, r); for (const [a, b] of cuts) { const e = new RegExp(a, 'g'); if (!e.test(s.fragmentShader)) gone = a; s.fragmentShader = s.fragmentShader.replace(e, b); } };
+      street.onBeforeCompile = function (s, r) { was.call(this, s, r); T.uni = s.uniforms; for (const [a, b] of cuts) { const e = new RegExp(a, 'g'); if (!e.test(s.fragmentShader)) gone = a; s.fragmentShader = s.fragmentShader.replace(e, b); } };
       street.customProgramCacheKey = () => 'cut ' + JSON.stringify(cuts); street.needsUpdate = true;
       const p = T.shot(); street.onBeforeCompile = was; street.customProgramCacheKey = key; street.needsUpdate = true;
       return gone ? { gone } : p;
@@ -295,6 +295,15 @@ if (part('thirteen')) {
       T.drawn(2); big(); const keep = [...U.uLamps.value]; out.lamps = keep.filter((v, i) => i % 4 === 3 && v > 0).length;
       const l = T.shot(), dark = drops([['vLamp\\.rgb \\* \\( shine \\* 3\\.0 \\+ glow \\* 0\\.45 \\)', 'vec3( 0.0 )']]), dull = drops([['vLamp\\.rgb \\* 0\\.30', 'vec3( 0.0 )']]);
       out['8'] = dark.gone ? dark : T.diff(l, dark); out['10'] = dull.gone ? dull : T.diff(l, dull); }
+    { // Lit windows in the water, at a shop that is open at night: what the mirror adds to the puddle, as light. Once as
+      // it is, and once with nothing held back before the film curve (engine/atmosphere.js), as it used to be.
+      T.begin(7, -1885, 'rain', 'night'); T.drawn(3);
+      const added = () => { const a = T.shot(), b = ground([['mi = mix\\( mi, mirrorRay\\([^;]*;', 'mi = vec4( 0.0 );']]), o = { n: 0, r: 0, g: 0, b: 0, lit: 0 }; if (b.gone) return b;
+        const end = a.w * Math.round(a.h * 0.6) * 4; for (let i = 0; i < end; i += 4) { const d = [0, 1, 2].map((k) => (a.b[i + k] / 255) ** 2 - (b.b[i + k] / 255) ** 2), l = d[0] * 0.2126 + d[1] * 0.7152 + d[2] * 0.0722; if (l < 0.02) continue; o.n++; o.r += d[0]; o.g += d[1]; o.b += d[2]; o.lit += l; }
+        return { share: o.n / (end / 4), warm: o.r / Math.max(1e-6, o.b), lit: o.lit / (end / 4) }; };
+      const now = added(), hold = (u, top) => { let v = u.value; Object.defineProperty(u, 'value', { configurable: true, get: () => Math.min(v, top), set: (x) => { v = x; } }); return () => { delete u.value; u.value = v; }; };
+      out.held = T.uni && T.uni.uHeld ? T.uni.uHeld.value : -1;
+      const undo = T.uni && T.uni.uHeld ? [hold(T.uni.uHeld, 0), hold(T.uni.uMirrored, 1)] : [], was = added(); undo.forEach((f) => f()); out.lamplight = { now, was }; }
     out.colour = [];
     for (const [time, z] of [['day', -352], ['dusk', -352], ['night', -366]]) {
       T.begin(-6, z, 'rain', time); T.drawn(2); big(); const p = T.shot(); let burnt = 0, neon = 0, n = 0; const end = p.w * Math.round(p.h * 0.5) * 4;
@@ -311,6 +320,9 @@ if (part('thirteen')) {
   seen('5', '5 HDRI sky: what nothing stands over mirrors the sky of the place');
   seen('5b', '5 and so do the drops in the air', 0.0002);
   seen('7', '7 planar reflection: houses and lamps stand on their heads in it');
+  { const { now, was } = r.lamplight, say = (v) => v.gone || `${v.warm.toFixed(2)} times as much red as blue, on ${(v.share * 100).toFixed(1)}%, ${(v.lit * 1000).toFixed(1)} bright`;
+    ok('7 and at night lit windows are warm in it', r.held > 0.9 && !now.gone && now.share > 0.003 && now.warm > 1.5 && now.warm > was.warm * 1.2, `${say(now)}; it was ${say(was)}`);
+    ok('7 warmer, but neither brighter nor larger than it was', !now.gone && now.lit <= was.lit * 1.02 && now.share <= was.share * 1.05, `${((now.lit / was.lit) * 100).toFixed(0)}% of the light, ${((now.share / was.share) * 100).toFixed(0)}% of the size`); }
   ok('a lamp of the street stands near', r.lamps > 0, `${r.lamps} of them, the nearest at ${(r.lampAt || []).map((v) => v.toFixed(1))}`);
   seen('8', '8 subsurface: a lamp behind a splash shines through the water', 0.0002);
   seen('10', '10 volumetric light: and it lights the mist that hangs there', 0.0002);
