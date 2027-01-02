@@ -465,7 +465,7 @@ export function createProps(ctx, assets, groundMaterial) {
     for (const chunk of chunks) {
       all.push(chunk);
       if (view.free) continue;
-      for (const it of chunk.items) if (it.walls && it.z >= view.cutZ && Math.hypot(it.x - px, it.z - pz) - it.r <= view.far) buildings.stand(it);
+      for (const it of chunk.items) if (it.walls && (it.z >= view.cutZ || it.z >= fallsLipZ(it.x)) && Math.hypot(it.x - px, it.z - pz) - it.r <= view.far) buildings.stand(it);
     }
     for (const chunk of all) {
       const items = chunk.items;
