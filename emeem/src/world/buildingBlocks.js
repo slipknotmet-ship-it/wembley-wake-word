@@ -72,7 +72,7 @@ const NEEDS = { rows: 12, heads: 19, corner: 21, deckers: 23.5, warehouse: 23.5,
  * @param {{cx:number, cz:number, length:number, free?:Function}} o  the chunk, how long its block is, and
  *   free(x0, x1, z0, z1): may something stand there? In the measures of the block. What may not is left out,
  *   and whoever would have hidden behind it gets a proper flank.
- *   many  {} once for each chunk: a car can cut its block in two, and both halves count on from the same number
+ *   many  {} once for each chunk, and where its alley is (many.alley) afterwards: a car can cut its block in two, and both halves count on from the same number
  * @returns {Array<{p:object, x:number, z:number, yaw:number}>}
  */
 export function layBlock(H, seed, { cx, cz, length, free, many = {} }) {
@@ -118,6 +118,7 @@ export function layBlock(H, seed, { cx, cz, length, free, many = {} }) {
     if (rest > 18.5 && r(5) < 0.67) {
       const a = [rest / 2, rest - 7.1, 7.1][Math.floor(r(6) * 2.999)];
       rows(0, a); rows(a + ALLEY, length);
+      many.alley = a + ALLEY / 2;
     } else rows(0, length);
   }
   else if (lot === 'heads') {
@@ -158,15 +159,21 @@ function settle(H, all, free, r) {
   // Nor may its steps come down on the bonnet of a car.
   const list = !free ? all : all.filter((e) => free(...box(e)) && H.colliders(e.p, e.x, -e.z, e.yaw).every((c) => free(c.x - c.hx, c.x + c.hx, -c.z - c.hz, -c.z + c.hz)));
   const at = list.map(box), from = Math.floor(r(190) * 8);
+  const who = (x, z, i) => at.findIndex((b, k) => k !== i && x > b[0] - 0.3 && x < b[1] + 0.3 && z > b[2] - 0.3 && z < b[3] + 0.3);
+  // Who stands diagonally behind its left corner (-1) or its right one (1), with his own yard beginning there.
+  const behind = (i, q) => { const e = list[i], c = Math.round(Math.cos(e.yaw)), s = Math.round(Math.sin(e.yaw)), lx = q * (e.p.w / 2 + 0.6), lz = -e.p.d / 2 - 0.6; return who(e.x + lx * c + lz * s, e.z + lx * s - lz * c, i); };
   return list.map((e, i) => {
     if (GREAT[e.p.kind]) return e;
     const c = Math.round(Math.cos(e.yaw)), s = Math.round(Math.sin(e.yaw)), { w, d } = e.p, sides = {};
+    // Iron stairs and porches reach almost to the corner. Where two yards meet in one, only one of the two has any.
+    if ([-1, 1].some((q) => { const k = behind(i, q); return k > i || (k >= 0 && behind(k, -1) !== i && behind(k, 1) !== i); })) sides.back = 'blind';
     for (const [name, lx, lz] of [['left', -w / 2 - 0.4, 0], ['right', w / 2 + 0.4, 0], ['back', 0, -d / 2 - 0.4]]) {
       const dx = lx * c + lz * s, dz = lx * s - lz * c, x = e.x + dx, z = e.z + dz;
-      const j = at.findIndex((b, k) => k !== i && x > b[0] - 0.3 && x < b[1] + 0.3 && z > b[2] - 0.3 && z < b[3] + 0.3);
+      const j = who(x, z, i);
       // Over the roof of a lower neighbour you see the old wall, and the chimneys it carries.
       if (j >= 0) sides[name] = list[j].p.h > e.p.h - 0.7 || name === 'back' ? 'blind' : 'party';
-      else if (name !== 'back') { const show = SHOW[dz < -1 ? 0 : dz > 1 ? 2 : 1]; sides[name] = show[Math.floor(r(200 + i * 3 + (lx > 0 ? 1 : 0)) * show.length * 0.999)]; }
+      else if (name !== 'back') { const show = SHOW[dz < -1 ? 0 : dz > 1 ? 2 : 1]; sides[name] = show[Math.floor(r(200 + i * 3 + (lx > 0 ? 1 : 0)) * show.length * 0.999)];
+        if (sides[name] === 'escape' && behind(i, Math.sign(lx)) >= 0) sides[name] = 'windows'; }
     }
     // And what it sells, if it has a shop: three hatters in a row do not stay in business.
     return { ...e, p: H.plan(e.p.seed, { ...e.p.wish, ...sides, trade: (from + i * 3) % 8 }) };

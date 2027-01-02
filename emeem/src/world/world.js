@@ -12,6 +12,7 @@ import { createWater } from './water.js';
 import { tickWaves, waterHeight } from './waves.js';
 import { createWakes } from './wakes.js';
 import { createPuddles } from './puddles.js';
+import { createStreets, SIDE, ROUND, LAMPS, TREES, KERBSIDE, ALLEY } from './streets.js';
 import { createLitter } from './litter.js';
 import { createWeather } from './weather.js';
 import { createMotes } from './motes.js';
@@ -452,7 +453,7 @@ export function createWorld(ctx) {
   const skyline = createSkyline(ctx, NIGHT);
   group.add(skyline.mesh);
   const FALLS_Z = lakeCentreZ(0) - LAKE_HALF_Z;
-  const litter = createLitter(ctx, assets, { solids, sampleGroundY });
+  const litter = createLitter(ctx, assets, { solids, sampleGroundY, insideAt: (x, z) => streets.insideAt(x, z) });
   /**
    * DETAIL, 0 to 1: how finely the ground is traced and how much lies on it. The
    * tier decides unless somebody else does; 1 is a desktop computer.
@@ -498,6 +499,8 @@ export function createWorld(ctx) {
   groundMesh.position.set(0, W.groundY, 0);
   groundMesh.updateMatrix();
   group.add(groundMesh);
+  /** [streets] The sidewalks: what they look like, and how high they lie. */
+  const streets = createStreets(groundMaterial, group);
 
   // ------------------------------------------------------------------ water
   // What it is made of is in water.js, how high it stands in waves.js. All that is
@@ -509,7 +512,7 @@ export function createWorld(ctx) {
   water.uniforms.uTrail = wakes.uMap;
   water.uniforms.tTrail.value = wakes.target.texture;
   // [puddles] What is thrown up off a wet street, and by whom.
-  const puddles = createPuddles(ctx, { sampleGroundY, waterAt: (x, z) => wetAt(x, z), iceAt: (x, z) => iceHere(x, z), lamps: () => props.kinds.lamp }, ctx.engine ? ctx.engine.level : 2);
+  const puddles = createPuddles(ctx, { sampleGroundY, waterAt: (x, z) => wetAt(x, z), iceAt: (x, z) => iceHere(x, z), lamps: () => props.kinds.lamp, drawAt: streets.drawAt }, ctx.engine ? ctx.engine.level : 2);
   motes.spare = (x, z) => puddles.standsAt(x, z) > 0;     // in a puddle it is water that flies, and not a puff
   // Two megabytes of ripples go to the card now, not when you first see the lake.
   if (ctx.engine && ctx.engine.renderer) for (const t of [water.uniforms.tRip, water.uniforms.tFoam]) ctx.engine.renderer.initTexture(t.value);
@@ -599,6 +602,8 @@ export function createWorld(ctx) {
   let planNow = null;
   let kindNow = '';
   let bucketNow = [];
+  /** [streets] The slab of that chunk, if it has one. */
+  let slabNow = null;
   let lastGroundX = NaN;
   let lastGroundZ = NaN;
 
@@ -730,6 +735,8 @@ export function createWorld(ctx) {
       if (inFallsVoid(px, pz, visualR)) continue;
       // [cars] Nor where a car is parked, nor in its way out of there.
       if (carKeep(px, pz, visualR)) continue;
+      // [streets] Nor with one foot on the sidewalk, nor where somebody comes running out of an alley.
+      if (slabNow && (Math.abs(streets.insideAt(px, pz)) < Math.min(inset, 1.3) || (slabNow.alley > 0 && Math.abs(pz - originZ - slabNow.alley) < ALLEY + inset && Math.abs(px - originX - CS / 2) < SIDE + 3))) continue;
       if (overlapsPlaced(px, pz, spacing, biomeNow === 3 ? 1.8 : 0)) continue;
       // [seams] Nor in the next country, nor in the strip between the two.
       if (planNow) { const may = seams.allows(biomeNow, kindNow, px, pz, visualR, rng); if (may < 0) continue; if (may === 0) return false; }
@@ -800,6 +807,7 @@ export function createWorld(ctx) {
    * its stride - can never step over one.
    */
   function placeTree(rng, originX, originZ, bucket, B) {
+    if (slabNow && biomeNow === 3) return;       // [streets] what stands in a street stands in line: see furnishStreet()
     const band = (B && B.treeH) || [TREE_H_MIN, TREE_H_MAX];
     const h = Math.max(range(rng, band[0], band[1]), MIN_TREE_H);
     // A BARE tree: trunk, no crown. Standing deadwood on a mountain, a
@@ -1233,14 +1241,19 @@ export function createWorld(ctx) {
     const seed = Math.floor(rng() * 1e9);
     const many = {};
     // From the end nearest the camera to the far one, leaving out what cannot be built on.
-    const end = originZ + 4;
-    for (let z = originZ + CS - 4, n = 0; z > end + 5; n++) {
+    // (Where the town begins or ends the sidewalk can be shorter than the block, and then so is the row.)
+    const end = originZ + (slabNow ? Math.max(4, slabNow.far + 1) : 4);
+    for (let z = originZ + (slabNow ? Math.min(CS - 4, slabNow.near - 1) : CS - 4), n = 0; z > end + 5; n++) {
       while (z > end + 5 && !buildable(mid - 6.6, mid + 6.6, z - 1, z)) z -= 1;
       let to = z;
       while (to > end && buildable(mid - 6.6, mid + 6.6, to - 1, to)) to -= 1;
       to = Math.max(to, end);
       const near = z;
-      if (z - to >= 5.4) for (const b of H.block(seed + n, { cx, cz, length: z - to, many, free: (x0, x1, a, b) => buildable(mid + x0, mid + x1, near - b, near - a) })) stand(b.p, mid + b.x, near - b.z, b.yaw);
+      if (z - to >= 5.4) {
+        for (const b of H.block(seed + n, { cx, cz, length: z - to, many, free: (x0, x1, a, b) => buildable(mid + x0, mid + x1, near - b, near - a) })) stand(b.p, mid + b.x, near - b.z, b.yaw);
+        if (slabNow && many.alley) slabNow.alley = near - many.alley - originZ;
+        many.alley = 0;
+      }
       z = to - 0.5;
     }
   }
@@ -1270,6 +1283,9 @@ export function createWorld(ctx) {
       const t = { tint: tint(rng, 1.02, 0.12, 0.03) };
       const put = (name, along, out, k, turn, r) => {
         const g = H.place(p, px, pz, yaw, along, p.d / 2 + p.front + out, _spot);
+        // [streets] On the sidewalk, or not at all: nothing leans half over the kerb, and nothing lies in an alley's mouth.
+        if (H.paved && name === 'hydrant') return;      // that stands at the kerb: see furnishStreet()
+        if (H.paved && (streets.insideAt(g.x, g.z) < 0.45 || (slabNow.alley > 0 && Math.abs(g.z - Math.floor(pz / CS) * CS - slabNow.alley) < ALLEY + 0.4))) return;
         props.put(items, name, g.x, W.groundY - 0.01 + (H.paved ? H.kerb : 0), g.z, k, k, k, turn, r, t);
       };
       if (what === 0) put('tyre', end, 0.5, 1.1, rng() * TAU, 0.6);
@@ -1371,7 +1387,12 @@ export function createWorld(ctx) {
     // Houses come first: they take the room they need, and the rest finds its place between them.
     lots.length = 0;
     const town = planNow ? (planNow.find((p) => p.place === 3) || { share: 0 }).share : bi === 3 ? 1 : 0;
-    if (town > 0) placeBlock(cx, cz, originX, originZ, bucket);
+    // [streets] And before the houses the sidewalk they stand on.
+    slabNow = town > 0 ? streets.lay(cx, cz, ctx.state.env) : (streets.drop(cx, cz), null);
+    props.buildings.paved = !!slabNow;
+    if (slabNow) placeBlock(cx, cz, originX, originZ, bucket);      // where the town frays out and no sidewalk fits, no house does
+    const onIt = items.length; const boxesOnIt = bucket.length;
+    if (slabNow) furnishStreet(slabNow, originX, originZ, bucket);
     for (let q = 0; q < (planNow ? planNow.length : 1); q++) {
       if (planNow && planNow.length > 1) rng = mulberry32(hashChunk(cx, cz) ^ (0x1f3d * (planNow[q].place + 1)));
       biomeNow = planNow ? planNow[q].place : bi;
@@ -1400,7 +1421,7 @@ export function createWorld(ctx) {
       // Counted again after each, and only what stands in this chunk: a crate can turn out too small, and a house leans over its neighbour's line.
       const low = (most) => bucket.filter((c) => { const x = (c.min.x + c.max.x) / 2 - originX, z = (c.min.z + c.max.z) / 2 - originZ; return x >= 0 && x < CS && z >= 0 && z < CS && c.max.y >= PERCH_TOP_MIN && c.max.y <= most && c.max.x - c.min.x >= PERCH_HALF_MIN * 2 && c.max.z - c.min.z >= PERCH_HALF_MIN * 2; }).length;
       // Between cars, houses and their way out it can take a few tries to find room for one.
-      for (let tries = 0; tries < 40 && (low(PERCH_TOP_MAX) < 4 * town || low(1) < 2 * town); tries++) placeStreetSlab(spare, originX, originZ, bucket, true);
+      for (let tries = 0; tries < 90 && (low(PERCH_TOP_MAX) < 4 * town || low(1) < 2 * town); tries++) placeStreetSlab(spare, originX, originZ, bucket, true);
       biomeNow = bi;
     }
 
@@ -1420,6 +1441,14 @@ export function createWorld(ctx) {
       else props.put(items, 'roots', px, W.groundY - 0.22, pz, 0.42, 0.42, 0.42, rng() * TAU, 0.9, { tint: [1.7, 1.6, 1.45] });
     }
 
+    if (slabNow) {
+      // Everything since then was put down at the height of the road. Whoever stands on the sidewalk comes up onto it.
+      for (let i = onIt; i < items.length; i++) { const it = items[i]; const y = streets.heightAt(it.x, it.z); if (y > 0) lift(it, y); }
+      for (let i = boxesOnIt; i < bucket.length; i++) { const c = bucket[i]; c.on = streets.heightAt((c.min.x + c.max.x) / 2, (c.min.z + c.max.z) / 2); c.max.y += c.on; }
+      streets.finish(slabNow);
+      slabNow = null;
+    }
+
     const chunk = {
       cx,
       cz,
@@ -1436,12 +1465,86 @@ export function createWorld(ctx) {
     return chunk;
   }
 
+  /** An item, whatever it is made of, that much higher. */
+  function lift(it, y) {
+    if (it.m) it.m[13] += y;
+    else if (it.tree) it.tree[1] += y;
+    else if (it.at) { for (let j = 13; j < it.at.length; j += 16) it.at[j] += y; it.top += y; if (it.walls) it.walls += y; }
+  }
+
+  /** [streets] What stands along the kerb, in line and evenly: lamps first. Nothing of it stands in anybody's way out. */
+  function furnishStreet(s, originX, originZ, bucket) {
+    // All of it is thin. With a wider foot each would keep what you climb on four metres off, out in the road.
+    const POST = 0.45;
+    const free = (x, z, r, room = 1.85) => {
+      const q = z - originZ;
+      if (q < s.far + ROUND + 0.3 || q > s.near - ROUND - 0.3 || (s.alley > 0 && Math.abs(q - s.alley) < ALLEY + 0.7 + r)) return false;
+      // Between it and the steps of a house the Protector has room, or at least you do, or it stands somewhere else.
+      return !inLot(x, z, r + room) && !nearSpawn(x, z, W.spawnClearRadius + r) && !overlapsPlaced(x, z, 0.8);
+    };
+    for (const side of [-1, 1]) {
+      const x = originX + CS / 2 + side * (SIDE - 0.50);
+      for (const q of LAMPS) {
+        const away = [0, 1.1, -1.1, 2.2, -2.2, 3.1, -3.1];
+        const off = away.find((o) => free(x, originZ + q + o, 0.2)) ?? away.find((o) => free(x, originZ + q + o, 0.2, 0.95));
+        if (off === undefined) continue;
+        const z = originZ + q + off;
+        addFoot(x, z, POST);
+        pushCollider(bucket, x, z, 0.19, 0.19, 5.2);
+        props.put(items, 'lamp', x, W.groundY, z, 1.45, 1.45, 1.45, Math.PI / 2, 1);
+        contact(x, z, 0.55, 0.55, 0);
+        props.put(items, 'pool', x, W.groundY + 0.05, z, 5.5, 1, 5.5, 0, 5.5);
+      }
+    }
+    // Few of them, all in the line of the lamps: whoever keeps to the houses or to the road meets none.
+    const rng = mulberry32(hashChunk(s.cx, s.cz) ^ 0x3c91b7), H = props.buildings;
+    const first = rng() < 0.5 ? -1 : 1;
+    for (const side of [first, -first]) {
+      const wall = -side * Math.PI / 2;         // the way its front looks: to the houses
+      const which = rng() < 0.5 ? 0 : 1, leafy = rng() < 0.5, shade = rng(), what = rng(), die = rng(), q0 = 9.5 + rng() * 14, turn = rng() * TAU;
+      if (leafy) {
+        const x = originX + CS / 2 + side * (SIDE - KERBSIDE), z = originZ + TREES[which];
+        if (free(x, z, 0.15, 1.25)) {
+          s.trees |= 1 << ((side > 0 ? 2 : 0) + which);
+          addFoot(x, z, POST);
+          pushCollider(bucket, x, z, 0.13, 0.13, 5);
+          H.thing(items, 'trunk', x, z, 0, die, W.groundY);
+          // Its leaves: three shrubs such as grow by the road, up where nobody runs into them.
+          const green = [0.80 + 0.18 * shade, 0.92, 0.62 + 0.16 * shade];
+          for (let i = 0; i < 3; i++) {
+            const a = turn + (i * TAU) / 3, k = 1.75 + 0.25 * ((i * 0.37 + die) % 1);
+            props.put(items, SHRUBS[(i + Math.floor(die * 4)) % 4], x + Math.cos(a) * 0.42, W.groundY + 3.15 + i * 0.35, z + Math.sin(a) * 0.42, k, k * 1.05, k, a * 1.7, 1.7, { tint: green, slim: 0.6 });
+          }
+          contact(x, z, 0.5, 0.5, 0);
+        }
+      }
+      const name = what < 0.20 ? 'hydrant' : what < 0.38 ? 'letter' : what < 0.56 ? 'papers' : what < 0.80 ? 'cycle' : '';
+      if (!name) continue;
+      const x = originX + CS / 2 + side * (SIDE - 0.55);
+      const off = [0, 1.5, -1.5, 3, -3].find((o) => free(x, originZ + q0 + o, name === 'cycle' ? 0.8 : 0.3));
+      if (off === undefined) continue;
+      const z = originZ + q0 + off;
+      addFoot(x, z, POST);
+      if (name === 'hydrant') {
+        pushCollider(bucket, x, z, 0.17, 0.17, 0.82);
+        props.put(items, 'hydrant', x, W.groundY - 0.01, z, 1.05, 1.05, 1.05, wall + Math.PI, 0.5);
+        contact(x, z, 0.34, 0.34, 0);
+      } else {
+        const K = H.thing(items, name, x, z, wall, die, W.groundY);
+        pushCollider(bucket, x, z, K.d / 2, K.w / 2, K.h);
+        contact(x, z, K.d * 0.85, K.w * 0.68, 0);
+      }
+      bucket[bucket.length - 1].kerb = true;     // nothing to climb, and no place for a sweet
+    }
+  }
+
   /** Drops a chunk's things and its colliders. */
   function disposeChunk(chunk) {
     chunk.items.length = 0;
     propsDirty = true;
     chunk.colliders.length = 0;
     chunks.delete(chunkKey(chunk.cx, chunk.cz));
+    streets.drop(chunk.cx, chunk.cz);
     collidersDirty = true;
   }
 
@@ -1466,8 +1569,8 @@ export function createWorld(ctx) {
       for (let i = 0; i < bucket.length; i++) {
         const c = bucket[i];
         colliders.push(c);
-        const top = c.max.y;
-        if (top < PERCH_TOP_MIN || top > PERCH_TOP_MAX || c.home) continue;
+        const top = c.max.y - (c.on || 0);      // as high as it is from where you stand before it
+        if (top < PERCH_TOP_MIN || top > PERCH_TOP_MAX || c.home || c.kerb) continue;
         const hx = (c.max.x - c.min.x) * 0.5;
         const hz = (c.max.z - c.min.z) * 0.5;
         if (hx < PERCH_HALF_MIN || hz < PERCH_HALF_MIN) continue;
@@ -1633,6 +1736,7 @@ export function createWorld(ctx) {
     _view.cast = e && e.tier.box ? 92 : 26;              // as far as the sun throws shadows at that level
     _view.far = ((e && e.look && e.look.far) || W.fogFar) + 5;
     props.fill(chunks.values(), centreX, centreZ, _view);
+    streets.fill(centreX, centreZ, _view);
   }
   /** Is something this wide and high beside the picture, or behind houses in it? For whoever is drawn by itself. */
   function outOfSight(x, z, r, top) {
@@ -1816,6 +1920,7 @@ export function createWorld(ctx) {
         }
       }
     }
+    y = Math.max(y, W.groundY + streets.heightAt(x, z));       // [streets]
     // [seams] The sea wall and the rail of the park are humps in the floor, and only on the road.
     return onRoad(ctx.state.env) ? Math.max(y, W.groundY + riseAt(x, z)) : y;
   }
@@ -1874,6 +1979,8 @@ export function createWorld(ctx) {
     setDetail,
     litter,
     props,
+    /** [streets] Sidewalks and kerbs. */
+    streets,
     water,
     wakes,
     puddles,

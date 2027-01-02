@@ -1,4 +1,5 @@
 import { S, C } from './buildingKit.js';
+import { STREET } from './buildingWorks.js';
 
 /**
  * world/buildingStyles.js - which pieces go with which, and what colours they wear.
@@ -194,6 +195,7 @@ const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 
 export function buildLooks() {
   let n = 0;
   for (const k in KINDS) n += KINDS[k].looks;
+  n += STREET.length;
   const data = new Float32Array(16 * 4 * n), rows = {};
   let r = 0;
   for (const k in KINDS) {
@@ -210,6 +212,11 @@ export function buildLooks() {
       rows[k].push(r);
     }
   }
+  // What stands on the sidewalk has colours of its own (STREET in buildingWorks.js).
+  rows.street = STREET.map((L) => {
+    for (const slot in L) data.set([lin(L[slot] >> 16), lin((L[slot] >> 8) & 255), lin(L[slot] & 255), S.PLASTER], (r * 16 + C[slot]) * 4);
+    return r++;
+  });
   return { data, n, rows };
 }
 export { deal };

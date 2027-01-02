@@ -257,8 +257,9 @@ const climb = await page.evaluate(() => {
     if (T.biome[`${cx},${cz}`] !== 3) continue;      // where the town frays out into the beach, some are beach
     E.world.queryAABB({ x, y: 0.3, z }, { x: x + CS, y: 40, z: z + CS }, hit);
     const mine = hit.filter((c) => { const m = (c.min.x + c.max.x) / 2, n = (c.min.z + c.max.z) / 2; return m >= x && m < x + CS && n >= z && n < z + CS; });
-    const up = mine.filter((c) => c.max.y >= 0.5 && c.max.y <= 2.35 && c.max.x - c.min.x >= 1.4 && c.max.z - c.min.z >= 1.4);
-    out.push({ at: `${cx},${cz}`, n: up.length, low: up.filter((c) => c.max.y <= 1.525).length });
+    const tall = (c) => c.max.y - (c.on || 0);      // from the sidewalk, if it stands on one
+    const up = mine.filter((c) => tall(c) >= 0.5 && tall(c) <= 2.35 && c.max.x - c.min.x >= 1.4 && c.max.z - c.min.z >= 1.4);
+    out.push({ at: `${cx},${cz}`, n: up.length, low: up.filter((c) => tall(c) <= 1.525).length });
   }
   return out;
 });

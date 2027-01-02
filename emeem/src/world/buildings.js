@@ -526,12 +526,21 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
    */
   const dark = looks.rows.tenement.filter((i) => looks.data[(i * 16 + C.ACCENT) * 4 + 1] < 0.12);      // nobody paints a skip cream
   function works(items, x, z, yaw, hx, hz, top, r, y = 0) {
-    const names = Object.keys(WORKS).filter((k) => !!WORKS[k].low === top < 1.5), name = names[Math.floor(r * names.length * 0.9999)], W = WORKS[name];
+    const names = Object.keys(WORKS).filter((k) => !WORKS[k].street && !!WORKS[k].low === top < 1.5), name = names[Math.floor(r * names.length * 0.9999)], W = WORKS[name];
     const across = turnOf(yaw) % 2 === 1, a = across ? hz : hx, b = across ? hx : hz;
     const p = base(Math.floor(r * 1e6), KINDS.tenement, WIDTHS[0], {}, a * 2, b * 2, top, 1);
     p.kind = 'works'; p.shape = name; p.row = dark[Math.floor(r * 9973) % dark.length];
     piece(p, `works ${name}`, 0, 0, 0, 0, (a * 2) / W.w, (top + 0.02) / W.h, (b * 2) / W.d);
     put(items, x, z, yaw, p, y);
+  }
+
+  /** One of the small things along the kerb (`street` in WORKS), as big as it is, its front to yaw. Returns what it measures. */
+  function thing(items, name, x, z, yaw, r, y = 0) {
+    const W = WORKS[name], p = base(Math.floor(r * 1e6), KINDS.tenement, WIDTHS[0], {}, W.w, W.d, W.h, 1);
+    p.kind = 'works'; p.shape = name; p.row = looks.rows.street[Math.floor(r * 9973) % looks.rows.street.length];
+    piece(p, `works ${name}`, 0, 0, 0, 0, 1, 1, 1);
+    put(items, x, z, yaw, p, y);
+    return W;
   }
 
   function place(p, x, z, yaw, lx, lz, out = {}) {
@@ -658,7 +667,7 @@ export function createBuildings({ kinds, tex, night, group, engine = null }) {
   /** A lamp in the street that is lit, told between begin() and end(): it gets the same glow as the ones on the houses. */
   const halo = (x, y, z, size = 1.5, much = 1) => { if (breath && night.value > 0.01) breath.halo(x, y, z, size, much); };
 
-  const H = { breath, halo, plan, row, put, works, place, colliders, detail, kinds: Object.keys(KINDS), material: skin.material, mesh, parts, begin, draw, end, looks, high: HIGH, low: LOW, kerb: KERB, paved: false, stand, hides, hiding: true, again: false };
+  const H = { breath, halo, plan, row, put, works, thing, place, colliders, detail, kinds: Object.keys(KINDS), material: skin.material, mesh, parts, begin, draw, end, looks, high: HIGH, low: LOW, kerb: KERB, paved: false, stand, hides, hiding: true, again: false };
   H.block = (seed, o) => layBlock(H, seed, o);
   return H;
 }

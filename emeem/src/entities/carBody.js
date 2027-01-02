@@ -234,7 +234,8 @@ export function createCarArt(ctx, group) {
     // The mark of a car you may have is that somebody left its hazard lights on.
     // Gone the moment you are in it.
     const wink = view.free ? winking(c, view.clock) : 0;
-    under.glow.array[under.n] = wink * (0.20 + 0.45 * dark);
+    // (On white snow by day there is no light in it: it would lie there like something spilt.)
+    under.glow.array[under.n] = wink * (0.20 * (1 - 0.85 * (ctx.engine.look.snow || 0)) + 0.45 * dark);
     at(under, _part); under.n++;
 
     const tier = ctx.engine.tier, sharp = fine && tier === top ? 2 : tier === TIERS[0] ? 0.6 : 1;

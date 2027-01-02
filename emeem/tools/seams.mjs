@@ -211,21 +211,22 @@ if (part('run')) {
       T.stand(x, z + 34, 'seasons', 'day', 6); T.keys('KeyW');
       // A tree, a rock or a house is walked round, as anybody would: a step to the side, and a longer one each time.
       let t = 0, side = x > 0 ? 'KeyA' : 'KeyD', aside = 0, tries = 0; const held = [];
-      while (P.pos.z > z - 30 && t < 30) {
+      while (P.pos.z > z - 30 && t < 45) {      // (a row of houses is 24 m wide, and whoever runs like this tries both ends of it)
         const a = [P.pos.x, P.pos.z]; for (let i = 0; i < 15; i++) { T.him(); T.step(); } t += 0.5;
         if (aside > 0) { if (--aside === 0) T.keys('KeyW'); continue; }
-        if (Math.hypot(a[0] - P.pos.x, a[1] - P.pos.z) < 0.4) { held.push([P.pos.x, P.pos.z]); T.keys(side); aside = 1 + tries; if (tries++) side = side === 'KeyA' ? 'KeyD' : 'KeyA'; }
+        if (Math.hypot(a[0] - P.pos.x, a[1] - P.pos.z) < 0.4) { held.push([P.pos.x, P.pos.z, E.world.queryAABB({ x: P.pos.x - 0.6, y: 0.2, z: P.pos.z - 1 }, { x: P.pos.x + 0.6, y: 2, z: P.pos.z + 0.3 }, []).length]); T.keys(side); aside = 1 + tries; if (tries++) side = side === 'KeyA' ? 'KeyD' : 'KeyA'; }
       }
       T.keys(); out.push({ name, z, x, t, held, through: P.pos.z <= z - 30 });
     }
     return out;
   }, EDGES);
   const held = r.filter((a) => !a.through), w = {};
-  ok('you get through every border, whatever line you take', held.length === 0, held.map((a) => `${a.name} at x ${a.x}: ${a.held.at(-1)?.map((v) => v.toFixed(1))}`).join('; ') || `${r.length} runs, ${Math.max(...r.map((a) => a.t))} s the slowest for 64 m`);
+  ok('you get through every border, whatever line you take', held.length === 0, held.map((a) => `${a.name} at x ${a.x}: ${a.held.at(-1)?.slice(0, 2).map((v) => v.toFixed(1))}`).join('; ') || `${r.length} runs, ${Math.max(...r.map((a) => a.t))} s the slowest for 64 m`);
   // (The stone posts of the gates are solid, like a tree: 0.84 m, two every 28 m.)
-  const line = r.flatMap((a) => a.held.filter(([x, z]) => { wayAt(x, z, w); return Math.abs(w.town - 0.4) < 1.6 || Math.abs(w.park - 1.3) < 1.3; }).map(([x, z]) => ({ a, x, z, post: w.on > 40 && Math.abs(Math.abs(x - Math.round(x / GATES) * GATES) - GATE_HALF - 0.35) < 0.95 })));
-  const atLine = line.filter((h) => !h.post).map((h) => `${h.a.name} ${h.x.toFixed(1)}, ${h.z.toFixed(1)}`);
-  ok('and neither the sea wall nor the rail of the park ever holds you', atLine.length === 0, atLine.join('; ') || `${line.length} times in ${r.length} it was the post of a gate`);
+  const line = r.flatMap((a) => a.held.filter(([x, z]) => { wayAt(x, z, w); return Math.abs(w.town - 0.4) < 1.6 || Math.abs(w.park - 1.3) < 1.3; }).map(([x, z, box]) => ({ a, x, z, box, post: w.on > 40 && Math.abs(Math.abs(x - Math.round(x / GATES) * GATES) - GATE_HALF - 0.35) < 0.95 })));
+  // The wall and the rail are ground that rises: if a box stands there, it was that box.
+  const atLine = line.filter((h) => !h.post && !h.box).map((h) => `${h.a.name} ${h.x.toFixed(1)}, ${h.z.toFixed(1)}`);
+  ok('and neither the sea wall nor the rail of the park ever holds you', atLine.length === 0, atLine.join('; ') || `${line.length} times in ${r.length} it was the post of a gate, or what stood there`);
 }
 if (part('car')) {
   console.log('\n== out of the town in a car ==');

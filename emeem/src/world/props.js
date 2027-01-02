@@ -357,6 +357,7 @@ export function createProps(ctx, assets, groundMaterial) {
    * @param {{max?:number, cap?:number, cast?:boolean, receive?:boolean, lod?:number, order?:number}} [o]
    *   max - metres beyond which it is not drawn at all
    *   lod - multiplies the tier's near distance
+   *   slim - and that once more at the three lower levels: there are many of these, and nobody sees it
    */
   function kind(name, near, far, mat, o = {}) {
     const cap = o.cap || 96;
@@ -365,6 +366,7 @@ export function createProps(ctx, assets, groundMaterial) {
       far: batch(far || near, mat, cap, false, o.receive),
       max: o.max || 130,
       lod: o.lod || 1,
+      slim: o.slim || 1,
     };
     if (o.order !== undefined) { k.near.mesh.renderOrder = o.order; k.far.mesh.renderOrder = o.order; }
     k.near.mesh.name = `${name} near`;
@@ -381,6 +383,7 @@ export function createProps(ctx, assets, groundMaterial) {
     if (/^bush/.test(key)) { o.max = 70; o.lod = 0.55; }
     if (/^shrub/.test(key)) { o.max = 100; o.lod = 0.8; }
     if (/^branch/.test(key)) { o.max = 42; o.lod = 0.8; }
+    if (key === 'lamp') o.slim = 0.55;
     if (key === 'log1') o.lod = 1.4;
     if (key === 'car') o.lod = 1.5;
     const lods = key === 'log1' ? settleLog(p, 1.06) : key === 'log2' ? settleLog(p, 1) : p.lods;
@@ -409,7 +412,7 @@ export function createProps(ctx, assets, groundMaterial) {
     }
     _m.compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz));
     const k = kinds[name];
-    items.push({ k, m: new Float32Array(_m.elements), x, z, r, c: (o && o.tint) || null });
+    items.push({ k, m: new Float32Array(_m.elements), x, z, r, c: (o && o.tint) || null, slim: (o && o.slim) || 0 });
   }
 
   /**
@@ -489,7 +492,7 @@ export function createProps(ctx, assets, groundMaterial) {
         // Houses are not batched with the rest: see world/buildings.js.
         if (k.house) { buildings.draw(it, camZ - it.z); continue; }
         if (k === kinds.lamp && d < 46) buildings.halo(it.x, 5.05, it.z);      // damp air round a lit lantern
-        const near = d - it.r * 0.5 < view.near * k.lod;
+        const near = d - it.r * 0.5 < view.near * k.lod * (view.near < 20 ? it.slim || k.slim : 1);
         if (!near && d > 14 && buildings.hides(it.x, it.z, it.r, 6.5 + it.r)) continue;
         let b = near ? k.near : k.far;
         if (b.n >= b.cap) { b = k.far; if (b.n >= b.cap) continue; }

@@ -25,7 +25,7 @@ const { CONFIG } = await import('../src/core/config.js');
 const { state, resetState } = await import('../src/core/state.js');
 const { createWorld } = await import('../src/world/world.js');
 const { createLearn } = await import('../src/learn/play.js');
-const { stoneOf } = await import('../src/learn/stones.js');
+const { stoneOf, footOf, DISH } = await import('../src/learn/stones.js');
 const { STEPS } = await import('../src/learn/steps.js');
 
 const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, innerWidth / innerHeight, 0.1, 200); camera.updateProjectionMatrix();
@@ -36,7 +36,7 @@ const ctx = { THREE, CONFIG, state, bus, scene: new THREE.Scene(), camera, rende
 let laid = [], key = 0;
 globalThis.signs = {
   group: new THREE.Group(), all: [], swatch() {}, clear() { laid = []; }, give(k) { laid = laid.filter((s) => s.key !== k); }, sink(k) { laid = laid.filter((s) => s.key !== k); }, nudge() {}, shower() {}, update() {}, find: () => null,
-  put(text, x, z, wait, from, dress) { const s = { key: ++key, text, x, z, half: stoneOf(text, dress).half }; beside(s); laid.push(s); look(s, 'when it comes up'); seen++; return s.key; },
+  put(text, x, z, wait, from, dress) { const s = { key: ++key, text, x, z, half: stoneOf(text, dress).half }; beside(s); stands(s); laid.push(s); look(s, 'when it comes up'); seen++; return s.key; },
 };
 resetState();
 ctx.world = createWorld(ctx);
@@ -58,6 +58,13 @@ function beside(s) {
   const p = state.player.pos, px = camera.projectionMatrix.elements[0] * innerWidth / 2, eye = p.z + CONFIG.camera.distance; let least = 999;
   for (const o of laid) { const a = eye - s.z, b = eye - o.z; if (a > 8 && b > 8) least = Math.min(least, (Math.abs((s.x - p.x) / a - (o.x - p.x) / b) - s.half[0] / a - o.half[0] / b) * px); }
   if (least < 999) (gaps[innerWidth] ||= []).push([least, learn.view.q.field.length]);
+}
+/** How the foot of it lies on the ground: nowhere in the air, and nowhere so deep that the writing is in it. */
+const foot = { n: 0, over: 0, air: 0, deep: -9 };
+function stands(s) {
+  const at = ctx.world.sampleGroundY, yaw = Math.atan2(state.player.pos.x - s.x, state.player.pos.z + CONFIG.camera.distance - s.z), y = footOf(at, s.x, s.z, s.half[0], yaw); let lo = 9, hi = -9;
+  for (let k = -0.9; k < 0.91; k += 0.1) { const g = at(s.x + Math.cos(yaw) * s.half[0] * k, s.z - Math.sin(yaw) * s.half[0] * k); lo = Math.min(lo, g); hi = Math.max(hi, g); }
+  foot.n++; if (hi - lo > 0.05) foot.over++; foot.air = Math.max(foot.air, y - lo); foot.deep = Math.max(foot.deep, hi - y - s.half[1] * (1 - DISH));
 }
 function look(s, when) {
   const p = state.player.pos, [hx, hy] = s.half, say = (c) => `${s.text} at ${s.x.toFixed(1)}, ${s.z.toFixed(1)}, ${when}: ${(c.max.x - c.min.x).toFixed(1)} by ${(c.max.z - c.min.z).toFixed(1)}, ${c.max.y.toFixed(1)} high, from ${c.min.x.toFixed(1)}, ${c.min.z.toFixed(1)}; you at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}, ${Math.abs(p.x - lane(p.z)).toFixed(1)} m beside the lane that begins at ${state.spawn.x}`;
@@ -113,6 +120,7 @@ ok('whoever stays in the street is never taken to another one', !bad.moved.lengt
 ok('no house between the hand and any of them', !bad.hand.length, some(bad.hand));
 ok(`nobody begins in a house, in ${runs} beginnings`, !bad.who.length, some(bad.who));
 ok('nor does a stone stand in anything else that is solid', !bad.other.length, some(bad.other));
+ok('none hangs in the air over a kerb, and none has its writing in the sidewalk', foot.over > 0 && foot.air < 0.03 && foot.deep < 0.03, `${foot.over} of ${foot.n} stand across a kerb; at most ${foot.air.toFixed(3)} m in the air, and the sidewalk ends ${(-foot.deep).toFixed(3)} m below the enamel`);
 const close = (l, n) => l.filter((g) => g[0] < n).length / l.length * 100;
 ok('in the picture hardly any hides the edge of another, on a screen of 832 and up', close(Object.entries(gaps).flatMap(([w, l]) => (+w < 800 ? [] : l)), 0) < 7, Object.entries(gaps).map(([w, l]) => `${w} wide: ${close(l, 0).toFixed(1)}% of ${l.length}, ${close(l, 8).toFixed(1)}% nearer than 8 points`).join('; '));
 slow.sort((a, b) => a - b); console.log(`  a frame of play.js here: ${slow[slow.length >> 1].toFixed(3)} ms, one in a hundred ${slow[Math.floor(slow.length * 0.99)].toFixed(2)}, the longest ${slow.at(-1).toFixed(1)}`);

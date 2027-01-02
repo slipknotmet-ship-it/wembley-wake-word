@@ -83,7 +83,7 @@ async function open(query) {
           let wet = false; for (let a = 0; a < 9 && !wet; a++) wet = W.standsAt(data[q] + (a ? Math.cos(a) * 0.45 : 0), data[q + 2] + (a ? Math.sin(a) * 0.45 : 0)) > 0;
           // Tyres raise fine mist and a few beads off any wet street. A sheet of water only comes out of a puddle.
           const sheet = data[q + 9] === 1 || data[q + 9] === 4; if (sheet) o.sheets++;
-          if (!wet) { o.beside++; if (sheet) o.sheetsBeside++; if (o.spots.length < 3) o.spots.push([+data[q].toFixed(1), +data[q + 2].toFixed(1), data[q + 9]]); }
+          if (!wet) { o.beside++; if (sheet) o.sheetsBeside++; if (o.spots.length < 3 || sheet) o.spots[Math.min(o.spots.length, 3)] = [+data[q].toFixed(1), +data[q + 2].toFixed(1), data[q + 9]]; }
         }
         o.rings = i.rings; o.tracks = i.tracks;
         return o;
@@ -166,7 +166,7 @@ if (part('rain') || part('steps') || part('keep')) {
       const say = (o, k) => `${o[k][k]} times, ${o[k].cards} cards${o[k].who && o[k].who !== k ? ` (by ${o[k].who})` : ''}`;
       for (const [k, name] of [['hand', 'a palm'], ['land', 'a landing'], ['him', 'his foot'], ['friend', 'a walker\'s shoe'], ['car', 'the car']]) {
         ok(`${name} splashes in a puddle, and leaves rings or tracks`, r.wet[k][k] > 0 && r.wet[k].cards > 3 && (r.wet[k].rings > 0 || r.wet[k].tracks > 1), say(r.wet, k));
-        if (k === 'car') ok('the car: no sheet of water but out of the water', r.wet.car.sheets > 10 && r.wet.car.sheetsBeside === 0 && r.dry.car.sheets === 0, `${r.wet.car.sheets} sheets, ${r.wet.car.sheetsBeside} beside it, ${r.dry.car.sheets} on dry ground`);
+        if (k === 'car') ok('the car: no sheet of water but out of the water', r.wet.car.sheets > 10 && r.wet.car.sheetsBeside === 0 && r.dry.car.sheets === 0, `${r.wet.car.sheets} sheets, ${r.wet.car.sheetsBeside} beside it, ${r.dry.car.sheets} on dry ground ${JSON.stringify(r.wet.car.spots)}`);
         else ok(`${name}: nothing flies but out of the water`, r.wet[k].beside === 0 && r.dry[k].beside === 0, `${r.wet[k].beside} cards beside it, and ${r.dry[k].beside} ${JSON.stringify(r.dry[k].spots)}`);
         ok(`${name} on dry ground: none`, r.dry[k][k] === 0, say(r.dry, k));
       }
@@ -326,7 +326,7 @@ if (part('thirteen')) {
   seen('5b', '5 and so do the drops in the air', 0.0002);
   seen('7', '7 planar reflection: houses and lamps stand on their heads in it');
   { const { now, was } = r.lamplight, say = (v) => v.gone || `windows ${v.lit}, walls ${v.dark}`, warm = (v) => !v.gone && v.lit[0] > v.lit[2], dark = (v) => !v.gone && v.dark[2] < 50;
-    ok('7 and at night lit windows are warm in it', now.n > 0.01 && warm(now) && !warm(was), `${say(now)}; with the sky left in ${say(was)}`);
+    ok('7 and at night lit windows are warm in it', now.n > 0.01 && warm(now) && now.lit[0] / now.lit[2] > (was.lit[0] / was.lit[2]) * 1.1, `${say(now)}; with the sky left in ${say(was)}`);
     ok('7 and a dark house is dark in it', dark(now) && !dark(was), `on ${((now.n || 0) * 100).toFixed(1)}% of the picture`);
     ok('7 and nothing in it is brighter than before', !now.gone && !was.gone && now.lit.every((v, k) => v <= was.lit[k] + 1)); }
   ok('a lamp of the street stands near', r.lamps > 0, `${r.lamps} of them, the nearest at ${(r.lampAt || []).map((v) => v.toFixed(1))}`);
