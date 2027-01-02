@@ -153,7 +153,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
     if (h <= 0) return;
     const k = deepness(h), hard = k * Math.min(1, 0.25 + v * 0.07);
     count.hand++;
-    stomp(x, z, p.vel.x, p.vel.z, 0.13, hard, 4, 6, hard > 0.7 ? 1 : 0);
+    stomp(x, z, p.vel.x, p.vel.z, 0.13, hard, 4, 3, hard > 0.7 ? 1 : 0);
     ringAt(clock, x, z, 0.34 + 0.22 * hard, 0.13, 0.10 + 0.05 * hard, reachOf(x, z, 1.7), 0.55);
   }
   /** Down from a jump, or off something: one real ring of it. */
@@ -164,7 +164,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
     if (h <= 0 || ctx.state.player.boat || ctx.state.player.car) return;
     const v = ctx.state.player.vel, hard = deepness(h) * Math.min(1.1, 0.45 + Math.abs(e.impact || 6) * 0.045);
     count.land++;
-    stomp(p.x, p.z, v.x * 0.5, v.z * 0.5, 0.22, hard, 9, 15, 2, LOW);
+    stomp(p.x, p.z, v.x * 0.5, v.z * 0.5, 0.22, hard, 9, 7, 2, LOW);
     add(CROWN, p.x, 0, p.z, v.x * 0.1, 0, v.z * 0.1, 0.42, 0.42 + 0.2 * hard);
     ringAt(clock, p.x, p.z, 0.75, 0.17, 0.26, reachOf(p.x, p.z, 2.5), 0.75);
   }
@@ -190,8 +190,8 @@ export function createPuddles(ctx, place, tier, most = tier) {
     if (h <= 0) return;
     const hard = deepness(h) * Math.min(1.25, 0.55 + v * 0.07);
     count.him++;
-    stomp(x, z, m.vel.x, m.vel.z, 0.40 * big, hard, 7, 20, 3, SHEET, 1.35);
-    stomp(x, z, m.vel.x * 0.6, m.vel.z * 0.6, 0.38 * big, hard * 0.7, 4, 6, 0, LOW);
+    stomp(x, z, m.vel.x, m.vel.z, 0.40 * big, hard, 7, 8, 3, SHEET, 1.25);
+    stomp(x, z, m.vel.x * 0.6, m.vel.z * 0.6, 0.38 * big, hard * 0.7, 4, 2, 0, LOW);
     ringAt(clock, x, z, 0.95, 0.24 * big, 0.34 * big, reachOf(x, z, 3.5), 0.95);
   }
 
@@ -213,7 +213,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
         const far = Math.hypot(o.x - o.fx, o.z - o.fz), v = Math.min(5, far * 2.2), hard = deepness(h) * Math.min(0.85, 0.22 + v * 0.13);
         count.friend++;
         const c = far > 0.05 ? (o.x - o.fx) / far : 0, s = far > 0.05 ? (o.z - o.fz) / far : 0;
-        stomp(o.x, o.z, c * v, s * v, 0.12, hard, 4, 6, 0);
+        stomp(o.x, o.z, c * v, s * v, 0.12, hard, 4, 3, 0);
         ringAt(clock, o.x, o.z, 0.30 + 0.25 * hard, 0.14, 0.12, reachOf(o.x, o.z, 1.6), 0.55);
       }
     }
@@ -253,7 +253,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
         }
         // Inside the wing it is so fine that it is white: that is what gives it a body.
         if (!rear) add(MIST, x + ox * 0.2, 0.12, z + oz * 0.2, ox * (1.5 + 4.5 * fast * d) + wx * 0.55, 1.2 + 4.2 * fast * d, oz * (1.5 + 4.5 * fast * d) + wz * 0.55, 0.5 + 0.3 * fast, 0.30 + 0.55 * fast * d);
-        for (let j = 0; j < Math.round((rear ? 2 : 4) * few * (0.4 + fast)); j++) {
+        for (let j = 0; j < Math.round((rear ? 0.6 : 1.4) * few * (0.4 + fast)); j++) {
           const out = (0.8 + 4.6 * fast) * (0.35 + 0.9 * rnd()), up = (0.9 + 4.4 * fast * d) * (0.4 + 0.7 * rnd());
           add(BEADS, x + ox * 0.14, 0.04, z + oz * 0.14, ox * out + wx * (0.15 + 0.35 * rnd()), up, oz * out + wz * (0.15 + 0.35 * rnd()), 0.25 + up * 0.2, 0.05 + 0.07 * rnd() * (0.5 + fast));
         }
@@ -265,7 +265,7 @@ export function createPuddles(ctx, place, tier, most = tier) {
         count.mist++;
         const size = full ? 0.42 + 0.50 * fast : 0.28 + 0.34 * fast, up = full ? 0.9 + 1.6 * fast : 0.35 + 0.7 * fast;
         add(MIST, x + s * go * 0.35 + (rnd() - 0.5) * 0.3, 0.10 + 0.25 * rnd() * (full ? 1 : 0.3), z + k * go * 0.35 + (rnd() - 0.5) * 0.3, wx * 0.42 + (rnd() - 0.5) * 0.8 + k * side * 0.3, up, wz * 0.42 + (rnd() - 0.5) * 0.8 - s * side * 0.3, (full ? 1.1 : 0.55) + 0.5 * rnd(), size * (0.8 + 0.5 * rnd()));
-        if (!full && level > 0) for (let j = 0; j < 2; j++) add(BEADS, x + s * go * 0.2, 0.06, z + k * go * 0.2, wx * 0.35 + (rnd() - 0.5) * 0.7, 0.9 + 1.5 * fast * rnd(), wz * 0.35 + (rnd() - 0.5) * 0.7, 0.4, 0.035 + 0.03 * rnd());
+        if (!full && level > 0) add(BEADS, x + s * go * 0.2, 0.06, z + k * go * 0.2, wx * 0.35 + (rnd() - 0.5) * 0.7, 0.9 + 1.5 * fast * rnd(), wz * 0.35 + (rnd() - 0.5) * 0.7, 0.4, 0.035 + 0.03 * rnd());
       }
     }
     if (beat) ride.gone = 0;

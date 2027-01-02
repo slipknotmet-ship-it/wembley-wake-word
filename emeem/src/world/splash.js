@@ -32,7 +32,7 @@ import { FACE, HASH3, LAYERS, STRAY } from './puddleFace.js';
 export const BEADS = 0, SHEET = 1, MIST = 2, CROWN = 3, LOW = 4;
 const RAIN = 10, ROOF = 11;
 /** By quality: cards to throw, raindrops that land, and how many of those on the car. */
-const THROWN = [200, 420, 760, 1400], LANDS = [0, 820, 1560, 3200], ON_CAR = [0, 40, 90, 160];
+const THROWN = [200, 420, 760, 1400], LANDS = [0, 760, 1400, 2200], ON_CAR = [0, 40, 90, 160];
 const STEP = 12;             // numbers to a card
 /** Squares of rings, along one side, in which the crowns go up, for each size of ring. */
 const RINGED = [14, 18, 24];
@@ -174,9 +174,10 @@ export function paint(cell) {
       dab(x, y, 0.024 + 0.026 * rnd(), 1, 1);
       if (rnd() < 0.5) dab(x + Math.cos(b) * 0.07, y + Math.sin(b) * 0.07, 0.016, 1, 0.95);
     }
-    // And drops of every size, many small and few large, thicker near it and thinner far off.
-    for (let k = 0; k < 64; k++) {
-      const u = (rnd() + rnd() - 1) * 1.15, a = Math.PI / 2 - u * open, far = tall * (0.30 + 0.85 * Math.sqrt(rnd())) * (1 - 0.25 * u * u), r = 0.009 + 0.030 * rnd() ** 4;
+    // And a few drops, close by. Every sheet brings its own, and a foot throws ten sheets: with
+    // more of them than this the whole picture is full of drops, and the splash is lost in it.
+    for (let k = 0; k < 20; k++) {
+      const u = (rnd() + rnd() - 1) * 1.15, a = Math.PI / 2 - u * open, far = tall * (0.30 + 0.66 * Math.sqrt(rnd())) * (1 - 0.25 * u * u), r = 0.009 + 0.030 * rnd() ** 4;
       const x = u * foot + Math.cos(a) * far, y = Math.min(0.95, -0.90 + Math.sin(a) * far);
       dab(x, y, r, 1, 0.72 + 0.28 * rnd());
       if (rnd() < 0.3) dab(x - Math.cos(a) * r, y - Math.sin(a) * r, r * 0.75, 1, 0.8);
@@ -245,7 +246,7 @@ export function createSplash(tier, most, body) {
     if (car) { const j = Math.floor(rnd() * (body.length / 3)) * 3; data[o] = body[j]; data[o + 1] = body[j + 1]; data[o + 2] = body[j + 2]; } else { data[o] = rnd(); data[o + 1] = rnd(); data[o + 2] = rnd(); }
     data[o + 3] = ((i - C) * 0.6180339887 + 40) % 1;            // its number: it is there when it rains that hard
     // Half of them are close, where one can see what they are. The boxes go into each other.
-    data[o + 4] = i % 9 < 4 ? 8 : i % 9 < 7 ? 16 : 32;
+    data[o + 4] = i % 9 < 5 ? 8 : 16;
     data[o + 5] = 1.9 + 0.9 * rnd();                            // landings a second
     data[o + 6] = rnd();
     data[o + 7] = car ? rnd() : 0;
