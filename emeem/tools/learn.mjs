@@ -10,13 +10,15 @@
  * here: every frame is the real frame, and only the ones something is measured in
  * are drawn. All times are GAME time.
  *
- * Usage: node tools/learn.mjs [--url http://127.0.0.1:4199/] [--q 1] [--only door,rounds,kinds,over,after,caught,time,walk,break,signs,sizes,stuck,same,cost,thirteen]
+ * Usage: node tools/learn.mjs [--url http://127.0.0.1:4199/] [--q 1] [--only door,rounds,kinds,over,after,caught,time,walk,break,signs,cards,sizes,stuck,same,cost,thirteen]
  * Those that go through every step take `--part 1/3` as well, for a machine that has other things to do, or `--steps clock,coins`.
  */
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
 import { STEPS } from '../src/learn/steps.js';
 import { answer } from './learn-answers.mjs';
+import { makeLearn, sayOf } from '../src/core/learn.js';
+import { cardOf } from '../src/ui/learnHelp.js';
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : ''; };
 const URL = arg('--url') || 'http://127.0.0.1:4199/', Q = arg('--q') || '1';
@@ -369,6 +371,39 @@ if (doing('signs')) {
   const shot = (await page.screenshot({ clip: { x: Math.round(box[0]) - 24, y: Math.round(box[1]) - 30, width: 48, height: 60 } })).toString('base64');
   const high = await T(async (b64) => { const im = new Image(); im.src = `data:image/png;base64,${b64}`; await im.decode(); const c = document.createElement('canvas'); c.width = 48; c.height = 60; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, 48, 60).data, lum = (x, y) => d[(y * 48 + x) * 4] + d[(y * 48 + x) * 4 + 1] + d[(y * 48 + x) * 4 + 2]; let hi = 0; for (let y = 0; y < 60; y++) for (let x = 8; x < 40; x++) hi = Math.max(hi, lum(x, y)); let a = 60, b = 0; for (let y = 8; y < 52; y++) for (let x = 14; x < 34; x++) if (lum(x, y) < hi * 0.5) { a = Math.min(a, y); b = Math.max(b, y); } return [b - a + 1, Math.round(hi / 3)]; }, shot);
   ok('and so it is in the picture', high[0] >= 25 && high[0] <= 46, `${high[0]} px of dark on white`);
+}
+
+/* ------------------------------------------------- does every line go on the card? */
+if (doing('cards')) {
+  console.log('== every card, with all the help there is ==');
+  // Written here and laid out there. Of every kind of question, in every state, the ones with the longest lines.
+  const all = new Map(), bare = (h) => h.replace(/<text[^>]*>[^<]*<\/text>/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const kind in STEPS) for (const st of STEPS[kind]) for (const id of st.pool) {
+    const core = makeLearn({ seed: 5 }); core.room = 1.56; const q = core.question(id), end = q.way === 'sum' ? [String(q.goal - q.total)] : q.want.slice(0, q.need), wrong = q.field.filter((f) => !q.want.includes(f));
+    const says = q.way === 'sum' ? ['That makes 105'] : wrong.map((f) => sayOf(q, f)).sort((a, b) => b.length - a.length);
+    for (const [how, o, view] of [['plain', {}, {}], ['first help', { hint: 1, misses: 1 }, {}], ['second help', { hint: 2, misses: 2 }, {}], ['found', { done: true, got: end, total: q.goal || 0 }, {}], ...says.filter(Boolean).slice(0, 1).map((say) => ['said', { hint: 1 }, { say }])]) {
+      const html = cardOf({ ...q, ...o }, view), key = `${st.id} ${q.what} ${how}`, l = all.get(key) || all.set(key, []).get(key); l.push({ key: `${id}, ${how}`, n: bare(html).length, tall: q.dress.sort === 'tall', html });
+    }
+  }
+  const list = [...all.values()].flatMap((l) => l.sort((a, b) => b.n - a.n).slice(0, 4));
+  await T(() => { __EMEEM__.learn.start('numbers', 'forest'); __T.until(() => __EMEEM__.learn.stage === 'play'); });
+  for (const [w, h] of [[844, 390], [832, 384], [667, 375], [568, 320], [1000, 360], [1024, 768]]) {
+    await page.setViewportSize({ width: w, height: h });
+    const r = await T((list) => {
+      __T.step(2); const c = document.querySelector('.emln-card'), was = c.innerHTML, off = [], blocks = ['.empz-btn', '.emhud-portframe'].map((q) => document.querySelector(q).getBoundingClientRect()).filter((b) => b.width); let wide = [0, ''], high = [0, ''], tall = [0, ''];
+      for (const { key, html, tall: t } of list) {
+        c.innerHTML = html; const b = c.getBoundingClientRect(); let out = b.left < 0 ? -b.left : 0;
+        for (const x of c.querySelectorAll('*')) { const k = x.getBoundingClientRect(); if (k.width && !x.closest('svg svg')) out = Math.max(out, k.right - b.right, b.left - k.left); }
+        if (out > 1) off.push(`${key}: ${Math.round(out)} px too wide`);
+        if (blocks.some((k) => b.right > k.left && b.left < k.right && b.bottom > k.top && b.top < k.bottom)) off.push(`${key}: ${Math.round(b.right - Math.min(...blocks.map((k) => k.left)))} px over the button or his picture`);
+        if (b.width > wide[0]) wide = [b.width, key]; if (b.bottom > high[0]) high = [b.bottom, key]; if (t && b.bottom > tall[0]) tall = [b.bottom, key];
+      }
+      c.innerHTML = was; return { off, wide, high, tall };
+    }, list);
+    const f = ([v, k]) => `${Math.round(v)} (${k})`;
+    ok(`${w} x ${h}: every line of ${list.length} cards is on its card, and the card where it belongs`, !r.off.length, `widest ${f(r.wide)}, lowest ${f(r.high)}, over tall stones ${f(r.tall)} ${[...new Set(r.off)].slice(0, 12).join('; ')}${r.off.length > 12 ? ` and ${r.off.length} in all` : ''}`);
+  }
+  await page.setViewportSize({ width: WIDE, height: HIGH }); await T(() => __T.step(3));
 }
 
 /* ------------------------------------------------- other sizes of screen */

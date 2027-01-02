@@ -64,7 +64,7 @@ body.${PRE}-open #edition{ visibility:hidden; }
 .${PRE}-frac u{ margin:0; }
 .${PRE}-title.${PRE}-high{ padding:5px 0 4px; } .${PRE}-short .${PRE}-line{ width:min(200px,24vw); } .${PRE}-title.${PRE}-small + .${PRE}-three3{ margin:-3px 0 -4px; }
 .${PRE}-title + .${PRE}-say{ margin:0 0 -4px; }
-.${PRE}-hint{ font-size:17px; line-height:1.15; font-weight:600; color:#f1d2a4; white-space:nowrap; text-align:center; font-variant-numeric:tabular-nums; }
+.${PRE}-hint{ font-size:17px; line-height:1.15; font-weight:600; color:#f1d2a4; text-wrap:balance; text-align:center; font-variant-numeric:tabular-nums; }
 .${PRE}-chips em, .${PRE}-pair em{ align-self:center; font-style:normal; font-size:26px; line-height:1; color:var(--amber); }
 .${PRE}-chip s{ display:block; text-decoration:none; height:1px; }
 .${PRE}-chip.${PRE}-empty{ grid-auto-flow:column; } .${PRE}-chip small{ font-size:17px; font-weight:600; color:#f1d2a4; padding:0 3px; }
@@ -166,6 +166,12 @@ body.${PRE}-open #edition{ visibility:hidden; }
   .${PRE}-card{ max-width:100%; gap:10px; padding:8px 12px; } .${PRE}-main{ min-width:0; } .${PRE}-line{ width:min(300px,36vw); }
   .${PRE}-title{ font-size:21px; } .${PRE}-title.${PRE}-sum{ font-size:27px; } .${PRE}-chip{ min-width:31px; padding:0 5px; } .${PRE}-shape{ min-width:44px; }
   .${PRE}-cheer b{ font-size:22px; } .${PRE}-brave{ font-size:17px; }
+}
+@media (max-width:759px) and (orientation:landscape){ .${PRE}-draw{ max-width:31vw; height:auto; } }
+@media (max-width:599px) and (orientation:landscape){
+  .${PRE}-top{ right:calc(var(--safe-r,0px) + 140px); } .${PRE}-draw{ max-width:28vw; }
+  .${PRE}-title{ font-size:19px; } .${PRE}-title.${PRE}-small{ font-size:17px; } .${PRE}-title.${PRE}-sum{ font-size:25px; } .${PRE}-hint{ font-size:15.5px; } .${PRE}-say{ font-size:17px; padding:5px 11px; }
+  .${PRE}-chips{ gap:4px; } .${PRE}-pair{ gap:6px; } .${PRE}-big{ font-size:23px; }
 }
 @media (max-height:359px){ .${PRE}-card{ min-height:66px; } .${PRE}-pic{ width:54px; height:54px; } }
 @media (prefers-reduced-motion:reduce){ .${PRE} *{ animation:none !important; } }

@@ -172,7 +172,7 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
   const pill = say && !done ? `<div class="${PRE}-say">${write(say)}</div>` : '';
   const ask = (t, cls = '') => `<div class="${PRE}-title ${cls ? `${PRE}-${cls}` : ''}${/\d\//.test(t) ? ` ${PRE}-high` : ''}">${write(t)}</div>`, title = (t, cls) => pill || ask(t, cls);
   const head = (done && factOf(q)) || q.title, main = (...x) => `<div class="${PRE}-main">${x.join('')}</div>`;
-  const size = (t) => (/[+=\u2212\u00d7\u00f7]/.test(t) && t.replace(/\/\d+/g, '').length < 17 ? 'sum' : t.length > 31 ? 'small' : '');
+  const size = (t) => (/[+=\u2212\u00d7\u00f7]/.test(t) && t.replace(/\/\d+/g, '').length < 17 ? 'sum' : t.length > 24 ? 'small' : '');
   /** The line under the title: what belongs to the question, or after a miss a few words, or after two of them a picture of it. */
   const card = (plain, drawn, left = '') => left + main(ask(head, size(head)), pill || (!done && q.hint === 1) ? pill || `<div class="${PRE}-hint">${write(hintOf(q))}</div>` : help && drawn ? drawn : plain);
   /** The same with the drawing beside it, where the title is high or the drawing is, and both stay. */
@@ -224,7 +224,7 @@ export function cardOf(q, { look = false, peek = false, say = '', show = 0 } = {
       return card(numberLine(0, A, A, [[0, 0, ''], [A, A, 'on']]), split([[`${B * easy(R)} \u00f7 ${B}`, easy(R), 10], [`${A - B * easy(R)} \u00f7 ${B}`, '?', R > 20 ? 7 : R - 10]]));
     }
     case 'hole': case 'holeleft': return card(numberLine(0, B, A, [[0, 0, ''], [B, B, 'on']]), numberLine(0, B, A, [...list(R - 1, (i) => [(i + 1) * A, (i + 1) * A, '']), [B, B, 'on']], { jumps: list(R, (i) => [i * A, i * A + A]) }));
-    case 'only': { const top = (B + 6) * A; return (done ? '' : slots(3)) + main(ask(head), !done && (pill || q.hint === 1) ? hint() : numberLine(0, top, A, [...list(help ? 6 : 3, (i) => [(i + 1) * A, (i + 1) * A, '']), ...q.got.map((v) => [+v, v, 'on'])].filter((m) => m[0] <= top))); }
+    case 'only': { const top = (B + 6) * A; return (done ? '' : slots(3)) + main(ask(head, 'small'), !done && (pill || q.hint === 1) ? hint() : numberLine(0, top, A, [...list(help ? 6 : 3, (i) => [(i + 1) * A, (i + 1) * A, '']), ...q.got.map((v) => [+v, v, 'on'])].filter((m) => m[0] <= top))); }
     case 'round': {
       const lo = Math.floor(A / B) * B, hi = lo + B, far = A > 100 ? 1000 : 100, up = A % B * 2 === B ? [[A, hi, 'in the middle: up']] : [];
       // The first time a number lies exactly in the middle the rule stands there, because nobody can guess it.
