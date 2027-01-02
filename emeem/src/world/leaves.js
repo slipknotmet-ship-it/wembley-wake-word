@@ -52,7 +52,7 @@ const SHARES = [0.59, 0.33, 0.08];
 /** Seconds from letting go to letting go again. */
 const ROUND = 13;
 /** In snow: a last few, brown ones. An oak keeps some of its leaves all winter. */
-const LATE = 0.09;
+const LATE = 0.2;
 
 /* ------------------------------------------------------------ the fourteen */
 /* What tools/bake-leaves.py printed: left, bottom, wide, high on the sheet; its width over
@@ -80,8 +80,11 @@ const TICKETS = [
   6, 6, 7, 7, 7, 9, 9, 10, 11, 13, 7, 6, 5, 12, 9, 7,
   0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 0, 1, 4, 5, 8, 8,
 ];
-/** ...and how many, as a share of the sheet: wood, mountain, beach, street. */
-const SHARE = { [FOREST]: 1, [MOUNTAIN]: 0.10, [CITY]: 0.82 };
+/**
+ * ...and how many, as a share of the sheet. A FEW, HERE AND THERE, AND IN THE WOOD ONLY: one or two near enough
+ * to know, now and then none. With all of the sheet it rained leaves (the owner: "waaaaay too many"), so that is for checks.
+ */
+const SHARE = { [FOREST]: 0.06 };
 const share = (b) => SHARE[b] || 0;
 
 /* ------------------------------------------------------------------- shape */
@@ -520,7 +523,7 @@ export function createLeaves(assets) {
   function wanted(x, z) {
     let k = 0;
     for (let d = 5; d >= -25; d -= 6) {
-      if (bandCoord(x, z + d) <= 0) { k = 1; break; }
+      if (bandCoord(x, z + d) <= 0) { k = share(FOREST); break; }
       biomeMix(x, z + d, _m);
       k = Math.max(k, _m.w < 1 ? share(_m.a) : 0, _m.w > 0 ? share(_m.b) : 0);
     }
@@ -528,6 +531,8 @@ export function createLeaves(assets) {
   }
   return {
     group, mesh, shade, uniforms: own,
+    /** Times as many as there are in play: a check that looks at leaves wants more than one of them to look at. */
+    many: 1,
     /** How many are on the sheet now, those included that wait for a gust. */
     get count() { return mesh.visible ? mesh.geometry.instanceCount : 0; },
     setTier(level, studio) {
@@ -543,9 +548,9 @@ export function createLeaves(assets) {
       mesh.visible = k > 0;
       shade.visible = k > 0 && casts;
       if (!k) return;
-      const n = Math.min(most, Math.ceil(most * k) + 1);
+      const n = Math.min(most, Math.ceil(most * k * this.many) + 1);
       mesh.geometry.instanceCount = flat.instanceCount = n;
-      own.uSheet.value.set(ahead.x, ahead.z, MOST / most, own.uSheet.value.w);
+      own.uSheet.value.set(ahead.x, ahead.z, MOST / most / this.many, own.uSheet.value.w);
       // What the sun's share is of all the light there is: that is how dark a shadow can be.
       const sun = L.sunI * (0.2126 * L.sun.r + 0.7152 * L.sun.g + 0.0722 * L.sun.b) * 0.24;
       own.uSunny.value = 0.85 * sun / (sun + L.sh[0].y * 0.30 + 1e-3);
