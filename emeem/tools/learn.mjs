@@ -433,7 +433,7 @@ if (doing('sizes')) {
       return o;
     }, [['numbers', 'sums3'], ['numbers', 'clock'], ['numbers', 'pieces'], ['words', 'past'], ['numbers', 'tops'], ['numbers', 'cubes'], ['remember', 'mem6'], ['words', 'belongs'], ['numbers', 'only']].map(([k, id]) => [k, at(k, id), longest(k, id)]));
     ok(`${w} x ${h}: the card keeps clear of the pause button and of his picture`, !r.over.length, [...new Set(r.over)].slice(0, 4).join(', '));
-    ok(`${w} x ${h}: every sign is there to be seen`, !r.out.length && !r.under.length && r.gap > (w < 600 ? 0.66 : 0.8), `${r.n} signs, the nearest two share ${Math.max(0, 100 - r.gap * 100).toFixed(0)}% of their width (${r.pair})${r.out.length ? `, off the picture: ${r.out.join(' ')}` : ''}${r.under.length ? `, under something: ${r.under.join(' ')}` : ''}`);
+    ok(`${w} x ${h}: every sign is there to be seen`, !r.out.length && !r.under.length && r.gap > 0.8, `${r.n} signs, the nearest two share ${Math.max(0, 100 - r.gap * 100).toFixed(0)}% of their width (${r.pair})${r.out.length ? `, off the picture: ${r.out.join(' ')}` : ''}${r.under.length ? `, under something: ${r.under.join(' ')}` : ''}`);
   }
   await page.setViewportSize({ width: WIDE, height: HIGH }); await T(() => __T.step(3));
 }

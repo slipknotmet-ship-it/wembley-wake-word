@@ -73,6 +73,7 @@ export function stoneOf(text, dress) {
 }
 
 /** What a stone takes of the picture, side by side with others, as the camera sees it ten metres on. */
-const AWAY = 15.4, GAP = { round: 0.3, long: 0.6, tall: 0.8 };
+export const AWAY = 15.4;
+const GAP = { round: 0.3, long: 0.6, tall: 0.8 };
 export const roomOf = (text, dress) => (stoneOf(text, dress).half[0] * 2 + GAP[dress.sort]) / AWAY;
 export const roomFor = (signs, dress = dressOf(signs)) => signs.reduce((a, s) => a + roomOf(s, dress), 0);

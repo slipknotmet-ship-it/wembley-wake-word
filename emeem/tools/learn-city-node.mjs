@@ -117,7 +117,7 @@ function run(dx, dz, dt) {
   for (const k of ['x', 'z']) { const q = p.pos.clone(); q[k] += p.vel[k] * dt; if (around(q.x - 0.45, q.x + 0.45, 0.4, 1.2, q.z - 0.45, q.z + 0.45).length) p.vel[k] = 0; else p.pos.copy(q); }
 }
 const moved = [0, 0, 0, 0], slow = []; let places = 0, rounds = 0; const streets = new Set();
-const kinds = Object.keys(STEPS), DT = 1 / 30, SIZES = [[832, 384], [667, 375], [1024, 768], [1000, 360]];
+const kinds = Object.keys(STEPS), DT = 1 / 30, SIZES = [[832, 384], [667, 375], [1024, 768], [1000, 360], [568, 320]];
 while (rounds < ROUNDS) {
   const kind = kinds[places % 3], grade = 2 + places % 4; places++;
   const size = SIZES[(places >> 1) % SIZES.length]; [globalThis.innerWidth, globalThis.innerHeight] = size; camera.aspect = size[0] / size[1]; camera.updateProjectionMatrix();

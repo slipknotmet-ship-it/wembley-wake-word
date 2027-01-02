@@ -5,7 +5,7 @@ import { landingZ, bandWarp, biomeAt, BIOME_NAMES } from '../world/biome.js';
 import { createSigns } from '../entities/signs.js';
 import { createLearnUI } from '../ui/learn.js';
 import { createRest } from './rest.js';
-import { stoneOf, roomOf } from './stones.js';
+import { stoneOf, roomOf, AWAY } from './stones.js';
 
 /**
  * learn/play.js - Learn mode, being played.
@@ -329,7 +329,9 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
     picture(need + AIR * (texts.length - 1));
     const have = sides[1] - sides[0], tight = Math.min(1, have / need), air = texts.length > 1 ? Math.min(AIR, Math.max(0, have - need) / (texts.length - 1)) : 0;
     const all = need * tight + air * (texts.length - 1); let x = Math.max(sides[0], Math.min(sides[1] - all, (sides[0] + sides[1]) / 2 - all / 2));
-    return w.map((v) => { const s = { c: x + v * tight / 2, w: v * tight, air }; x += v * tight + air; return s; });
+    // Where there is not enough room they come up a step or two further off, and are smaller.
+    const back = Math.min(3, AWAY * (1 / tight - 1));
+    return w.map((v) => { const s = { c: x + v * tight / 2, w: v * tight, air, back }; x += v * tight + air; return s; });
   }
   /**
    * A place ahead of you for one more: in the picture, clear of your thumbs and
@@ -351,7 +353,7 @@ export function createLearn(ctx, { uiRoot, emeems, monster, cars, startRun }) {
       // A gap in the picture costs nothing to look for, and to ask what stands there does. So first the gap.
       for (let j = i % 4 ? 0 : 19; j < 20; j++) {          // now and then just anywhere, or there is no choice left
         // Neighbours are not the same distance away, so there is a way between any two of them.
-        dz = (!row || i > 40 ? 8.5 + rnd() * 7 : (slot % 2 ? 8.5 : 11) + rnd() * 2.5) + lead; deep = dz + CONFIG.camera.distance; w = half / deep;
+        dz = (!row || i > 40 ? 8.5 + rnd() * 7 : (slot % 2 ? 8.5 : 11) + rnd() * 2.5) + (row ? row[slot].back : 0) + lead; deep = dz + CONFIG.camera.distance; w = half / deep;
         side = loose ? sides[0] + w + Math.max(0, sides[1] - sides[0] - 2 * w) * rnd() : row[slot].c + (rnd() - 0.5) * (i > 40 ? 0.10 + row[slot].air : row[slot].air * 0.6);
         cx = p.x + Math.max(-2, Math.min(2, v.x * 0.3)); x = cx + side * deep; z = p.z - dz;
         apart = 9; by = 99;

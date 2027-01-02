@@ -113,7 +113,8 @@ export function makeLearn({ storage = null, seed = 1, now = () => 0 } = {}) {
     q.rule = middle(id) && !data.rule;
     // All of one question stand on one sort of stone, and on a small screen there is room for fewer.
     const all = [...q.want, ...q.more]; q.dress = dressOf(all);
-    const least = q.way === 'sum' ? 4 : q.want.length + Math.min(q.more.length, q.want.length > 1 ? 1 : 2);
+    // Five or six pictures in their order are enough to do without one that does not belong, rather than half hide another.
+    const least = q.way === 'sum' ? 4 : q.want.length + Math.min(q.more.length, q.want.length > 4 ? 0 : q.want.length > 1 ? 1 : 2);
     while (all.length > least && (all.length > MOST_SIGNS || roomFor(all, q.dress) > room)) all.pop();
     q.more = all.slice(q.want.length);
     // Lying there in the very order they are wanted in, there would be nothing to put in order.
