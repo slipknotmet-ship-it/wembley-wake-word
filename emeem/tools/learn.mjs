@@ -10,10 +10,13 @@
  * here: every frame is the real frame, and only the ones something is measured in
  * are drawn. All times are GAME time.
  *
- * Usage: node tools/learn.mjs [--url http://127.0.0.1:4199/] [--q 1] [--only door,rounds,over,after,caught,break,signs,sizes,stuck,same,cost,thirteen]
+ * Usage: node tools/learn.mjs [--url http://127.0.0.1:4199/] [--q 1] [--only door,rounds,kinds,over,after,caught,time,walk,break,signs,sizes,stuck,same,cost,thirteen]
+ * Those that go through every step take `--part 1/3` as well, for a machine that has other things to do, or `--steps clock,coins`.
  */
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
+import { STEPS } from '../src/learn/steps.js';
+import { answer } from './learn-answers.mjs';
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : ''; };
 const URL = arg('--url') || 'http://127.0.0.1:4199/', Q = arg('--q') || '1';
@@ -21,6 +24,10 @@ const ONLY = arg('--only') ? arg('--only').split(',') : null;
 /** `--size 1280x720` is for the cost alone: what is measured in the picture is measured on a phone. */
 const [WIDE, HIGH] = (arg('--size') || '844x390').split('x').map(Number);
 /** `thirteen` draws the whole picture many times over and takes minutes here, so it is asked for by name. */
+const STEP = arg('--steps') ? arg('--steps').split(',') : null, [PART, OF] = (arg('--part') || '1/1').split('/').map(Number), part = (list) => list.filter((_, i) => i % OF === PART - 1);
+/** Where a step is, by its name. */
+const at = (kind, id) => { const i = STEPS[kind].findIndex((s) => s.id === id); if (i < 0) throw new Error(`no step ${kind} ${id}`); return i; };
+const ALL = Object.entries(STEPS).flatMap(([kind, l]) => l.map((s, i) => ({ kind, i, id: s.id, grade: s.grade, think: s.think }))).filter((s) => !STEP || STEP.includes(s.id));
 const doing = (name) => (ONLY ? ONLY.includes(name) : name !== 'thirteen');
 const PINNED = '/opt/pw-browsers/chromium';
 const fails = [];
@@ -92,8 +99,14 @@ await page.evaluate(() => {
       r.time = T.time - t0; r.stage = L.stage; r.brave = L.view.cheer && L.view.cheer.brave.slice(); r.line = L.view.cheer && L.view.cheer.line;
       return r;
     },
-    /** Puts somebody at a step without the first short round. */
-    at(kind, step) { L.core.data.step[kind] = step; L.core.data.placed[kind] = true; },
+    /** Puts somebody at a step, by its place in the list, with nothing that has to come back. */
+    at(kind, step) { L.core.data.step[kind] = step; L.core.data.due = {}; },
+    /** The same round with just these questions in it, or as the game would have it again. */
+    asks: null,
+    only(...ids) { const C = L.core; if (!T.round) { T.round = C.nextRound; C.nextRound = () => { const R = T.round(); if (T.asks) R.ids = T.asks.slice(); return R; }; } T.asks = ids.length ? ids : null; },
+    begin(kind, step, place, ...ids) { T.at(kind, step); T.only(...ids); L.start(kind, place); T.until(() => L.stage === 'play', 400); T.only(); return L.view.q; },
+    /** The middle of a sign as it stands there, and half of what it takes each way. */
+    box(s) { const V = E.ctx.THREE.Vector3, c = E.engine.camera, a = new V(s.x, s.y + s.half[1] * s.size * 0.95, s.z), m = a.clone().project(c), e = a.clone().setX(a.x + s.half[0] * s.size).project(c), u = a.clone().setY(a.y + s.half[1] * s.size).project(c), w = innerWidth / 2, h = innerHeight / 2, t = s.tall * s.size * 0.5, hi = a.clone().setY(a.y + t).project(c), lo = a.clone().setY(a.y - t).project(c); return { x: (m.x + 1) * w, y: (1 - m.y) * h, w: (e.x - m.x) * w, h: (u.y - m.y) * h, ink: (hi.y - lo.y) * h }; },
     seeded(s) { Math.random = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }, unseeded() { Math.random = chance; },
     /** Everything Learn mode lays a hand on. */
     state() {
@@ -113,14 +126,15 @@ await page.evaluate(() => {
     },
     /** Every sign as it is in the picture: middle and half size in dots, and what of it is not as it should be. */
     looked() {
-      const V = E.ctx.THREE.Vector3, c = E.engine.camera, w = innerWidth / 2, h = innerHeight / 2;
+      const w = innerWidth / 2, h = innerHeight / 2;
       const pad = [...document.querySelectorAll('.emtc-btn, .emhud-port, .emln-card')].map((b) => b.getBoundingClientRect()).filter((b) => b.width);
-      const list = L.lying.map((o) => { const s = L.signs.find(o.key), mid = new V(s.x, s.y + s.half[1] * s.size * 0.95, s.z), m = mid.clone().project(c), e = mid.clone().setX(mid.x + s.half[0] * s.size).project(c), u = mid.clone().setY(mid.y + s.tall * s.size * 0.5).project(c); return { t: o.text, x: (m.x + 1) * w, y: (1 - m.y) * h, w: (e.x - m.x) * w, h: (u.y - m.y) * h }; });
-      let gap = 1e9; for (const a of list) for (const b of list) if (a !== b) gap = Math.min(gap, Math.abs(a.x - b.x) / (a.w + b.w));
+      const list = L.lying.map((o) => ({ t: o.text, ...T.box(L.signs.find(o.key)) }));
+      let gap = 1e9, pair = ''; for (const a of list) for (const b of list) if (a !== b) { const g = Math.abs(a.x - b.x) / (a.w + b.w); if (g < gap) { gap = g; pair = `${a.t} ${b.t}`; } }
       return {
-        n: list.length, gap, text: list.map((s) => s.t).join(' '),
+        n: list.length, gap, pair, text: list.map((s) => s.t).join(' '),
         out: list.filter((s) => s.x - s.w < 0 || s.x + s.w > w * 2 || s.y < 0 || s.y > h * 2).map((s) => s.t),
-        under: list.filter((s) => pad.some((b) => s.x + s.w * 0.6 > b.left && s.x - s.w * 0.6 < b.right && s.y + s.h * 0.8 > b.top && s.y - s.h * 0.8 < b.bottom)).map((s) => s.t),
+        // What is written on it, and not the last of the rim: nothing may lie over that.
+        under: list.filter((s) => pad.some((b) => s.x + s.w * 0.8 > b.left && s.x - s.w * 0.8 < b.right && s.y + s.h * 0.72 > b.top && s.y - s.h * 0.72 < b.bottom)).map((s) => s.t),
       };
     },
     level() { T.halt(); T.seeded(7); E.campaign.start('shore-1'); const at = T.state(); T.step(20); T.step(1, true); const g = E.engine.gpu, r = { at, calls: g.calls, tris: g.triangles, title: S.mode }; T.unseeded(); return r; },
@@ -139,6 +153,12 @@ await T(() => __T.step(6, true));
 if (doing('door')) {
   const t = await page.$$eval('.emln-tile', (b) => b.map((x) => { const r = x.getBoundingClientRect(); return [x.textContent.replace(/[^A-Za-z]/g, ''), Math.round(r.width), Math.round(r.height), r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight]; }));
   ok('four big pictures, all of them on the screen', t.length === 4 && t.every((x) => x[1] >= 120 && x[2] >= 120 && x[3]), t.map((x) => x.slice(0, 3).join(' ')).join(', '));
+  const g = async () => page.$$eval('.emln-grade', (b) => b.map((x) => { const r = x.getBoundingClientRect(), c = getComputedStyle(x, '::before'); return [x.textContent, x.getAttribute('aria-pressed') === 'true', Math.min(r.width, r.height) >= 44 && r.bottom <= innerHeight, c.content !== 'none', Math.round(r.width)]; }));
+  const two = await g(); await page.click('.emln-grade:has-text("4")'); const four = await g();
+  ok('grades 2 to 5 to choose from, 2 the first time, each large enough for a finger', two.map((x) => x[0]).join() === '2,3,4,5' && two.every((x) => x[2]) && two.filter((x) => x[1]).map((x) => x[0]).join() === '2', two.map((x) => `${x[0]}${x[1] ? ' chosen' : ''} ${x[4]} px`).join(', '));
+  ok('and the one that is chosen is marked by more than its colour', four.filter((x) => x[1]).map((x) => x[0]).join() === '4' && four.every((x) => x[1] === x[3]), four.map((x) => `${x[0]}${x[3] ? ' with a tick' : ''}`).join(', '));
+  ok('it is kept, and begins at the first step of that grade', await T((i) => { const d = JSON.parse(localStorage.getItem('emeem.learn')); return d.grade === 4 && d.step.numbers === i; }, STEPS.numbers.findIndex((s) => s.grade === 4)));
+  await page.click('.emln-grade:has-text("2")');
   await page.click('.emln-door'); await page.waitForTimeout(300);
   ok('a tap does not open the parents\' door', !(await page.isVisible('.emln-parents')));
   const d = await page.locator('.emln-door').boundingBox();
@@ -147,7 +167,7 @@ if (doing('door')) {
   await page.mouse.down(); await page.waitForTimeout(2250); await page.mouse.up();
   ok('two seconds do', await page.isVisible('.emln-parents'));
   const txt = await page.innerText('.emln-parents');
-  ok('it says how long, how it goes, and that nothing is sent', /Minutes of play/.test(txt) && /Make 10/.test(txt) && /on this device only/.test(txt) && /Start over/.test(txt));
+  ok('it says how long, how it goes, and that nothing is sent', /Minutes of play/.test(txt) && /Make 100/.test(txt) && /Grade 2/i.test(txt) && /Grade 5/i.test(txt) && /on this device only/.test(txt) && /Start over/.test(txt));
   await page.click('.emln-mins button:has-text("10")');
   ok('the time a parent sets is kept', await T(() => JSON.parse(localStorage.getItem('emeem.learn')).minutes === 10));
   await page.click('.emln-mins button:has-text("20")');
@@ -179,21 +199,38 @@ if (doing('door')) {
 /* --------------------------------------------------------------- the rounds */
 if (doing('rounds')) {
   console.log('== a round of every kind, in every place ==');
-  const plan = [['numbers', 0, 'forest'], ['numbers', 1, 'beach'], ['numbers', 3, 'city'], ['numbers', 4, 'forest'], ['numbers', 6, 'beach'], ['numbers', 7, 'city'], ['numbers', 9, 'forest'], ['words', 0, 'beach'], ['words', 2, 'city'], ['words', 3, 'forest'], ['remember', 0, 'beach'], ['remember', 2, 'city']];
+  const plan = part([['numbers', 'facts', 'forest'], ['numbers', 'make100', 'beach'], ['numbers', 'count', 'city'], ['numbers', 'clock', 'forest'], ['numbers', 'only', 'beach'], ['numbers', 'alike', 'city'], ['numbers', 'times2', 'forest'], ['numbers', 'primes', 'beach'], ['numbers', 'first', 'city'], ['words', 'spell', 'beach'], ['words', 'two', 'city'], ['words', 'past', 'forest'], ['words', 'chunks', 'beach'], ['words', 'belongs', 'city'], ['remember', 'mem5', 'beach'], ['remember', 'back4', 'city'], ['remember', 'tally', 'forest']].map(([k, id, p]) => [k, at(k, id), p]));
   for (const [kind, step, place] of plan) {
     const r = await T(([kind, step, place]) => { const L = __EMEEM__.learn; __T.at(kind, step); L.start(kind, place); __T.until(() => L.stage === 'play'); const where = L.placeName(); __T.seen = new Set(); return { ...__T.play(), where }; }, [kind, step, place]);
     ok(`${kind}, step ${step + 1}, ${place}`, r.stage === 'cheer' && !r.lost && r.where === place, `${r.asked.join(' ')} in ${r.time.toFixed(0)} s${r.misses ? `, ${r.misses} touched by mistake` : ''}${r.lost ? `, LOST: ${r.lost}` : ''}`);
   }
-  const m = await T(() => { const L = __EMEEM__.learn, kinds = []; for (const k of ['numbers', 'words']) __T.at(k, 1); L.start('mix', 'forest'); for (let i = 0; i < 4; i++) { __T.until(() => L.stage === 'play'); const r = __T.play(); kinds.push(r.kind); __T.until(() => L.stage !== 'cheer'); } return kinds; });
+  const m = await T(() => { const L = __EMEEM__.learn, kinds = []; for (const k of ['numbers', 'words']) __T.at(k, 1); __T.only(); L.start('mix', 'forest'); for (let i = 0; i < 4; i++) { __T.until(() => L.stage === 'play'); const r = __T.play(); kinds.push(r.kind); __T.until(() => L.stage !== 'cheer'); } return kinds; });
   ok('mix: a round of each in turn', new Set(m.slice(0, 3)).size === 3 && m[3] === m[0], m.join(' '));
+}
+
+/* ------------------------------------------ every kind of question, seen */
+if (doing('kinds')) {
+  // What is written on the card and on the stones, read off the screen and worked out a second time.
+  console.log('== one of every kind: what is on the screen is right ==');
+  const poor = []; let n = 0, last = '';
+  for (const { kind, i, id } of part(ALL)) for (const k of [1, 5]) {
+    const pool = STEPS[kind][i].pool, ask = pool[(k * 7) % pool.length];
+    const r = await T(([kind, i, ask, place]) => { const L = __EMEEM__.learn, q = __T.begin(kind, i, place, ask); __T.step(2); const c = document.querySelector('.emln-card'), o = { q: JSON.parse(JSON.stringify(q)), field: L.lying.map((l) => l.text), signs: L.signs.all.filter((s) => s.mode !== 'off').map((s) => s.text), card: c ? c.innerText.replace(/\s+/g, ' ') : '' }; const e = __T.play(); o.got = q.got.slice(); o.end = e.stage; o.lost = e.lost; return o; }, [kind, i, ask, ['forest', 'beach', 'city'][n % 3]]);
+    const a = answer(r.q), g = r.got, good = a.sum ? g.reduce((x, y) => x + +y, a.from) === a.sum : a.any ? g.length === a.need && g.every((x) => a.any.includes(x)) : a.spell ? g.join('') === a.spell : g.join() === a.row.join();
+    n++; last = `${r.card}: ${g}`;
+    if (r.end !== 'cheer' || r.lost) poor.push(`${ask}: ${r.lost || r.end}`);
+    if (r.field.slice().sort().join() !== r.signs.slice().sort().join() || r.field.length !== r.q.field.length) poor.push(`${ask}: ${r.signs} on the stones, ${r.q.field} meant`);
+    if (!r.card || !good) poor.push(`${ask}: took ${g}, and it is ${JSON.stringify(a)}`);
+  }
+  ok('every one of them can be played to its end, and what was taken is what is right', !poor.length, `${n} questions, the last "${last}" ${poor.slice(0, 4).join('; ')}`);
 }
 
 /* ---------------------------------------------------------------- too much */
 if (doing('over')) {
   console.log('== too much, and put right ==');
-  const r = await T(() => {
+  const r = await T((step) => {
     const E = __EMEEM__, L = E.learn, o = {}; let hops = 0;
-    __T.at('numbers', 3); L.start('numbers', 'forest');
+    __T.at('numbers', step); L.start('numbers', 'forest');
     for (let k = 0; k < 12; k++) {
       __T.until(() => L.stage === 'play'); const q = L.view.q, big = L.lying.find((l) => +l.text + q.total > q.goal);
       if (!big) { __T.fetch(L.fits()[0]); continue; }
@@ -203,7 +240,7 @@ if (doing('over')) {
       break;
     }
     const rest = __T.play(); o.end = rest.stage; o.brave = rest.brave; o.line = rest.line; return o;
-  });
+  }, at('numbers', 'make100'));
   ok('it says what it is', r.say === `That is ${r.was + +r.sign}` && r.card.includes(r.say), `${r.was} and ${r.sign}: "${r.say}"`);
   ok('nothing is taken away, and the last one hops out again on to the grass', r.total === r.was && r.back && r.hops > 5);
   ok('the round goes on to its end, and going on was brave', r.end === 'cheer' && r.brave.includes('again'), `"${r.line}" ${r.brave}`);
@@ -212,9 +249,9 @@ if (doing('over')) {
 /* ------------------------------------------ after a miss, and when it is done */
 if (doing('after')) {
   console.log('== after one that was not wanted, and when it is found ==');
-  const r = await T(() => {
+  const r = await T((plan) => {
     const E = __EMEEM__, L = E.learn, o = { n: 0, out: [], under: [], same: 0, gone: 0, slow: [] };
-    for (const [kind, step, place] of [['remember', 0, 'forest'], ['words', 1, 'beach'], ['numbers', 4, 'city'], ['numbers', 7, 'forest'], ['words', 0, 'city']]) for (let k = 0; k < 2; k++) {
+    for (const [kind, step, place] of plan) for (let k = 0; k < 2; k++) {
       __T.at(kind, step); L.start(kind, place); __T.until(() => L.stage === 'play'); __T.step(20);
       const q = L.view.q, was = L.lying.map((l) => l.text).join(), no = L.lying.find((l) => !L.fits().includes(l.text)); if (!no) continue;
       __T.fetch(no.text); if (q.misses !== 1) continue;
@@ -223,73 +260,108 @@ if (doing('after')) {
       const s = __T.looked(); o.n++; o.out.push(...s.out); o.under.push(...s.under); o.same += s.text.split(' ').join() === was; o.short = o.short || (s.n !== q.field.length && `${s.n} of ${q.field.length}`);
     }
     return o;
-  });
+  }, [['remember', at('remember', 'mem5'), 'forest'], ['words', at('words', 'opposite'), 'beach'], ['numbers', at('numbers', 'clock'), 'city'], ['numbers', at('numbers', 'alike'), 'forest'], ['words', at('words', 'spell'), 'city']]);
   ok('the others go under for a breath, and come up again, all of them', r.n >= 7 && r.gone === r.n && !r.short && Math.max(...r.slow) < 1.5, `${r.n} times, after ${Math.max(...r.slow).toFixed(1)} s ${r.short || ''}`);
   ok('in front of you: none at the edge of the picture, none under a thumb', !r.out.length && !r.under.length, `${r.out.join(' ')} ${r.under.join(' ')}`);
   ok('and in another order, so that there is no row to run along', r.same <= 2, `${r.same} times the same`);
-  const f = await T(() => {
-    const E = __EMEEM__, L = E.learn, o = {}; __T.at('numbers', 3); L.core.data.due = {}; L.start('numbers', 'forest');   // a sum, and none of those that are to come back
+  const f = await T((step) => {
+    const E = __EMEEM__, L = E.learn, o = {}; const q = __T.begin('numbers', step, 'forest', 'make:100:60:25', 'make:100:40');
     for (let k = 0; k < 30 && L.stage !== 'done'; k++) { __T.until(() => L.stage === 'play'); __T.fetch(L.fits()[0]); }
-    const q = L.view.q; __T.step(2); o.card = document.querySelector('.emln-title').innerText; /* or an easy one from before, put in on purpose */ const what = q.id.split(':')[0]; o.sum = what === 'more' ? `${q.got[0]} is more` : what === 'count' ? [q.from, ...q.got].join(', ') : [...(q.start ? [q.start] : []), ...q.got].join(' + ') + ` = ${q.goal}`; const t = __T.time; __T.until(() => document.querySelector('.emln-title') && document.querySelector('.emln-title').innerText !== o.card, 200); o.stood = __T.time - t;
+    __T.step(2); o.card = document.querySelector('.emln-title').innerText; o.sum = [...q.start, ...q.got].join(' + ') + ` = ${q.goal}`; const t = __T.time; __T.until(() => document.querySelector('.emln-title') && document.querySelector('.emln-title').innerText !== o.card, 200); o.stood = __T.time - t;
     __T.play(); let most = 0, low = 1e9; const t1 = __T.time; while (L.stage === 'cheer') { __T.step(); const s = L.signs.all.filter((x) => x.sweet === 'merry' && x.st > 0.1); most = Math.max(most, s.length); for (const x of s) low = Math.min(low, x.at.y - x.y); } o.most = most; o.low = low; o.cheer = __T.time - t1;
     __T.step(4); o.left = L.signs.all.filter((x) => x.sweet === 'merry').length; return o;
-  });
+  }, at('numbers', 'make100'));
   ok('what was found stands on the card, long enough to be read', f.card === f.sum && f.stood >= 1.3, `"${f.card}" for ${f.stood.toFixed(1)} s`);
   ok('at the end of a round the sweets jump for joy, and are gone when it goes on', f.most >= 10 && f.left === 0 && f.low > -0.4 && f.cheer >= 2.8, `${f.most} of them, ${f.cheer.toFixed(1)} s`);
-  const slow = await T(() => { const E = __EMEEM__, S = E.state, L = E.learn; __T.at('numbers', 9); L.start('numbers', 'beach'); __T.until(() => L.stage === 'play'); S.monster.pos.z = S.player.pos.z + 15; __T.halt(); __T.step(40); const a = L.cap; __T.key('KeyD', true); __T.step(40); const b = L.cap; __T.halt(); return [a, b]; });
-  ok('he only creeps while you stand there and think', slow[0] < slow[1] * 0.6, `${slow[0].toFixed(1)} m/s, and ${slow[1].toFixed(1)} while you run`);
-  const quick = await T(() => { const L = __EMEEM__.learn, t = [0, 0]; for (const all of [0, 1]) for (const [k, s] of [['numbers', 4], ['words', 0], ['words', 1]]) { __T.at(k, s); L.core.data.due = {}; L.start(k, 'forest'); const r = __T.play(all ? () => false : () => true); t[all] += r.time / r.asked.length; } return t; });
+  const quick = await T((list) => { const L = __EMEEM__.learn, t = [0, 0]; for (const all of [0, 1]) for (const [k, s] of list) { __T.at(k, s); L.start(k, 'forest'); const r = __T.play(all ? () => false : () => true); t[all] += r.time / r.asked.length; } return t; }, [['numbers', at('numbers', 'plus100')], ['words', at('words', 'spell')], ['words', at('words', 'opposite')]]);
   ok('running into everything takes far longer than looking first', quick[1] > quick[0] * 1.8, `${(quick[1] / 3).toFixed(1)} s a question against ${(quick[0] / 3).toFixed(1)}`);
 }
 
 /* ------------------------------------------------------------- being caught */
 if (doing('caught')) {
   console.log('== he has you ==');
-  const r = await T(() => {
+  const r = await T((step) => {
     const E = __EMEEM__, S = E.state, L = E.learn, m = S.monster, p = S.player.pos, o = { fast: 0, near: 1e9 };
-    __T.at('numbers', 3); L.start('numbers', 'forest'); __T.until(() => L.stage === 'play'); o.first = m.distanceToPlayer;
+    __T.at('numbers', step); L.start('numbers', 'forest'); __T.until(() => L.stage === 'play'); o.first = m.distanceToPlayer;
     const q = L.view.q, v = { x: 0, z: 0 };
     __T.watch = () => { const s = Math.hypot(m.vel.x, m.vel.z); if (m.stunT <= 0 && m.distanceToPlayer < 20) o.fast = Math.max(o.fast, s); o.prox = Math.max(o.prox || 0, m.proximity); };
     __T.halt(); const n = L.core.round.caught; __T.step(3); o.came = __T.until(() => L.core.round.caught > n, 1200); o.say = L.view.say;
     __T.step(6); o.phase = S.phase; o.shield = S.power.shield; __T.step(24); o.d = m.distanceToPlayer; o.stun = m.stunT; o.dead = document.querySelector('.emhud-dead') && !document.querySelector('.emhud-dead').closest('.emhud-off'); o.same = L.view.q === q;
     const at = [m.pos.x, m.pos.z]; __T.step(90); o.sat = Math.hypot(m.pos.x - at[0], m.pos.z - at[1]); __T.watch = () => {};
     const e = __T.play(); o.end = e.stage; o.brave = e.brave; return o;
-  });
+  }, at('numbers', 'plus100'));
   ok('he begins well off', r.first >= 20, `${r.first.toFixed(0)} m`);
   ok('he walks slower than you run', r.fast < 7.2 * 0.6, `${r.fast.toFixed(1)} m/s, you 7.2`);
   ok('caught is not the end: no game over, the same question, the hand is free', r.came && r.phase === 'playing' && !r.dead && r.same && r.say === 'Wriggle free!' && r.shield === 0);
-  ok('he sits there for some seconds', r.stun > 3 && r.sat < 1 && r.d > 3.5, `${r.d.toFixed(1)} m off, moved ${r.sat.toFixed(2)} m in three seconds`);
+  ok('he sits there for more than three seconds', r.stun + 1 > 3 && r.sat < 1 && r.d > 3.5, `${r.d.toFixed(1)} m off, ${(r.stun + 1).toFixed(1)} s, moved ${r.sat.toFixed(2)} m in three seconds`);
   ok('never a wide-eyed face close by', r.prox <= 0.31, r.prox.toFixed(2));
   ok('the round goes on to its end, and that was brave', r.end === 'cheer' && r.brave.includes('caught'), String(r.brave));
+}
+
+/* ------------------------------------------------------------------ his time */
+if (doing('time')) {
+  console.log('== how long he lets somebody stand there and think ==');
+  const off = [], rows = [];
+  for (const { kind, i, id, grade, think } of part(ALL)) {
+    const r = await T(([kind, i, ask, place]) => {
+      const E = __EMEEM__, S = E.state, L = E.learn; __T.halt(); __T.at(kind, i); __T.only(ask, ask); L.start(kind, place);
+      // From the moment the question can be answered: what has to be remembered has been looked at by then.
+      const begun = () => __T.until(() => L.stage === 'ready' || L.stage === 'play', 600), had = () => { const n = L.core.round.caught, t = __T.time; __T.until(() => L.core.round.caught > n, 1500); return __T.time - t; };
+      begun(); const first = had(), again = had();
+      // The same again for a question that comes after a right answer, when he starts from where he was thrown.
+      __T.until(() => L.stage === 'play'); const q = L.view.q; for (let k = 0; k < 900 && L.view.q === q && L.stage !== 'cheer'; k++) { if (L.stage === 'play') __T.fetch(L.fits()[0]); else __T.step(); } begun(); const after = L.view.q && L.view.q !== q ? had() : 0;
+      __T.only(); return { first, again, after };
+    }, [kind, i, STEPS[kind][i].pool[3 % STEPS[kind][i].pool.length], ['forest', 'beach', 'city'][i % 3]]);
+    rows.push(`grade ${grade} ${kind} ${id}: ${think} s set, ${r.first.toFixed(1)} s, after a right answer ${r.after.toFixed(1)} s, and once he has had you ${r.again.toFixed(1)} s`);
+    console.log(`        ${rows[rows.length - 1]}`);
+    for (const [v, want, what] of [[r.first, think, 'first'], [r.after, think, 'after one'], [r.again, think * 4 / 3, 'again']]) if (Math.abs(v - want) > 1.5) off.push(`${id} ${what}: ${v.toFixed(1)} for ${want.toFixed(1)}`);
+  }
+  ok('in every step he is there within a second and a half of when he should be', !off.length, `${rows.length} steps ${off.join('; ')}`);
+}
+if (doing('walk')) {
+  console.log('== three quarters of that to think, and then at a walk to the right one ==');
+  const late = []; let n = 0, close = 1e9;
+  const some = part(['plus100', 'clock', 'times10', 'round', 'most', 'sums3', 'divide2', 'factors', 'moves', 'spell', 'sound', 'strong', 'hard', 'mem5', 'back4'].map((id) => ALL.find((s) => s.id === id)));
+  for (const place of ['forest', 'beach', 'city']) for (const { kind, i, id, think } of some) {
+    const r = await T(([kind, i, ask, place, think]) => {
+      const E = __EMEEM__, S = E.state, L = E.learn; __T.halt(); __T.at(kind, i); __T.only(ask, ask); L.start(kind, place); __T.until(() => L.stage === 'ready' || L.stage === 'play', 600); __T.only();
+      const q = L.view.q, t0 = __T.time, n = L.core.round.caught; __T.until(() => __T.time - t0 >= think * 0.75, 900);
+      // Five metres a second, which is two thirds of a run. Every stone of the question, one after the other.
+      const p = S.player; let near = 1e9; const was = __T.watch; __T.watch = () => { const v = Math.hypot(p.vel.x, p.vel.z); if (v > 5) { p.vel.x *= 5 / v; p.vel.z *= 5 / v; } near = Math.min(near, S.monster.distanceToPlayer); };
+      for (let k = 0; k < 20 && !q.done; k++) { if (L.stage !== 'play') { __T.step(); continue; } __T.fetch(L.fits()[0]); }
+      __T.watch = was; return { had: L.core.round.caught - n, done: q.done, near, misses: q.misses, t: __T.time - t0 };
+    }, [kind, i, STEPS[kind][i].pool[5 % STEPS[kind][i].pool.length], place, think]);
+    n++; close = Math.min(close, r.near); if (r.had || !r.done) late.push(`${id} in the ${place}: ${r.had ? 'he had them' : 'did not get there'} (${r.t.toFixed(1)} s, ${r.misses} by mistake)`);
+  }
+  ok('gets there every time, in all three places', !late.length, `${n} questions, he came no nearer than ${close.toFixed(1)} m ${late.join('; ')}`);
 }
 
 /* ------------------------------------------------------------- big enough? */
 if (doing('signs')) {
   console.log('== can they be read? ==');
   let pair = '', least = 1e9, worst = '', hid = 0, close = 1e9, n = 0, under = 0;
-  // Numbers and letters by their height, a picture of a key by its longer side.
-  for (const [place, kind, step] of [['forest', 'numbers', 3], ['beach', 'words', 1], ['city', 'numbers', 8], ['forest', 'remember', 2], ['beach', 'numbers', 9], ['city', 'words', 2]]) {
-    const r = await T(([place, kind, step]) => {
-      const E = __EMEEM__, L = E.learn, V = E.ctx.THREE.Vector3, c = E.engine.camera, out = { h: 1e9, what: '', n: 0, hid: 0, gap: 1e9, under: 0 };
-      for (let k = 0; k < 5; k++) {
-        __T.at(kind, step); L.start(kind, place); __T.until(() => L.stage === 'play'); __T.step(26);
-        const pad = [...document.querySelectorAll('.emtc-btn, .emhud-port, .emln-card')].map((b) => b.getBoundingClientRect()).filter((b) => b.width);
-        const seen = L.lying.map((o) => { const s = L.signs.find(o.key), mid = new V(s.x, s.y + s.half[1] * s.size * 0.95, s.z), h = s.tall * s.size * 0.5, a = mid.clone().setY(mid.y + h).project(c), b = mid.clone().setY(mid.y - h).project(c), m = mid.clone().project(c), e = mid.clone().setX(mid.x + s.half[0] * s.size).project(c); return { t: o.text, shape: o.text.length > 2, x: (m.x + 1) * 422, y: (1 - m.y) * 195, h: (a.y - b.y) * 195, w: (e.x - m.x) * 422, d: Math.hypot(o.x - E.state.player.pos.x, o.z - E.state.player.pos.z) }; });
-        for (const s of seen) {
-          out.n++; const at10 = (s.shape ? Math.max(s.h, s.w * 1.3) : s.h) * (s.d + 5.4) / 15.4; if (at10 < out.h) { out.h = at10; out.what = s.t; }
-          if (s.x - s.w < 0 || s.x + s.w > 844 || s.y < 100) out.hid++;
-          if (pad.some((b) => s.x + s.w * 0.6 > b.left && s.x - s.w * 0.6 < b.right && s.y + s.h * 0.4 > b.top && s.y - s.h * 0.4 < b.bottom)) out.under++;
-          for (const t of seen) if (t !== s) { const g = Math.abs(t.x - s.x) - (t.w + s.w) * 0.84; if (g < out.gap) { out.gap = g; out.pair = `${s.t} ${t.t} of ${seen.length} in ${L.placeName()}`; } }
-        }
+  // By the height of what is written: a figure in a fraction by its own, a picture of a key by its longer side.
+  const word = [1e9, ''], fig = [1e9, ''];
+  const plan = part([['forest', 'numbers', 'sums3'], ['beach', 'words', 'past'], ['city', 'numbers', 'clock'], ['forest', 'remember', 'mem6'], ['beach', 'numbers', 'alike'], ['city', 'words', 'chunks'], ['forest', 'words', 'roots'], ['beach', 'numbers', 'factors'], ['city', 'numbers', 'decimals'], ['forest', 'words', 'same']]);
+  for (const [place, kind, id] of plan) {
+    const r = await T(([place, kind, step, rounds]) => {
+      const E = __EMEEM__, L = E.learn, o = { n: 0, list: [], out: [], under: [], gap: 1e9, pair: '', most: 0, long: 0 };
+      for (let k = 0; k < rounds; k++) {
+        __T.begin(kind, step, place); __T.step(26); const s = __T.looked(); o.n += s.n; o.out.push(...s.out); o.under.push(...s.under); if (s.gap < o.gap) { o.gap = s.gap; o.pair = `${s.pair} of ${s.n} in ${L.placeName()}`; }
+        if (L.view.q.dress.sort === 'long') o.long = Math.max(o.long, s.n);
+        for (const l of L.lying) { const g = L.signs.find(l.key), b = __T.box(g), d = Math.hypot(l.x - E.state.player.pos.x, l.z - E.state.player.pos.z); o.list.push([l.text, (/^[A-Z][a-z]/.test(l.text) ? Math.max(b.ink, b.w * 1.3) : g.em * g.k / g.tall * b.ink) * (d + 5.4) / 15.4, kind]); }
       }
-      return out;
-    }, [place, kind, step]);
-    n += r.n; hid += r.hid; under += r.under; if (r.h < least) { least = r.h; worst = r.what; } if (r.gap < close) { close = r.gap; pair = r.pair; }
+      return o;
+    }, [place, kind, at(kind, id), 4]);
+    n += r.n; hid += r.out.length; under += r.under.length; if (r.gap < close) { close = r.gap; pair = r.pair; } worst = Math.max(worst || 0, r.long);
+    for (const [t, h, k] of r.list) { const to = k === 'words' ? word : fig; if (h < to[0]) { to[0] = h; to[1] = t; } }
+    if (r.out.length || r.under.length) console.log(`        ${place} ${id}: out ${r.out.join(' ')} under ${r.under.join(' ')}`);
   }
   ok('every one of them in the picture when they have come up', hid === 0, `${n} signs, ${hid} not`);
   ok('none of them under the card, his picture or your thumbs', under === 0, `${under} of ${n}`);
-  ok('none of them in front of another', close > -4, `the nearest two are ${close.toFixed(0)} px apart, ${pair}`);
-  ok('as high as a line of large print, ten metres in front of the hand', least >= 26, `${least.toFixed(1)} px, "${worst}"`);
+  ok('none of them in front of another', close > 0.97, `the nearest two: ${pair}, ${(close * 100).toFixed(0)}% of the room they need`);
+  ok('never more than six long ones at a time', worst <= 6, String(worst));
+  ok('ten metres in front of the hand a figure is 26 dots high and a letter 18', (fig[0] >= 25.9 || fig[0] > 1e8) && (word[0] >= 17.9 || word[0] > 1e8), `least ${fig[0] < 1e8 ? `${fig[0].toFixed(1)} "${fig[1]}"` : ''} ${word[0] < 1e8 ? `and ${word[0].toFixed(1)} "${word[1]}"` : ''}`);
   const size = await T(() => { const L = __EMEEM__.learn; let low = 9, what = ''; for (const t of [...Array(100).keys()].map(String).concat([...'abcdefghijklmnopqrstuvwxyz'])) { const s = L.signs.find(L.signs.put(t, 0, 0)), d = s.tall / s.em > 1.1 ? s.em * 1.02 : s.tall / s.em < 0.9 ? 9 : s.tall; if (d < low) { low = d; what = t; } } L.signs.clear(true); return [low, what]; });
   ok('0 to 99 and every tall letter are written equally large', size[0] >= 1.44, `least ${size[0].toFixed(2)} m, "${size[1]}"`);
   // And measured in the picture itself: how high is the dark of the sign on its white?
@@ -301,27 +373,31 @@ if (doing('signs')) {
 
 /* ------------------------------------------------- other sizes of screen */
 if (doing('sizes')) {
+  /** The one with the most to say. */
+  const longest = (k, id) => STEPS[k][at(k, id)].pool.slice().sort((a, b) => b.length - a.length)[0];
   console.log('== an old small phone, a very wide one, a tablet ==');
   for (const [w, h] of [[667, 375], [568, 320], [1000, 360], [1024, 768]]) {
     await page.setViewportSize({ width: w, height: h });
-    const r = await T(() => {
+    const r = await T((plan) => {
       const L = __EMEEM__.learn, o = { n: 0, out: [], under: [], over: [], gap: 1e9 }; __T.step(3);
-      for (const [kind, step] of [['numbers', 3], ['numbers', 9], ['words', 2], ['numbers', 7], ['remember', 2]]) {
-        __T.at(kind, step); L.start(kind, 'forest');
+      for (const [kind, step, ask] of plan) {
+        __T.at(kind, step); __T.only(ask); L.start(kind, 'forest'); __T.only();
         if (kind === 'remember') __T.until(() => L.stage === 'look');
         const card = () => {
           const c = document.querySelector('.emln-card').getBoundingClientRect();
-          for (const q of ['.empz-btn', '.emhud-portframe']) { const b = document.querySelector(q).getBoundingClientRect(); if (b.width && c.right > b.left && c.left < b.right && c.bottom > b.top && c.top < b.bottom) o.over.push(`${kind} ${step + 1} on ${q}`); }
-          for (const x of document.querySelectorAll('.emln-card *')) { const b = x.getBoundingClientRect(); if (b.width && !x.closest('svg svg') && (b.right > c.right + 1 || b.left < c.left - 1)) { o.over.push(`${kind} ${step + 1}: ${x.className.baseVal || x.className || x.tagName} sticks out`); break; } }
+          for (const q of ['.empz-btn', '.emhud-portframe']) { const b = document.querySelector(q).getBoundingClientRect(); if (b.width && c.right > b.left && c.left < b.right && c.bottom > b.top && c.top < b.bottom) o.over.push(`${ask} on ${q}`); }
+          for (const x of document.querySelectorAll('.emln-card *')) { const b = x.getBoundingClientRect(); if (b.width && !x.closest('svg svg') && (b.right > c.right + 1 || b.left < c.left - 1)) { o.over.push(`${ask}: ${x.className.baseVal || x.className || x.tagName} sticks out`); break; } }
           if (c.left < 0 || c.right > innerWidth) o.over.push('off the screen');
         };
         card(); __T.until(() => L.stage === 'play'); __T.step(26); card();
-        const s = __T.looked(); o.n += s.n; o.out.push(...s.out); o.under.push(...s.under); o.gap = Math.min(o.gap, s.gap);
+        const s = __T.looked(), q = L.view.q; o.n += s.n; o.out.push(...s.out); o.under.push(...s.under); o.gap = Math.min(o.gap, s.gap);
+        // The card with all its help on it, and with what was found.
+        for (const h of [1, 2]) { q.hint = h; L.view.rev++; __T.step(1); card(); } q.hint = 0; q.done = true; q.got = q.way === 'sum' ? q.got : q.want.slice(0, q.need); L.view.rev++; __T.step(1); card(); q.done = false; q.got = [];
       }
       return o;
-    });
+    }, [['numbers', 'sums3'], ['numbers', 'clock'], ['numbers', 'pieces'], ['words', 'past'], ['numbers', 'tops'], ['numbers', 'cubes'], ['remember', 'mem6'], ['words', 'belongs'], ['numbers', 'only']].map(([k, id]) => [k, at(k, id), longest(k, id)]));
     ok(`${w} x ${h}: the card keeps clear of the pause button and of his picture`, !r.over.length, [...new Set(r.over)].slice(0, 4).join(', '));
-    ok(`${w} x ${h}: every sign is there to be seen`, !r.out.length && !r.under.length && r.gap > 0.66, `${r.n} signs, the nearest two share ${Math.max(0, 100 - r.gap * 100).toFixed(0)}% of their width${r.out.length ? `, off the picture: ${r.out.join(' ')}` : ''}${r.under.length ? `, under something: ${r.under.join(' ')}` : ''}`);
+    ok(`${w} x ${h}: every sign is there to be seen`, !r.out.length && !r.under.length && r.gap > 0.8, `${r.n} signs, the nearest two share ${Math.max(0, 100 - r.gap * 100).toFixed(0)}% of their width${r.out.length ? `, off the picture: ${r.out.join(' ')}` : ''}${r.under.length ? `, under something: ${r.under.join(' ')}` : ''}`);
   }
   await page.setViewportSize({ width: WIDE, height: HIGH }); await T(() => __T.step(3));
 }
@@ -329,23 +405,26 @@ if (doing('sizes')) {
 /* ------------------------------------------------------ nobody can be stuck */
 if (doing('stuck')) {
   console.log('== anybody can play ==');
-  const miss = await T(() => { const L = __EMEEM__.learn, out = []; for (const [k, s, w] of [['numbers', 3, 'forest'], ['words', 2, 'beach'], ['remember', 1, 'city']]) { __T.at(k, s); L.start(k, w); const r = __T.play(() => false); out.push([r.stage, r.misses, r.lost, r.brave && r.brave.length, /wrong|no!|bad|fail/i.test(r.line)]); } return out; });
+  const miss = await T((plan) => { const L = __EMEEM__.learn, out = []; for (const [k, s, w] of plan) { __T.at(k, s); L.start(k, w); const r = __T.play(() => false); out.push([r.stage, r.misses, r.lost, r.brave && r.brave.length, /wrong|no!|bad|fail/i.test(r.line)]); } return out; }, [['numbers', at('numbers', 'make100'), 'forest'], ['words', at('words', 'sound'), 'beach'], ['remember', at('remember', 'back4'), 'city']]);
   ok('who takes the wrong one every time still gets to the end, and is thanked for it', miss.every((m) => m[0] === 'cheer' && !m[2] && m[3] > 0 && !m[4]), miss.map((m) => `${m[1]} misses`).join(', '));
   const idle = await T(() => { const S = __EMEEM__.state, L = __EMEEM__.learn; L.start('numbers', 'beach'); __T.halt(); __T.step(30 * 90); return [S.phase, L.stage, L.lying.length, L.core.round.caught]; });
   ok('who does nothing for a minute and a half loses nothing', idle[0] === 'playing' && idle[1] === 'play' && idle[2] > 0, `caught ${idle[3]} times`);
   const wild = await T(() => {
-    const E = __EMEEM__, S = E.state, L = E.learn, keys = ['KeyW', 'KeyA', 'KeyS', 'KeyD']; let s = 5, rounds = 0, was = '', none = 0, worst = 0, wet = 0; const spent = {}; const places = new Set();
+    const E = __EMEEM__, S = E.state, L = E.learn, keys = ['KeyW', 'KeyA', 'KeyS', 'KeyD']; let s = 5, rounds = 0, was = '', none = 0, worst = 0, wet = 0, why = ''; const spent = {}; const places = new Set();
     const r = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
-    __T.at('numbers', 1); L.start('mix', 'forest');
+    __T.at('numbers', 1); __T.at('words', 1); L.start('mix', 'forest');
     for (let i = 0; i < 30 * 240; i++) {
       if (i % 90 < 30 && L.lying.length) { const o = L.lying[Math.floor(i / 90) % L.lying.length]; if (o) __T.steer(o.x, o.z); } else if (i % 20 === 0) { __T.halt(); const k = r(); __T.key(keys[k < 0.55 ? 0 : k < 0.72 ? 1 : k < 0.89 ? 3 : 2], true); if (r() < 0.4) __T.key(keys[r() < 0.5 ? 1 : 3], true); if (r() < 0.2) __T.key('Space', true); }
       __T.step(); if (L.stage === 'cheer' && was !== 'cheer') rounds++; was = L.stage; spent[was] = (spent[was] || 0) + 1; places.add(L.placeName());
       none = L.stage === 'play' && !L.lying.some((l) => L.fits().includes(l.text) && Math.hypot(l.x - S.player.pos.x, l.z - S.player.pos.z) < 32) ? none + 1 : 0; worst = Math.max(worst, none);
-      if (S.player.boat || S.phase !== 'playing' || (S.player.pos.z < 60 && S.player.pos.z > -600)) wet++;
+      if (S.player.boat || S.phase !== 'playing' || (S.player.pos.z < 60 && S.player.pos.z > -600)) { wet++; why = why || `after ${(i / 30).toFixed(0)} s: ${S.player.boat ? 'in a boat, ' : ''}phase ${S.phase}, z ${S.player.pos.z.toFixed(0)}, ${L.stage} in ${L.placeName()}`; }
     }
-    __T.halt(); return [rounds, worst / 30, [...places].join(' '), wet, JSON.stringify(spent), L.view.q && L.view.q.id, L.view.q && L.view.q.misses];
+    __T.halt(); return [rounds, worst / 30, [...places].join(' '), wet, JSON.stringify(spent), L.view.q && L.view.q.id, L.view.q && L.view.q.misses, why];
   });
-  ok('who runs about anyhow for four minutes always has what is needed in front of him', wild[1] < 2.5 && wild[3] === 0 && wild[0] > 0, `${wild[0]} rounds, never longer than ${wild[1].toFixed(1)} s without it; ${wild[2]} ${wild[4]} ${wild[5]} ${wild[6]}`);
+  ok('who runs about anyhow for four minutes always has what is needed in front of him', wild[1] < 2.5 && wild[3] === 0 && wild[0] > 0, `${wild[0]} rounds, never longer than ${wild[1].toFixed(1)} s without it; ${wild[2]} ${wild[4]} ${wild[5]} ${wild[6]}${wild[3] ? `, and ${wild[3]} frames where nobody should be: ${wild[7]}` : ''}`);
+  // Straight for the water from as near to it as a round can be, over and over, whatever is going on.
+  const river = await T((plan) => { const E = __EMEEM__, S = E.state, L = E.learn, o = { n: 0, wet: '', least: 1e9 }; for (const [place, key, kind, step] of plan) { __T.begin(kind, step, place); for (let k = 0; k < 2; k++) { const p = S.player.pos; p.z = place === 'forest' ? 74 : -616; const seen = L.stage; __T.key(key, true); __T.until(() => { if (S.player.boat || S.phase !== 'playing' || (p.z < 60 && p.z > -600)) o.wet = o.wet || `${seen}: ${S.player.boat ? 'boat' : ''} ${S.phase} ${p.z.toFixed(0)}`; o.least = Math.min(o.least, place === 'forest' ? p.z - 60 : -600 - p.z); return false; }, 120); __T.halt(); o.n++; if (k === 0) { __T.until(() => L.stage === 'play'); __T.fetch(L.fits()[0]); __T.until(() => L.stage === 'done' || L.stage === 'ready', 90); } } } return o; }, [['forest', 'KeyW', 'numbers', at('numbers', 'facts')], ['beach', 'KeyS', 'numbers', at('numbers', 'facts')], ['forest', 'KeyW', 'remember', 0]]);
+  ok('who runs for the water never gets there, whatever is on the card', !river.wet, `${river.n} times, ${river.least.toFixed(1)} m short of it ${river.wet}`);
   const back = await T(() => { const L = __EMEEM__.learn, S = __EMEEM__.state; L.start('numbers', 'forest'); __T.until(() => L.stage === 'play'); const q = L.view.q; S.player.pos.z = 40; __T.until(() => L.stage === 'play' && S.player.pos.z > 70, 90); return [S.player.pos.z > 70, L.view.q === q, L.lying.length > 0]; });
   ok('who gets to the lake is taken back into the wood, with the same question', back.every(Boolean));
 }
@@ -353,10 +432,10 @@ if (doing('stuck')) {
 /* --------------------------------------------------------------- the break */
 if (doing('break')) {
   console.log('== time for a break ==');
-  const r = await T(() => {
-    const E = __EMEEM__, L = E.learn, o = {}; __T.at('numbers', 3); L.start('numbers', 'forest'); __T.until(() => L.stage === 'play'); L.core.data.played = 20 * 60 + 1; const q = L.view.q; __T.step(60); o.mid = L.stage === 'play' && L.view.q === q;
+  const r = await T((step) => {
+    const E = __EMEEM__, L = E.learn, o = {}; __T.at('numbers', step); L.start('numbers', 'forest'); __T.until(() => L.stage === 'play'); L.core.data.played = 20 * 60 + 1; const q = L.view.q; __T.step(60); o.mid = L.stage === 'play' && L.view.q === q;
     const p = __T.play(); o.end = p.stage; o.sleep = __T.until(() => L.stage === 'sleep', 200); o.time = E.state.env.time; o.card = __T.until(() => L.stage === 'card', 400); __T.step(40); __T.step(1, true); o.calls = E.engine.gpu.calls; o.tris = E.engine.gpu.triangles; o.down = 0; E.monster.group.traverse((b) => { if (b.isBone && b.name === 'hips') o.down = Math.abs(b.parent.rotation.z); }); return o;
-  });
+  }, at('numbers', 'facts'));
   ok('the round is finished first', r.mid && r.end === 'cheer');
   ok('then he lies down and it is evening', r.sleep && r.card && r.time === 'dusk' && r.down > 1.2);
   ok('with him in front of you it is still inside the budget', r.calls < 320 && r.tris < 400000, `${r.calls} draws, ${r.tris} triangles`);
@@ -378,8 +457,8 @@ if (doing('break')) {
 /* ---------------------------------------------------------------- the cost */
 if (doing('cost')) {
   console.log('== what it costs ==');
-  for (const place of ['forest', 'beach', 'city']) {
-    const r = await T((place) => { const E = __EMEEM__, L = E.learn, g = E.engine.gpu; __T.at('numbers', 9); L.start('numbers', place); __T.until(() => L.stage === 'play'); __T.step(25); __T.step(1, true); const a = [g.calls, g.triangles]; L.signs.group.visible = false; __T.step(1, true); const b = [g.calls, g.triangles]; L.signs.group.visible = true; return { n: L.lying.length, calls: a[0], tris: a[1], more: a[0] - b[0], extra: a[1] - b[1] }; }, place);
+  for (const [place, step, ask] of [['forest', at('numbers', 'factors'), 'factors:66'], ['beach', at('numbers', 'tops'), ''], ['city', at('numbers', 'sums3'), '']]) {
+    const r = await T(([place, step, ask]) => { const E = __EMEEM__, L = E.learn, g = E.engine.gpu; __T.begin('numbers', step, place, ...(ask ? [ask] : [])); __T.step(25); __T.step(1, true); const a = [g.calls, g.triangles]; L.signs.group.visible = false; __T.step(1, true); const b = [g.calls, g.triangles]; L.signs.group.visible = true; return { n: L.lying.length, calls: a[0], tris: a[1], more: a[0] - b[0], extra: a[1] - b[1] }; }, [place, step, ask]);
     ok(`${place}: inside the budget`, r.calls < 320 && r.tris < 400000, `${r.calls} draws, ${r.tris} triangles; ${r.n} signs are ${r.more} draws and ${r.extra} triangles of it`);
     ok(`${place}: the signs themselves`, r.extra < 12000 && r.more < 6, `${r.more} draws, ${r.extra} triangles`);
   }
@@ -391,7 +470,7 @@ if (doing('cost')) {
 /* ------------------------------------------------- as if it had never been */
 if (doing('same')) {
   console.log('== the ordinary game, before and after ==');
-  await T(() => { const L = __EMEEM__.learn; if (!L.on) { __T.at('numbers', 3); L.start('numbers', 'forest'); __T.until(() => L.stage === 'play'); } __EMEEM__.bus.emit('nav', { to: 'menu' }); __T.step(3); });
+  await T(() => { const L = __EMEEM__.learn; if (!L.on) { __T.at('numbers', 0); L.start('numbers', 'forest'); __T.until(() => L.stage === 'play'); } __EMEEM__.bus.emit('nav', { to: 'menu' }); __T.step(3); });
   const kept = await T(() => { const L = __EMEEM__.learn, all = () => JSON.stringify(Object.keys(localStorage).filter((k) => k !== 'emeem.learn').sort().map((k) => [k, localStorage.getItem(k)])), was = all(); L.start('numbers', 'forest'); __T.play(); __EMEEM__.bus.emit('nav', { to: 'menu' }); __T.step(3); return [was, all()]; });
   ok('a round of Learn leaves the scores and the levels alone', kept[0] === kept[1], kept[0] === kept[1] ? '' : kept.join('\n        '));
   const after = await T(() => [__T.ordinary(), __T.level()]);
@@ -424,7 +503,7 @@ if (doing('thirteen')) {
     /** In hundredths: how much of what is in the boxes is not the same. */
     const apart = (a, b, least = 9) => { let n = 0, all = 0; for (const [x0, y0, x1, y1] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * a.w + x) * 4; all++; if (Math.abs(a.b[i] - b.b[i]) + Math.abs(a.b[i + 1] - b.b[i + 1]) + Math.abs(a.b[i + 2] - b.b[i + 2]) > least) n++; } return +(n / all * 100).toFixed(1); };
     const without = (off, back, least) => { const a = shot(); off(); const b = shot(); back(); return apart(a, b, least); };
-    const near = (kind, place, at = 3) => { L.core.data.step[kind] = at; L.core.data.placed[kind] = true; L.start(kind, place); until(() => L.stage === 'play'); step(26); const o = L.lying.slice().sort((a, b) => b.z - a.z)[0], p = S.player.pos; p.x = o.x + 1.9; p.z = o.z + 2.6; S.player.vel.set(0, 0, 0); S.monster.pos.set(p.x, 0, p.z + 30); En.snapCamera && En.snapCamera(); step(12, 3); };
+    const near = (kind, place, at = 3) => { L.core.data.step[kind] = at; L.core.data.due = {}; L.start(kind, place); until(() => L.stage === 'play'); step(26); const o = L.lying.slice().sort((a, b) => b.z - a.z)[0], p = S.player.pos; p.x = o.x + 1.9; p.z = o.z + 2.6; S.player.vel.set(0, 0, 0); S.monster.pos.set(p.x, 0, p.z + 30); En.snapCamera && En.snapCamera(); step(12, 3); };
     L.prepare(); until(() => false || L.view.ready); await new Promise((f) => setTimeout(f, 1500)); step(6, 6);
     near('numbers', 'forest'); around();
     const stone = L.signs.group.children.find((o) => o.isInstancedMesh && o.geometry.attributes.aSign), sweets = L.signs.group.children.find((o) => o.isInstancedMesh && o.geometry.attributes.aHoop), foot = L.signs.group.children.find((o) => o !== stone && o !== sweets);
