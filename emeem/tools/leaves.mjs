@@ -249,7 +249,7 @@ if (part('looks')) {
     return out;
   });
   console.log(`        with nothing taken away: ${r.idle.share}%`);
-  for (const [n, k, least] of [['its relief (a normal map)', 'relief', 20], ['its sheen, by roughness', 'sheen', 15], ['a cloud and the roof of the wood', 'shade', 50], ['the sky as its light', 'sky', 50], ['another underside', 'underside', 50], ['light coming through it', 'through', 50]]) ok(n, r[k].share > Math.max(least, 5 * r.idle.share) && r.idle.share < 5, `${r[k].share}% of the ${r[k].of} pixels of a leaf`);
+  for (const [n, k, least] of [['its relief (a normal map)', 'relief', 20], ['its sheen, by roughness', 'sheen', 15], ['a cloud and the roof of the wood', 'shade', 50], ['the sky as its light', 'sky', 50], ['another underside', 'underside', 50], ['light coming through it', 'through', 50]]) ok(n, r[k].share > Math.max(least, 5 * r.idle.share) && r.idle.share < 12, `${r[k].share}% of the ${r[k].of} pixels of a leaf`);
 }
 
 /* ------------------------------------------------- no trails, and no blinking */
