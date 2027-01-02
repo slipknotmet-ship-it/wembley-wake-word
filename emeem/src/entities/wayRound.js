@@ -10,10 +10,12 @@
  * that sees you the way is as long as it looks; from the others it is as long as to the best one they
  * can see, and on from there. He takes the best of those he can see himself.
  *
- * It is asked about once in two seconds and only when he is stuck, so it may cost a millisecond.
+ * It is asked at most once in two seconds and only when he is stuck. Only houses count, what leans against
+ * them and what stands in between: round a crate by itself he finds his way. That keeps it under a
+ * millisecond, and the picture never waits for it.
  */
 
-const MOST = 160;
+const MOST = 96;
 const px = new Float32Array(MOST), pz = new Float32Array(MOST), way = new Float32Array(MOST), done = new Uint8Array(MOST);
 
 /** Does the straight line from a to b go through this box, made larger by k? */
@@ -41,37 +43,43 @@ const open = (all, ax, az, bx, bz, k) => { for (let i = 0; i < all.length; i++) 
  * @returns {boolean} false: nothing stands in between, or there is no way
  */
 export function wayRound(all, a, b, r, out) {
-  const thin = r * 0.8, row = all.filter((c) => crosses(c, a.x, a.z, b.x, b.z, thin));
-  if (!row.length) return false;
+  const thin = r * 0.8, row = [];
+  let big = false;
+  for (const c of all) if (crosses(c, a.x, a.z, b.x, b.z, thin)) { row.push(c); big = big || !!c.home; }
+  if (!big) return false;
   // Whatever stands so close to it that he does not fit in between belongs to it.
+  // (A crate against its wall too, but not what stands by that crate.)
   for (let i = 0; i < row.length; i++) {
     const o = row[i];
+    if (!o.home && i) continue;
     for (const c of all) if (c.min.x < o.max.x + 2 * r && c.max.x > o.min.x - 2 * r && c.min.z < o.max.z + 2 * r && c.max.z > o.min.z - 2 * r && !row.includes(c)) row.push(c);
   }
+  all = all.filter((c) => c.home || row.includes(c));
   let n = 0;
   const e = r + 0.35;
   for (const c of row) for (let i = 0; i < 4 && n < MOST; i++) {
     const x = i & 1 ? c.max.x + e : c.min.x - e, z = i & 2 ? c.max.z + e : c.min.z - e;
-    if (all.some((o) => x > o.min.x - r && x < o.max.x + r && z > o.min.z - r && z < o.max.z + r)) continue;
+    if (row.some((o) => x > o.min.x - r && x < o.max.x + r && z > o.min.z - r && z < o.max.z + r)) continue;
+    let twice = false;
+    for (let j = 0; j < n && !twice; j++) twice = Math.abs(px[j] - x) + Math.abs(pz[j] - z) < 0.6;
+    if (twice) continue;
     px[n] = x; pz[n] = z; done[n] = 0;
     way[n++] = open(all, x, z, b.x, b.z, 0.1) ? Math.hypot(x - b.x, z - b.z) : 1e9;
   }
-  // The nearest to you first, and from there outward.
+  // The nearest to you first, and from there outward, until nothing further out can be shorter.
+  let least = 1e9;
   for (;;) {
     let i = -1;
-    for (let j = 0; j < n; j++) if (!done[j] && way[j] < 1e9 && (i < 0 || way[j] < way[i])) i = j;
+    for (let j = 0; j < n; j++) if (!done[j] && way[j] < least && (i < 0 || way[j] < way[i])) i = j;
     if (i < 0) break;
     done[i] = 1;
+    const d = Math.hypot(px[i] - a.x, pz[i] - a.z);
+    if (d > 0.8 && way[i] + d < least && open(all, a.x, a.z, px[i], pz[i], thin)) { least = way[i] + d; out.x = px[i]; out.z = pz[i]; }
     for (let j = 0; j < n; j++) {
       if (done[j]) continue;
       const q = way[i] + Math.hypot(px[i] - px[j], pz[i] - pz[j]);
-      if (q < way[j] && open(all, px[i], pz[i], px[j], pz[j], thin)) way[j] = q;
+      if (q < way[j] && q < least && open(all, px[i], pz[i], px[j], pz[j], thin)) way[j] = q;
     }
-  }
-  let least = 1e9;
-  for (let j = 0; j < n; j++) {
-    const d = Math.hypot(px[j] - a.x, pz[j] - a.z);
-    if (d > 0.8 && way[j] + d < least && open(all, a.x, a.z, px[j], pz[j], thin)) { least = way[j] + d; out.x = px[j]; out.z = pz[j]; }
   }
   return least < 1e9;
 }

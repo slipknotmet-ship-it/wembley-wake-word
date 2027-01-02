@@ -658,15 +658,18 @@ export function createWorld(ctx) {
     return dx * dx + dz * dz < r * r;
   }
 
-  /** True if a footprint circle overlaps anything already placed in this chunk. */
-  function overlapsPlaced(px, pz, r) {
+  /**
+   * True if a footprint circle overlaps anything already placed in this chunk. `more`: how much wider than
+   * usual the gap between two big things has to be. In a street a car has to get through, and the gap made
+   * for a hand is a metre and a fifth. (A lane without anything in it helps the driver more, and costs whoever
+   * is on foot the cover: then he catches a third more of those.)
+   */
+  function overlapsPlaced(px, pz, r, more = 0) {
     if (inLot(px, pz, r + OBSTACLE_GAP)) return true;
-    // Down the middle of every avenue there is a lane without anything in it: who gets away by car needs somewhere to go.
-    if (biomeNow === 3 && r > 0.45 && Math.abs(px - CS * Math.round(px / CS)) < 2.2 + r) return true;
     for (let i = 0, n = footCount * 3; i < n; i += 3) {
       const dx = px - _foot[i];
       const dz = pz - _foot[i + 1];
-      const rr = r + _foot[i + 2] + OBSTACLE_GAP;
+      const rr = r + _foot[i + 2] + OBSTACLE_GAP + (r > 0.45 && _foot[i + 2] > 0.45 ? more : 0);
       if (dx * dx + dz * dz < rr * rr) return true;
     }
     return false;
@@ -723,7 +726,7 @@ export function createWorld(ctx) {
       if (inFallsVoid(px, pz, visualR)) continue;
       // [cars] Nor where a car is parked, nor in its way out of there.
       if (carKeep(px, pz, visualR)) continue;
-      if (overlapsPlaced(px, pz, spacing)) continue;
+      if (overlapsPlaced(px, pz, spacing, biomeNow === 3 ? 1.8 : 0)) continue;
       // [seams] Nor in the next country, nor in the strip between the two.
       if (planNow) { const may = seams.allows(biomeNow, kindNow, px, pz, visualR, rng); if (may < 0) continue; if (may === 0) return false; }
       spotX = px;

@@ -358,7 +358,8 @@ export function createMonster(ctx) {
   let heading = 0;          // rate-limited actual heading (== state.monster.yaw)
   let desiredHeading = 0;   // what the last plan tick asked for
   let planTimer = 0;
-  const detour = { on: false, x: 0, z: 0, t: 0, best: 1e9, idle: 0 };      // round a row of houses: wayRound.js
+  const _aim = { x: 0, z: 0 };
+  const detour = { on: false, x: 0, z: 0, t: 0, best: 1e9, idle: 0, after: 0 };      // round a row of houses: wayRound.js
   let clearAhead = PROBE_MAX; // clearance along the chosen heading, metres
   let directClear = PROBE_MAX; // clearance along the straight line to the player
   // The probe length those two were measured against. It shrinks to the range
@@ -517,10 +518,11 @@ export function createMonster(ctx) {
     }
     if (!detour.on && detour.idle > 2) {
       detour.best = dist; detour.idle = 0; detour.t = 0;
-      const p = state.player.pos;
-      _qMin.set(Math.min(m.pos.x, p.x) - 20, floorY, Math.min(m.pos.z, p.z) - 20);
-      _qMax.set(Math.max(m.pos.x, p.x) + 20, floorY + BODY_HEIGHT * scale, Math.max(m.pos.z, p.z) + 20);
-      if (dist < 60) detour.on = wayRound(world.queryAABB(_qMin, _qMax, _plan), m.pos, p, r, detour);
+      // Whatever it is he is after: you, the car you sit in, or a lantern.
+      _aim.x = m.pos.x - Math.sin(toPlayerHeading) * dist; _aim.z = m.pos.z - Math.cos(toPlayerHeading) * dist;
+      _qMin.set(Math.min(m.pos.x, _aim.x) - 20, floorY, Math.min(m.pos.z, _aim.z) - 20);
+      _qMax.set(Math.max(m.pos.x, _aim.x) + 20, floorY + BODY_HEIGHT * scale, Math.max(m.pos.z, _aim.z) + 20);
+      if (dist < 45) detour.on = wayRound(world.queryAABB(_qMin, _qMax, _plan), m.pos, _aim, r, detour);
     }
     if (detour.on) { toPlayerHeading = dirToHeading(detour.x - m.pos.x, detour.z - m.pos.z); dist = Math.hypot(detour.x - m.pos.x, detour.z - m.pos.z); }
 
@@ -655,6 +657,8 @@ export function createMonster(ctx) {
     // [cars] And when you are at the wheel he goes where you are going to be:
     // running at where you are never catches anything twice his speed.
     const hunt = !lured && ctx.cars ? ctx.cars.chase(m, dt) : null;
+    const after = lured ? 2 : hunt ? 1 : 0;
+    if (after !== detour.after) { detour.after = after; detour.on = false; detour.best = 1e9; detour.idle = 0; }      // after something else now
     const tx = lured ? pw.decoyX : hunt ? hunt.x : p.x;
     const tz = lured ? pw.decoyZ : hunt ? hunt.z : p.z;
 
