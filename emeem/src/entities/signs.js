@@ -227,8 +227,19 @@ export function createSigns(ctx, sweets) {
   stones.frustumCulled = false;      // one draw for all of them, and they are always in front of you
   group.add(stones);
   // For the upscaler, which follows what moves: see motion.js.
-  const copies = Array.from({ length: MANY }, () => { const o = new THREE.Object3D(); o.visible = false; o.matrixAutoUpdate = false; return o; });
+  // Each stand-in has a shape of its own, pulled apart as its stone is: where the two are not the same, the
+  // long ends of a stone are a blur as soon as you run.
+  const copies = Array.from({ length: MANY }, () => {
+    const o = new THREE.Object3D(); o.visible = false; o.matrixAutoUpdate = false;
+    o.geometry = new THREE.BufferGeometry().setIndex(geo.index).setAttribute('position', geo.attributes.position.clone().setUsage(THREE.DynamicDrawUsage)); o.geometry.boundingSphere = new THREE.Sphere();
+    return o;
+  });
   stones.userData.followed = copies;
+  function pull(shape, more) {
+    const to = shape.attributes.position, from = geo.attributes.position, end = geo.attributes.aEnd;
+    for (let i = 0; i < to.count; i++) to.setXY(i, from.getX(i) + end.getX(i) * more[0], from.getY(i) + end.getY(i) * more[1]);
+    to.needsUpdate = true; shape.boundingSphere.radius = 1.2 + more[0] + more[1];
+  }
 
   // Where it meets the grass, past the reach of the shadow map.
   const flat = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
@@ -282,7 +293,7 @@ export function createSigns(ctx, sweets) {
     const o = all.find((a) => a.mode === 'off' && a.sweet === 'off') || all.find((a) => a.mode === 'down') || all[0];
     const g = lay(text), s = stoneOf(text, dress || dressOf([text]));
     o.key = ++keys; o.text = text; o.x = x; o.z = z; o.y = ctx.world.sampleGroundY(x, z); o.mode = 'up'; o.dusty = false; o.t = 0; o.wait = wait; o.layer = -1;
-    o.half = s.half; o.unit = s.unit; o.more = s.more; o.em = s.em; o.k = g.k; o.tall = o.em * (g.hi - g.lo); o.nudge = 0; o.up = 0; o.size = 0;
+    o.half = s.half; o.unit = s.unit; o.more = s.more; pull(o.copy.geometry, s.more); o.em = s.em; o.k = g.k; o.tall = o.em * (g.hi - g.lo); o.nudge = 0; o.up = 0; o.size = 0;
     // A tall one leans less, or its head would be a long way behind its foot.
     o.lean = BACK * Math.min(1, 1.2 / s.half[1]);
     o.yaw = Math.atan2(ctx.camera.position.x - x, ctx.camera.position.z - z);
@@ -361,8 +372,7 @@ export function createSigns(ctx, sweets) {
         _m.compose(_p, _q, _s);
         stones.setMatrixAt(n, _m);
         aSign.setXYZW(n, o.layer, o.em, o.y, o.k); aHalf.setXY(n, o.unit[0], o.unit[1]); aMore.setXY(n, o.more[0], o.more[1]);
-        // The stand-in is not pulled apart but stretched. Its face is the same face, and that is what is followed.
-        o.copy.matrixWorld.compose(_p, _q, _s.set(o.half[0] * size, h, u)); o.copy.visible = true;
+        o.copy.matrixWorld.copy(_m); o.copy.visible = true;
         const k = clamp01(o.up * 1.3);
         // Seen from so low down, only what comes out towards you of this shade is ever seen.
         _m.makeScale((o.half[0] + 0.42 * o.unit[0]) * size * k + 1e-4, 1, u * 1.3 * k + 1e-4).setPosition(o.x, o.y + 0.03, o.z + 0.06 * size);
