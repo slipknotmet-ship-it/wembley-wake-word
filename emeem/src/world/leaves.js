@@ -153,7 +153,7 @@ void leafAt( float k, vec2 drift, out Leaf f ) {
 	vec2 land = past + WIND * ( hold * 1.35 );
 	// The hand and the road before it are kept clear. Between the camera and the two of them there is a line; where
 	// would this one be as it comes down to that? Nearly all that would cross it there never let go.
-	float deep = dot( past - cameraPosition.xz, uSheet.xy ), rt = clamp( cameraPosition.y - 0.38 * deep, 0.3, 4.0 );
+	float deep = dot( past - cameraPosition.xz, uSheet.xy ), rt = clamp( 2.9 - 0.38 * deep, 0.3, 4.0 );       // 2.9: how high it hangs, whatever it does while you jump
 	float way = abs( dot( land - WIND * ( hold * rt * rt / ( rt + 1.8 ) ) - cameraPosition.xz, vec2( - uSheet.y, uSheet.x ) ) );
 	bool held = dot( uSheet.xy, uSheet.xy ) < 0.5;                       // a camera that is held up to one of them
 	if ( a.x > 0.05 && ! held ) show *= max( smoothstep( 0.0, 0.05, way - mix( 0.75, 1.35, a.y ) ), smoothstep( 0.0, 0.1, deep - mix( 7.0, 8.8, a.y ) ) );
